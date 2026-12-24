@@ -257,4 +257,14 @@ function wonder(c: Site): boolean {
   return true;
 }
 
-export const egypt: CivBuild = { name: '이집트', styles, podium, block, roof, column, shaft, parapet, clutter, special: { hall, monument, observatory, wonder } };
+/** 첫불의 성벽: 진흙 담 위에 갈대 묶음을 세운다. 뒤 시대는 공통 성벽에 위가 둥근 총안을 얹는다. */
+function wall(c: Site): boolean {
+  if (c.era) return false;
+  const { k, s } = c;
+  k.frustum(3.5, 1.06, 1.25, 3.5, 0.6, s.wall).box(3.5, 0.09, 0.84, s.trim, 0, 0.5);
+  for (let i = 0; i < 8; i++) k.drum(0.11, 0.13, 0.85, 5, i % 2 ? s.roof : s.roof2, -1.54 + i * 0.44, 1.2, 0, false);
+  k.box(3.5, 0.07, 0.3, s.trim, 0, 1.72);
+  return true;
+}
+
+export const egypt: CivBuild = { name: '이집트', styles, podium, block, roof, column, shaft, parapet, clutter, special: { hall, monument, observatory, wall, wonder } };

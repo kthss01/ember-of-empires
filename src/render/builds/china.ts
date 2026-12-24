@@ -248,4 +248,15 @@ function wonder(c: Site): boolean {
   return true;
 }
 
-export const china: CivBuild = { name: '중국', styles, podium, block, roof, column, shaft, parapet, clutter, special: { hall, monument, observatory, wonder } };
+/** 첫불의 성벽: 겹겹이 다진 흙담에 이엉 덮개. 다질 때 쓴 가로목 끝이 벽 밖으로 나와 있다. */
+function wall(c: Site): boolean {
+  if (c.era) return false;
+  const { k, s } = c;
+  k.frustum(3.5, 1.06, 1.75, 3.5, 0.66, s.wall);
+  for (const t of [0.3, 0.62]) k.box(3.5, 0.045, 1.08 - 0.4 * t, LAYER, 0, 1.75 * t);
+  for (const x of [-1.2, -0.4, 0.4, 1.2]) k.box(0.1, 0.1, 0.92, s.frame, x, 1.28, 0);
+  parapet(c, 3.5, 0.66, 1.75);
+  return true;
+}
+
+export const china: CivBuild = { name: '중국', styles, podium, block, roof, column, shaft, parapet, clutter, special: { hall, monument, observatory, wall, wonder } };

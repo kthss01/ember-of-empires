@@ -239,4 +239,13 @@ function wonder(c: Site): boolean {
   return true;
 }
 
-export const aztec: CivBuild = { name: '아즈텍', styles, podium, block, roof, column, shaft, parapet, clutter, special: { hall, monument, observatory, wonder } };
+/** 첫불의 성벽: 막돌을 쌓은 낮은 담 위에 기둥 선인장을 촘촘히 심는다. */
+function wall(c: Site): boolean {
+  if (c.era) return false;
+  const { k, s } = c;
+  k.frustum(3.5, 1.06, 0.8, 3.5, 0.7, '#8a857a').box(3.5, 0.08, 0.74, s.base, 0, 0.74);
+  for (let i = 0; i < 9; i++) { const x = -1.56 + i * 0.39, h = 1.05 + ((i * 5) % 3) * 0.16, green = i % 2 ? '#4f8a52' : '#5d9a58'; k.drum(0.13, 0.15, h, 5, green, x, 0.8, 0, false).cone(0.13, 0.16, 5, green, x, 0.8 + h, 0); }
+  return true;
+}
+
+export const aztec: CivBuild = { name: '아즈텍', styles, podium, block, roof, column, shaft, parapet, clutter, special: { hall, monument, observatory, wall, wonder } };
