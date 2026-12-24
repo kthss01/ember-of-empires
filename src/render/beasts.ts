@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameState, Unit, UnitKind } from '../sim/types';
+import { sendInstances } from './instances';
 import { Kit, type P3 } from './kit';
 import { sweep } from './sculpt';
 import { heightAt } from './terrain';
@@ -117,7 +118,7 @@ export class Beasts {
       this.pose(u, u.kind, at, s, dt, now);
     }
     for (const id of this.seen.keys()) if (!live.has(id)) this.seen.delete(id);
-    for (const k of Object.values(this.kinds)) for (const p of PARTS) { k.mesh[p].visible = k.mesh[p].count > 0; k.mesh[p].instanceMatrix.needsUpdate = true; }
+    for (const k of Object.values(this.kinds)) for (const p of PARTS) sendInstances(k.mesh[p], k.mesh[p].count);
   }
 
   private pose(u: Unit, kind: BeastKind, at: { x: number; z: number; f: number }, s: Seen, dt: number, now: number): void {
