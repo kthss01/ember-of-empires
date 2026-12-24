@@ -4,6 +4,7 @@ import { ARM, BODY, BONE, dark, LEG, pt, REED, SB, sideOf, soft, STRAW, UP } fro
 import { armBind, blend, legBind, METAL, shaded, SOFT, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
 import { ball, band, clamp, ease, facet, lerp, lid, shell, sweep, TAU, type P3 } from '../sculpt';
 import { apron, CARNELIAN, collar, fringe, HEMS, KILT, LAPIS, lotus, patch, pleat, SASH, SHELL, tiles, TURQUOISE, WAVE, WIG, type At } from './egyptKit';
+import { armor, cloak, hat } from './egyptGear';
 import { job } from './egyptJobs';
 import type { CivLook, Part } from './types';
 
@@ -192,5 +193,5 @@ export const egypt: CivLook = {
   hairs: ['#1c1716', '#2a201c'],
   hem: HEMS,
   cell: lotus(1),
-  hair, sleeves, clothes, shoes, job,
+  hair, sleeves, clothes, shoes, job, hat, armor, cloak,
 };

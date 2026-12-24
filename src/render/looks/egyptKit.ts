@@ -12,6 +12,8 @@ export type At = (u: number, v: number) => [a: number, y: number, lift?: number]
 export const KILT = surface([[0.4, 0.312, 0.224], [0.5, 0.305, 0.218], [0.6, 0.296, 0.21], [0.66, 0.288, 0.204], [0.76, 0.268, 0.19], [0.87, 0.238, 0.166], [0.97, 0.207, 0.143], [1, 0.2, 0.138]]);
 /** 가발의 겉면. 투구 자리(HELM)보다 조금 안쪽이라 머리띠와 머리 장비가 그 위에 얹힌다. */
 export const WIG = surface([[1.42, 0.19, 0.178, -0.0145], [1.5, 0.19, 0.186, -0.0145], [1.6, 0.191, 0.196, -0.0145], [1.7, 0.184, 0.194, -0.0145], [1.76, 0.179, 0.19, -0.0145], [1.8, 0.166, 0.177, -0.0145], [1.84, 0.141, 0.151, -0.0145], [1.88, 0.1, 0.107, -0.0145], [1.912, 0.04, 0.045, -0.0145]]);
+/** 어깨에 두르는 겉옷의 겉면. 공통 덮개(MANTLE)보다 어깨가 넓고 평평해서 팔 위쪽이 비어져 나오지 않는다. */
+export const SHAWL = surface([[1.16, 0.385, 0.27], [1.24, 0.385, 0.265], [1.33, 0.38, 0.25], [1.4, 0.365, 0.225], [1.44, 0.35, 0.2], [1.465, 0.31, 0.17], [1.482, 0.22, 0.135], [1.495, 0.13, 0.105]]);
 
 /** 시대별 자락 끝의 높이 */
 export const HEMS: [number, number, number] = [0.66, 0.62, 0.52];
@@ -27,6 +29,9 @@ function build(pos: number[], idx?: number[]): THREE.BufferGeometry {
   g.computeVertexNormals();
   return g;
 }
+
+/** 어깨를 넘는 끈의 넓은 면이 볼 쪽. 가슴 아래에서는 몸 바깥을, 어깨 위에서는 위를 본다. */
+export const outOf = (p: THREE.Vector3) => new THREE.Vector3(p.x, Math.max(0, p.y - 1.33) * 1.6, p.z).normalize();
 
 /** 겉면 위에 깐 조각. 방향마다 높이와 띄움을 달리할 수 있다. */
 export function patch(s: Surface, cols: number, rows: number, at: At): THREE.BufferGeometry {

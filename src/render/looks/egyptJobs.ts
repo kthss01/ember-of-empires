@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { Job } from '../../sim/types';
-import { ARM, BASKET, BODY, dark, HELM, pt, radial, REED, SB, sideOf, soft, STRAW } from '../heroForm';
+import { ARM, BASKET, BODY, dark, HELM, pt, REED, SB, sideOf, soft, STRAW } from '../heroForm';
 import { armBind, blend, shaded, SOFT, TORSO, type Paint, type SkinKit } from '../rig';
 import { ball, band, ease, facet, lerp, lid, shell, sweep, TAU } from '../sculpt';
-import { apron, BROW, HEMS, KILT, LAPIS, patch, pleat, STUD, tiles, TOOTH, TURQUOISE, WHITE } from './egyptKit';
+import { apron, BROW, HEMS, KILT, LAPIS, outOf, patch, pleat, STUD, tiles, TOOTH, TURQUOISE, WHITE } from './egyptKit';
 import type { Part } from './types';
 
 // 이집트 주인공의 직업 차림. 맨살과 흰 치마에 어울리게 갈대와 밧줄, 가죽으로 꾸민다.
@@ -22,7 +22,7 @@ const JOBS: Record<Job, Part> = {
     k.add(shell(BASKET, 0.99, 1.365, 14, 5), weave, 'back').add(lid(BASKET, 0.99, 14, false, 0.012), REED, 'back').add(lid(BASKET, 1.335, 14, true, 0, -0.012), dark(REED, 0.6), 'back');
     k.add(patch(BASKET, 14, 1, (u, v) => [u * TAU, lerp(1.345, 1.372, v), 0.007]), REED, 'back').add(band(BASKET, 1.12, 1.2, 14, TOOTH, ['#000000', p.accent], 0.004), null, 'back');
     // 어깨끈과 허리 주머니
-    for (const q of [-1, 1]) k.add(sweep([[q * 0.1, 1.3, -0.2], [q * 0.15, 1.482, -0.05], pt(BODY(q * 0.8, 1.41, 0.02)), pt(BODY(q * 0.72, 1.25, 0.02)), [q * 0.2, 1.09, 0.04], [q * 0.13, 1.04, -0.17]], () => [0.012, 0.005], 4, 12, radial), p.strap, TORSO);
+    for (const q of [-1, 1]) k.add(sweep([[q * 0.1, 1.3, -0.2], [q * 0.15, 1.482, -0.05], pt(BODY(q * 0.8, 1.41, 0.02)), pt(BODY(q * 0.72, 1.25, 0.02)), [q * 0.2, 1.09, 0.04], [q * 0.13, 1.04, -0.17]], () => [0.013, 0.005], 4, 12, outOf), p.strap, TORSO);
     k.add(ball(0.05, 0.2, 0.925, 0.085, 0.8, 1.1, 0.75, 8), soft(p.hide, 0.4), 'pelvis').add(ball(0.02, 0.2, 0.962, 0.118, 1.6, 0.6, 0.5, 6), p.strap, 'pelvis');
     if (l.head) return;
     const [y0, , lift] = BROW[l.era], a = HELM(-1.85, y0 + 0.012, lift + 0.006);
