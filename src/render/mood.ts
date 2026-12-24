@@ -14,6 +14,10 @@ export const MOOD = {
   uShade: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0.4, 0.6, 0.5) },
   uSunTint: { value: new THREE.Color('#fff0d2') }, uSky: { value: new THREE.Color('#d9e6ea') }, uTop: { value: new THREE.Color('#6fa8d6') },
+  /** 계절에 물든 풀빛 rgb와 물든 정도 a */
+  uSeason: { value: new THREE.Vector4(1, 1, 1, 0) },
+  /** 시대가 바뀌는 순간의 빛: 색, 세기, 땅 위로 번지는 빛고리의 가운데와 반지름(m) */
+  uMoment: { value: new THREE.Color('#ffd070') }, uGlow: { value: 0 }, uRing: { value: new THREE.Vector3(0, 0, 0) },
   uNoise: { value: null as THREE.Texture | null },
 };
 
@@ -53,8 +57,16 @@ function noiseTexture(): THREE.DataTexture {
 }
 MOOD.uNoise.value = noiseTexture();
 
+/** 초록빛만 골라 계절의 빛깔로 물들인다. 흙, 돌, 꽃, 이미 마른 풀은 그대로 둔다. */
+export const SEASON_GLSL = /* glsl */`
+  uniform vec4 uSeason;
+  vec3 turnLeaf(vec3 c, vec4 to) { float g = max(c.g, 0.001); return mix(c, to.rgb * dot(c, vec3(0.3, 0.59, 0.11)), smoothstep(0.02, 0.28, (c.g - c.r) / g) * smoothstep(0.42, 0.68, (c.g - c.b) / g) * to.a); }`;
 /** 셰이더에 붙이는 선언. 쓰는 재질은 uniforms에 MOOD를 함께 넣는다. */
-export const MOOD_GLSL = /* glsl */`
+export const MOOD_GLSL = /* glsl */`${SEASON_GLSL}
+  uniform vec3 uMoment, uRing; uniform float uGlow;
+  vec3 season(vec3 c) { return turnLeaf(c, uSeason); }
+  // 시대가 바뀌는 순간 땅 위를 훑고 지나가는 빛고리. 지나간 자리에는 빛이 잠깐 남는다.
+  vec3 momentLight(vec2 p) { if (uGlow <= 0.0) return vec3(1.0); float d = distance(p, uRing.xy) - uRing.z; return vec3(1.0) + uMoment * uGlow * (1.5 * exp(-d * d * 0.02) + 0.35 * smoothstep(0.0, -30.0, d)); }
   uniform float uTime, uDrift, uCloud, uRain, uMist, uWind, uWet, uNight, uWar, uShade; uniform vec3 uSunDir, uSunTint, uSky, uTop; uniform sampler2D uNoise;
   // 들판을 지나가는 구름 그림자. 땅과 풀이 같은 식을 쓴다.
   float cloudShade(vec2 p) { vec2 q = p * 0.017 - vec2(uDrift, uDrift * 0.45) * 0.09; return 1.0 - uShade * smoothstep(0.1, 0.75, sin(q.x + 1.3 * sin(q.y * 0.8)) * sin(q.y * 1.2 + 1.6 * sin(q.x * 0.6 + 1.0))); }`;

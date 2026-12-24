@@ -16,7 +16,7 @@ function dome(): THREE.Mesh {
         vec3 col = mix(uSky, uTop, 1.0 - exp(-up * 4.2));
         // 해나 달의 둘레가 환하다. 해가 낮을수록 넓게 번진다.
         float low = smoothstep(0.55, 0.0, s.y);
-        col += uSunTint * (pow(toSun, 5.0) * (0.1 + 0.2 * low) + pow(toSun, 60.0) * 0.28) * clear * (1.0 - uNight * 0.55);
+        col += uSunTint * (pow(toSun, 5.0) * (0.08 + 0.3 * low) + pow(toSun, 60.0) * 0.28) * clear * (1.0 - uNight * 0.55);
         // 밤하늘을 가로지르는 별무리
         if (uNight > 0.05) { float band = 1.0 - abs(dot(d, normalize(vec3(0.5, 0.35, -0.79)))) * 3.2; if (band > 0.0) col += vec3(0.13, 0.15, 0.22) * band * uNight * clear * smoothstep(0.3, 0.8, texture2D(uNoise, d.xz * 0.9 + d.y).r) * smoothstep(0.05, 0.3, up); }
         float disc = uNight > 0.5 ? smoothstep(0.99925, 0.9994, toSun) : smoothstep(0.99895, 0.9993, toSun);
@@ -34,6 +34,11 @@ function dome(): THREE.Mesh {
         }
         // 공방전: 지평선에 불빛이 어린다.
         col += vec3(0.5, 0.16, 0.05) * uWar * exp(-up * 9.0) * (0.42 + 0.12 * sin(uTime * 1.7 + d.x * 4.0) * sin(uTime * 0.9 + d.z * 3.0));
+        // 시대가 바뀌는 순간: 하늘을 타고 오르는 빛고리와 머리 위에서 퍼지는 빛줄기
+        if (uGlow > 0.0) {
+          float rise = uRing.z / 190.0, turn = atan(d.z, d.x), wave = d.y - rise, rays = 0.5 + 0.5 * sin(turn * 9.0 + uTime * 0.25 + 2.0 * sin(turn * 4.0 - uTime * 0.4));
+          col += uMoment * uGlow * (0.55 * exp(-wave * wave * 60.0) + smoothstep(0.02, 0.5, d.y) * smoothstep(rise + 0.1, rise - 0.3, d.y) * (0.1 + 0.3 * rays * rays));
+        }
         col = mix(col, uSky, max(smoothstep(0.03, 0.0, d.y), uMist * smoothstep(0.75, 0.05, d.y) * 0.9));
         // 넓은 하늘빛에 줄무늬가 지지 않게 아주 조금 흩뜨린다.
         gl_FragColor = vec4(col + (fract(sin(dot(gl_FragCoord.xy, vec2(12.99, 78.23))) * 43758.55) - 0.5) / 200.0, 1.0);

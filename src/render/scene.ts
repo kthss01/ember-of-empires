@@ -5,6 +5,8 @@ import { landOf } from '../sim/land';
 import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
 import { Ambience } from './ambience';
+import { ageTint } from './moment';
+import { seasonal } from './season';
 import { buildingModel } from './architecture';
 import { Beasts } from './beasts';
 import { Rig } from './camera';
@@ -83,6 +85,7 @@ export class GameView {
     Object.assign(this.sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 150 });
     this.scene.add(this.sun, this.sun.target, this.terrain.group, this.people.group);
     this.scene.add(this.resources.group, this.grass.group, mountains(), this.ambience.group);
+    seasonal(this.resources.group);
     this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
@@ -123,6 +126,9 @@ export class GameView {
 
   /** 그림자 지도만 끄면 마지막 그림자가 굳어 남으므로 빛의 그림자까지 함께 바꾼다. */
   setShadows(on: boolean): void { this.renderer.shadowMap.enabled = this.sun.castShadow = on; }
+
+  /** 시대가 바뀌는 순간의 하늘과 빛. step은 새 시대, last는 마지막 시대의 번호, at은 빛이 퍼지는 자리. 남의 시대면 power를 0.4쯤으로 준다. */
+  ageSky(step: number, last: number, at: Vec2, power = 1): void { this.day.play({ tint: ageTint(step, last), at, power }); }
 
   mark(at: Vec2): void {
     this.marker.position.set(at.x, heightAt(at.x, at.z) + 0.25, at.z);
