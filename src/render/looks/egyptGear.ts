@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { emblem } from '../emblem';
-import { ARM, BODY, CLOAK, dark, HELM, mantleBind, pt, REED, SB, sideOf, soft, STRAW } from '../heroForm';
+import { ARM, BODY, CLOAK, dark, HELM, pt, REED, SB, sideOf, soft, STRAW } from '../heroForm';
 import { armBind, blend, CAPE, METAL, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
 import { ball, band, ease, lerp, lid, shell, sweep, TAU } from '../sculpt';
 import { BRONZE, BROW, fringe, KILT, outOf, patch, pleat, ROUND, SASH, SHAWL, STUD, tiles, type At } from './egyptKit';
@@ -93,6 +93,9 @@ export const armor: Part = (k, l, p) => {
 };
 
 /** 겉옷: 염소 가죽, 술 달린 두꺼운 아마포, 긴 아마포 덧옷. 바구니를 진 채집가는 긴 덧옷의 어깨 부분만 걸친다. */
+/** 어깨에 두른 천은 팔을 들면 팔 위에 얹혀 따라 올라간다. 팔을 덮은 쪽은 짧고 넓은 소매처럼 팔과 한 몸으로 움직여서, 팔을 뒤로 젖히거나 앞으로 뻗어도 팔이 천을 뚫지 않는다. */
+const shawlBind: Bind = v => { const w = ease(Math.abs(v.x), 0.17, 0.26); return [['chest', 1 - w], [v.x > 0 ? 'upperArmL' : 'upperArmR', w]]; };
+
 export const cloak: Part = (k, l, p) => {
   const out = 0.004;
   /** 어깨를 덮는 자락. 앞은 gap만큼 트이고 아래로 갈수록 더 벌어진다. 어깨 위가 평평하게 꺾이도록 줄(rows)의 높이를 어깨 끝에 맞춘다. */
@@ -103,17 +106,17 @@ export const cloak: Part = (k, l, p) => {
   const tie = (color: string) => { const a = SHAWL(0, 1.45, out + 0.004); k.add(ball(0.02, a.x, a.y, a.z, 1.4, 0.9, 0.7, 6), color, 'chest'); };
   if (l.cloak === 1) { // 염소 가죽: 얼룩진 털가죽을 어깨에 두르고 앞다리 가죽을 가슴에서 묶었다
     const at = wrap(a => 1.2 + 0.03 * Math.sin(a * 3 + 0.6) - 0.05 * ease(Math.abs(Math.PI - a), 1.2, 0.2), 0.24);
-    k.add(patch(SHAWL, 22, 3, at), shaded('#e6dcc6', v => ease(Math.sin(v.x * 21 + v.y * 13) * Math.sin(v.z * 17 - v.y * 23), 0.1, 0.45), '#5e4433'), mantleBind);
-    k.add(fringe(SHAWL, 22, u => at(u, 0), 0.03), '#4b382c', mantleBind);
+    k.add(patch(SHAWL, 22, 3, at), shaded('#e6dcc6', v => ease(Math.sin(v.x * 21 + v.y * 13) * Math.sin(v.z * 17 - v.y * 23), 0.1, 0.45), '#5e4433'), shawlBind);
+    k.add(fringe(SHAWL, 22, u => at(u, 0), 0.03), '#4b382c', shawlBind);
     tie('#5e4433');
     for (const q of [-1, 1]) { const a = SHAWL(q * 0.2, 1.44, out + 0.006); k.add(sweep([pt(a), [a.x + q * 0.012, a.y - 0.06, a.z + 0.012], [a.x + q * 0.02, a.y - 0.12, a.z + 0.004]], t => [0.016 - 0.008 * t, 0.004], 4, 4, new THREE.Vector3(0, 0, 1)), '#d9cdb4', 'chest'); }
     return;
   }
   if (l.cloak === 2) { // 두꺼운 아마포를 어깨에 둘렀다. 가장자리에는 색 줄을 넣고 술을 달았다
     const lin = blend(p.linen, '#cbb98f', 0.25), at = wrap(() => 1.2, 0.2);
-    k.add(patch(SHAWL, 24, 3, at), shaded(lin, (v, n) => ease(n.y, 0.3, -0.8) * 0.3 + (0.5 + 0.5 * Math.sin(Math.atan2(v.x, v.z) * 12)) * ease(v.y, 1.44, 1.25) * 0.25, dark(lin, 0.4)), mantleBind);
-    k.add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.222 + v * 0.02, out + 0.003]), p.accent, mantleBind).add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.254 + v * 0.008, out + 0.003]), p.main, mantleBind);
-    k.add(fringe(SHAWL, 24, u => at(u, 0), 0.042), dark(lin, 0.25), mantleBind);
+    k.add(patch(SHAWL, 24, 3, at), shaded(lin, (v, n) => ease(n.y, 0.3, -0.8) * 0.3 + (0.5 + 0.5 * Math.sin(Math.atan2(v.x, v.z) * 12)) * ease(v.y, 1.44, 1.25) * 0.25, dark(lin, 0.4)), shawlBind);
+    k.add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.222 + v * 0.02, out + 0.003]), p.accent, shawlBind).add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.254 + v * 0.008, out + 0.003]), p.main, shawlBind);
+    k.add(fringe(SHAWL, 24, u => at(u, 0), 0.042), dark(lin, 0.25), shawlBind);
     tie(p.main);
     return;
   }
@@ -127,6 +130,6 @@ export const cloak: Part = (k, l, p) => {
     k.add(emblem(l.faction, (x, y) => CLOAK(Math.PI + x * 0.33, 1 + y * 0.135, 0.005)), p.main, CAPE);
   }
   const at = wrap(() => 1.3, 0.3, 2);
-  k.add(patch(SHAWL, 24, 2, at), soft(robe, 0.35), mantleBind).add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.3 + v * 0.022, out + 0.003]), SASH, mantleBind);
+  k.add(patch(SHAWL, 24, 2, at), soft(robe, 0.35), shawlBind).add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.3 + v * 0.022, out + 0.003]), SASH, shawlBind);
   tie(p.main);
 };
