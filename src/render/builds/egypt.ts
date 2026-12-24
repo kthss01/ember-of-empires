@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { P2 } from '../kit';
-import { around, flatRoof, NIGHT } from './common';
+import { around, banner, BRONZE, fire, flatRoof, GOLD, NIGHT, plinth, ring, ROCK, still, WATER, yard } from './common';
 import type { Block, BlockOpt, CivBuild, RoofKind, Site, Style } from './types';
 
 // 이집트 (안쪽 아이디 `irang`). 모습의 기준은 문명 설계 글(docs/08-civilizations.md)의 "4. 이집트"이다.
@@ -138,4 +138,123 @@ function clutter(c: Site, x: number, z: number, y = 0): void {
   }
 }
 
-export const egypt: CivBuild = { name: '이집트', styles, podium, block, roof, column, shaft, parapet, clutter };
+/** 대추야자 한 그루 */
+function palm(c: Site, x: number, y: number, z: number, h: number): void {
+  c.k.drum(0.07, 0.12, h, 5, '#8a6a45', x, y, z, false);
+  for (let i = 0; i < 6; i++) c.k.beam([x, y + h, z], [x + Math.sin(i * 1.047) * 0.75, y + h - 0.25, z + Math.cos(i * 1.047) * 0.75], 0.1, '#6f9a4a');
+}
+
+/** 화톳마루: 갈대 집과 울타리 마당 → 흰 담 안의 큰 집 → 탑문 둘과 기둥 마당 */
+function hall(c: Site): boolean {
+  const { k, s, era } = c, y0 = yard(c);
+  if (era === 0) { // 갈대로 지은 큰 집과 울타리 마당
+    k.at(0, 0, -0.9, 0, () => {
+      const b = block(c, 4.2, 3, 2.7, podium(c, 4.8, 3.6, 0.3, y0), { door: [0, 1.1, 1.7], roof: 'none' });
+      k.roof(4.5, 3.3, 2.1, ARC, s.roof, 0, 3, b.wall).box(0.12, 0.08, 3.6, s.roof2, 0, b.wall + 2.08);
+      for (const a of [-1, 1]) for (const q of [-1, 1]) k.drum(0.08, 0.12, 4.1, 5, s.roof, a * 2.1, y0 + 0.3, q * 1.5); // 지붕 위로 솟은 모서리 갈대 묶음
+    });
+    for (let i = 0; i < 10; i++) { // 갈대 울타리. 앞은 터 둔다.
+      const a = i < 5 ? 0.5 + i * 0.4 : -0.5 - (i - 5) * 0.4, x = Math.sin(a) * 3.9, z = Math.cos(a) * 3.9;
+      k.box(1.56, 0.9, 0.07, s.roof, x, y0, z, a).box(1.58, 0.07, 0.09, s.trim, x, y0 + 0.62, z, a);
+    }
+    k.drum(0.6, 0.7, 0.16, 8, ROCK, 0, y0, 2).flame(0, y0 + 0.1, 2, 1.4);
+    for (const q of [-1, 1]) banner(c, q * 1.3, y0, 0.55, 7.6, q);
+    clutter(c, -2.2, 1.6, y0);
+    return true;
+  }
+  if (era === 1) { // 흰 담 안의 큰 집. 기둥 넷이 받친 그늘
+    for (const q of [-1, 1]) {
+      k.box(0.2, 1.5, 5.5, s.wall, q * 2.85, y0, 0).box(2.1, 1.5, 0.2, s.wall, q * 1.9, y0, 2.75).box(2.14, 0.26, 0.24, '#2c2826', q * 1.9, y0, 2.75);
+      k.box(0.5, 2.7, 0.4, s.wall, q * 0.95, y0, 2.75).box(0.56, 0.16, 0.46, s.trim, q * 0.95, y0 + 2.7, 2.75); // 문기둥
+      banner(c, q * 0.95, y0 + 2.86, 2.75, 5.8, q, 0.7);
+    }
+    k.box(5.9, 1.5, 0.2, s.wall, 0, y0, -2.75);
+    k.at(0, 0, -1.3, 0, () => {
+      const y = podium(c, 4.8, 2.9, 0.6, y0, 1.4), low = block(c, 4.4, 2.5, 3, y, { windows: 2, door: [0, 1.1, 1.9], roof: 'under', eave: 0.1 });
+      k.at(-0.65, 0, -0.1, 0, () => { block(c, 2.7, 1.8, 2, low.seat, { windows: 1, eave: 0.1 }); }); // 위층
+      k.at(1.4, 0, -0.5, 0, () => { block(c, 1.3, 1.2, 3.5, low.seat, { roof: 'small', eave: 0.1 }); }); // 뒤 모서리의 바람 탑
+      for (const x of [-1.75, -0.95, 0.95, 1.75]) column(c, x, 2.05, y0, 3.2, 0.15);
+      k.box(3.9, 0.12, 1.05, s.roof2, 0, y0 + 3.2, 1.72).box(3.9, 0.14, 0.14, s.frame, 0, y0 + 3.08, 2.05);
+    });
+    k.box(1.7, 0.06, 1.1, s.pave, -1.6, y0, 1.7).box(1.4, 0.03, 0.8, WATER, -1.6, y0 + 0.05, 1.7); // 마당의 못
+    palm(c, 1.9, y0, 1.6, 2.8);
+    return true;
+  }
+  // 큰길: 사다리꼴 탑문 둘 사이의 문, 안쪽 기둥 마당, 뒤의 높은 전각
+  const y = podium(c, 5.3, 6.3, 0.3, y0, 1.6), P = 7;
+  for (const q of [-1, 1]) {
+    k.frustum(2.05, 1.3, P, 1.65, 0.8, s.wall, q * 1.5, y, 2.35).box(1.68, 0.09, 0.83, s.trim, q * 1.5, y + P - 0.15, 2.35).batter(1.65, 0.34, 0.8, -0.13, s.wall, q * 1.5, y + P, 2.35); // 탑문
+    for (const [dx, col] of [[-0.5, s.trim], [0, s.accent], [0.5, s.trim]] as const) k.beam([q * 1.5 + dx, y + 1, 2.975], [q * 1.5 + dx * 0.9, y + P - 1.5, 2.815], 0.22, col); // 벽면의 색 띠
+    banner(c, q * 1.5, y, 3.06, 10, q, 0.9);
+    k.batter(0.3, 3.2, 2.6, 0.03, s.wall, q * 2.3, y, 0.45); // 마당의 옆담
+    for (const z of [1.1, 0.2, -0.7]) column(c, q * 1.15, z, y, 3.6, 0.2);
+    k.box(0.5, 0.3, 2.4, s.base, q * 1.15, y + 3.6, 0.2);
+    fire(c, q * 1.75, y, 0.2, 0.9);
+  }
+  k.box(0.95, 3.4, 0.1, s.leaf, 0, y, 2.6).box(1.3, 0.5, 1, s.base, 0, y + 3.4, 2.35).batter(1.3, 0.25, 1, -0.1, s.base, 0, y + 3.9, 2.35).bead(0.2, GOLD, 0, y + 3.7, 2.88, 1, false); // 탑문 사이의 문
+  k.at(0, 0, -2.15, 0, () => { block(c, 4.4, 1.9, 4.8, y, { windows: 1, door: [0, 1, 2.4], eave: 0.13 }); });
+  return true;
+}
+
+/** 기념비: 돌터는 금빛 꼭대기의 작은 피라미드, 큰길은 금빛 끝의 바늘탑 */
+function monument(c: Site): boolean {
+  const { k, s, era, level, cloth } = c, y = plinth(c, 2.6, 1);
+  if (era < 2) { // 흰 돌의 가파른 피라미드와 앞의 작은 문
+    const H = 3.6 + (level - 1) * 0.6, B = 2.3;
+    k.frustum(B, B, H * 0.86, B * 0.14, B * 0.14, s.wall, 0, y).frustum(B * 0.14, B * 0.14, H * 0.14, 0, 0, GOLD, 0, y + H * 0.86);
+    k.box(0.8, 0.9, 0.5, s.wall, 0, y, 0.95).batter(0.8, 0.14, 0.5, -0.05, s.trim, 0, y + 0.9, 0.95).box(0.4, 0.62, 0.04, NIGHT, 0, y, 1.19).box(0.5, 0.16, 0.03, cloth, 0, y + 0.68, 1.2);
+    return true;
+  }
+  const H = 3.5 + (level - 1) * 0.6, t = y + 0.6 + H; // 바늘탑
+  k.box(1.1, 0.6, 1.1, s.base, 0, y).box(1.2, 0.1, 1.2, s.trim, 0, y + 0.5).frustum(0.62, 0.62, H, 0.4, 0.4, s.wall, 0, y + 0.6).frustum(0.4, 0.4, 0.5, 0, 0, GOLD, 0, t);
+  ring(4, (a, i) => k.at(0, 0, 0, a, () => k.beam([0, y + 1, 0.3], [0, t - 0.2, 0.205], 0.07, i % 2 ? s.accent : s.trim))); // 면마다 새긴 글 줄
+  k.box(0.7, 0.3, 0.04, cloth, 0, y + 0.14, 0.56);
+  if (level > 2) k.box(0.54, 0.1, 0.54, GOLD, 0, y + 0.6 + H * 0.62);
+  return true;
+}
+
+/** 별바라기터: 신전 지붕 위의 별 보는 단. 마주 앉은 두 자리와 다림추 틀 */
+function observatory(c: Site): boolean {
+  const { k, s } = c, y0 = yard(c), y = podium(c, 5, 4.4, 0.3, y0, 1.6), X = -0.35, Z = -0.5;
+  let b = still(y, 0);
+  k.at(X, 0, Z, 0, () => { b = block(c, 4, 3.2, 3.2, y, { windows: 2, door: [0, 1, 2.2], roof: 'under', eave: 0.12 }); });
+  const t = b.seat;
+  k.at(1.8, y, 0, 0, () => k.stairs(0.7, t - y, 3, 13, s.pave, 0, -2)); // 지붕으로 오르는 옆 계단
+  k.at(X, t, Z, 0, () => {
+    k.box(2, 0.22, 1.7, s.base, 0, 0, 0).box(2.06, 0.06, 1.76, s.trim, 0, 0.16, 0); // 별 보는 단
+    for (const q of [-1, 1]) k.box(0.4, 0.34, 0.36, s.wall, 0, 0.22, q * 0.6).box(0.4, 0.5, 0.1, s.wall, 0, 0.22, q * 0.75).box(0.08, 1.7, 0.08, s.frame, q * 0.7, 0.22, 0); // 마주 앉은 두 자리, 다림추 틀의 두 기둥
+    k.box(1.56, 0.08, 0.1, s.frame, 0, 1.86, 0).box(0.025, 1.1, 0.025, NIGHT, 0, 0.78, 0).bead(0.09, BRONZE, 0, 0.72, 0, 1.3); // 가로대에 드리운 다림추
+    k.drum(0.5, 0.5, 0.06, 12, '#27406c', -1.15, 0, 0.75); // 별자리를 새긴 둥근 판
+    for (const [x, z] of [[-1.32, 0.62], [-1, 0.92], [-1.15, 0.75], [-0.92, 0.58]]) k.bead(0.05, GOLD, x, 0.08, z);
+  });
+  for (const q of [-1, 1]) banner(c, X + q * 1.55, y, Z + 1.75, 6.6, q, 0.8);
+  return true;
+}
+
+/** 봉오리 머리의 낮은 기둥 */
+function bud(c: Site, x: number, z: number, y: number, h: number, r: number): void {
+  const { k, s } = c;
+  k.drum(r * 0.95, r * 1.15, h * 0.72, 8, s.wall, x, y, z, false).drum(r * 0.8, r * 1.3, h * 0.2, 8, s.trim, x, y + h * 0.72, z, false).box(r * 2, h * 0.08, r * 2, s.base, x, y + h * 0.92, z);
+}
+
+/** 걸작: 큰 기둥방. 앞에 탑문, 뒤에 기둥 숲. 가운데 두 줄은 높고 활짝 핀 머리, 옆은 낮고 봉오리 머리 */
+function wonder(c: Site): boolean {
+  const { k, s } = c, y0 = yard(c), y = podium(c, 5.7, 6.6, 0.4, y0, 1.6), P = 7.4, HN = 6.6, HS = 4.6;
+  for (const q of [-1, 1]) {
+    k.frustum(2.25, 1.15, P, 1.85, 0.7, s.wall, q * 1.62, y, 2.6).box(1.88, 0.09, 0.73, s.trim, q * 1.62, y + P - 0.15, 2.6).batter(1.85, 0.34, 0.7, -0.13, s.wall, q * 1.62, y + P, 2.6); // 탑문
+    for (const [dx, col] of [[-0.6, s.trim], [0, s.accent], [0.6, s.trim]] as const) k.beam([q * 1.62 + dx, y + 1, 3.15], [q * 1.62 + dx * 0.9, y + P - 1.6, 3.005], 0.22, col); // 벽면의 색 띠
+    banner(c, q * 1.15, y, 3.22, 10.4, -q, 0.8);
+    banner(c, q * 2.1, y, 3.22, 9.2, -q, 0.8);
+    k.box(1.8, 0.35, 5.2, s.wall, q * 2.05, y + HS, -0.4).batter(1.8, 0.2, 5.2, -0.08, s.base, q * 2.05, y + HS + 0.35, -0.4); // 옆 칸의 낮은 지붕
+    k.box(0.25, HN - HS - 0.55, 5.2, s.wall, q * 1.25, y + HS + 0.55, -0.4); // 높은 칸의 옆벽
+    for (const z of [1, 0, -1, -2]) k.box(0.03, 0.8, 0.56, NIGHT, q * 1.385, y + HS + 0.8, z).box(0.05, 0.8, 0.07, s.base, q * 1.39, y + HS + 0.8, z - 0.1).box(0.05, 0.8, 0.07, s.base, q * 1.39, y + HS + 0.8, z + 0.1); // 돌창살 창
+    k.batter(0.3, 1.7, 4.5, 0.03, s.wall, q * 2.62, y, -0.5); // 바깥 기둥 사이의 낮은 가림벽
+    for (const z of [1.2, 0.05, -1.1, -2.25]) { column(c, q * 0.78, z, y, HN, 0.3); bud(c, q * 1.72, z, y, HS, 0.21); bud(c, q * 2.45, z, y, HS, 0.21); } // 기둥 숲
+  }
+  k.box(0.9, 3.8, 0.1, s.leaf, 0, y, 2.8).box(1.3, 0.55, 1, s.base, 0, y + 3.8, 2.6).batter(1.3, 0.28, 1, -0.1, s.base, 0, y + 4.35, 2.6).bead(0.22, GOLD, 0, y + 4.1, 3.13, 1); // 탑문 사이의 문과 해 원반
+  k.box(2.9, 0.4, 5.2, s.wall, 0, y + HN, -0.4).batter(2.9, 0.24, 5.2, -0.1, s.base, 0, y + HN + 0.4, -0.4).box(2.93, 0.08, 5.23, s.trim, 0, y + HN + 0.06, -0.4); // 가운데 높은 지붕
+  k.batter(5.5, HS + 0.35, 0.4, 0.05, s.wall, 0, y, -2.9).box(2.9, HN - HS, 0.3, s.wall, 0, y + HS + 0.35, -2.9); // 뒷벽
+  return true;
+}
+
+export const egypt: CivBuild = { name: '이집트', styles, podium, block, roof, column, shaft, parapet, clutter, special: { hall, monument, observatory, wonder } };

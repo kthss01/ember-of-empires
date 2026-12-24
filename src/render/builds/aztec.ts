@@ -1,4 +1,5 @@
-import { around, NIGHT } from './common';
+import * as THREE from 'three';
+import { around, banner, fire, GOLD, NIGHT, plinth, ring, yard } from './common';
 import type { Block, BlockOpt, CivBuild, RoofKind, Site, Style } from './types';
 
 // 아즈텍 (안쪽 아이디 `neoul`). 모습의 기준은 문명 설계 글(docs/08-civilizations.md)의 "6. 아즈텍"이다.
@@ -139,4 +140,103 @@ function clutter(c: Site, x: number, z: number, y = 0): void {
   }
 }
 
-export const aztec: CivBuild = { name: '아즈텍', styles, podium, block, roof, column, shaft, parapet, clutter };
+/** 화톳마루: 큰 풀집과 깃대 → 마당을 두른 회칠 집 → 넓은 단 위의 궁 */
+function hall(c: Site): boolean {
+  const { k, s, era } = c, y0 = yard(c);
+  if (era === 0) { // 큰 풀집과 깃대
+    k.at(0, 0, -0.5, 0, () => {
+      const b = block(c, 4.4, 3.1, 2, podium(c, 5, 3.8, 0.35, y0, 1.6), { door: [0, 1.2, 1.5], roof: 'none' }), y = b.wall - 0.05, rh = 2.7;
+      k.frustum(4.9, 3.6, 1.1, 3.9, 2.5, s.roof2, 0, y).frustum(4, 2.6, rh, 1.7, 0, s.roof, 0, y + 1).box(2, 0.16, 0.22, s.roof2, 0, y + rh + 0.94);
+      for (const q of [-1, 1]) k.cone(0.16, 0.5, 5, s.roof2, q * 0.95, y + rh + 1, 0); // 용마루의 풀단
+    });
+    banner(c, 2.7, y0, 1.9, 7.8, 1);
+    k.drum(0.6, 0.7, 0.16, 8, '#85827a', -1.9, y0, 2.6).flame(-1.9, y0 + 0.1, 2.6, 1.4);
+    clutter(c, 1.6, 2.7, y0);
+    return true;
+  }
+  if (era === 1) { // 마당을 두른 낮은 회칠 집. 뒤채 위에 높은 머리 지붕
+    k.at(0, 0, -0.3, 0, () => {
+      const y = podium(c, 6, 5, 0.8, y0, 2);
+      k.at(0, 0, -1.5, 0, () => {
+        const low = block(c, 4.6, 1.7, 2.8, y, { windows: 2, door: [0, 1, 1.7], roof: 'under' }), up = block(c, 2.6, 1.3, 2.1, low.seat, { windows: 1, door: [0, 0.6, 1.1] });
+        k.frustum(2.2, 1, 1.7, 2.6, 1.2, s.trim, 0, up.top).box(2.7, 0.14, 1.3, s.wall, 0, up.top + 1.7).box(2.3, 0.2, 0.05, s.accent, 0, up.top + 0.75, 0.57); // 위로 벌어지는 머리 지붕
+      });
+      for (const q of [-1, 1]) { k.at(q * 2.1, 0, 0.85, 0, () => { block(c, 1.5, 2.4, 2, y, { door: [0, 0.6, 1.2], eave: 0.1 }); }); banner(c, q * 1.25, y, 2.2, 7.8, q); } // 양쪽 곁채
+      k.box(1.1, 0.3, 1.1, s.base, 0, y, 0.7).box(0.8, 0.25, 0.8, s.wall, 0, y + 0.3, 0.7); // 마당의 불 단
+      fire(c, 0, y + 0.55, 0.7, 1);
+    });
+    return true;
+  }
+  k.at(0, 0, -0.6, 0, () => { // 넓은 단 위의 궁. 계단이 세 갈래
+    const P = 1.9, y = y0 + P;
+    k.frustum(5.8, 4.6, P / 2, 5.3, 4.1, s.base, 0, y0).box(5.36, 0.1, 4.16, s.pave, 0, y0 + P / 2 - 0.1).frustum(5, 3.8, P / 2, 4.5, 3.3, s.base, 0, y0 + P / 2).box(4.56, 0.1, 3.36, s.frame, 0, y - 0.1);
+    k.at(0, y0, 0, 0, () => k.stairs(4.2, P, 1.9, 11, s.pave, 0, 1.65));
+    for (const x of [-2.2, -0.95, 0.95, 2.2]) k.beam([x, y + 0.12, 1.75], [x, y0 + 0.1, 3.5], 0.26, s.base).box(0.27, 0.42, 0.27, s.frame, x, y - 0.12, 1.66); // 넓적한 난간. 위 끝은 곧추선다.
+    k.at(0, 0, -0.35, 0, () => {
+      const low = block(c, 4.2, 2.2, 2.7, y, { windows: 2, door: [0, 1.6, 1.9], roof: 'under' });
+      for (const x of [-0.4, 0.4]) column(c, x, low.face + 0.02, y, 1.9, 0.1);
+      for (let i = 0; i < 9; i++) k.box(0.14, 0.12, 0.03, s.wall, (i / 8 - 0.5) * 3.8, low.wall + 0.055, low.face + 0.12); // 지붕의 돌 원반 띠
+      const up = block(c, 2.6, 1.5, 2, low.seat, { windows: 1, door: [0, 0.7, 1.2] });
+      k.frustum(2.1, 1, 1.9, 2.6, 1.2, s.frame, 0, up.seat).box(2.7, 0.16, 1.3, s.trim, 0, up.seat + 1.9); // 높은 머리 지붕
+      for (let i = 0; i < 5; i++) k.box(0.2, 0.2, 0.04, s.wall, (i / 4 - 0.5) * 1.7, up.seat + 0.85, 0.565);
+    });
+    for (const q of [-1, 1]) { fire(c, q * 1.95, y, 1.25, 1); fire(c, q * 2.6, y0, 2.9, 1.1); }
+  });
+  for (const q of [-1, 1]) banner(c, q * 3.3, y0, -0.9, 10.4, -q);
+  return true;
+}
+
+/** 기념비: 네모 단 위의 깃털 뱀 머리 돌과 높은 깃대 */
+function monument(c: Site): boolean {
+  const { k, s, era, level, cloth } = c, y0 = plinth(c, 2.6, 1), y = y0 + 0.95, H = 3.2 + era * 0.2 + (level - 1) * 0.6, FEATHER = '#25a88c';
+  k.frustum(2.2, 2.2, 0.5, 1.9, 1.9, s.base, 0, y0).box(1.96, 0.1, 1.96, era === 2 ? s.frame : s.trim, 0, y0 + 0.42).frustum(1.5, 1.5, 0.45, 1.25, 1.25, s.wall, 0, y0 + 0.5); // 비탈진 네모 단 두 층
+  k.add(new THREE.CylinderGeometry(0.66, 0.66, 0.1, 8).rotateX(Math.PI / 2).translate(0, y + 0.36, -0.02), FEATHER).add(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 8).rotateX(Math.PI / 2).translate(0, y + 0.36, 0.06), GOLD); // 목을 두른 깃털
+  k.box(0.52, 0.5, 0.66, s.base, 0, y, 0.42).box(0.52, 0.16, 0.42, s.base, 0, y + 0.34, 0.95).box(0.46, 0.1, 0.36, s.base, 0, y + 0.04, 0.92).box(0.3, 0.05, 0.4, '#b8322f', 0, y + 0.14, 0.98); // 머리와 벌린 입, 붉은 혀
+  for (const q of [-1, 1]) k.box(0.04, 0.13, 0.13, '#f4eee0', q * 0.265, y + 0.3, 0.5).box(0.1, 0.1, 0.24, s.base, q * 0.2, y + 0.5, 0.5).box(0.07, 0.12, 0.05, '#f4eee0', q * 0.17, y + 0.23, 1.12); // 눈과 눈썹 돌, 이빨
+  k.drum(0.05, 0.08, H, 6, s.frame, 0, y, -0.38, false).box(0.6, H * 0.3, 0.04, cloth, 0.36, y + H * 0.6, -0.38).box(0.6, 0.08, 0.05, FEATHER, 0.36, y + H * 0.6 - 0.08, -0.38); // 높은 깃대와 깃발
+  k.add(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 8).rotateX(Math.PI / 2).translate(0, y + H + 0.2, -0.38), GOLD).add(new THREE.CylinderGeometry(0.4, 0.4, 0.04, 8).rotateX(Math.PI / 2).translate(0, y + H + 0.2, -0.4), FEATHER); // 꼭대기의 깃털 원반
+  return true;
+}
+
+/** 별바라기터: 둥근 몸통에 고깔 지붕. 문 앞에 엇갈려 세운 겨냥 막대 */
+function observatory(c: Site): boolean {
+  const { k, s } = c, y0 = yard(c), y = y0 + 1, THATCH = '#b3a05c', BAND = '#8f7f45';
+  k.at(0, 0, -0.5, 0, () => {
+    k.drum(3, 3.2, 0.5, 16, s.base, 0, y0).drum(3.02, 3.02, 0.08, 16, s.frame, 0, y0 + 0.42, 0, false).drum(2.5, 2.7, 0.5, 16, s.wall, 0, y0 + 0.5).drum(2.52, 2.52, 0.08, 16, s.frame, 0, y0 + 0.92, 0, false); // 둥근 단 두 층
+    k.at(0, y0, 0, 0, () => k.stairs(1.5, 1, 1.2, 6, s.pave, 0, 2.45));
+    for (const q of [-1, 1]) k.beam([q * 0.88, y + 0.1, 2.5], [q * 0.88, y0 + 0.1, 3.62], 0.24, s.base);
+    k.drum(1.75, 1.85, 3, 14, s.wall, 0, y, 0, false).drum(1.88, 1.9, 0.7, 14, s.frame, 0, y, 0, false).drum(1.79, 1.8, 0.16, 14, s.trim, 0, y + 2.5, 0, false); // 둥근 몸통
+    k.box(1, 1.7, 0.2, s.base, 0, y, 1.8).box(0.74, 1.5, 0.1, NIGHT, 0, y, 1.87).box(1.3, 0.16, 0.3, s.leaf, 0, y + 1.7, 1.8); // 문
+    ring(3, a => k.box(0.16, 0.7, 0.1, NIGHT, Math.sin(a) * 1.8, y + 1.5, Math.cos(a) * 1.8, a), Math.PI / 3); // 별을 겨누는 좁은 창
+    k.drum(0.14, 2.3, 2.9, 14, THATCH, 0, y + 3, 0).drum(2.3, 2.34, 0.14, 14, BAND, 0, y + 2.94, 0, false).drum(0.4, 0.44, 0.14, 8, BAND, 0, y + 5.55, 0, false).cone(0.2, 0.5, 6, s.roof2, 0, y + 5.9, 0); // 고깔 지붕
+    for (const q of [-1, 1]) { // 문 앞에 엇갈린 겨냥 막대와 눈높이 기둥
+      k.beam([q * 0.5, y, 2.2], [-q * 0.5, y + 2, 2.2], 0.07, s.frame).box(0.12, 1.1, 0.12, s.frame, q * 0.98, y, 2.2).bead(0.09, GOLD, q * 0.98, y + 1.18, 2.2);
+      fire(c, q * 1.3, y0, 3.3, 0.9);
+    }
+    banner(c, -2.45, y0 + 0.5, 1.3, 4.8, 1, 0.7);
+  });
+  return true;
+}
+
+/** 걸작: 네 층 비탈 단 위의 쌍둥이 신전. 나란한 계단 둘, 위에 신전 둘 */
+function wonder(c: Site): boolean {
+  const { k, s } = c, y0 = yard(c), T = 1.05, y = y0 + T * 4, BLUE = '#2f7fb0';
+  k.at(0, 0, -0.45, 0, () => {
+    for (let i = 0; i < 4; i++) { const w = 6.2 - i * 0.84, d = 5.3 - i * 0.84; k.frustum(w, d, T, w - 0.6, d - 0.6, i ? s.wall : s.base, 0, y0 + i * T).box(w - 0.54, 0.09, d - 0.54, s.frame, 0, y0 + (i + 1) * T - 0.09); } // 네 층 비탈 단
+    for (const q of [-1, 1]) k.at(0, y0, 0, 0, () => k.stairs(1.2, T * 4, 2.5, 16, s.pave, q * 0.72, 1.09)); // 나란한 계단 둘
+    for (const x of [-1.44, 0, 1.44]) k.beam([x, y + 0.1, 1.2], [x, y0 + 0.1, 3.55], 0.24, s.base).box(0.26, 0.5, 0.26, s.frame, x, y - 0.14, 1.12); // 넓적한 난간
+    for (const q of [-1, 1]) k.at(q * 0.77, 0, -0.3, 0, () => { // 신전 둘: 왼쪽은 흰 벽에 푸른 세로줄, 오른쪽은 붉은 벽에 흰 원반
+      const wall = q < 0 ? s.wall : s.frame, mark = q < 0 ? BLUE : s.wall;
+      k.box(1.3, 1.7, 1.25, wall, 0, y).box(1.34, 0.4, 1.29, q < 0 ? s.frame : LAVA, 0, y).box(0.6, 1.2, 0.08, NIGHT, 0, y, 0.6).box(0.9, 0.14, 0.2, s.leaf, 0, y + 1.2, 0.6);
+      k.box(1.4, 0.2, 1.35, s.base, 0, y + 1.7).frustum(1.15, 0.7, 2, 1.4, 0.9, wall, 0, y + 1.9).box(1.46, 0.16, 0.96, mark, 0, y + 3.9); // 위로 벌어지는 머리 지붕
+      if (q < 0) for (let i = 0; i < 4; i++) k.beam([(i / 3 - 0.5) * 0.84, y + 2.05, 0.365], [(i / 3 - 0.5) * 1.02, y + 3.8, 0.455], 0.1, mark);
+      else for (let i = 0; i < 6; i++) k.box(0.2, 0.2, 0.04, mark, ((i % 3) / 2 - 0.5) * 0.8, y + 2.5 + Math.floor(i / 3) * 0.7, 0.39 + Math.floor(i / 3) * 0.035);
+      fire(c, 0, y, 1.02, 0.8);
+    });
+    for (const q of [-1, 1]) fire(c, q * 2.6, y0, 3.15, 1.1);
+  });
+  for (const q of [-1, 1]) banner(c, q * 3.5, y0, -0.6, 10.8, -q);
+  return true;
+}
+
+export const aztec: CivBuild = { name: '아즈텍', styles, podium, block, roof, column, shaft, parapet, clutter, special: { hall, monument, observatory, wonder } };

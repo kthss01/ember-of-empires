@@ -35,6 +35,20 @@ export function cover(c: Site, x: number, z: number, w: number, d: number, y: nu
 export function fire(c: Site, x: number, y: number, z: number, s = 1): void {
   c.k.drum(0.1 * s, 0.2 * s, 0.5 * s, 6, c.s.base, x, y, z, false).drum(0.36 * s, 0.16 * s, 0.22 * s, 7, DARK, x, y + 0.5 * s, z).flame(x, y + 0.64 * s, z, 0.8 * s);
 }
+/** 깃대와 문명 색 깃발. dir이 -1이면 천이 x- 쪽으로 나간다. */
+export function banner(c: Site, x: number, y: number, z: number, h: number, dir = 1, w = 0.8): void {
+  c.k.drum(0.045, 0.065, h, 5, c.s.frame, x, y, z).box(w, h * 0.22, 0.04, c.cloth, x + dir * (w / 2 + 0.04), y + h * 0.74, z).bead(0.09, GOLD, x, y + h + 0.06, z);
+}
+/** 기념비의 받침. 윗면의 높이를 돌려준다. 2등급부터 네 귀에 금빛 기둥이 서고, 3등급에는 깃발 한 쌍이 선다. */
+export function plinth(c: Site, w: number, steps = 2): number {
+  const { k, s, level } = c, y0 = yard(c);
+  let y = y0;
+  for (let i = 0; i < steps; i++) { k.box(w - i * 0.5, 0.24, w - i * 0.5, i % 2 ? s.pave : s.base, 0, y); y += 0.24; }
+  if (level > 1) for (const a of [-1, 1]) for (const b of [-1, 1]) k.drum(0.06, 0.09, 0.8, 5, s.frame, a * 1.32, y0, b * 1.32, false).bead(0.12, GOLD, a * 1.32, y0 + 0.9, b * 1.32);
+  if (level > 2) for (const q of [-1, 1]) banner(c, q * 1.6, y0, 0, 3.4, -q, 0.5);
+  return y;
+}
+
 /** 네 면에 가슴막이를 두른 망대 꼭대기. 바닥 높이 y에 너비 w의 판을 깔고, 가슴막이 안쪽 바닥의 높이를 돌려준다. */
 export function deck(c: Site, w: number, y: number): number {
   c.k.box(w, 0.14, w, c.s.frame, 0, y);
