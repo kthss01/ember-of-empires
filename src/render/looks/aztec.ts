@@ -4,7 +4,8 @@ import { hairPaint, type Look, type Pal } from '../heroBody';
 import { ARM, BASKET, BODY, BONE, dark, fur, LEG, loop, mantleBind, pt, radial, REED, SB, sideOf, soft, STRAW, UP } from '../heroForm';
 import { armBind, blend, legBind, METAL, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
 import { band, ease, lerp, lid, shell, sweep, TAU, type P3, type Surface } from '../sculpt';
-import { around, bare, CAPELET, cellOf, coarse, DOWN, draped, DROP, FRET, fringe, grid, HEMS, HIP, LOCKS, NICK, nub, plume, QUETZAL, RED, ribbon, ring, sym, tape, tiles, TILMA, TURQUOISE, twisted, weigh, wrap, type At } from './aztecKit';
+import { armor, cloak, hat } from './aztecGear';
+import { around, bare, CAPELET, cellOf, coarse, COPPER, DOWN, draped, DROP, FRET, fringe, grid, HEMS, HIP, LOCKS, NICK, nub, plume, QUETZAL, RED, ribbon, ring, sym, tape, tiles, TILMA, TURQUOISE, twisted, WRAP, wrap, type At } from './aztecKit';
 import type { CivLook, Part } from './types';
 
 // 아즈텍 (안쪽 아이디 `neoul`). 모습의 기준은 문명 설계 글의 "6. 아즈텍"이다.
@@ -12,8 +13,8 @@ import type { CivLook, Part } from './types';
 // 첫불은 사슴 가죽 어깨걸이와 가죽 허리옷, 돌터는 오른어깨에서 묶은 선인장 실 망토, 큰길은 띠를 두른 무명 망토다.
 // 윗몸은 맨살이라 몸통의 살도 여기서 입힌다.
 
-/** 씨앗 구슬, 돌칼, 구리 연장의 색 */
-const SEED = '#7a3d2a', FLINT = '#5f6468', COPPER = '#c98a48';
+/** 씨앗 구슬과 돌칼의 색 */
+const SEED = '#7a3d2a', FLINT = '#5f6468';
 
 /** 긴 머리는 뒤통수 아래부터 머리를 늦게 따라온다. 옆머리는 머리에 붙어 있다. */
 const HAIR: Bind = v => {
@@ -32,12 +33,12 @@ const EDGE = [
  * under면 투구 아래로 나온 뒤쪽만 만든다. 두피 덩어리(scalp)를 따로 씌우지 않아 삼각형이 적다.
  */
 function mane(k: SkinKit, paint: Paint, edge: (a: number) => number, rows: number, under = false): void {
-  const top = under ? 1.7 : 1.9, n = rows + 1;
+  const top = under ? 1.76 : 1.9, n = rows + 1;
   const at = (a: number, v: number): [number, number, number] => {
     const t = (v * n) / rows;
     return [a, lerp(top, Math.min(top, edge(a)), Math.min(1, t) ** 1.25), t > 1 + 1e-6 ? -0.02 : 0];
   };
-  if (under) { k.add(grid(LOCKS, 14, n, (u, v) => at(lerp(1.2, TAU - 1.2, u), v)), paint, HAIR); return; }
+  if (under) { k.add(grid(LOCKS, 12, n, (u, v) => at(lerp(1.55, TAU - 1.55, u), v)), paint, HAIR); return; } // 귀 뒤로만 늘어진다
   k.add(grid(LOCKS, 24, n, (u, v) => at(u * TAU, v), true), paint, HAIR).add(lid(LOCKS, top, 24, true, 0.008), paint, 'head');
 }
 
@@ -58,7 +59,7 @@ const hair: Part = (k, l, p) => {
 
 /** 팔과 다리. 소매도 바지도 없다. 돌터에는 가죽 손목띠를, 큰길에는 위팔에 금 고리와 짧은 깃을 단다. */
 const sleeves: Part = (k, l, p) => {
-  if (l.era === 0) return;
+  if (l.era === 0 || l.body === 3) return; // 깃털 옷은 팔을 다 덮는다
   for (const q of [-1, 1]) {
     const arm = ARM(q), ab = armBind(sideOf(q));
     if (l.era === 1) k.add(shell(arm, 0.9, 0.955, 10, 1, { lift: 0.006 }), soft(p.hide, 0.4), ab);
@@ -68,9 +69,6 @@ const sleeves: Part = (k, l, p) => {
     }
   }
 };
-
-/** 허리 아래는 자락처럼 다리를 따르고, 위는 몸통을 따른다. 어깨에서 무릎 위까지 내려오는 망토에 쓴다. */
-const WRAP: Bind = v => (v.y > 0.99 ? weigh(TORSO, v) : weigh(SB, v));
 
 /** 첫불: 두 어깨를 덮고 목 앞에서 묶은 사슴 가죽. 털 없는 쪽이 밖이라 가장자리에만 털이 보인다. */
 function capelet(k: SkinKit, p: Pal): void {
@@ -117,27 +115,35 @@ function tilma(k: SkinKit, l: Look, p: Pal): void {
   }
 }
 
-/** 허리옷과 허리의 끈. 첫불은 앞뒤로 늘어진 가죽, 돌터는 앞에서 묶은 흰 천의 두 자락, 큰길은 수놓은 자락과 엉덩이를 두른 천에 붉은 꼰 띠다. */
+/**
+ * 허리옷과 허리의 끈. 첫불은 앞뒤로 늘어진 가죽, 돌터는 앞에서 묶은 흰 천의 두 자락, 큰길은 수놓은 자락과 엉덩이를 두른 천에 붉은 꼰 띠다.
+ * 누빈 갑옷이나 깃털 옷을 입으면 끈과 띠는 그 위에 매고, 자락은 갑옷 아래로 늘어진다.
+ */
 function loin(k: SkinKit, l: Look, p: Pal): void {
   const e = l.era, hem = HEMS[e], cloth = e === 0 ? p.hide : e === 1 ? blend(p.linen, '#ffffff', 0.45) : p.linen;
   const fabric = e === 0 ? soft(cloth, 0.45) : coarse(cloth, 0.08);
-  if (e < 2) k.add(grid(HIP, 20, 2, (u, v) => [u * TAU, lerp(0.995, 0.882 - 0.02 * Math.cos(u * 2 * TAU), v), 0.008], true), fabric, SB); // 엉덩이를 감은 천. 옆이 높고 앞뒤가 낮다.
-  else { // 엉덩이를 비스듬히 두른 비취색 천. 뒤로 갈수록 길고 끝에 붉은 테를 둘렀다. 오른쪽 허리에서 묶는다.
-    const low = around([[0, 0.865], [Math.PI / 2, 0.815], [Math.PI, 0.725], [Math.PI * 1.5, 0.8]]), step = [0, 0.4, 0.75, 0.9, 1], tie = HIP(-1.2, 0.97, 0.02);
-    k.add(tiles(HIP, 20, 4, (u, v) => [u * TAU, lerp(0.995, low(u * TAU), step[Math.round(v * 4)]), 0.01], (_i, j) => (j === 3 ? p.accent : p.main), true), null, SB);
-    k.add(nub(0.017, tie, 1, 1, 0.8), p.main, 'pelvis');
-    for (const d of [0, 1]) k.add(tape([pt(tie), pt(HIP(-1.3 + d * 0.2, 0.92, 0.02)), pt(HIP(-1.36 + d * 0.32, 0.87, 0.018))], t => 0.012 - 0.004 * t, radial, 3), p.main, SB);
+  /** quilt: 누빈 갑옷의 자락이 엉덩이를 덮는다. up: 깃털 옷의 다리 위로 띄우는 두께. over: 갑옷 위에 매는 끈을 띄우는 두께 */
+  const quilt = l.body === 2, up = l.body === 3 ? 0.014 : 0, over = l.body >= 2 ? 0.02 : 0;
+  if (e < 2) { // 엉덩이를 감은 천. 옆이 높고 앞뒤가 낮다. 누빈 갑옷의 자락에 다 가려지면 만들지 않는다.
+    if (!quilt) k.add(grid(HIP, 20, 2, (u, v) => [u * TAU, lerp(0.995, 0.882 - 0.02 * Math.cos(u * 2 * TAU), v), 0.008 + up], true), fabric, SB);
+  } else { // 엉덩이를 비스듬히 두른 비취색 천. 뒤로 갈수록 길고 끝에 붉은 테를 둘렀다. 오른쪽 허리에서 묶는다.
+    const low = around([[0, 0.865], [Math.PI / 2, 0.815], [Math.PI, 0.725], [Math.PI * 1.5, 0.8]]), step = [0, 0.4, 0.75, 0.9, 1], tie = HIP(-1.2, 0.97, 0.02 + up);
+    k.add(tiles(HIP, 20, 4, (u, v) => [u * TAU, lerp(0.995, low(u * TAU), step[Math.round(v * 4)]), 0.01 + up], (_i, j) => (j === 3 ? p.accent : p.main), true), null, SB);
+    if (!quilt) {
+      k.add(nub(0.017, tie, 1, 1, 0.8), p.main, 'pelvis');
+      for (const d of [0, 1]) k.add(tape([pt(tie), pt(HIP(-1.3 + d * 0.2, 0.92, 0.02 + up)), pt(HIP(-1.36 + d * 0.32, 0.87, 0.018 + up))], t => 0.012 - 0.004 * t, radial, 3), p.main, SB);
+    }
   }
   if (e === 0) { // 앞뒤로 늘어진 가죽 자락. 끝이 해져 들쭉날쭉하다.
     for (const back of [0, 1]) {
-      const mid = back * Math.PI, half = back ? 0.5 : 0.42;
-      const at: At = (u, v) => [mid + lerp(-half, half, u) * (1 - 0.1 * v), lerp(0.985, hem + 0.03 + 0.016 * Math.sin(u * 11 + back * 2), v), 0.016];
+      const mid = back * Math.PI, half = back ? 0.5 : 0.42, lift = 0.016 + up;
+      const at: At = (u, v) => [mid + lerp(-half, half, u) * (1 - 0.1 * v), lerp(0.985, hem + 0.03 + 0.016 * Math.sin(u * 11 + back * 2), v), lift];
       k.add(grid(DROP, 6, 4, at), fabric, SB).add(fringe(DROP, 6, u => at(u, 1), 0.03), soft(dark(cloth, 0.15), 0.4), SB);
-      k.add(band(DROP, hem + 0.075, hem + 0.12, 5, NICK, ['#000000', p.accent2], 0.02, mid - half * 0.75, mid + half * 0.75), null, SB);
+      k.add(band(DROP, hem + 0.075, hem + 0.12, 5, NICK, ['#000000', p.accent2], lift + 0.004, mid - half * 0.75, mid + half * 0.75), null, SB);
     }
   } else { // 앞에서 묶어 늘어뜨린 두 자락. 길이가 조금 다르다.
     for (const q of [-1, 1]) {
-      const drop = e === 2 ? 0.04 : 0.022, low = hem + drop + (q < 0 ? 0.035 : 0), a0 = q < 0 ? -0.33 : 0.03, a1 = q < 0 ? -0.03 : 0.33, lift = q < 0 ? 0.016 : 0.02;
+      const drop = e === 2 ? 0.04 : 0.022, low = hem + drop + (q < 0 ? 0.035 : 0), a0 = q < 0 ? -0.33 : 0.03, a1 = q < 0 ? -0.03 : 0.33, lift = (q < 0 ? 0.016 : 0.02) + up;
       k.add(grid(DROP, 2, 4, (u, v) => [lerp(a0, a1, u), lerp(0.975, low, v), lift]), fabric, SB);
       if (e === 2) { // 수놓은 끝과 술
         k.add(band(DROP, low + 0.012, low + 0.074, 2, FRET, ['#000000', p.accent], lift + 0.004, a0 + 0.02, a1 - 0.02), null, SB);
@@ -148,9 +154,9 @@ function loin(k: SkinKit, l: Look, p: Pal): void {
   }
   // 허리의 끈과 매듭
   if (e === 0) {
-    const knot = BODY(-0.2, 1.004, 0.02), at = BODY(0.95, 0.99, 0.024);
-    k.add(ribbon(BODY, ring(-Math.PI, Math.PI, 1.004, 20), 0.008, 0.013, 1), p.strap, TORSO).add(nub(0.012, knot, 1.3, 1, 0.8), p.strap, 'pelvis');
-    for (const d of [0, 1]) k.add(tape([pt(knot), pt(DROP(-0.26 + d * 0.1, 0.95, 0.024)), pt(DROP(-0.3 + d * 0.16, 0.9, 0.022))], 0.005, radial, 3), p.strap, 'pelvis');
+    const knot = BODY(-0.2, 1.004, 0.02 + over), at = BODY(0.95, 0.99, 0.024 + over);
+    k.add(ribbon(BODY, ring(-Math.PI, Math.PI, 1.004, 20), 0.008, 0.013 + over, 1), p.strap, TORSO).add(nub(0.012, knot, 1.3, 1, 0.8), p.strap, 'pelvis');
+    for (const d of [0, 1]) k.add(tape([pt(knot), pt(DROP(-0.26 + d * 0.1, 0.95, 0.024 + over)), pt(DROP(-0.3 + d * 0.16, 0.9, 0.022 + over))], 0.005, radial, 3), p.strap, 'pelvis');
     // 왼쪽 허리에 찬 돌칼: 가죽 칼집 위로 돌날의 어깨와 감은 자루가 보인다
     const put = (g: THREE.BufferGeometry) => g.rotateZ(0.2).rotateY(0.95).translate(at.x, at.y, at.z);
     k.add(put(new THREE.CylinderGeometry(0.019, 0.007, 0.09, 4).scale(1, 1, 0.45).translate(0, -0.055, 0)), soft(p.leather, 0.4), 'pelvis');
@@ -158,22 +164,22 @@ function loin(k: SkinKit, l: Look, p: Pal): void {
     k.add(put(new THREE.CylinderGeometry(0.0075, 0.009, 0.045, 5).translate(0, 0.028, 0)), p.strap, 'pelvis');
     return;
   }
-  const sash = e === 2 ? RED : cloth, w = e === 2 ? 0.021 : 0.016, front = BODY(0, 1, 0.03);
-  k.add(ribbon(BODY, ring(-Math.PI, Math.PI, 1.004, 36), w, 0.014, 1), twisted(sash, 36, 1.004, w), TORSO);
+  const sash = e === 2 ? RED : cloth, w = e === 2 ? 0.021 : 0.016, front = BODY(0, 1, 0.03 + over);
+  k.add(ribbon(BODY, ring(-Math.PI, Math.PI, 1.004, 36), w, 0.014 + over, 1), twisted(sash, 36, 1.004, w), TORSO);
   if (e === 1) { k.add(nub(0.02, front, 1.3, 1, 0.8), soft(dark(cloth, 0.12), 0.4), 'pelvis'); return; }
   // 큰길: 앞에서 크게 묶은 붉은 띠. 두 끝이 자락 위로 늘어지고 끝은 금빛이다.
   for (const q of [-1, 1]) {
-    k.add(nub(0.03, BODY(q * 0.12, 1.002, 0.03), 1.15, 0.95, 0.75), soft(RED, 0.4), 'pelvis');
-    k.add(tape([pt(BODY(q * 0.05, 0.99, 0.034)), pt(DROP(q * 0.2, 0.9, 0.03)), pt(DROP(q * 0.29, 0.8, 0.03))], t => 0.016 + 0.007 * t, radial, 5, 0, t => (t > 0.86 ? p.accent2 : RED)), null, SB);
+    k.add(nub(0.03, BODY(q * 0.12, 1.002, 0.03 + over), 1.15, 0.95, 0.75), soft(RED, 0.4), 'pelvis');
+    k.add(tape([pt(BODY(q * 0.05, 0.99, 0.034 + over)), pt(DROP(q * 0.2, 0.9, 0.03 + over)), pt(DROP(q * 0.29, 0.8, 0.03 + over))], t => 0.016 + 0.007 * t, radial, 5, 0, t => (t > 0.86 ? p.accent2 : RED)), null, SB);
   }
-  k.add(nub(0.018, BODY(0, 1, 0.05), 0.9, 1.3, 0.8), dark(RED, 0.2), 'pelvis');
+  k.add(nub(0.018, BODY(0, 1, 0.05 + over), 0.9, 1.3, 0.8), dark(RED, 0.2), 'pelvis');
 }
 
-/** 목걸이. 첫불은 뼈와 씨앗, 돌터는 청록 돌구슬 한 줄, 큰길은 금 방울과 청록 돌이다. 구슬은 앞가슴에만 단다. */
+/** 목걸이. 첫불은 뼈와 씨앗, 돌터는 청록 돌구슬 한 줄, 큰길은 금 방울과 청록 돌이다. 구슬은 앞가슴에만 단다. 갑옷을 입으면 그 위에 건다. */
 function necklace(k: SkinKit, l: Look, p: Pal): void {
   const e = l.era;
-  if (e === 0 && l.charm === 'fang') return; // 송곳니 목걸이가 그 자리를 대신한다
-  const lift = 0.016 + (l.body ? 0.016 : 0), n = e === 0 ? 7 : 9, gap = e === 0 ? 0.15 : 0.115;
+  if ((e === 0 && l.charm === 'fang') || l.cloak === 1 || l.cloak === 3) return; // 송곳니 목걸이나, 겉옷의 앞발 매듭과 목의 깃이 그 자리를 대신한다
+  const lift = 0.016 + (l.body === 3 ? 0.024 : l.body === 2 ? 0.018 : 0), n = e === 0 ? 7 : 9, gap = e === 0 ? 0.15 : 0.115;
   const y = (a: number) => 1.456 - (e === 0 ? 0.062 : 0.05) * Math.max(0, Math.cos(a)) ** 2;
   k.add(tape(loop(BODY, y, lift, 20), 0.0035, radial, 20), p.strap, TORSO);
   for (let i = 0; i < n; i++) {
@@ -186,7 +192,8 @@ function necklace(k: SkinKit, l: Look, p: Pal): void {
 
 /** 맨몸통과 허리옷, 어깨걸이나 망토, 목걸이 */
 const clothes: Part = (k, l, p) => {
-  k.add(shell(BODY, 0.985, 1.478, 28, 12), bare(l.skin), TORSO).add(lid(BODY, 1.478, 28, true, 0.012), l.skin, 'chest');
+  if (l.body < 2) k.add(shell(BODY, 0.985, 1.478, 28, 12), bare(l.skin), TORSO); // 누빈 갑옷과 깃털 옷은 몸통을 다 덮으니 살을 만들지 않는다
+  k.add(lid(BODY, 1.478, 28, true, 0.012), l.skin, 'chest');
   loin(k, l, p);
   if (!l.body && !l.cloak) { if (l.era === 0) capelet(k, p); else tilma(k, l, p); } // 갑옷이나 겉옷을 입으면 평소의 어깨걸이와 망토는 벗는다
   necklace(k, l, p);
@@ -242,7 +249,8 @@ function tails(k: SkinKit, paint: Paint, at = Math.PI, len = 0.12): void {
  * 머리 장비가 없으면 이마에 띠를 두른다: 첫불은 가죽 띠, 그 뒤로는 직업마다 다른 천 띠다.
  */
 const job: Part = (k, l, p) => {
-  const e = l.era, over = l.body ? 0.02 : 0, hide = soft(p.leather, 0.4);
+  /** over: 갑옷 위에 걸칠 때, cuff: 깃털 옷의 소매 위에 감을 때 띄우는 두께 */
+  const e = l.era, over = l.body === 1 ? 0.008 : l.body ? 0.02 : 0, cuff = l.body === 3 ? 0.012 : 0, hide = soft(p.leather, 0.4);
   /** 허리에 꽂은 연장: 자루와 그 위로 보이는 머리 */
   const tuck = (a: number, handle: string, head: THREE.BufferGeometry, tone: string, mat = 0) => {
     const v = DROP(a, 0.93, 0.034 + over);
@@ -251,7 +259,7 @@ const job: Part = (k, l, p) => {
   if (l.job === 'gatherer') {
     // 등바구니. 짐은 이마에 건 멜빵으로 진다: 멜빵의 아래 끝은 바구니를, 위 끝은 머리를 따른다.
     const weave = shaded(STRAW, v => (Math.abs(Math.round((v.y - 0.99) / 0.0625) + Math.round((Math.atan2(v.x, v.z + 0.31) * 14) / TAU)) % 2 ? 0.8 : 0.1), REED);
-    const sling: Bind = v => { const w = ease(v.y, 1.42, 1.68); return [['back', 1 - w], ['head', w]]; }, up = l.head >= 2 ? 0.016 : 0;
+    const sling: Bind = v => { const w = ease(v.y, 1.42, 1.68); return [['back', 1 - w], ['head', w]]; }, up = l.head >= 2 ? 0.016 : l.head ? 0.008 : 0;
     k.add(shell(BASKET, 0.99, 1.365, 14, 6), weave, 'back').add(lid(BASKET, 0.99, 14, false, 0.012), REED, 'back').add(lid(BASKET, 1.335, 14, true, 0, -0.012), dark(REED, 0.6), 'back');
     k.add(ribbon(BASKET, ring(0, TAU, 1.357, 14), 0.012, 0.006, 1), REED, 'back');
     for (const q of [-1, 1]) k.add(tape([[q * 0.13, 1.3, -0.215], [q * 0.172, 1.47, -0.135], [q * 0.198, 1.66, -0.055], pt(LOCKS(q * 1.35, 1.8, 0.012 + up))], 0.014, radial, 8), p.strap, sling);
@@ -271,16 +279,16 @@ const job: Part = (k, l, p) => {
     k.add(band(DROP, low + 0.012, low + 0.066, 5, cellOf(e), ['#000000', p.accent], 0.031 + over, -0.46, 0.46), null, SB);
     for (const q of [-1, 1]) {
       const arm = ARM(q), ab = armBind(sideOf(q));
-      k.add(shell(arm, 0.9, 1.06, 10, 2, { lift: 0.009 }), soft(p.linen, 0.4), ab);
-      for (const y of [0.925, 1.035]) k.add(shell(arm, y - 0.006, y + 0.006, 10, 1, { lift: 0.012 }), p.strap, ab);
+      k.add(shell(arm, 0.9, 1.06, 10, 2, { lift: 0.009 + cuff }), soft(p.linen, 0.4), ab);
+      for (const y of [0.925, 1.035]) k.add(shell(arm, y - 0.006, y + 0.006, 10, 1, { lift: 0.012 + cuff }), p.strap, ab);
     }
     tuck(-0.3, p.wood, new THREE.BoxGeometry(0.02, 0.034, 0.008), e === 0 ? FLINT : COPPER, e === 0 ? 0 : METAL);
   } else {
     // 가죽 팔 보호대와 정강이 감개, 등에 진 것을 거는 어깨끈
     for (const q of [-1, 1]) {
       const s = sideOf(q), arm = ARM(q), leg = LEG(q), ab = armBind(s), lb = legBind(s), cord = e === 0 ? p.strap : RED;
-      k.add(shell(arm, 0.9, 1.07, 10, 2, { lift: 0.01 }), hide, ab);
-      for (const y of [0.925, 1.045]) k.add(shell(arm, y - 0.007, y + 0.007, 10, 1, { lift: 0.013 }), cord, ab);
+      k.add(shell(arm, 0.9, 1.07, 10, 2, { lift: 0.01 + cuff }), hide, ab);
+      for (const y of [0.925, 1.045]) k.add(shell(arm, y - 0.007, y + 0.007, 10, 1, { lift: 0.013 + cuff }), cord, ab);
       if (l.feet === 3 || l.body === 3) continue;
       k.add(shell(leg, 0.17, 0.43, 10, 3, { lift: 0.009 }), hide, lb);
       for (const y of [0.2, 0.4]) k.add(shell(leg, y - 0.007, y + 0.007, 10, 1, { lift: 0.012 }), cord, lb);
@@ -306,5 +314,5 @@ export const aztec: CivLook = {
   hairs: ['#16110f', '#241a17'],
   hem: HEMS,
   cell: cellOf,
-  hair, sleeves, clothes, shoes, job,
+  hair, sleeves, clothes, shoes, job, hat, armor, cloak,
 };

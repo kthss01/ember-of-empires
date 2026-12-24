@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Era } from '../../sim/types';
-import { dark } from '../heroForm';
-import { blend, shaded, type Bind, type Paint, type Weights } from '../rig';
+import { dark, radial, SB } from '../heroForm';
+import { blend, shaded, TORSO, type Bind, type Paint, type Weights } from '../rig';
 import { ease, lerp, surface, TAU, type Cell, type P3, type Surface } from '../sculpt';
 
 // 아즈텍 차림의 여러 부품이 함께 쓰는 겉면, 색, 무늬, 작은 도구
@@ -10,6 +10,8 @@ import { ease, lerp, surface, TAU, type Cell, type P3, type Surface } from '../s
 export const HEMS: [number, number, number] = [0.62, 0.55, 0.52];
 /** 청록 돌, 흑요석과 그 푸른 빛, 붉은 꼰 띠, 누빈 무명, 깃털의 초록과 노랑, 독수리 깃의 갈색과 흰색 */
 export const TURQUOISE = '#2fa8a0', OBSIDIAN = '#1d2226', GLINT = '#5d8fb0', RED = '#b8322f', QUILT = '#eadfc4', QUETZAL = '#2f9a56', YELLOW = '#e6b83f', EAGLE = '#7a5433', DOWN = '#f1e9d6';
+/** 장비의 비취색과 구리. 옷의 비취색은 시대의 색을 따르지만, 장비는 어느 시대에 입어도 같은 색이다. */
+export const JADE = '#25a88c', COPPER = '#c98a48';
 
 /** 허리옷이 감기는 자리. 공통 자락(SKIRT)보다 좁고 주름이 없어 몸에 붙는다. */
 export const HIP = surface([[0.4, 0.268, 0.184], [0.5, 0.264, 0.181], [0.6, 0.259, 0.178], [0.7, 0.252, 0.174], [0.8, 0.241, 0.167], [0.9, 0.224, 0.155], [0.97, 0.207, 0.143], [1, 0.2, 0.138]]);
@@ -34,12 +36,19 @@ function mesh(pos: number[], idx?: number[], col?: number[]): THREE.BufferGeomet
   return g;
 }
 
-/** 겉면 위에 깐 격자. shell과 달리 끝단의 높이와 띄움을 방향마다 다르게 줄 수 있다. 한 바퀴를 다 도는 것은 closed로 이음매를 닫는다. */
-export function grid(s: Surface, cols: number, rows: number, at: At, closed = false): THREE.BufferGeometry {
-  const n = closed ? cols : cols + 1, pos: number[] = [], idx: number[] = [];
-  for (let j = 0; j <= rows; j++) for (let i = 0; i < n; i++) { const [a, y, lift] = at(i / cols, j / rows), p = s(a, y, lift); pos.push(p.x, p.y, p.z); }
+/**
+ * 겉면 위에 깐 격자. shell과 달리 끝단의 높이와 띄움을 방향마다 다르게 줄 수 있다. 한 바퀴를 다 도는 것은 closed로 이음매를 닫는다.
+ * tone을 주면 꼭짓점마다 색을 입힌다(i는 옆으로, j는 아래로 센 자리. 그때는 칠할 색에 null을 준다). 누빔의 골처럼 줄마다 번갈아 바뀌는 색에 쓴다.
+ */
+export function grid(s: Surface, cols: number, rows: number, at: At, closed = false, tone?: (i: number, j: number) => string): THREE.BufferGeometry {
+  const n = closed ? cols : cols + 1, pos: number[] = [], idx: number[] = [], col: number[] = [], c = new THREE.Color();
+  for (let j = 0; j <= rows; j++) for (let i = 0; i < n; i++) {
+    const [a, y, lift] = at(i / cols, j / rows), p = s(a, y, lift);
+    pos.push(p.x, p.y, p.z);
+    if (tone) { c.set(tone(i, j)); col.push(c.r, c.g, c.b); }
+  }
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const a = j * n + i, b = j * n + ((i + 1) % n), c = a + n, d = b + n; idx.push(a, b, c, b, d, c); }
-  return mesh(pos, idx);
+  return mesh(pos, idx, tone ? col : undefined);
 }
 
 /** 겉면 위에 깐 네모 조각들. 칸마다 색이 또렷이 갈린다(칠할 때는 색에 null을 준다). tone이 null을 돌려준 칸은 비운다. */
@@ -136,6 +145,10 @@ export const nub = (r: number, v: { x: number; y: number; z: number }, sx = 1, s
 
 /** 묶음 하나가 한 점에 주는 뼈의 몫에 k를 곱한다. 두 묶음을 섞을 때 쓴다. */
 export const weigh = (b: Bind, v: THREE.Vector3, k = 1): Weights => (typeof b === 'function' ? b(v) : [[b, 1] as Weights[number]]).map(([n, w]) => [n, w * k]);
+/** 허리 아래는 자락처럼 다리를 따르고, 위는 몸통을 따른다. 어깨에서 무릎 위까지 내려오는 망토와 갑옷에 쓴다. */
+export const WRAP: Bind = v => (v.y > 0.99 ? weigh(TORSO, v) : weigh(SB, v));
+/** 어깨를 넘어가는 끈의 넓은 면이 볼 쪽. 가슴에서는 바깥을, 목 가까이에서는 위를 본다. */
+export const slope = (v: THREE.Vector3): THREE.Vector3 => { const r = radial(v); return r.setY(0.25 + ease(v.y, 1.38, 1.47) * (0.5 + 1.4 * Math.abs(r.x))).normalize(); };
 
 /** 굵은 실로 성기게 짠 천. 아래를 보는 면이 어둡고 올이 얼룩덜룩하다. */
 export const coarse = (color: string, amount = 0.14, deep = dark(color, 0.4)): Paint =>
