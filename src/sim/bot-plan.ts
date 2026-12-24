@@ -124,7 +124,7 @@ const hire = (c: Ctx, n: number): Want | null => {
 /** 다음 공방전이 곧 시작되거나 한창인가 */
 const warNear = (c: Ctx, seconds: number): boolean => { const { phase, until, round } = c.state.siege; return phase === 'peace' ? round < SIEGE.starts.length && until + SIEGE.warning - c.state.time < seconds : phase === 'warning' || until - c.state.time > 120; };
 /** 공방전을 앞두고 금이 닿는 만큼 용병을 채운다. */
-const muster = (c: Ctx, seconds: number): Want | null => { const w = warNear(c, seconds) ? hire(c, 99) : null; return w && canAfford(c.civ.stock, w.cost) ? w : null; };
+const muster = (c: Ctx, seconds: number): Want | null => { const w = warNear(c, seconds) ? hire(c, c.state.difficulty === 'easy' ? 3 + c.civ.era : 99) : null; return w && canAfford(c.civ.stock, w.cost) ? w : null; };
 /** 화톳마루를 무너뜨리는 데 쓸 충차. 공방전이 가까울 때 만든다. */
 const engine = (c: Ctx): Want | null =>
   !has(c, 'siegeyard') || !knows(c.civ, VEHICLES.ram.tech) || !warNear(c, 300) || !ready(c, 'makeVehicle') || c.state.vehicles.some(v => v.civId === c.civ.id && v.type === 'ram') ? null : { key: 'engine', cost: VEHICLES.ram.cost, act: () => setGoal(c, 'engine', 'ram') };
