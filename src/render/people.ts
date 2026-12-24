@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
-import { PERSON, paint } from './models';
+import { paint } from './kit';
+import { PERSON } from './person';
 import { heightAt } from './terrain';
 
 const CAP = 256;
@@ -79,22 +80,23 @@ export class People {
     const work = u.activity === 'gather' || u.activity === 'build' || u.activity === 'fight';
     const swing = walk ? Math.sin(s.phase) * 0.75 : 0;
     const strike = work ? -1.5 + Math.max(0, Math.sin(s.phase)) * 1.4 : -swing;
-    const size = u.hero ? 1.14 : 1;
+    const size = u.hero ? 1.02 : 0.88;
     this.q.setFromEuler(this.e.set(down ? -Math.PI / 2 : 0, s.f, 0, 'YXZ'));
     this.e.order = 'XYZ';
     this.root.compose(this.v.set(s.x, y + (down ? 0.25 : walk ? Math.abs(Math.sin(s.phase)) * 0.05 : 0), s.z), this.q, new THREE.Vector3(size, size, size));
     const color = FACTIONS[state.civs[u.civId].factionId].color;
     this.put('body', this.root, color);
-    this.put('head', this.root);
+    this.put('trim', this.root); this.put('head', this.root);
     this.put(u.hero ? 'hero' : u.job, this.root);
-    this.joint('leg', -0.14, 0.58, 0, swing); this.joint('leg', 0.14, 0.58, 0, -swing);
+    this.joint('leg', -0.12, 0.73, 0, swing); this.joint('leg', 0.12, 0.73, 0, -swing);
     const carrying = !!u.carry && u.carry.amount >= 1 && !work;
-    this.joint('arm', -0.34, 1.2, 0, carrying ? -1.2 : swing);
-    this.joint('arm', 0.34, 1.2, 0, carrying ? -1.2 : strike);
-    if (carrying) this.joint('cargo', 0, 1.02, 0.46, 0, CARGO[u.carry!.kind]);
+    this.joint('arm', -0.32, 1.3, 0, carrying ? -1.15 : swing);
+    if (u.job === 'soldier' && !u.hero && !carrying) this.joint('shield', -0.32, 1.3, 0, u.activity === 'fight' ? -0.5 : swing * 0.5);
+    this.joint('arm', 0.32, 1.3, 0, carrying ? -1.15 : strike);
+    if (carrying) this.joint('cargo', 0, 1.06, 0.45, 0, CARGO[u.carry!.kind]);
     else if (!down) {
       const tool = u.activity === 'gather' ? 'pick' : u.activity === 'build' ? 'hammer' : u.job === 'soldier' || u.activity === 'fight' ? 'spear' : u.job === 'builder' ? 'hammer' : 'pick';
-      this.joint(tool, 0.34, 1.2, 0, strike);
+      this.joint(tool, 0.32, 1.3, 0, strike);
     }
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
       this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);

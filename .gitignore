@@ -14,3 +14,6 @@ Thumbs.db
 # Blender backups
 *.blend1
 *.blend2
+
+# 나눠서 작업하는 세션의 폴더
+.claude/worktrees/
