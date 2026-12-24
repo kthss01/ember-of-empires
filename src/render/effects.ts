@@ -95,8 +95,10 @@ export class Effects {
           else if (vInfo.x < 2.5) { float s = sin(vInfo.y), c = cos(vInfo.y); vec2 r = abs(vec2(p.x * c - p.y * s, p.x * s + p.y * c)); a = step(max(r.x, r.y * 1.5), 0.66); }
           else { a = smoothstep(1.0, 0.0, length(vec2(p.x * (1.25 - p.y * 0.35), p.y))); glow = 0.7; }
           a *= vColor.a; if (a < 0.01) discard;
-          gl_FragColor = vec4(vColor.rgb * a, a * (1.0 - glow));
+          // 화면 색으로 바꾼 다음에 투명도를 곱한다. 거꾸로 하면 옅은 먼지가 하얗게 빛난다.
+          gl_FragColor = vec4(vColor.rgb, 1.0);
           #include <colorspace_fragment>
+          gl_FragColor = vec4(gl_FragColor.rgb * a, a * (1.0 - glow));
         }`,
     }));
 
