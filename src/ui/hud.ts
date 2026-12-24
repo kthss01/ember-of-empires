@@ -369,6 +369,9 @@ export class Hud {
     go.focus({ preventScroll: true });
   }
 
+  /** 멀티의 방에서 판으로 들어올 때(net/online.ts) */
+  open(): void { this.game.hidden = false; }
+
   showEnd(state: GameState, civId: number, again: () => void): void {
     const won = state.winner === civId, s = el('div', 'sheet'), c = state.civs[civId], u = state.units.find(x => x.civId === civId && x.hero);
     const facts: [string, string][] = [['걸린 시간', clock(state.time)], ['우리 땅', `${Math.round(tileShare(state, civId) * 100)}%`], ['캔 자원', `${Math.round(c.deeds.mined)}`], ['지은 건물', `${c.deeds.built}`], ['만든 장비', `${c.deeds.crafted}`], ['쓰러뜨린 적', `${c.deeds.kills}`], ['몰아낸 야영지', `${c.deeds.camps}`], ['배운 기술', `${c.techs.length}`], ['쓰러진 횟수', `${u?.deaths ?? 0}`]];

@@ -2,6 +2,8 @@ import { Sound } from './audio/sound';
 import type { Sfx } from './audio/synth';
 import { Keys } from './input/keyboard';
 import { Pointer } from './input/pointer';
+import type { NetGame } from './net/client';
+import { Online } from './net/online';
 import type { AimMode, Look } from './render/camera';
 import { ramView } from './render/engineAim';
 import { GameView } from './render/scene';
@@ -38,6 +40,8 @@ const guide = new Guide();
 let settings = loadSettings();
 let state: GameState = createGame({ seed: 20261224, civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'moru', heroes: 0 }] });
 let heroId = state.units.find(u => u.hero && !u.bot)!.id;
+/** 멀티의 판. 싱글이면 null이고, 있으면 규칙은 서버가 돌리고 state는 서버가 보여 준 모습이다. */
+let net: NetGame | null = null;
 let watcher = new Watcher(state, 0), squadReader = new SquadReader();
 let running = false, ended = false, paused = false, map = false;
 let selected = new Set<number>();
@@ -63,9 +67,10 @@ const indexesOf = (ids: number[]) => mySquads().flatMap((s, i) => (ids.includes(
 const handsOn = () => running && !ended && !paused && !map && !windows.open;
 const ranged = (w: WeaponKind) => w === 'bow' || w === 'gun';
 
-/** 멀티가 붙으면 이 함수만 서버로 보내는 코드로 바꾼다. */
+/** 싱글은 규칙에 바로, 멀티는 서버로 보낸다. */
+const apply = (cmd: Command): string | null => (net ? net.order(cmd) : applyCommand(state, cmd));
 function send(cmd: Command): boolean {
-  const problem = applyCommand(state, cmd);
+  const problem = apply(cmd);
   if (problem) refuse(problem);
   return !problem;
 }
@@ -155,6 +160,7 @@ function toggleMap(open: boolean): void {
 function togglePause(open: boolean): void {
   if (!running || ended) return;
   paused = open; keys.clear(); if (open) windows.close();
+  online.menu(open);
   regrip();
 }
 function change(patch: Partial<Settings>): void {
@@ -173,7 +179,9 @@ function applySettings(): void {
 function restart(factionId: FactionId, difficulty: Difficulty, mode: Mode): void {
   state = createGame({ difficulty, mode, seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId, heroes: 1 }, { factionId: factionId === 'moru' ? 'seori' : 'moru', heroes: 0 }] });
   if (mode === 'duel') setUpPractice(state);
-  const h = state.units.find(u => u.hero && !u.bot)!;
+  begin(state.units.find(u => u.hero && !u.bot)!, mode);
+}
+function begin(h: Unit, mode: Mode): void {
   heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0;
   watcher = new Watcher(state, h.civId); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state);
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
@@ -193,6 +201,8 @@ const hud = new Hud(uiRoot, {
   skill: useSkill, drink, eat, swap, start: restart,
 }, settings);
 uiRoot.prepend(overlay.root); uiRoot.append(windows.root, overlay.chip);
+
+const online = new Online(uiRoot, { enter: game => { net = game; state = game.state; hud.open(); begin(state.units.find(u => u.id === game.heroId)!, state.mode); }, refuse });
 
 // ---------- 몸 쓰기 ----------
 
@@ -267,7 +277,7 @@ function control(h: Unit): void {
   const sprint = keys.has('ShiftLeft', 'ShiftRight') && moving;
   rig.sprint = sprint && h.stamina > 1 && !h.act;
   const ahead = rig.toWorld(0, 1), aim = !look || look.distance < 1.2 ? ahead : look.dir;
-  applyCommand(state, { type: 'heroInput', unitId: h.id, input: {
+  apply({ type: 'heroInput', unitId: h.id, input: {
     dir, sprint, work: autoWork || (handsOn() && keys.has('KeyE')), attack, block: right && !shoots, aiming,
     aim: shoots || riding ? aim : meleeAim(h, aim), pitch: look?.pitch ?? 0,
   } });
@@ -536,12 +546,12 @@ function pinnedCost(site: Building | null): Cost | null {
 
 let last = performance.now(), debt = 0, lag = 0;
 function frame(now: number): void {
-  const dt = Math.min(0.1, (now - last) / 1000), live = running && !ended && !paused;
+  const dt = Math.min(0.1, (now - last) / 1000), live = running && !ended && (!paused || !!net);
   last = now;
   let h = hero();
   if (live) {
     pointer.tick(dt); control(h);
-    for (debt += dt; debt >= TICK; debt -= TICK) { step(state, TICK); boardLater(); tapped = false; }
+    for (debt += dt; debt >= TICK; debt -= TICK) { if (net) { net.tick(); state = net.state; } else step(state, TICK); boardLater(); tapped = false; }
     h = hero();
     for (const s of watcher.update(state, h)) react(s, h);
     const reached = state.mode === 'match' ? guide.update(state, h) : null;
@@ -557,9 +567,9 @@ function frame(now: number): void {
   updatePlans(now, live);
   view.setGhost(placing, state, h.civId, at ?? undefined, !problem, rot);
   // 멈칫은 규칙을 멈추지 않고 보이는 것만 잠깐 늦춘다.
-  const stalled = now < stallUntil, drawn = paused ? 0 : stalled ? dt * 0.08 : dt;
+  const stalled = now < stallUntil, drawn = paused && !net ? 0 : stalled ? dt * 0.08 : dt;
   // 몸과 무기는 규칙의 시각을 읽어 움직이므로 보이는 시각도 함께 늦췄다가 천천히 따라잡는다.
-  if (!paused) lag = stalled ? Math.min(0.1, lag + dt * 0.92) : Math.max(0, lag - dt * 0.6);
+  if (!paused || net) lag = stalled ? Math.min(0.1, lag + dt * 0.92) : Math.max(0, lag - dt * 0.6);
   view.render(state, h, drawn, new Set(picked().map(s => s.id)), live ? debt - lag : 0);
 
   const middle = pointer.steering || !pointer.inside || rig.mode === 'bow' || rig.mode === 'gun', sway = handSway(h, now);
@@ -584,13 +594,13 @@ function frame(now: number): void {
   }
   requestAnimationFrame(frame);
 }
-hud.showStart(); applySettings();
+hud.showStart(); applySettings(); online.offer();
 requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
   Object.assign(window, { __game: {
-    get state() { return state; }, get look() { return look; }, view, send, pointer,
+    get state() { return state; }, get net() { return net; }, get look() { return look; }, view, send, pointer,
     /** 화면 확인용으로 시간을 빨리 돌린다. */
-    advance(seconds: number) { for (let i = 0; i < seconds / TICK; i++) step(state, TICK); },
+    advance(seconds: number) { if (net) return; for (let i = 0; i < seconds / TICK; i++) step(state, TICK); },
   } });
 }

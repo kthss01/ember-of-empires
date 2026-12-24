@@ -29,14 +29,14 @@ export type ToServer =
   | { t: 'join'; v: number; name: string; code: string; /** 끊겼던 자리로 돌아가는 열쇠 */ key?: string }
   | { t: 'set'; name?: string; faction?: FactionId; ready?: boolean }
   /** 방장만: 상대의 세기와 AI 문명의 수 */
-  | { t: 'rule'; difficulty?: Difficulty; rivals?: number }
+  | { t: 'rule'; difficulty?: Difficulty; rivals?: number; /** 모두 방장과 같은 문명이 되어 AI와 겨룬다. */ together?: boolean }
   | { t: 'start' } | { t: 'again' } | { t: 'quit' }
   /** 모습이 어긋났으니 처음부터 다시 보내 달라 */
   | { t: 'sync' }
   | { t: 'ping'; at: number };
 
 export interface SeatView { name: string; faction: FactionId; ready: boolean; /** on 들어와 있음, off 끊김, ai 나가서 AI가 맡음 */ state: 'on' | 'off' | 'ai'; host: boolean }
-export interface RoomView { code: string; phase: 'lobby' | 'playing' | 'over'; seats: SeatView[]; you: number; difficulty: Difficulty; rivals: number }
+export interface RoomView { code: string; phase: 'lobby' | 'playing' | 'over'; seats: SeatView[]; you: number; difficulty: Difficulty; rivals: number; together: boolean }
 
 export type ToClient =
   | { t: 'room'; room: RoomView; key: string }

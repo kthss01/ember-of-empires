@@ -74,13 +74,15 @@ export class Trial {
 export const NONE: HeroInput = { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false, block: false, aiming: false, aim: { x: 0, z: 0 }, pitch: 0 };
 /** AI의 머리를 빌려 사람처럼 누르는 화면. 머리는 서버의 판을 보고 생각하고, 손은 길을 거쳐 보낸다. */
 export function borrowed(t: Trial, think: (s: GameState, u: Unit) => Command[]): (p: Player, i: number) => void {
-  const heads = t.players.map(() => ({ thinkAt: 0, planAt: 0, goal: '', targetId: null, at: null, restUntil: 0, seenAct: 0, dodgeAt: 0 }) as NonNullable<Unit['bot']>);
+  const heads = t.players.map(() => ({ thinkAt: 0, planAt: 0, goal: '', targetId: null, at: null, restUntil: 0, seenAct: 0, dodgeAt: 0 }) as NonNullable<Unit['bot']>), rngs = t.players.map((_, i) => 1000 + i), navs: Unit['nav'][] = t.players.map(() => null);
   return (p, i) => {
     const u = t.unit(i), s = t.room.state!;
     if (u.bot || u.activity === 'down') return;
-    u.bot = heads[i];
+    // 생각하는 동안 판에 흔적을 남기지 않는다. 주사위와 길도 제 것을 쓴다.
+    const rng = s.rng, nav = u.nav;
+    u.bot = heads[i]; s.rng = rngs[i]; u.nav = navs[i];
     const cmds = think(s, u);
-    u.bot = null;
+    rngs[i] = s.rng; navs[i] = u.nav; u.bot = null; s.rng = rng; u.nav = nav;
     for (const c of cmds) if (c.type === 'heroInput') p.net!.hold(c.input); else p.net!.order(c);
   };
 }

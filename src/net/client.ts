@@ -45,7 +45,7 @@ export class NetGame {
   receive(m: Extract<ToClient, { t: 'full' | 'd' | 'no' }>): void {
     if (m.t === 'no') { this.refuse(m.text); return; }
     this.stats.messages++;
-    if (m.t === 'full') { this.view = m.view; this.heroId = m.heroId; this.past = []; if (m.n > this.seq) this.seq = m.n; } else this.view = patchView(this.view, m.p);
+    if (m.t === 'full') { this.view = m.view; this.heroId = m.heroId; this.past = []; this.pending = []; this.shownTime = m.view.time - this.stats.delay; if (m.n > this.seq) this.seq = m.n; } else this.view = patchView(this.view, m.p);
     const was = this.predictor.me.pos, before = { x: was.x + this.slip.x, z: was.z + this.slip.z };
     this.pending = this.pending.filter(f => f.n > m.n);
     this.predictor.reset(this.view, this.heroId, this.pending);
