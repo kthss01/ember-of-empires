@@ -15,14 +15,14 @@ const KEYS: Key[] = [
   { at: 0, sky: '#f8d6a8', top: '#79abd8', sun: '#ffc582', power: 3.5, up: '#dfe6f8', down: '#8f7a50', fill: 1.12, expose: 1.03, stars: 0 },
   { at: 0.08, sky: '#e8e6d4', top: '#5a9bd6', sun: '#ffe2b4', power: 3.5, up: '#dce9ff', down: '#8c7b52', fill: 1.25, expose: 1.03, stars: 0 },
   // 한낮: 희고 센 빛, 짙푸른 하늘, 짧은 그림자
-  { at: 0.18, sky: '#c6e2f2', top: '#3a86d0', sun: '#fffaf0', power: 3.45, up: '#dcefff', down: '#8a7e58', fill: 1.42, expose: 1.02, stars: 0 },
-  { at: 0.38, sky: '#cae2ee', top: '#438cce', sun: '#fff5e0', power: 3.4, up: '#dcecff', down: '#8a7a52', fill: 1.4, expose: 1.02, stars: 0 },
+  { at: 0.18, sky: '#c6e2f2', top: '#3a86d0', sun: '#fff8ea', power: 3.35, up: '#d6e8f8', down: '#8a7e58', fill: 1.2, expose: 1.02, stars: 0 },
+  { at: 0.38, sky: '#cae2ee', top: '#438cce', sun: '#fff5e0', power: 3.35, up: '#d8e8f8', down: '#8a7a52', fill: 1.2, expose: 1.02, stars: 0 },
   // 오후: 누렇게 기우는 빛
   { at: 0.5, sky: '#e9dfc2', top: '#689fc8', sun: '#ffdc9c', power: 3.4, up: '#e2e4f0', down: '#8c7850', fill: 1.24, expose: 1.02, stars: 0 },
   { at: DAY.dusk - 0.03, sky: '#f9c37c', top: '#7c92bd', sun: '#ffb25c', power: 3.4, up: '#dcd2ea', down: '#8a6c48', fill: 1.08, expose: 1.02, stars: 0 },
   // 해 질 녘: 불타는 지평선에서 보랏빛 어스름으로
-  { at: DAY.dusk + 0.03, sky: '#f07c45', top: '#5c5290', sun: '#ff7a3c', power: 2.9, up: '#b39cc8', down: '#6d5444', fill: 1.05, expose: 1.04, stars: 0.06 },
-  { at: DAY.night, sky: '#80587f', top: '#2b2f62', sun: '#c79bb4', power: 1.4, up: '#959ac0', down: '#4c4a54', fill: 1.3, expose: 1.08, stars: 0.45 },
+  { at: DAY.dusk + 0.03, sky: '#f07c45', top: '#5c5290', sun: '#ff8a50', power: 2.8, up: '#b39cc8', down: '#6d5444', fill: 1.05, expose: 1.04, stars: 0.06 },
+  { at: DAY.night, sky: '#80587f', top: '#2b2f62', sun: '#c79bb4', power: 1.4, up: '#959ac0', down: '#504e58', fill: 1.5, expose: 1.08, stars: 0.45 },
   // 밤: 푸른 달빛
   { at: DAY.night + 0.045, sky: '#2c3e66', top: '#0f1937', sun: '#a9c4ff', power: 1.25, up: '#8494b8', down: '#3d4450', fill: 1.15, expose: 1.12, stars: 1 },
   { at: DAY.dawn - 0.05, sky: '#2f426c', top: '#111c3c', sun: '#a9c4ff', power: 1.25, up: '#8494b8', down: '#3d4450', fill: 1.15, expose: 1.12, stars: 1 },
@@ -62,10 +62,10 @@ export class Daylight {
     back.lerp(grey.copy(EMBER).lerp(EMBER_NIGHT, night), war * 0.52); top.lerp(grey.copy(SMOKE).lerp(SMOKE_NIGHT, night), war * 0.62);
     // 시대가 바뀌는 순간: 숨을 죽였다가 빛이 터진다. 공방전 중에는 싸움을 가리지 않게 반만 보인다.
     if (this.moment && clock - this.moment.from > MOMENT_SECONDS) this.moment = null;
-    const flash = momentAt(this.moment ? clock - this.moment.from : -1), much = (this.moment?.power ?? 1) * (1 - 0.5 * war), hush = flash.hush * much * 0.45, glow = flash.glow * much;
+    const flash = momentAt(this.moment ? clock - this.moment.from : -1), much = (this.moment?.power ?? 1) * (1 - 0.5 * war), hush = flash.hush * much * 0.55 * (1 - night * 0.6), glow = flash.glow * much;
     if (this.moment) { MOOD.uMoment.value.set(this.moment.tint); MOOD.uRing.value.set(this.moment.at.x, this.moment.at.z, flash.ring); }
     MOOD.uGlow.value = glow;
-    back.multiplyScalar(1 - hush).lerp(MOOD.uMoment.value, glow * 0.22); top.multiplyScalar(1 - hush).lerp(MOOD.uMoment.value, glow * 0.12);
+    back.multiplyScalar(1 - hush).lerp(MOOD.uMoment.value, glow * 0.1); top.multiplyScalar(1 - hush * 1.15).lerp(MOOD.uMoment.value, glow * 0.05);
     back.getRGB(MOOD.uSky.value, THREE.SRGBColorSpace); top.getRGB(MOOD.uTop.value, THREE.SRGBColorSpace);
     // 싸우는 거리(70m쯤)는 어떤 날씨에도 흐려지지 않게 한다.
     const fog = this.scene.fog as THREE.Fog;
@@ -76,13 +76,13 @@ export class Daylight {
     this.sun.color.copy(TINT[i].sun).lerp(TINT[i + 1].sun, t).lerp(WAR_SUN, war * 0.8 * noon).lerp(MOOD.uMoment.value, glow * 0.45);
     this.hemi.color.copy(TINT[i].up).lerp(TINT[i + 1].up, t); this.hemi.groundColor.copy(TINT[i].down).lerp(TINT[i + 1].down, t);
     dull(this.hemi.color, gloom * 0.4, 0);
-    this.hemi.intensity = mix(a.fill, b.fill) * (1 + (0.2 * gloom - 0.2 * w.rain - 0.24 * war) * (1 - night)) * (1 - hush + glow * 0.3); this.renderer.toneMappingExposure = mix(a.expose, b.expose);
+    this.hemi.intensity = mix(a.fill, b.fill) * (1 + (0.2 * gloom - 0.2 * w.rain - 0.24 * war) * (1 - night)) * (1 - hush + glow * 0.12); this.renderer.toneMappingExposure = mix(a.expose, b.expose);
 
     // 낮에는 해가 동쪽에서 서쪽으로 지나고, 밤에는 달이 같은 길을 지난다. 자리를 바꾸는 순간에는 빛을 잠깐 줄인다.
     const day = p < DAY.night || p >= DAY.dawn, span = DAY.night + 1 - DAY.dawn, q = day ? ((p >= DAY.dawn ? p - 1 : p) + 1 - DAY.dawn) / span : (p - DAY.night) / (DAY.dawn - DAY.night);
     // 해는 낮게 떠서 높이 올랐다가 낮게 진다. 그림자가 아침에는 길게 눕고 한낮에는 발밑으로 모인다.
     const turn = (0.5 - Math.round(q * 1200) / 1200) * 2.7, arc = Math.max(0, Math.cos(turn * 1.1)), high = (day ? 0.36 : 0.62) + (day ? 0.74 : 0.42) * arc ** 0.8, swap = Math.min(1, Math.min(q, 1 - q) * 26);
-    this.sun.intensity = mix(a.power, b.power) * swap * (1 - (0.46 * gloom + 0.24 * w.rain) * (1 - night * 0.6)) * (1 - 0.26 * war * noon) * (1 - hush + glow * 0.45);
+    this.sun.intensity = mix(a.power, b.power) * swap * (1 - (0.46 * gloom + 0.24 * w.rain) * (1 - night * 0.6)) * (1 - 0.26 * war * noon) * (1 - hush * 1.2 + glow * 0.2);
     this.sun.target.position.copy(look);
     this.sun.position.set(Math.sin(turn), 0, 0.2 + 0.6 * Math.cos(turn)).normalize().setY(high).normalize().multiplyScalar(74).add(look);
     // 보이는 해는 같은 쪽에서 빛보다 낮게 떠서 지평선에서 뜨고 진다.

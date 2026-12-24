@@ -36,8 +36,10 @@ function dome(): THREE.Mesh {
         col += vec3(0.5, 0.16, 0.05) * uWar * exp(-up * 9.0) * (0.42 + 0.12 * sin(uTime * 1.7 + d.x * 4.0) * sin(uTime * 0.9 + d.z * 3.0));
         // 시대가 바뀌는 순간: 하늘을 타고 오르는 빛고리와 머리 위에서 퍼지는 빛줄기
         if (uGlow > 0.0) {
-          float rise = uRing.z / 190.0, turn = atan(d.z, d.x), wave = d.y - rise, rays = 0.5 + 0.5 * sin(turn * 9.0 + uTime * 0.25 + 2.0 * sin(turn * 4.0 - uTime * 0.4));
-          col += uMoment * uGlow * (0.55 * exp(-wave * wave * 60.0) + smoothstep(0.02, 0.5, d.y) * smoothstep(rise + 0.1, rise - 0.3, d.y) * (0.1 + 0.3 * rays * rays));
+          float rise = uRing.z / 300.0, turn = atan(d.z, d.x), wave = d.y - rise + 0.012 * sin(turn * 7.0 + uTime) , veil = texture2D(uNoise, vec2(turn * 1.2732, uTime * 0.012)).r;
+          float core = exp(-wave * wave * 2600.0), halo = exp(-wave * wave * 130.0), below = smoothstep(rise, 0.0, d.y);
+          col = mix(col, uMoment, clamp(uGlow * (0.5 * halo + below * (0.1 + 0.3 * smoothstep(0.35, 0.75, veil))), 0.0, 0.8));
+          col += mix(uMoment, vec3(1.0), 0.45) * uGlow * core * 0.55;
         }
         col = mix(col, uSky, max(smoothstep(0.03, 0.0, d.y), uMist * smoothstep(0.75, 0.05, d.y) * 0.9));
         // 넓은 하늘빛에 줄무늬가 지지 않게 아주 조금 흩뜨린다.
