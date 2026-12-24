@@ -4,6 +4,7 @@ import { craftCost, stationNear } from '../src/sim/craft';
 import { costEntries, MATERIALS, NODES, RECIPES } from '../src/sim/goods';
 import { DISHES, ITEMS } from '../src/sim/items';
 import { lookup } from '../src/sim/lookup';
+import { findPath } from '../src/sim/nav';
 import { gap } from '../src/sim/shape';
 import { applyCommand, step } from '../src/sim/step';
 import { claimedTiles, placementProblem } from '../src/sim/territory';
@@ -42,20 +43,19 @@ export class Player {
     if (this.u.fed < SURVIVAL.well + 5) for (const dish of ['feast', 'stew', 'bread', 'roast'] as const) if (this.u.dishes[dish]) { applyCommand(this.s, { type: 'eat', unitId: this.u.id, dish }); break; }
   }
   wait(seconds: number): void { for (let i = 0; i < seconds / TICK && !this.over; i++) this.tick(); }
-  go(at: Vec2, reach = 1.6): void {
-    for (let i = 0; i < 90 / TICK && !this.over && dist(this.u.pos, at) > reach; i++) {
-      const dx = at.x - this.u.pos.x, dz = at.z - this.u.pos.z, d = length(dx, dz);
+  /** 물과 벼랑을 돌아 걷는다. there가 참이 되면 멈춘다. */
+  walk(at: Vec2, reach: number, there: () => boolean): void {
+    let pts: Vec2[] = [];
+    for (let i = 0; i < 150 / TICK && !this.over && !there(); i++) {
+      if (i % 40 === 0) pts = findPath(this.s, this.u.pos, at, reach, { civId: this.civ.id, breach: false });
+      while (pts.length && dist(pts[0], this.u.pos) < 0.8) pts.shift();
+      const to = pts[0] ?? at, dx = to.x - this.u.pos.x, dz = to.z - this.u.pos.z, d = length(dx, dz) || 1;
       this.tick({ dir: { x: dx / d, z: dz / d }, sprint: this.u.stamina > 25 });
     }
     this.wait(0.4);
   }
-  visit(b: Building): void {
-    for (let i = 0; i < 90 / TICK && !this.over && gap(b, this.u.pos) > 1.2; i++) {
-      const dx = b.pos.x - this.u.pos.x, dz = b.pos.z - this.u.pos.z, d = length(dx, dz);
-      this.tick({ dir: { x: dx / d, z: dz / d }, sprint: this.u.stamina > 25 });
-    }
-    this.wait(0.4);
-  }
+  go(at: Vec2, reach = 1.6): void { this.walk(at, reach, () => dist(this.u.pos, at) <= reach); }
+  visit(b: Building): void { this.walk(b.pos, BUILDINGS[b.type].radius + 1, () => gap(b, this.u.pos) <= 1.2); }
   home(): void {
     const store = nearest(lookup(this.s).stores[this.civ.id], this.u.pos);
     if (store) this.visit(store);
@@ -101,7 +101,7 @@ export class Player {
   spot(type: BuildingType, toward?: Vec2): Vec2 | null {
     const h = hall(this.s, this.civ.id).pos, want = toward ?? h;
     let best: Vec2 | null = null, score = -Infinity;
-    for (let x = -72; x <= 72; x += 4) for (let z = -72; z <= 72; z += 4) {
+    for (let x = -148; x <= 148; x += 4) for (let z = -148; z <= 148; z += 4) {
       const at = { x, z }, d = dist(at, want);
       if (type !== 'outpost' && d > 60) continue;
       let v = -d;
@@ -124,7 +124,7 @@ export class Player {
     return b;
   }
   upgrade(type: BuildingType): boolean {
-    const b = this.s.buildings.filter(x => x.civId === this.civ.id && x.type === type && x.progress >= 1).sort((a, c) => a.level - c.level)[0];
+    const b = this.s.buildings.filter(x => x.civId === this.civ.id && x.type === type && x.progress >= 1).sort((a, c) => (type === 'outpost' ? c.level - a.level : a.level - c.level) || dist(a.pos, this.u.pos) - dist(c.pos, this.u.pos)).find(x => x.level < 3);
     if (!b || !this.ensure(upgradeCost(type, b.level + 1)) || applyCommand(this.s, { type: 'upgrade', civId: this.civ.id, buildingId: b.id })) return false;
     this.visit(b);
     while (!this.over && b.upgrade !== null) this.tick({ work: true });

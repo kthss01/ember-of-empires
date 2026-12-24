@@ -1,5 +1,6 @@
 import { ERAS, HERO, MASTERY, POLICIES, SURVIVAL, TRAITS, UPGRADE } from './config';
 import { DISHES, gearPower, ITEMS, NPCS } from './items';
+import { landOf, paceAt } from './land';
 import { knows } from './techs';
 import type { BuildingType, Building, Civ, Gear, GameState, ItemId, Job, ResourceKind, Slot, Unit, WeaponKind } from './types';
 import { NODES } from './goods';
@@ -38,6 +39,7 @@ export function damageOf(s: GameState, u: Unit): number {
 }
 export function speedOf(s: GameState, u: Unit): number {
   let v = u.kind === 'hero' ? HERO.speed * (1 + sum(u, 'speed') + (TRAITS[s.civs[u.civId].factionId].speed ?? 0) + (knows(s.civs[u.civId], 'track') ? 0.06 : 0)) : NPCS[u.kind].speed;
+  v *= paceAt(landOf(s), u.pos);
   if (s.time < u.slow.until) v *= 1 - u.slow.power;
   if (s.time < u.haste.until) v *= 1 + u.haste.power;
   if (u.kind === 'hero') v *= 1 + byComfort(u, 0, -0.12, -0.22);

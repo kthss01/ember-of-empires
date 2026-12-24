@@ -347,6 +347,8 @@ export interface GameState {
   dangers: Danger[];
   winner: number | null;
   winReason: string;
+  /** 맵의 씨앗. 땅은 저장하지 않고 이 값에서 다시 만든다(land.ts). 없으면 평평한 빈 땅이다. */
+  landSeed?: number;
 }
 
 /** 상태를 바꾸는 유일한 통로. 멀티에서는 이 명령을 서버로 보낸다. */

@@ -1,5 +1,6 @@
 import { ALARM, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
 import { FINISH, isBeast, NPCS, VEHICLES, WEAPONS, type Stroke } from './items';
+import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
 import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget } from './shots';
@@ -147,6 +148,7 @@ export function hurtBuilding(state: GameState, b: Building, damage: number, civI
 /** 겹친 건물 밖으로 밀어낸다. 자기 편 성문과, NPC가 넘는 자기 편 성벽은 지나간다. */
 export function settle(L: Lookup, u: Unit): void {
   for (const b of nearBuildings(L, u.pos)) if (!(isBarrier(b.type) && b.civId === u.civId && (b.type === 'gate' || !u.hero))) pushOut(b, u.pos, BODY.radius);
+  keepOff(L.land, u.pos, BODY.radius);
   const limit = WORLD / 2 - 1.5;
   u.pos.x = clamp(u.pos.x, -limit, limit); u.pos.z = clamp(u.pos.z, -limit, limit);
 }

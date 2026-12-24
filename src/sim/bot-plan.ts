@@ -2,7 +2,7 @@ import { campReach, canClear } from './bot-fight';
 import { OBSERVE, starNear, starProblem } from './victory';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
-import { BUILDINGS, ERAS, LAND, SIEGE, STAGES, UPGRADE } from './config';
+import { BUILDINGS, ERAS, LAND, SIEGE, STAGES, TILE, UPGRADE } from './config';
 import { costEntries, LOT, NODES, PRICES, RECIPES } from './goods';
 import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
 import { mercCount, mercLimit, mercPrice, upkeepOf } from './merc';
@@ -225,7 +225,7 @@ function findSpot(c: Ctx, type: BuildingType, toward?: ResourceKind): { at: Vec2
   let best: Vec2 | null = null, bestScore = -Infinity;
   for (let i = 0; i < (wide ? (greedy ? 90 : 44) : 30); i++) {
     const base = goal.length ? goal[Math.floor(random(state) * goal.length)].pos : wide || type === 'tower' || type === 'storehouse' || type === 'farm' ? (claims[Math.floor(random(state) * claims.length)] ?? hall).pos : hall.pos;
-    const a = random(state) * Math.PI * 2, r = goal.length ? 3 + random(state) * 9 : wide ? 14 + random(state) * 24 : 8 + random(state) * (i < 15 ? 12 : 20), at = { x: base.x + Math.cos(a) * r, z: base.z + Math.sin(a) * r };
+    const a = random(state) * Math.PI * 2, r = goal.length ? 3 + random(state) * 9 : wide ? TILE * (1.75 + random(state) * 3) : 8 + random(state) * (i < 15 ? 12 : 20), at = { x: base.x + Math.cos(a) * r, z: base.z + Math.sin(a) * r };
     let score = -dist(at, hall.pos) * 0.1;
     if (wide) {
       const gain = claimedTiles(type, at).filter(t => state.tiles[t] === -1).length;
@@ -309,11 +309,11 @@ function outing(c: Ctx): boolean {
   const { state, u, bot, skill } = c, { phase, until } = state.siege;
   if (state.time < 90 || u.fed < 25 || (isNight(state.time) && u.warmth < 60) || phase === 'warning' || (phase === 'peace' && until - state.time < 45 && state.siege.round < 4)) return false;
   if (ready(c, 'relic')) {
-    const r = nearest(state.relics, u.pos, 60, x => x.found === null && !risky(c, x.pos) && ready(c, `relic:${x.id}`));
+    const r = nearest(state.relics, u.pos, 100, x => x.found === null && !risky(c, x.pos) && ready(c, `relic:${x.id}`));
     if (r) { putOff(state, bot, 'relic', skill.pause > 1 ? 150 : 75); setGoal(c, 'relic', '', r.id, r.pos); return true; }
   }
   if (!ready(c, 'camp') || u.hp < u.maxHp * 0.85 || !u.gear.weapon && state.time < 420 || phase === 'active') return false;
-  const camp = nearest(state.camps, u.pos, 95, x => !x.cleared && ready(c, `camp:${x.id}`) && canClear(c, x));
+  const camp = nearest(state.camps, u.pos, 140, x => !x.cleared && ready(c, `camp:${x.id}`) && canClear(c, x));
   if (!camp) return false;
   putOff(state, bot, 'camp', skill.hunt); setGoal(c, 'camp', '', camp.id, camp.pos);
   return true;

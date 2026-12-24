@@ -2,6 +2,7 @@ import { BODY, BUILDINGS, NPC, WORLD } from './config';
 import { nearBuildings, type Lookup } from './lookup';
 import { findPath } from './nav';
 import { gap, isBarrier, pushOut } from './shape';
+import { keepOff, sample } from './land';
 import { atWar } from './law';
 import { speedOf } from './stats';
 import type { Building, GameState, Unit, Vec2 } from './types';
@@ -67,7 +68,7 @@ function detour(L: Lookup, u: Unit, at: Vec2, times: number): Vec2 | null {
   const base = Math.atan2(at.z - u.pos.z, at.x - u.pos.x), body = u.vehicleId !== null ? 1.9 : BODY.radius, r = (u.vehicleId !== null ? 3 : 1.6) + Math.min(4, times) * 0.8, limit = WORLD / 2 - 2;
   for (let i = 0; i < 6; i++) {
     const turn = (0.9 + 0.45 * i) * ((u.id + times + i) % 2 ? 1 : -1), p = { x: clamp(u.pos.x + Math.cos(base + turn) * r, -limit, limit), z: clamp(u.pos.z + Math.sin(base + turn) * r, -limit, limit) };
-    if (nearBuildings(L, p).every(b => gap(b, p) > body)) return p;
+    if (nearBuildings(L, p).every(b => gap(b, p) > body) && sample(L.land, p) > body) return p;
   }
   return null;
 }
@@ -164,6 +165,7 @@ export function separate(state: GameState, L: Lookup, everyone: boolean): void {
       if (isBarrier(b.type) && b.civId === u.civId && (b.type === 'gate' || !u.hero)) continue;
       pushOut(b, p, body);
     }
+    keepOff(L.land, p, body);
     p.x = clamp(p.x, -limit, limit); p.z = clamp(p.z, -limit, limit);
   }
 }
