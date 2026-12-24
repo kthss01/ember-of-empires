@@ -47,7 +47,7 @@ const waiting = (civ: Civ): boolean => civ.starStage < OBSERVE.length && civ.obs
 export function starProblem(state: GameState, civId: number): string | null {
   const civ = state.civs[civId];
   if (!waiting(civ)) return null;
-  const next = OBSERVE[civ.starStage], short = costEntries(next.cost).filter(([g, n]) => civ.stock[g] < n);
+  const next = OBSERVE[civ.starStage], short = costEntries(next.cost).filter(([g, n]) => civ.stock[g] < n - 1e-6);
   return short.length ? `${next.name}: ${short.map(([g, n]) => `${GOOD_NAMES[g]} ${Math.ceil(n - civ.stock[g])}`).join(', ')} 더 필요합니다` : null;
 }
 /** 별바라기터에서 일하기를 누르는 동안. 다음 단계의 재료를 넣고 별을 읽는다. 할 일이 없으면 false */

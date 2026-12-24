@@ -64,7 +64,7 @@ export function landGains(state: GameState, civId: number): LandGains {
   return { tiles, share, gold: tiles * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1), study: LAND.study * share, culture: LAND.culture * share, goods: landYield(state, civId), limit: step, mercs: step, next: LAND.step - (tiles % LAND.step) };
 }
 
-export const canAfford = (stock: Stock, cost: Cost): boolean => costEntries(cost).every(([g, n]) => stock[g] >= n);
+export const canAfford = (stock: Stock, cost: Cost): boolean => costEntries(cost).every(([g, n]) => stock[g] >= n - 1e-6);
 
 export const buildingCount = (state: GameState, civId: number, type: BuildingType): number =>
   state.buildings.reduce((n, b) => n + (b.civId === civId && b.type === type ? 1 : 0), 0);
