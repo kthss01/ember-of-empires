@@ -70,6 +70,20 @@ export function toAim(from: Vec2, at: P3, ground: (x: number, z: number) => numb
   return { dir: { x: dx / d, z: dz / d }, pitch: Math.atan2(at.y - base - EYE, d) };
 }
 
+/** 놀이 밖에서 정해 두고 보는 자리: 시작 화면과 결과 화면 */
+export interface Stage {
+  /** 바라보는 곳. 카메라는 여기서 yaw의 반대쪽으로 distance만큼 물러나 height만큼 올라간다. */
+  at: Vec2; aim: number; yaw: number; distance: number; height: number; fov: number;
+  /** 화면 가운데에서 비켜 놓는 정도 (화면 폭의 비율). 양수면 바라보는 것이 오른쪽에 온다. */
+  shift: number;
+}
+/** 놀이 중에 잠깐 보여 주는 자리. go초 동안 다가가 hold초 머물고 back초 동안 돌아온다. */
+export interface Shot { at: Vec2; aim: number; yaw: number; distance: number; height: number; go: number; hold: number; back: number; /** 머무는 동안 도는 빠르기 (라디안/초) */ spin?: number }
+const UP = new THREE.Vector3(0, 1, 0);
+/** ease를 거꾸로 푼다. */
+const inverse = (w: number): number => { let lo = 0, hi = 1; for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2; if (m * m * (3 - 2 * m) < w) lo = m; else hi = m; } return (lo + hi) / 2; };
+const ease = (t: number): number => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
+
 const roofs = new Map<string, number>();
 /** 건물 모델의 높이. 모델을 읽는 함수를 장면이 넣어 준다. */
 export type RoofOf = (b: Building, state: GameState) => number;
@@ -85,6 +99,14 @@ export class Rig {
   shakeScale = 1;
   /** 화면 가운데에서 벗어난 조준점 (화면 비율 -1~1) */
   sway = { x: 0, y: 0 };
+  /** 있으면 몸을 따라가지 않고 이 자리에서 본다. */
+  stage: Stage | null = null;
+  private staged: Stage | null = null;
+  private shot: { s: Shot; t: number } | null = null;
+  private offset = 0;
+  private spot = new THREE.Vector3();
+  private turnTo = new THREE.Quaternion();
+  private matrix = new THREE.Matrix4();
   private pose: Pose = { ...FREE, distance: ZOOM.base };
   private reach: number = ZOOM.base;
   private trauma = 0;
@@ -110,6 +132,21 @@ export class Rig {
     const slow = this.pose.fov / FREE.fov; // 당겨 볼수록 천천히 돈다.
     this.yaw -= dx * slow; this.pitch += dy * slow;
   }
+  /** 잠깐 다른 곳을 보여 준다. */
+  show(s: Shot): void { this.shot = { s, t: 0 }; }
+  /** 보여 주던 것을 그만두고 빨리 돌아온다. 손이 조작을 시작하면 부른다. */
+  cut(): void {
+    if (!this.shot) return;
+    const { s, t } = this.shot, w = this.weight();
+    // 지금 보이는 곳에서 이어지도록, 남은 만큼만 0.35초에 걸쳐 돌아온다.
+    if (t < s.go + s.hold || s.back - (t - s.go - s.hold) > 0.35) this.shot = { s: { ...s, go: 0, hold: 0, back: 0.35 }, t: 0.35 * (1 - inverse(w)) };
+  }
+  get showing(): boolean { return !!this.shot; }
+  private weight(): number {
+    if (!this.shot) return 0;
+    const { s, t } = this.shot;
+    return t < s.go ? ease(t / s.go) : t < s.go + s.hold ? 1 : 1 - ease((t - s.go - s.hold) / s.back);
+  }
   zoom(delta: number): void { this.distance = clamp(this.distance * Math.exp(delta), ZOOM.min, ZOOM.max); }
 
   /** 화면 기준 입력을 땅 위의 방향으로 바꾼다. */
@@ -118,8 +155,36 @@ export class Rig {
     return { x: -s * forward + c * right, z: -c * forward - s * right };
   }
 
+  /** 정해 둔 자리에서 at을 바라보게 놓는다. */
+  private place(at: Vec2, aim: number, yaw: number, distance: number, height: number, out: THREE.Vector3, turn: THREE.Quaternion): void {
+    const y = heightAt(at.x, at.z);
+    out.set(at.x + Math.sin(yaw) * distance, y + height, at.z + Math.cos(yaw) * distance);
+    out.y = Math.max(out.y, heightAt(out.x, out.z) + 0.6);
+    this.v.set(at.x, y + aim, at.z);
+    turn.setFromRotationMatrix(this.matrix.lookAt(out, this.v, UP));
+  }
+  private slide(camera: THREE.PerspectiveCamera, shift: number): void {
+    if (Math.abs(this.offset - shift) < 1e-4) return;
+    this.offset = shift;
+    if (shift) camera.setViewOffset(1000 * camera.aspect, 1000, -shift * 1000 * camera.aspect, 0, 1000 * camera.aspect, 1000); else camera.clearViewOffset();
+  }
+  private onStage(camera: THREE.PerspectiveCamera, dt: number): void {
+    const want = this.stage!, now = (this.staged ??= { ...want }), k = 1 - Math.exp(-dt * 3.2);
+    // 가까운 쪽으로 돌고, 나머지 값은 부드럽게 따라간다.
+    now.yaw += Math.atan2(Math.sin(want.yaw - now.yaw), Math.cos(want.yaw - now.yaw)) * k;
+    for (const key of ['aim', 'distance', 'height', 'fov', 'shift'] as const) now[key] += (want[key] - now[key]) * k;
+    now.at = { x: now.at.x + (want.at.x - now.at.x) * k, z: now.at.z + (want.at.z - now.at.z) * k };
+    this.place(now.at, now.aim, now.yaw, now.distance, now.height, camera.position, camera.quaternion);
+    this.quiet.copy(camera.quaternion);
+    this.slide(camera, now.shift);
+    if (Math.abs(camera.fov - now.fov) > 0.02) { camera.fov = now.fov; camera.updateProjectionMatrix(); }
+    camera.updateMatrixWorld();
+  }
+
   update(camera: THREE.PerspectiveCamera, feet: THREE.Vector3, dt: number, state: GameState): void {
     this.clock += dt;
+    if (this.stage) return this.onStage(camera, dt);
+    this.staged = null; this.slide(camera, 0);
     const aim = this.mode !== 'none', low = this.mode === 'bow' || this.mode === 'gun' ? -0.75 : -0.45;
     this.pitch = clamp(this.pitch, low, 1.3);
     const want: Pose = aim ? POSES[this.mode as Exclude<AimMode, 'none'>] : { ...FREE, fov: FREE.fov + (this.sprint ? 5 : 0), distance: this.distance };
@@ -144,6 +209,14 @@ export class Rig {
     const s = this.trauma * this.trauma * this.shakeScale, t = this.clock * 31;
     this.e.set(-this.pitch + this.kick + s * 0.045 * Math.sin(t * 1.13), this.yaw + s * 0.045 * Math.sin(t * 0.87 + 2), s * 0.05 * Math.sin(t * 0.71 + 4));
     camera.quaternion.setFromEuler(this.e);
+    if (this.shot) {
+      const { s } = this.shot, w = this.weight(), spin = (s.spin ?? 0) * this.shot.t;
+      this.place(s.at, s.aim, s.yaw + spin, s.distance, s.height, this.spot, this.turnTo);
+      camera.position.lerp(this.spot, w); camera.quaternion.slerp(this.turnTo, w);
+      camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + 0.5);
+      this.shot.t += dt;
+      if (this.shot.t >= s.go + s.hold + s.back) this.shot = null;
+    }
     const fov = this.pose.fov + (this.pulse > 0.02 ? this.pulse : 0);
     if (Math.abs(camera.fov - fov) > 0.02) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();

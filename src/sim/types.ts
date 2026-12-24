@@ -19,7 +19,7 @@ export type BuildingType =
   | 'market' | 'academy' | 'monument' | 'stage' | 'wonder' | 'observatory';
 /** 0 첫불, 1 돌터, 2 큰길 */
 export type Era = 0 | 1 | 2;
-export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number }
+export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number; /** 이번 공방전에서 문명마다 무너진 봉화대 수 */ lost?: Record<number, number> }
 export type Difficulty = 'easy' | 'normal';
 /** match는 문명 한 판, duel은 전투 연습 */
 export type Mode = 'match' | 'duel';

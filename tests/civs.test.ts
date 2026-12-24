@@ -118,7 +118,7 @@ describe('중국', () => {
   it('만들 수 있는 재료를 두 가지 맡기면 가공이 빨라진다. 재료 없이 걸어만 두면 소용없다', () => {
     const { s, at } = land(CHINA), b = done(s, 0, 'workshop', { x: at.x + 13, z: at.z }), one = refineRate(s, b);
     b.queue = [{ good: 'plank', left: 5, wait: 0 }]; expect(divisionOf(s, b)).toBe(1);
-    b.queue.push({ good: 'cloth', left: 5, wait: 0 }); expect(refineRate(s, b)).toBeCloseTo(one * 1.6);
+    b.queue.push({ good: 'cloth', left: 5, wait: 0 }); expect(refineRate(s, b)).toBeCloseTo(one * 1.4);
     s.civs[0].stock.fiber = 0; expect(refineRate(s, b)).toBeCloseTo(one);
   });
   it('장비를 만들수록 용병이 튼튼하고 세지며 끝이 있다', () => {

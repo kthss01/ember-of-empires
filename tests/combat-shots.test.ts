@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { shotPose } from '../src/sim/combat';
 import { BODY, ERAS, TICK, TOWER } from '../src/sim/config';
 import { AMMO, WEAPONS } from '../src/sim/items';
-import { startSwing } from '../src/sim/combat';
+import { hurtUnit, startSwing } from '../src/sim/combat';
 import { lookup } from '../src/sim/lookup';
-import { aimShot, EYE, launch, launchLob, pitchFor, previewShot } from '../src/sim/shots';
+import { aimShot, drawPower, EYE, launch, launchLob, pitchFor, previewShot } from '../src/sim/shots';
 import { applyCommand, step } from '../src/sim/step';
 import type { GameState, HeroInput, Shot, Unit } from '../src/sim/types';
 import { makeUnit } from '../src/sim/world';
@@ -186,5 +186,16 @@ describe('화면이 그릴 활과 총의 단계', () => {
     const { s, a, b } = field(5); dress(a, 'gun', 3); a.mastery.soldier = 700; a.pos = { x: 0, z: 0 }; b.pos = { x: 40, z: 40 }; act(s, a, { attack: true, aiming: true, aim: { x: 0, z: 1 } }); step(s, TICK); act(s, a, {}); run(s, 1.5);
     const from = shotPose(a, s.time)!.p; expect(applyCommand(s, { type: 'skill', unitId: a.id, slot: 2 })).toBeNull(); expect(shotPose(a, s.time)!.p).toBeCloseTo(from); const at = a.act!.hitAt;
     expect(shotPose(a, at - 0.001)!.p).toBeGreaterThan(0.99); run(s, 1); expect(shotPose(a, s.time)!.phase).toBe('ready');
+  });
+});
+
+describe('붙었을 때의 활과 총', () => {
+  it('가까이서 맞으면 시위가 풀리고 재던 손이 늦어진다. 멀리서 맞은 화살로는 그렇지 않다', () => {
+    const { s, a, b } = field(5); dress(a, 'bow', 1); a.draw = 0.9; hurtUnit(s, a, { damage: 5, civId: 1, by: b, from: b.pos, stagger: 0, shot: true }); expect(a.draw).toBe(0.9);
+    hurtUnit(s, a, { damage: 5, civId: 1, by: b, from: b.pos, stagger: 0 }); expect(a.draw).toBeCloseTo(0.3); hurtUnit(s, a, { damage: 5, civId: 1, by: b, from: b.pos, stagger: 0 }); expect(a.draw).toBe(0);
+    dress(a, 'gun', 3); a.reloadAt = s.time + 1; for (let i = 0; i < 40; i++) { hurtUnit(s, a, { damage: 0.1, civId: 1, by: b, from: b.pos, stagger: 0 }); if (!i) expect(a.reloadAt - s.time).toBeCloseTo(1.3); } expect(a.reloadAt - s.time).toBeLessThanOrEqual(WEAPONS.gun.reload!);
+  });
+  it('짧게 당겨 마구 쏘는 것보다 끝까지 당기는 쪽이 초마다 더 아프다', () => {
+    const rate = (draw: number) => drawPower(draw) / (draw * WEAPONS.bow.draw! + WEAPONS.bow.recoil!); expect(drawPower(1)).toBe(1); for (const d of [0.3, 0.5, 0.7]) expect(rate(d)).toBeLessThan(rate(1) * 0.92);
   });
 });

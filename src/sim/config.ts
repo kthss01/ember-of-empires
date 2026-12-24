@@ -130,6 +130,9 @@ export const SIEGE = {
   scar: { share: 0.55, max: 0.7 },
 };
 
+/** 봉화대가 하나 무너지면 남은 봉화대에 불이 올라, 그 공방전 동안 하나마다 이만큼 배로 더 단단해진다. 한 번에 쓸어 가지 못하고 어디를 칠지 골라야 한다. */
+export const BEACON = { rouse: 1.5 };
+
 /** 성벽과 성문의 충돌 모양 (길이, 두께의 절반) */
 export const BARRIER = { halfLength: 1.75, halfThick: 0.55 };
 /** 공격 소식: radius 안에서는 한 번만 알리고, quiet초 동안 잠잠하면 다시 알린다. */
@@ -252,6 +255,10 @@ export const COMBAT = {
   block: { power: 13, damage: 70, raise: 5, parryGain: 15 },
   /** 치켜드는 동안 노리는 쪽으로 몸을 돌리는 빠르기 (초당 라디안) */
   track: 4.5,
+  /** 가까이서 얻어맞으면 당기던 시위가 이만큼 풀리고(0~1), 총을 재던 손이 이만큼(초) 늦어진다. */
+  flinch: { draw: 0.6, reload: 0.3 },
+  /** 활의 피해: 당기지 않았을 때의 몫과, 덜 당길수록 더 약해지는 굽이. 짧게 당겨 마구 쏘는 것보다 끝까지 당기는 쪽이 낫다. */
+  pull: { least: 0.2, bend: 1.6 },
   /** 뒤에서, 비틀거리는 적에게, 머리에, 운 좋게 맞혔을 때의 배율 */
   back: 1.3, fangBack: 1.5, reel: 1.2, head: 1.6, luck: { chance: 0.05, power: 1.5 },
 };
