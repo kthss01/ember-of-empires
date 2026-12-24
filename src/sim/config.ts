@@ -1,4 +1,4 @@
-import type { BuildingType, Cost, Difficulty, Era, FactionId, Job, Policy, ResourceKind, Stock } from './types';
+import type { BuildingType, Cost, Difficulty, Era, FactionId, Job, Policy, ResourceKind, Stock, UnitKind } from './types';
 
 export const TICK = 1 / 20;
 export const TILE = 8;
@@ -48,8 +48,8 @@ export const POLICY_WAIT = 180;
 
 export interface EraSpec { buildingHp: number; gather: number; hallShot: number; /** 다음 시대를 여는 데 드는 자재 */ cost: Cost; /** 이 시대에서 배워야 하는 기술 수 */ techs: number; mercs: number }
 export const ERAS: Record<Era, EraSpec> = {
-  0: { buildingHp: 1, gather: 1, hallShot: 1, cost: { wood: 120, stone: 120, food: 80 }, techs: 3, mercs: 2 },
-  1: { buildingHp: 1.4, gather: 1.15, hallShot: 1.4, cost: { plank: 30, brick: 30, food: 160, gold: 60 }, techs: 4, mercs: 5 },
+  0: { buildingHp: 1, gather: 1, hallShot: 1, cost: { wood: 200, stone: 200, food: 120 }, techs: 3, mercs: 2 },
+  1: { buildingHp: 1.4, gather: 1.15, hallShot: 1.4, cost: { plank: 45, brick: 45, bronze: 10, food: 240, gold: 80 }, techs: 4, mercs: 5 },
   2: { buildingHp: 1.9, gather: 1.3, hallShot: 1.9, cost: {}, techs: 4, mercs: 8 },
 };
 
@@ -87,7 +87,7 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   house: { name: '살림집', desc: '체력 +12, 용병 자리 +1', cost: { wood: 45, fiber: 20 }, hp: 450, work: 18, radius: 2.4, claim: 0, era: 0, limit: per(2, 4, 6) },
   workshop: { name: '벼림터', desc: '재료를 가공하고 장비를 만드는 곳', cost: { wood: 55, stone: 45 }, hp: 650, work: 24, radius: 3, claim: 0, era: 0, limit: per(1, 2, 2) },
   barracks: { name: '수련터', desc: '금으로 용병을 고용, 피해 +5%', cost: { wood: 60, stone: 45, fiber: 10 }, hp: 750, work: 28, radius: 3.2, claim: 0, era: 0, limit: per(1, 2, 3) },
-  outpost: { name: '봉화대', desc: '영토를 넓힘', cost: { wood: 40, stone: 45 }, hp: 650, work: 22, radius: 1.8, claim: 2, era: 0, limit: per(3, 7, 13) },
+  outpost: { name: '봉화대', desc: '영토를 넓힘. 3단계로 올리면 더 멀리 닿음', cost: { wood: 60, stone: 70 }, hp: 650, work: 26, radius: 1.8, claim: 2, era: 0, limit: per(3, 6, 8) },
   wall: { name: '성벽', desc: '적의 길을 막음', cost: { stone: 24 }, hp: 900, work: 9, radius: 1.6, claim: 0, era: 0 },
   gate: { name: '성문', desc: '우리 편만 지나감', cost: { wood: 24, stone: 20 }, hp: 700, work: 12, radius: 1.6, claim: 0, era: 0 },
   cookfire: { name: '화덕', desc: '요리를 하고 밤에 몸을 녹이는 곳', cost: { wood: 20, stone: 15 }, hp: 250, work: 8, radius: 1.3, claim: 0, era: 0, limit: per(2, 4, 6) },
@@ -97,45 +97,110 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   stable: { name: '마구간', desc: '말과 짐수레를 마련', cost: { plank: 14, fiber: 30 }, hp: 550, work: 28, radius: 3, claim: 0, era: 1, limit: per(0, 1, 1) },
   siegeyard: { name: '공성터', desc: '충차와 투석기를 만듦', cost: { plank: 18, bronze: 6, stone: 40 }, hp: 650, work: 34, radius: 3.2, claim: 0, era: 1, limit: per(0, 1, 2) },
   slingtower: { name: '투석탑', desc: '느리지만 넓은 자리를 때림', cost: { brick: 20, plank: 14, steel: 4 }, hp: 950, work: 38, radius: 2, claim: 0, era: 2, limit: per(0, 0, 4) },
-  stage: { name: '놀이마당', desc: '문화가 쌓이고 용병 유지비가 줄어듦', cost: { plank: 20, cloth: 10, brick: 10 }, hp: 600, work: 36, radius: 3.4, claim: 0, era: 2, limit: per(0, 0, 2) },
+  stage: { name: '놀이마당', desc: '문화가 쌓이고 용병 유지비가 줄어듦', cost: { plank: 20, cloth: 10, brick: 10 }, hp: 600, work: 50, radius: 3.4, claim: 0, era: 2, limit: per(0, 0, 2) },
   tower: { name: '화살탑', desc: '가까운 적에게 화살을 쏨', cost: { brick: 14, plank: 8 }, hp: 700, work: 26, radius: 1.8, claim: 0, era: 1, limit: per(0, 4, 8) },
   academy: { name: '배움터', desc: '지식이 빨리 쌓임', cost: { plank: 14, brick: 10 }, hp: 600, work: 34, radius: 2.9, claim: 0, era: 1, limit: per(0, 2, 3) },
   market: { name: '장터', desc: '금으로 사고팔고 금을 벎', cost: { plank: 12, stone: 40, cloth: 4 }, hp: 550, work: 28, radius: 2.9, claim: 0, era: 1, limit: per(0, 1, 2) },
   monument: { name: '기념비', desc: '문화가 쌓임', cost: { brick: 16, gem: 2 }, hp: 600, work: 34, radius: 2, claim: 0, era: 1, limit: per(0, 2, 4) },
-  wonder: { name: '천년화톳대', desc: '걸작. 문화 승리에 꼭 필요함', cost: { brick: 50, plank: 40, bronze: 16, gem: 6 }, hp: 2600, work: 150, radius: 4.4, claim: 1, era: 2, limit: per(0, 0, 1) },
-  observatory: { name: '별바라기터', desc: '별을 다 읽으면 과학 승리', cost: { brick: 40, plank: 30, steel: 14, gem: 5 }, hp: 2200, work: 130, radius: 3.8, claim: 0, era: 2, limit: per(0, 0, 1) },
+  wonder: { name: '천년화톳대', desc: '걸작. 문화 승리에 꼭 필요함', cost: { brick: 50, plank: 40, bronze: 16, gem: 6 }, hp: 2600, work: 420, radius: 4.4, claim: 1, era: 2, limit: per(0, 0, 1) },
+  observatory: { name: '별바라기터', desc: '별을 다 읽으면 과학 승리', cost: { brick: 40, plank: 30, steel: 14, gem: 5 }, hp: 2200, work: 380, radius: 3.8, claim: 0, era: 2, limit: per(0, 0, 1) },
 };
 
 /** 올려 지을 수 있는 건물의 최고 단계와 한 단계마다 좋아지는 비율. 비용은 처음 값의 cost배 */
-export const UPGRADE = { max: { 0: 1, 1: 2, 2: 3 } as Record<Era, number>, cost: 0.9, hp: 0.4, power: 0.5, types: ['house', 'storehouse', 'workshop', 'barracks', 'farm', 'mine', 'tower', 'slingtower', 'wall', 'gate', 'academy', 'market', 'monument'] as BuildingType[] };
+export const UPGRADE = { max: { 0: 1, 1: 2, 2: 3 } as Record<Era, number>, cost: 0.9, hp: 0.4, power: 0.5, /** 처음 지을 때보다 드는 일의 비율 */ work: 0.9, /** 잘 마무리한 건물이 더 갖는 체력 */ fine: 0.15, /** 이 단계부터 봉화대가 한 칸 더 멀리 닿는다. */ reach: 3, types: ['outpost', 'house', 'storehouse', 'workshop', 'barracks', 'farm', 'mine', 'tower', 'slingtower', 'wall', 'gate', 'academy', 'market', 'monument'] as BuildingType[] };
 
-/** 짓는 네 단계. upto까지 일하려면 mats 비율만큼 자재가 와 있어야 한다. */
+/** 짓는 네 단계. upto까지 일하려면 mats 비율만큼 자재가 와 있어야 한다. by는 그 단계에서 함께 도움이 되는 도구 */
 export const STAGES = [
-  { name: '터 닦기', upto: 0.2, mats: 0.25 }, { name: '뼈대 세우기', upto: 0.5, mats: 0.55 },
-  { name: '벽 올리기', upto: 0.8, mats: 0.85 }, { name: '지붕과 마무리', upto: 1, mats: 1 },
-];
+  { name: '터 닦기', upto: 0.2, mats: 0.25, by: 'pick' }, { name: '뼈대 세우기', upto: 0.5, mats: 0.55, by: 'axe' },
+  { name: '벽 올리기', upto: 0.8, mats: 0.85, by: 'pick' }, { name: '지붕과 마무리', upto: 1, mats: 1, by: 'hammer' },
+] as const;
 
 export const HERO = {
   speed: 5.6, sprint: 1.5, hp: 150, stamina: 100, staminaRegen: 24, sprintDrain: 9,
-  carry: 24, gather: 2.6, build: 1.9, deliver: 14,
+  carry: 24, gather: 2.6, build: 1, deliver: 14,
   /** 싸움에서 벗어났다고 보는 초와 그때의 초당 회복 */
   calm: 6, regen: 3, revive: 7,
   dodge: { cost: 24, time: 0.46, speed: 11.5, from: 0.03, to: 0.34 },
+  /** 동작이 끝나기 전에 미리 누른 것을 기억하는 초 */
+  buffer: 0.3,
   parry: 0.24, buildingDamage: 0.5, potionHeal: 0.45, potionMax: 5,
   /** 가까운 건물에서 할 수 있는 일의 거리 */
   near: 4.5,
 };
-export const NPC = { speed: 4.4, climb: 0.3, aggro: 13, revive: 60 };
+export const NPC = {
+  speed: 4.4, climb: 0.3, aggro: 13, revive: 60,
+  /** 싸움에서 벗어난 뒤 1초마다 채우는 체력의 비율. 야영지로 돌아가는 길에는 back만큼 빨리 찬다. */
+  regen: 0.02, back: 0.12,
+  /** 캐릭터 한 명에게 동시에 달려들 수 있는 근접과 원거리의 수. 나머지는 둘레를 맴돌며 차례를 기다린다. */
+  turns: { easy: { melee: 1, ranged: 1 }, normal: { melee: 2, ranged: 2 } } as Record<Difficulty, { melee: number; ranged: number }>,
+  /** 활잡이와 총잡이가 지키려는 거리 */
+  range: { near: 6.5, far: 13 },
+};
+/** 용병: 종류마다 한 조. 유지비가 밀리면 warn초마다 알리고, leave초가 지나면 비싼 용병부터 every초마다 한 명씩 떠난다. */
+export const MERC = {
+  gap: 1.5, discount: 0.8, warn: 30, leave: 60, every: 15,
+  /** 명령마다 적을 쫓아가는 한계 거리 */
+  leash: { auto: 16, guard: 9, attack: 20, follow: 13 },
+};
+
+export interface CampSpec { name: string; crew: UnitKind[]; power: number; /** 다시 모이는 초 */ back: number; /** 알아채는 거리 */ wake: number; gold: number; loot: Cost; /** 장비가 나올 확률 */ gear: number; /** 큰 공격의 반경 */ slam: number }
+/** 야영지의 등급. 중앙과 귀한 자원 곁일수록 세다. */
+export const CAMPS: Record<number, CampSpec> = {
+  1: { name: '작은 야영지', crew: ['raider', 'raider', 'slinger'], power: 1, back: 240, wake: 9, gold: 25, loot: { wood: 20, stone: 20, fiber: 12, herb: 4 }, gear: 0.2, slam: 0 },
+  2: { name: '야만인 소굴', crew: ['raider', 'raider', 'slinger', 'raider', 'chief'], power: 1.2, back: 330, wake: 10, gold: 60, loot: { stone: 30, hide: 10, herb: 8, gem: 1 }, gear: 0.45, slam: 2.6 },
+  3: { name: '우두머리의 요새', crew: ['raider', 'raider', 'slinger', 'raider', 'chief', 'slinger', 'raider'], power: 1.5, back: 420, wake: 11, gold: 120, loot: { stone: 40, hide: 16, copper: 20, gem: 3 }, gear: 0.8, slam: 3.2 },
+};
+export const CAMP = {
+  /** 야영지에서 이만큼 벗어나면 돌아간다. */
+  leash: 27,
+  /** 되살아날 때마다, 그리고 판이 끝날 때까지 시간이 흐르며 늘어나는 세기 */
+  grow: 0.15, growMax: 0.9, late: 1.1,
+};
+export const RAID = {
+  /** 첫 습격 시각과 간격, 예고부터 출발까지, 습격이 이어지는 초, 노리는 거리 */
+  first: 330, every: 540, notice: 30, length: 80, reach: 80,
+  /** 한 습격과 다음 습격 사이의 최소 간격 */
+  rest: { easy: 200, normal: 110 } as Record<Difficulty, number>,
+  gold: 20,
+};
+/** 살펴보는 데 걸리는 초와 보상 */
+export const RELIC = { seconds: 6, near: 2.8, gold: 25, knowledge: 45, gem: 1 };
+/** 짐승: 무리의 자리와 수, 다시 나타나는 간격 */
+export const BEASTS = {
+  every: 20, clear: 24,
+  herds: [
+    { kind: 'deer', count: 3, spots: [{ x: -20, z: 68 }, { x: 20, z: -68 }, { x: -68, z: -32 }, { x: 68, z: 32 }] },
+    { kind: 'boar', count: 1, spots: [{ x: -52, z: -14 }, { x: 52, z: 14 }, { x: -18, z: -42 }, { x: 18, z: 42 }] },
+    { kind: 'wolf', count: 3, spots: [{ x: -14, z: 32 }, { x: 14, z: -32 }] },
+  ] as { kind: UnitKind; count: number; spots: { x: number; z: number }[] }[],
+  /** 불빛 둘레 이 거리 안으로는 이리가 들어오지 않는다. */
+  fire: 9,
+};
 /** 영토 한 칸이 1분에 주는 금과, 영토 비율이 지식에 주는 배율 */
 export const LAND = { gold: 0.22, study: 1.6, /** 이만큼 칸이 늘 때마다 용병 자리와 건물 한도가 1 늘어난다 */ step: 40 };
-export const TOWER = { slingDamage: 26, slingRange: 24, trapDamage: 22, damage: 13, range: 18, hallDamage: 12, hallRange: 16 };
-/** 박자: 한 번 내려치는 초, 맞은 것으로 보는 구간, 이어 맞힐 때마다 붙는 속도 */
-export const BEAT = { every: 0.78, from: 0.7, bonus: 0.14, max: 5 };
+export const TOWER = { slingDamage: 34, slingRange: 24, slingNear: 5, slingSplash: 3.2, slingWait: 4.5, trapDamage: 22, trapWait: 5, wait: 1.2, levelRange: 1.5, damage: 13, range: 18, hallDamage: 12, hallRange: 16 };
+/** 맞고 막고 비틀거리는 수치. 무기마다 다른 값은 items.ts의 WEAPONS에 있다. */
+export const COMBAT = {
+  /** 흔들림: 힘 1마다 쌓이는 양, 초당 빠지는 양, 한도, 방어구가 더하는 한도 */
+  poise: { per: 34, decay: 16, base: 75, guard: 150 },
+  /** 비틀거리는 초: 보통, 튕겨났을 때, 막기가 깨졌을 때, 다시 비틀거리지 않는 초 */
+  stagger: { hit: 0.5, parried: 1, broken: 1.1, rest: 1.8 },
+  /** 막을 때 드는 기력: 힘 1마다, 체력 대비 피해마다. 막기를 새로 들 때마다 raise가 든다. */
+  block: { power: 13, damage: 70, raise: 5, parryGain: 15 },
+  /** 치켜드는 동안 노리는 쪽으로 몸을 돌리는 빠르기 (초당 라디안) */
+  track: 4.5,
+  /** 뒤에서, 비틀거리는 적에게, 머리에, 운 좋게 맞혔을 때의 배율 */
+  back: 1.3, fangBack: 1.5, reel: 1.2, head: 1.6, luck: { chance: 0.05, power: 1.5 },
+};
+/** 박자: 한 번 내려치는 초, 맞은 것으로 보는 구간(from부터 다음 박자의 late까지), 이어 맞힐 때마다 붙는 속도, 맞힌 순간 더 하는 일(박자 하나의 비율), 누르지 않아도 가락이 버티는 박자 수 */
+export const BEAT = { every: 0.78, from: 0.7, late: 0.1, bonus: 0.1, max: 5, burst: 0.25, rest: 4 };
 
 /** 하루의 길이와 밤이 시작되는 때. 밤에는 불과 겉옷이 없으면 추워진다. */
 export const DAY = { length: 600, dusk: 0.62, night: 0.7, dawn: 0.96 };
-/** 배부름이 60을 넘으면 회복이 빠르고, 0이어도 죽지는 않고 느려진다. */
-export const SURVIVAL = { hungerPerMin: 5, coldPerMin: 26, warmPerSec: 6, well: 60, weak: 20 };
+/** 배부름과 온기가 모두 well을 넘으면 든든해서 일, 회복, 피해가 좋아지고, 하나라도 weak 아래면 느려진다. 죽지는 않는다. */
+export const SURVIVAL = { hungerPerMin: 4.5, /** 일하거나 싸울 때 */ toil: 1.3, coldPerMin: 55, warmPerSec: 6, sunPerSec: 1.5, well: 60, weak: 20, dishes: 5 };
+/** 몸을 녹일 수 있는 건물과 겉면에서의 거리 */
+export const FIRES: Partial<Record<BuildingType, number>> = { hall: 7, cookfire: 6, workshop: 3, house: 2.5, barracks: 2.5 };
 /** 몸의 높이와 화살이 떨어지는 힘 (m/s²) */
 export const BODY = { radius: 0.45, height: 1.8, chest: 1.25, gravity: 9.8 };
 /** 우리 영토는 공방전 전까지 안전하다. 규칙은 law.ts에 있다. */

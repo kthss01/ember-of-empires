@@ -1,17 +1,25 @@
 import './style.css';
-import { BUILDINGS, DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, MATCH_SECONDS, POLICIES, TERRITORY_WIN, WORLD } from '../sim/config';
-import { costEntries, RAW, RESOURCE_NAMES } from '../sim/goods';
-import { buildingLimit, buildingLock, tileShare } from '../sim/territory';
-import type { BuildingType, Civ, Difficulty, Era, FactionId, GameState, Policy, ResourceKind, Unit, Vec2 } from '../sim/types';
+import { BUILDINGS, DAY, DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, HERO, JOBS, MATCH_SECONDS, SURVIVAL, TERRITORY_WIN, TRAITS } from '../sim/config';
+import { eraProblem } from '../sim/era';
+import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
+import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, skillsFor, VEHICLES, WEAPONS } from '../sim/items';
+import { carryMax, weaponOf } from '../sim/stats';
+import { techCost, TECH_IDS, TECHS } from '../sim/techs';
+import { tileShare } from '../sim/territory';
+import type { Building, BuildingType, Civ, Cost, Difficulty, Era, FactionId, GameState, Good, Mode, Unit, Vec2 } from '../sim/types';
+import { dist } from '../sim/util';
 import type { SquadView } from './command';
-import { button, clock, el, set } from './dom';
-import { drawMap, RES_COLOR, type MapView, type Ping } from './draw-map';
+import { button, clock, el, patch, set } from './dom';
+import { drawMap, type MapView, type Ping } from './draw-map';
 import type { GoalView } from './guide';
+import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, uiIcon, unitIcon, vehicleIcon, type IconName } from './icons';
+import { MapSheet } from './map-sheet';
 import { canTurn } from './overlay';
+import { PauseSheet } from './pause-sheet';
+import { dayView, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
 import type { Settings } from './settings';
-
-export const BUILD_MENU: BuildingType[] = ['storehouse', 'house', 'barracks', 'outpost', 'tower', 'workshop', 'wall', 'gate'];
-const KINDS: ResourceKind[] = RAW;
+import type { WinId } from './windows';
+import { stageHtml } from './windows';
 
 export interface HudActions {
   /** add면 이미 고른 조에 더하거나 뺀다. */
@@ -21,303 +29,232 @@ export interface HudActions {
   orderAt(at: Vec2): void;
   /** 지도 위에서 가리킨 곳. 벗어나면 null */
   hoverMap(at: Vec2 | null, x: number, y: number): void;
-  setPolicy(p: Policy): void;
-  pickBuilding(t: BuildingType): void;
-  toggleMenu(): void;
+  toggleWindow(id: WinId): void;
   toggleMap(open: boolean): void;
   togglePause(open: boolean): void;
   change(patch: Partial<Settings>): void;
   restartGuide(): void;
-  start(faction: FactionId, difficulty: Difficulty): void;
+  skill(slot: number): void;
+  drink(): void;
+  eat(): void;
+  swap(): void;
+  start(faction: FactionId, difficulty: Difficulty, mode: Mode): void;
 }
 
+/** 화면 가운데가 가리키는 것 */
+export type Target = { kind: 'unit'; unit: Unit; safe: boolean } | { kind: 'building'; building: Building; safe: boolean };
+export interface Prompt { html: string; bad?: boolean }
 export interface HudView {
   selected: Set<number>;
   squads: SquadView[];
   placing: BuildingType | null;
   placeProblem: string | null;
-  menu: boolean;
+  pinned: Cost | null;
+  window: WinId | null;
   map: boolean;
   paused: boolean;
-  hint: string;
+  prompts: Prompt[];
+  site: Building | null;
+  target: Target | null;
   goal: GoalView | null;
   goalsDone: boolean;
   look: Vec2;
   aims: Vec2[];
+  /** 마우스를 붙잡지 않아 화면을 눌러야 이어지는 때 */
+  loose: boolean;
 }
 
-const KEY_HELP: [string, string][] = [
-  ['W A S D', '이동'], ['Shift', '달리기'], ['끌기, 휠', '둘러보기, 거리'], ['E', '채집, 함께 짓기'], ['F, Space', '공격'],
-  ['B', '건물 고르기'], ['1~8', '고르는 중: 건물'], ['R', '놓는 중: 성벽 돌리기'], ['P', '멈춤'], ['Esc', '닫기, 취소'],
-  ['1~4', '조 고르기'], ['Shift+숫자', '조 더하기, 빼기'], ['0', '모든 조 고르기'], ['클릭, Enter', '고른 조에게 시키기'], ['Q', '나를 따라와'],
-  ['R', '알아서 해'], ['M', '지휘 지도'], ['G', '처음 안내'], ['N', '소리 켜고 끄기'],
+const TOOLS: [string, IconName, string, (a: HudActions) => void][] = [
+  ['B', 'auto', '짓기', a => a.toggleWindow('build')], ['I', 'bag', '가방', a => a.toggleWindow('bag')], ['T', 'book', '기술', a => a.toggleWindow('tech')], ['J', 'follow', '직업', a => a.toggleWindow('job')],
+  ['L', 'trophy', '승리', a => a.toggleWindow('victory')], ['M', 'map', '지도', a => a.toggleMap(true)], ['P', 'gear', '멈춤', a => a.togglePause(true)],
 ];
 
 export class Hud {
   private game = el('div', 'hud');
-  private top = el('div', 'panel stock');
+  private stock = el('div', 'goods');
+  private more = button('', () => { this.wide = !this.wide; this.drawn = 0; }, 'more');
+  private wide = false;
   private age = el('div', 'panel age');
   private siege = el('div', 'panel siege');
   private banner = el('div', 'banner');
+  private target = el('div', 'panel target');
   private share = el('div', 'share');
+  private land = el('div', 'land-now');
+  private dial = el('div', 'dial');
   private log = el('div', 'log');
   private goal = el('section', 'panel goal');
   private goalBody = el('div');
-  private me = el('div', 'me');
-  private build = el('div', 'panel buildmenu');
+  private self = el('div', 'panel self');
+  private squads = el('section', 'panel squads');
+  private squadButtons: HTMLButtonElement[] = [];
+  private deck = el('div', 'panel deck');
+  private slots = el('div', 'slots');
+  private hpFill!: HTMLElement; private hpLag!: HTMLElement; private hpText!: HTMLElement; private stFill!: HTMLElement;
+  private site = el('div', 'panel site');
   private tip = el('div', 'panel tip');
+  private gains = el('div', 'gains');
+  private toolRow = el('div', 'tools');
   private mini = el('canvas');
-  private big = el('canvas');
-  private mapSheet = el('div', 'sheet');
-  private mapNote = el('p', 'mapnote');
-  private pauseSheet = el('div', 'sheet');
-  private squadButtons: HTMLButtonElement[][] = [];
-  private policyButtons = new Map<Policy, HTMLButtonElement>();
-  private buildButtons = new Map<BuildingType, HTMLButtonElement>();
-  private inputs: { [K in keyof Settings]?: HTMLInputElement[] } = {};
+  private map: MapSheet;
+  private pause: PauseSheet;
   private toast = { text: '', bad: false, until: 0 };
   private bannerUntil = 0;
   private news: { title: string; text: string }[] = [];
   private orderPings: { at: Vec2; from: number }[] = [];
   private miniAt = 0;
+  private drawn = 0;
   private siegeSeen = { key: '', from: 0 };
-  private cursor: Vec2 | null = null;
-  private returnTo: Element | null = null;
+  private last = new Map<Good, number>();
+  private changed: { good: Good; at: number }[] = [];
+  private gainRows = new Map<Good, { node: HTMLElement; amount: number; until: number }>();
   private over = false;
 
   constructor(private root: HTMLElement, private act: HudActions, private settings: Settings) {
     this.game.hidden = true;
-    this.tip.setAttribute('role', 'status');
-    this.log.setAttribute('role', 'log');
+    this.tip.setAttribute('role', 'status'); this.log.setAttribute('role', 'log');
     this.banner.setAttribute('role', 'status'); this.banner.hidden = true;
 
     const side = el('div', 'side'), miniButton = button('', () => act.toggleMap(true), 'panel mini');
     miniButton.setAttribute('aria-label', '지휘 지도 열기 (M)');
-    this.mini.width = this.mini.height = 400;
+    this.mini.width = this.mini.height = 360;
     miniButton.append(this.mini);
-    const sharePanel = el('div', 'panel'); sharePanel.append(this.share);
-    side.append(miniButton, sharePanel, this.log);
+    const place = el('div', 'panel where'); place.append(this.dial, this.land, this.share);
+    side.append(miniButton, place, this.log);
 
-    const squads = el('section', 'panel squads'); squads.setAttribute('aria-label', '조와 명령');
-    const policy = el('div', 'policy');
-    for (const p of Object.keys(POLICIES) as Policy[]) { const b = button(POLICIES[p].name, () => act.setPolicy(p)); this.policyButtons.set(p, b); policy.append(b); }
-    squads.append(this.squadList(), this.orderRow(), policy);
+    this.squads.setAttribute('aria-label', '용병과 명령');
+    const list = el('div', 'list'), row = el('div', 'orders');
+    for (let i = 0; i < 4; i++) { const b = button('', e => act.selectSquad(i, e.shiftKey), 'squad'); this.squadButtons.push(b); list.append(b); }
+    row.append(button('<kbd>Z</kbd> 고르기', () => act.selectAll()), button('<kbd>C</kbd> 따라와', () => act.orderSelected('follow')), button('<kbd>V</kbd> 알아서', () => act.orderSelected('auto')));
+    this.squads.append(list, row, el('p', 'dim', '<kbd>X</kbd> 가리킨 곳으로 보내기'));
 
-    BUILD_MENU.forEach((t, i) => { const b = button('', () => act.pickBuilding(t)); b.dataset.i = String(i + 1); this.buildButtons.set(t, b); this.build.append(b); });
-    const low = el('div', 'low'); low.append(this.tip, this.build);
+    this.deck.innerHTML = '<div class="bars"><div class="hp" role="img"><u></u><i></i><span></span></div><div class="stamina"><i></i></div></div>';
+    this.hpFill = this.deck.querySelector('.hp i')!; this.hpLag = this.deck.querySelector('.hp u')!; this.hpText = this.deck.querySelector('.hp span')!; this.stFill = this.deck.querySelector('.stamina i')!;
+    this.deck.append(this.slots);
+    this.slots.addEventListener('click', e => {
+      const what = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-do]')?.dataset.do : undefined;
+      if (what === 'drink') act.drink(); else if (what === 'eat') act.eat(); else if (what === 'swap') act.swap(); else if (what) act.skill(Number(what));
+    });
 
-    const mePanel = el('div', 'panel mine'), tools = el('div', 'tools');
-    tools.append(button('<kbd>B</kbd> 짓기', () => act.toggleMenu()), button('<kbd>M</kbd> 지도', () => act.toggleMap(true)), button('<kbd>P</kbd> 멈춤', () => act.togglePause(true)));
-    mePanel.append(this.me, tools);
+    for (const [key, icon, name, run] of TOOLS) { const b = button(`${uiIcon(icon)}<kbd>${key}</kbd><span>${name}</span>`, () => run(act)); b.dataset.key = key; this.toolRow.append(b); }
 
     const hide = button('<kbd>G</kbd> 숨기기', () => act.change({ guide: false }));
     this.goal.setAttribute('aria-label', '처음 안내'); this.goal.append(this.goalBody, hide);
-    const left = el('div', 'left'), middle = el('div', 'middle');
-    left.append(this.top, this.goal); middle.append(this.age, this.siege, this.banner);
-    this.game.append(left, middle, side, squads, low, mePanel);
-    this.buildMap(); this.buildPause();
-    root.append(this.game, this.mapSheet, this.pauseSheet);
+    const left = el('div', 'left'), middle = el('div', 'middle'), low = el('div', 'low'), corner = el('div', 'corner'), top = el('div', 'panel stock');
+    top.append(this.stock, this.more);
+    left.append(top, this.goal); middle.append(this.age, this.siege, this.target, this.banner); low.append(this.site, this.tip, this.deck); corner.append(this.squads, this.self);
+    this.game.append(left, middle, side, corner, low, this.gains, this.toolRow);
+    this.map = new MapSheet(act); this.pause = new PauseSheet(act);
+    root.append(this.game, this.map.root, this.pause.root);
   }
 
-  private squadList(): HTMLElement {
-    const list = el('div', 'list'), set: HTMLButtonElement[] = [];
-    for (let i = 0; i < 4; i++) { const b = button('', e => this.act.selectSquad(i, e.shiftKey), 'squad'); set.push(b); list.append(b); }
-    this.squadButtons.push(set);
-    return list;
-  }
-  private orderRow(): HTMLElement {
-    const row = el('div', 'orders');
-    row.append(button('<kbd>0</kbd> 모두', () => this.act.selectAll()), button('<kbd>Q</kbd> 따라와', () => this.act.orderSelected('follow')), button('<kbd>R</kbd> 알아서 해', () => this.act.orderSelected('auto')));
-    return row;
-  }
-
-  private buildMap(): void {
-    this.big.width = this.big.height = 960;
-    this.big.tabIndex = 0;
-    this.big.setAttribute('role', 'application');
-    this.big.setAttribute('aria-label', '지휘 지도. 화살표로 자리를 옮기고 Enter로 시킵니다');
-    const at = (e: MouseEvent): Vec2 => { const r = this.big.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width - 0.5) * WORLD, z: ((e.clientY - r.top) / r.height - 0.5) * WORLD }; };
-    this.big.addEventListener('click', e => this.act.orderAt(at(e)));
-    this.big.addEventListener('pointermove', e => {
-      // 지도가 열릴 때 가만히 있는 마우스에도 이 신호가 온다. 키보드로 고른 자리를 지우지 않게 거른다.
-      if (this.cursor && !e.movementX && !e.movementY) return;
-      this.cursor = null; this.act.hoverMap(at(e), e.clientX, e.clientY);
-    });
-    this.big.addEventListener('pointerleave', () => { if (!this.cursor) this.act.hoverMap(null, 0, 0); });
-    this.big.addEventListener('blur', () => { if (this.cursor) { this.cursor = null; this.act.hoverMap(null, 0, 0); } });
-    this.big.addEventListener('keydown', e => {
-      const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code];
-      if (e.code === 'Enter' && this.cursor) { e.stopPropagation(); return this.act.orderAt(this.cursor); }
-      if (!move) return;
-      e.preventDefault(); e.stopPropagation();
-      const c = this.cursor ?? { x: 0, z: 0 }, lim = WORLD / 2 - 2, r = this.big.getBoundingClientRect();
-      this.cursor = { x: Math.max(-lim, Math.min(lim, c.x + move[0] * 4)), z: Math.max(-lim, Math.min(lim, c.z + move[1] * 4)) };
-      this.act.hoverMap(this.cursor, r.left + (this.cursor.x / WORLD + 0.5) * r.width, r.top + (this.cursor.z / WORLD + 0.5) * r.height);
-    });
-    const box = el('div', 'card map'), side = el('div', 'mapside'), head = el('div', 'row', '<h2>지휘 지도</h2>');
-    head.append(button('<kbd>M</kbd> 닫기', () => this.act.toggleMap(false)));
-    const legend = el('div', 'legend', `<span><i class="us"></i>우리</span><span><i class="foe"></i>상대</span>${KINDS.map(k => `<span><i style="background:${RES_COLOR[k]}"></i>${RESOURCE_NAMES[k]}</span>`).join('')}<span><i class="news"></i>최근 사건</span>`);
-    side.append(head, el('p', 'dim', '조를 고르고 지도를 누르세요. 커서 옆에 무엇을 할지 먼저 보입니다.'), this.squadList(), this.orderRow(), this.mapNote, legend);
-    this.mapNote.setAttribute('role', 'status');
-    box.append(this.big, side); this.dialog(this.mapSheet, box, '지휘 지도');
-  }
-
-  private buildPause(): void {
-    const box = el('div', 'card pause'), head = el('div', 'row', '<h2>잠시 멈춤</h2>'), body = el('div', 'cols');
-    const set = el('section', 'options', '<h3>설정</h3>'), keys = el('section', '', `<h3>키 안내</h3><dl class="keys">${KEY_HELP.map(([k, t]) => `<div><dt><kbd>${k}</kbd></dt><dd>${t}</dd></div>`).join('')}</dl>`);
-    const go = button('<kbd>P</kbd> 계속하기', () => this.act.togglePause(false), 'go');
-    head.append(go);
-    set.append(this.range('sens', '마우스 감도', 0.3, 2.5), this.check('sound', '소리 켜기'), this.range('sfx', '효과음', 0, 1), this.range('music', '배경음', 0, 1), this.check('shadows', '그림자 보이기'), this.check('guide', '처음 안내 보이기'),
-      button('안내 처음부터 다시 보기', () => { this.act.restartGuide(); this.act.togglePause(false); }));
-    body.append(set, keys); box.append(head, body); this.dialog(this.pauseSheet, box, '잠시 멈춤');
-  }
-  private range(key: 'sens' | 'sfx' | 'music', name: string, min: number, max: number): HTMLElement {
-    const label = el('label', 'option', `<span>${name}</span>`), input = el('input');
-    Object.assign(input, { type: 'range', min: String(min), max: String(max), step: '0.05' });
-    input.addEventListener('input', () => this.act.change({ [key]: Number(input.value) }));
-    label.append(input, el('output')); (this.inputs[key] ??= []).push(input);
-    return label;
-  }
-  private check(key: 'sound' | 'shadows' | 'guide', name: string): HTMLElement {
-    const label = el('label', 'option check'), input = el('input');
-    input.type = 'checkbox';
-    input.addEventListener('change', () => this.act.change({ [key]: input.checked }));
-    label.append(input, el('span', '', name)); (this.inputs[key] ??= []).push(input);
-    return label;
-  }
-  /** 바뀐 설정을 모든 조절 장치에 되비춘다. */
-  showSettings(s: Settings): void {
-    this.settings = s;
-    for (const [key, list] of Object.entries(this.inputs) as [keyof Settings, HTMLInputElement[]][]) for (const i of list) {
-      const v = s[key];
-      if (typeof v === 'boolean') i.checked = v;
-      else { i.value = String(v); i.nextElementSibling!.textContent = `${Math.round(v * 100)}%`; }
-    }
-  }
-
-  private dialog(sheet: HTMLElement, box: HTMLElement, name: string): void {
-    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', name);
-    sheet.append(box); sheet.hidden = true;
-  }
-  /** 창이 열리면 뒤쪽 버튼을 막고 초점을 창 안으로 옮긴다. */
-  private reveal(sheet: HTMLElement, open: boolean, focus: string): void {
-    if (sheet.hidden !== open) return;
-    sheet.hidden = !open;
-    if (open) { this.returnTo = document.activeElement; this.game.inert = true; sheet.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true }); return; }
-    if (this.over) return; // 끝 화면이 이미 초점을 가지고 있다.
-    this.game.inert = !this.mapSheet.hidden || !this.pauseSheet.hidden;
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    if (this.returnTo instanceof HTMLElement && this.game.contains(this.returnTo)) this.returnTo.focus();
-    this.returnTo = null;
-  }
-
-  showStart(): void {
-    const s = el('div', 'sheet'), card = el('div', 'card start', '<h1>첫불</h1><p>작은 불씨에서 시작해 터전을 넓히세요. 직접 일하고 싸우면서, 24명의 시민을 이끕니다.</p>');
-    let pick: FactionId = 'neoul';
-    const grid = el('div', 'factions'), buttons = new Map<FactionId, HTMLButtonElement>();
-    const mark = () => buttons.forEach((b, id) => b.setAttribute('aria-pressed', String(id === pick)));
-    for (const [id, f] of Object.entries(FACTIONS) as [FactionId, (typeof FACTIONS)[FactionId]][]) {
-      const b = button(`<b>${f.name}</b><span class="dim">${f.motto}</span>`, () => { pick = id; mark(); });
-      b.style.setProperty('--c', f.color); buttons.set(id, b); grid.append(b);
-    }
-    mark();
-    let level: Difficulty = 'easy';
-    const levels = el('div', 'levels'), levelButtons = new Map<Difficulty, HTMLButtonElement>();
-    levels.setAttribute('role', 'group'); levels.setAttribute('aria-label', '상대의 세기');
-    const markLevel = () => levelButtons.forEach((b, id) => b.setAttribute('aria-pressed', String(id === level)));
-    for (const [id, name] of Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]) { const b = button(`상대 ${name}`, () => { level = id; markLevel(); }); levelButtons.set(id, b); levels.append(b); }
-    markLevel();
-    const go = button('시작하기', () => { s.remove(); this.game.hidden = false; this.act.start(pick, level); }, 'go');
-    card.append(grid, levels, this.check('guide', '처음이에요. 하나씩 알려 주세요'), go, el('p', 'dim', '이름과 진영은 임시안입니다.'));
-    s.append(card); this.root.append(s);
-    this.showSettings(this.settings);
-    go.focus();
-  }
-
-  notify(text: string, bad = true): void { this.toast = { text, bad, until: performance.now() + 2600 }; }
+  showSettings(s: Settings): void { this.settings = s; this.pause.show(s); }
+  notify(text: string, bad = true): void { this.toast = { text, bad, until: performance.now() + 2600 }; this.drawn = 0; }
   /** 큰 소식. 시대와 공방전 소식이 겹치면 차례로 보여 준다. */
-  announce(news: { title: string; text: string }): void { this.news.push(news); }
+  announce(news: { title: string; text: string }): void { if (this.news.length < 4) this.news.push(news); }
   private showNews(now: number): void {
     if (now < this.bannerUntil) return;
     const next = this.news.shift();
     this.banner.hidden = !next;
     if (!next) return;
     set(this.banner, `<b>${next.title}</b><span>${next.text}</span>`);
-    this.bannerUntil = now + 3600;
+    this.bannerUntil = now + 3400;
   }
   /** 명령이 먹힌 조와 자리를 눈에 띄게 한다. */
   confirmOrder(indexes: number[], at?: Vec2): void {
     if (at) this.orderPings.push({ at: { ...at }, from: performance.now() });
-    for (const group of this.squadButtons) for (const i of indexes) group[i].animate([{ boxShadow: 'inset 0 0 0 99px rgb(255 179 71 / .75)' }, { boxShadow: 'inset 0 0 0 99px rgb(255 179 71 / 0)' }], { duration: 650, easing: 'ease-out' });
+    for (const i of indexes) this.squadButtons[i]?.animate([{ boxShadow: 'inset 0 0 0 99px rgb(255 179 71 / .75)' }, { boxShadow: 'inset 0 0 0 99px rgb(255 179 71 / 0)' }], { duration: 650, easing: 'ease-out' });
   }
+  /** 얻은 자원을 화면 옆에 쌓아 보여 준다. 같은 자원은 한 줄에 더한다. */
+  gain(good: Good, amount: number): void {
+    let r = this.gainRows.get(good);
+    if (!r) { r = { node: el('div'), amount: 0, until: 0 }; this.gains.append(r.node); this.gainRows.set(good, r); }
+    r.amount += amount; r.until = performance.now() + 2400;
+    set(r.node, `${goodIcon(good)}<b>+${Math.round(r.amount)}</b> ${GOOD_NAMES[good]}`);
+    r.node.animate([{ scale: 1.18 }, { scale: 1 }], { duration: 180 });
+  }
+  /** 스킬이 막혔을 때 그 칸을 흔든다. */
+  refuse(slot: string): void { this.slots.querySelector(`[data-do="${slot}"]`)?.animate([{ translate: '-3px' }, { translate: '3px' }, { translate: '0' }], { duration: 160 }); }
 
   update(state: GameState, hero: Unit, v: HudView): void {
-    const civ = state.civs[hero.civId], f = FACTIONS[civ.factionId], now = performance.now();
-    this.root.style.setProperty('--civ', f.color);
-    const people = state.units.filter(u => u.civId === civ.id && !u.hero).length;
-    set(this.top, `<b class="name">${f.name}</b>${KINDS.map(k => `<span class="res"><i style="background:${RES_COLOR[k]}"></i>${RESOURCE_NAMES[k]} <strong>${Math.floor(civ.stock[k])}</strong></span>`).join('')}<span class="res">용병 <strong>${people}</strong></span>`);
-    this.updateAge(state, civ);
-    this.updateSiege(state);
+    const now = performance.now();
+    this.map.reveal(v.map, this.game, this.over); this.pause.reveal(v.paused, this.game, this.over);
+    if (v.map || now - this.miniAt > 110) this.drawMaps(state, hero, v, now);
+    if (now - this.drawn < 90) return;
+    this.drawn = now;
+    const civ = state.civs[hero.civId], duel = state.mode === 'duel';
+    this.root.style.setProperty('--civ', FACTIONS[civ.factionId].color);
+    this.game.classList.toggle('duel', duel); this.game.classList.toggle('busy', !!v.window);
+    for (const [good, r] of this.gainRows) if (now > r.until) { r.node.remove(); this.gainRows.delete(good); }
+    if (!duel) { this.updateStock(civ, v, now); this.updateAge(state, civ); this.updateSiege(state); this.updateGoal(v); }
+    else { this.goal.hidden = this.siege.hidden = true; }
     this.showNews(now);
-    set(this.share, state.civs.map(c => { const s = tileShare(state, c.id), g = FACTIONS[c.factionId]; return `<div><span>${g.name}</span><div class="land"><i style="width:${(s * 100).toFixed(1)}%;background:${g.color}"></i><u style="left:${TERRITORY_WIN * 100}%"></u></div><b>${Math.round(s * 100)}%</b></div>`; }).join('') + `<p class="dim">영토 ${Math.round(TERRITORY_WIN * 100)}%를 먼저 채우면 승리</p>`);
-    const events = state.events.filter(e => e.civId === null || e.civId === civ.id);
+    this.updateWhere(state, hero);
     // 공방전과 우리 시대 소식은 가운데에 크게 띄우므로 목록에서는 뺀다.
-    const news = events.filter(e => state.time - e.time < 9 && e.kind !== 'siege' && !(e.kind === 'era' && e.by === civ.id)).slice(-4);
-    set(this.log, news.map(e => `<div${e.kind === 'attacked' ? ' class="bad"' : ''}>${e.text}</div>`).join(''));
+    const news = state.events.filter(e => (e.civId === null || e.civId === civ.id) && state.time - e.time < 9 && e.kind !== 'siege' && !(e.kind === 'era' && e.by === civ.id)).slice(-4);
+    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.text}</div>`).join(''));
+    this.squads.hidden = !v.squads.length;
+    this.squadButtons.forEach((b, i) => this.updateSquad(b, i, v));
+    this.updateSelf(state, hero);
+    this.updateDeck(state, hero, civ);
+    this.updateTarget(state, v);
+    this.updateTools(state, civ, hero);
 
-    this.updateGoal(v);
-    for (const group of this.squadButtons) group.forEach((b, i) => this.updateSquad(b, i, v));
-    this.policyButtons.forEach((b, p) => b.setAttribute('aria-pressed', String(civ.policy === p)));
-    this.build.hidden = !v.menu && !v.placing;
-    if (!this.build.hidden) this.buildButtons.forEach((b, t) => {
-      const spec = BUILDINGS[t], cost = costEntries(spec.cost).map(([k, n]) => `<span class="${civ.stock[k] < n ? 'short' : ''}">${RESOURCE_NAMES[k]} ${n}</span>`).join(' ');
-      const locked = !!buildingLock(state, civ.id, t), why = civ.era < spec.era ? `'${ERA_NAMES[spec.era]}' 시대부터` : `지금은 ${buildingLimit(t, civ.era)}개까지`;
-      b.classList.toggle('locked', locked);
-      set(b, `<span><kbd>${b.dataset.i}</kbd> <b>${spec.name}</b></span><span class="dim">${locked ? why : spec.desc}</span><span class="cost">${cost}</span>`);
-      b.setAttribute('aria-pressed', String(v.placing === t));
-    });
-
-    const down = hero.activity === 'down';
-    const load = hero.carry ? `${RESOURCE_NAMES[hero.carry.kind]} ${Math.floor(hero.carry.amount)}/20` : '빈손';
-    set(this.me, `<div class="row"><b>나</b><span>${down ? `${Math.max(0, Math.ceil(hero.reviveAt - state.time))}초 뒤 일어남` : load}</span></div><div class="hp" role="img" aria-label="체력 ${Math.round((hero.hp / hero.maxHp) * 100)}%"><i style="width:${(hero.hp / hero.maxHp) * 100}%"></i></div>`);
-
+    this.site.hidden = !v.site || !!v.window;
+    if (v.site && !this.site.hidden) patch(this.site, `<div class="row"><b>${BUILDINGS[v.site.type].name}</b><span>${v.site.progress < 1 ? `${Math.round(v.site.progress * 100)}%` : v.site.upgrade !== null ? '올려 짓는 중' : `체력 ${Math.round((v.site.hp / v.site.maxHp) * 100)}%`}</span></div>${stageHtml(v.site, civ)}`);
     const live = now < this.toast.until ? this.toast : null;
-    const place = v.placing && (v.placeProblem ?? `클릭하거나 Enter를 눌러 ${BUILDINGS[v.placing].name} 짓기${canTurn(v.placing) ? ' · <kbd>R</kbd> 돌리기' : ''} · <kbd>Esc</kbd> 그만두기`);
-    const text = place || live?.text || v.hint;
-    this.tip.hidden = !text; set(this.tip, text);
+    const place = v.placing && (v.placeProblem ?? `<kbd>클릭</kbd> ${BUILDINGS[v.placing].name} 놓기${canTurn(v.placing) ? ' <kbd>R</kbd> 돌리기' : ''} <kbd>Esc</kbd> 그만두기`);
+    const text = place || live?.text || (v.loose ? '화면을 누르면 다시 조종합니다' : v.prompts.map(p => `<span class="${p.bad ? 'bad' : ''}">${p.html}</span>`).join(''));
+    this.tip.hidden = !text || (!!v.window && !live && !place); set(this.tip, text);
     this.tip.classList.toggle('bad', place ? !!v.placeProblem : !!live?.bad);
+    this.map.note(live?.text ?? '', !!live?.bad);
+  }
 
-    set(this.mapNote, live?.text ?? ''); this.mapNote.classList.toggle('bad', !!live?.bad);
-    this.reveal(this.mapSheet, v.map, 'canvas');
-    this.reveal(this.pauseSheet, v.paused, '.go');
-    if (now - this.miniAt > 90 || v.map) {
-      this.miniAt = now;
-      this.orderPings = this.orderPings.filter(p => now - p.from < 900);
-      const pings: Ping[] = [
-        ...events.filter(e => e.at).map(e => ({ at: e.at!, age: (state.time - e.time) / 12, kind: e.kind === 'attacked' ? 'danger' as const : 'news' as const })),
-        ...this.orderPings.map(p => ({ at: p.at, age: (now - p.from) / 900, kind: 'order' as const })),
-      ].filter(p => p.age < 1);
-      const view: MapView = { hero, look: v.look, chosen: new Set([...v.selected].map(i => v.squads[i]?.squad.id)), pings, goal: v.goal?.at ?? null, aim: v.aims };
-      if (v.map) drawMap(this.big.getContext('2d')!, state, view, false);
-      else drawMap(this.mini.getContext('2d')!, state, view, true);
+  private drawMaps(state: GameState, hero: Unit, v: HudView, now: number): void {
+    this.miniAt = now;
+    this.orderPings = this.orderPings.filter(p => now - p.from < 900);
+    const pings: Ping[] = [
+      ...state.events.filter(e => e.at && (e.civId === null || e.civId === hero.civId)).map(e => ({ at: e.at!, age: (state.time - e.time) / 12, kind: e.kind === 'attacked' || e.kind === 'raid' ? 'danger' as const : 'news' as const })),
+      ...this.orderPings.map(p => ({ at: p.at, age: (now - p.from) / 900, kind: 'order' as const })),
+    ].filter(p => p.age < 1);
+    const view: MapView = { hero, look: v.look, chosen: new Set([...v.selected].map(i => v.squads[i]?.squad.id)), pings, goal: v.goal?.at ?? null, aim: v.aims };
+    if (v.map) { this.map.squads(v.squads, v.selected); drawMap(this.map.canvas.getContext('2d')!, state, view, false); }
+    else drawMap(this.mini.getContext('2d')!, state, view, true);
+  }
+
+  // ---------- 왼쪽 위 ----------
+
+  private updateStock(civ: Civ, v: HudView, now: number): void {
+    for (const g of [...RAW, ...MATERIALS]) {
+      const n = Math.floor(civ.stock[g]), was = this.last.get(g);
+      if (was !== undefined && Math.abs(n - was) >= 1 && g !== 'gold') this.changed = [{ good: g, at: now }, ...this.changed.filter(c => c.good !== g)];
+      this.last.set(g, n);
     }
+    this.changed = this.changed.filter(c => now - c.at < 25000);
+    const pinned = v.pinned ?? {}, row = (g: Good) => `<span class="res${(pinned[g] ?? 0) > civ.stock[g] ? ' short' : ''}${civ.stock[g] < 1 ? ' zero' : ''}">${goodIcon(g)}<em>${GOOD_NAMES[g]}</em><strong>${Math.floor(civ.stock[g])}</strong></span>`;
+    // 접었을 때는 여섯 가지만. 자리가 자꾸 바뀌지 않게 늘 같은 순서로 놓는다.
+    const few = new Set(usefulGoods(civ, v.pinned, this.changed.map(c => c.good), 6)), order = [...RAW, ...MATERIALS];
+    patch(this.stock, this.wide ? `<h3>원재료</h3><div>${RAW.map(row).join('')}</div><h3>만든 재료</h3><div>${MATERIALS.map(row).join('')}</div>` : `<div>${order.filter(g => few.has(g)).map(row).join('')}</div>`);
+    set(this.more, `<kbd>Y</kbd> ${this.wide ? '접기' : '모두 보기'}`);
+    this.more.setAttribute('aria-expanded', String(this.wide));
+  }
+  toggleStock(): void { this.wide = !this.wide; this.drawn = 0; }
+
+  private updateGoal(v: HudView): void {
+    this.goal.hidden = (!v.goal && !v.goalsDone) || this.wide;
+    if (v.goal) {
+      const g = v.goal;
+      set(this.goalBody, `<div class="row"><b>${g.title}</b><span class="steps" role="img" aria-label="${g.total}개 중 ${g.n}번째">${Array.from({ length: g.total }, (_, i) => `<i class="${i < g.n - 1 ? 'done' : i === g.n - 1 ? 'now' : ''}"></i>`).join('')}</span></div><p>${g.html}</p><div class="bar"><i style="width:${Math.round(Math.min(1, g.progress) * 100)}%"></i></div>`);
+    } else if (v.goalsDone) set(this.goalBody, '<div class="row"><b>첫걸음을 마쳤습니다</b></div><p>이제 <kbd>L</kbd>에서 승리 하나를 골라 나아가세요. 안내는 <kbd>P</kbd>에서 다시 볼 수 있습니다.</p>');
   }
 
-  private updateSquad(b: HTMLButtonElement, i: number, v: HudView): void {
-    const s = v.squads[i];
-    b.hidden = !s;
-    if (!s) return;
-    set(b, `<kbd>${i + 1}</kbd><b>${s.squad.name}</b><span class="pips" aria-hidden="true">${s.pips.map(p => `<i class="${p}"></i>`).join('')}</span><span class="count">${s.up}/${s.pips.length}명</span><span class="do">${s.doing}</span>${s.note ? `<em>${s.note}</em>` : ''}`);
-    b.dataset.alert = s.alert;
-    b.setAttribute('aria-pressed', String(v.selected.has(i)));
-  }
+  // ---------- 가운데 위 ----------
 
   private updateAge(state: GameState, civ: Civ): void {
-    const eras = [0, 1, 2] as Era[], done = Math.floor(Math.min(1, Math.max(0, civ.research)) * 100), last = civ.era === 2;
+    const eras = [0, 1, 2] as Era[], done = Math.floor(Math.min(1, Math.max(0, civ.research)) * 100);
     const track = eras.map(e => `${e ? `<li class="way"><i style="width:${civ.era >= e ? 100 : civ.era === e - 1 ? done : 0}%"></i></li>` : ''}<li class="fire${civ.era >= e ? ' lit' : ''}${civ.era === e ? ' now' : ''}">${ERA_NAMES[e]}</li>`).join('');
-    set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-hidden="true">${track}</ol><span>${last ? `${ERA_NAMES[2]} 시대, 마지막 시대입니다` : `${ERA_NAMES[civ.era]} 시대, ${ERA_NAMES[(civ.era + 1) as Era]}까지 ${done}%`}</span></div>`);
+    const ready = TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t)), open = civ.era < 2 && !eraProblem(state, civ);
+    set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-hidden="true">${track}</ol><span${ready || open ? ' class="ready"' : ''}>${open ? `<kbd>T</kbd> '${ERA_NAMES[(civ.era + 1) as Era]}' 시대를 열 수 있습니다` : ready ? '<kbd>T</kbd> 배울 수 있는 기술이 있습니다' : `지식 ${Math.floor(civ.knowledge)}`}</span></div>`);
   }
-
   private updateSiege(state: GameState): void {
     const { phase, until, round } = state.siege, left = until - state.time, key = `${phase}:${round}:${until}`;
     if (this.siegeSeen.key !== key) this.siegeSeen = { key, from: state.time };
@@ -328,20 +265,116 @@ export class Hud {
     const part = Math.max(0, Math.min(1, left / Math.max(1, until - this.siegeSeen.from)));
     set(this.siege, `<span>${text}</span><b>${clock(left)}</b><i style="transform:scaleX(${part.toFixed(3)})"></i>`);
   }
+  private updateTarget(state: GameState, v: HudView): void {
+    const t = v.target;
+    this.target.hidden = !t || !!v.window;
+    if (!t) return;
+    if (t.kind === 'building') {
+      const b = t.building;
+      return patch(this.target, `<div class="row">${buildingIcon(b.type)}<b>${BUILDINGS[b.type].name}</b><span class="dim">${FACTIONS[state.civs[b.civId].factionId].name} ${b.level}단계</span></div><div class="hp foe"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(1)}%"></i></div>`);
+    }
+    const u = t.unit, c = state.civs[u.civId], hero = u.kind === 'hero', name = u.kind === 'hero' ? (u.name || `${FACTIONS[c.factionId].name} ${JOBS[u.job].name}`) : NPCS[u.kind].name;
+    patch(this.target, `<div class="row">${hero ? itemIcon(u.gear.weapon?.item ?? 'blade1') : unitIcon(u.kind)}<b>${name}</b><span class="dim">${c.wild ? '' : FACTIONS[c.factionId].name}${hero && u.gear.weapon ? ` ${ITEMS[u.gear.weapon.item].name}` : ''}${u.blocking ? ' 막는 중' : ''}</span></div><div class="hp foe"><i style="width:${((u.hp / u.maxHp) * 100).toFixed(1)}%"></i></div>`);
+  }
 
-  private updateGoal(v: HudView): void {
-    this.goal.hidden = !v.goal && !v.goalsDone;
-    if (v.goal) {
-      const g = v.goal;
-      set(this.goalBody, `<div class="row"><b>${g.title}</b><span class="steps" role="img" aria-label="${g.total}개 중 ${g.n}번째">${Array.from({ length: g.total }, (_, i) => `<i class="${i < g.n - 1 ? 'done' : i === g.n - 1 ? 'now' : ''}"></i>`).join('')}</span></div><p>${g.html}</p><div class="bar"><i style="width:${Math.round(Math.min(1, g.progress) * 100)}%"></i></div>`);
-    } else if (v.goalsDone) set(this.goalBody, '<div class="row"><b>첫걸음을 마쳤습니다</b></div><p>이제 봉화대를 늘려 터전을 넓히세요. <kbd>P</kbd>에서 안내를 다시 볼 수 있습니다.</p>');
+  // ---------- 오른쪽 위 ----------
+
+  private updateWhere(state: GameState, hero: Unit): void {
+    const d = dayView(state.time), l = landView(state, hero.civId, hero.pos), night = d.part === 'night', turn = d.t * 360;
+    set(this.dial, `<div class="sky" style="--t:${turn.toFixed(0)}deg;--dusk:${DAY.dusk * 360}deg;--night:${DAY.night * 360}deg;--dawn:${DAY.dawn * 360}deg"><i></i></div><span>${d.name}</span><small>${night ? '날이 밝기까지' : '밤까지'} ${clock(d.left)}</small>`);
+    this.land.dataset.kind = l.kind;
+    set(this.land, `${uiIcon(l.kind === 'home' ? 'shield' : l.kind === 'foe' ? 'lock' : 'attack')}<b>${l.name}</b><small>${l.text}</small>`);
+    this.share.hidden = state.mode === 'duel';
+    set(this.share, state.civs.filter(c => !c.wild).map(c => { const s = tileShare(state, c.id), g = FACTIONS[c.factionId]; return `<div><span>${g.name}</span><div class="land"><i style="width:${(s * 100).toFixed(1)}%;background:${g.color}"></i><u style="left:${TERRITORY_WIN * 100}%"></u></div><b>${Math.round(s * 100)}%</b></div>`; }).join(''));
+  }
+
+  // ---------- 아래 ----------
+
+  private updateSquad(b: HTMLButtonElement, i: number, v: HudView): void {
+    const s = v.squads[i];
+    b.hidden = !s;
+    if (!s) return;
+    set(b, `${unitIcon(s.squad.kind)}<b>${s.squad.name}</b><span class="pips" aria-hidden="true">${s.pips.map(p => `<i class="${p}"></i>`).join('')}</span><span class="count">${s.up}/${s.pips.length}</span><span class="do">${s.doing}</span>${s.note ? `<em>${s.note}</em>` : ''}`);
+    b.dataset.alert = s.alert;
+    b.setAttribute('aria-pressed', String(v.selected.has(i)));
+  }
+  /** 직업과 숙련, 짐, 배부름과 온기, 음식 */
+  private updateSelf(state: GameState, u: Unit): void {
+    const m = masteryView(u, u.job), max = carryMax(state, u), load = u.carry, full = !!load && load.amount >= max - 0.01, meal = u.meal && u.meal.until > state.time ? u.meal : null;
+    const gauge = (icon: IconName, name: string, value: number, low: number) => `<div class="gauge${value <= low ? ' low' : ''}" role="img" aria-label="${name} ${Math.round(value)}">${uiIcon(icon)}<div><i style="width:${Math.max(0, Math.min(100, value)).toFixed(0)}%"></i></div></div>`;
+    patch(this.self, `<div class="job">${jobIcon(u.job)}<b>${JOBS[u.job].name}</b><small>${m.level}단계</small><div class="xp"><i style="width:${(m.part * 100).toFixed(0)}%"></i></div></div>
+      ${state.mode === 'duel' ? '' : `<div class="needs">${gauge('fed', '배부름', u.fed, SURVIVAL.weak)}${gauge('warm', '온기', u.warmth, SURVIVAL.weak)}</div>
+      <div class="load${full ? ' full' : ''}">${load ? `${goodIcon(load.kind)}<span>${GOOD_NAMES[load.kind]} <b>${Math.floor(load.amount)}</b>/${max}</span>` : `${uiIcon('bag')}<span class="dim">빈손</span>`}<div><i style="width:${load ? Math.min(100, (load.amount / max) * 100).toFixed(0) : 0}%"></i></div></div>`}
+      ${meal ? `<div class="meal">${dishIcon(meal.dish)}<span>${DISHES[meal.dish].name}</span><small>${clock(meal.until - state.time)}</small></div>` : ''}
+      ${this.effects(state, u)}`);
+  }
+  private effects(state: GameState, u: Unit): string {
+    const t = state.time, out: string[] = [];
+    if (u.haste.until > t) out.push(`<span class="good">빨라짐 ${Math.ceil(u.haste.until - t)}</span>`);
+    // 전투 규칙이 더하는 효과. 아직 없는 판에서도 그대로 돌아간다.
+    const { tough, focus } = u as Unit & { tough?: Unit['haste']; focus?: Unit['haste'] };
+    if (tough && tough.until > t) out.push(`<span class="good">단단해짐 ${Math.ceil(tough.until - t)}</span>`);
+    if (focus && focus.until > t) out.push(`<span class="good">숨 고름 ${Math.ceil(focus.until - t)}</span>`);
+    if (u.sharpUntil > t) out.push(`<span class="good">날 세움 ${Math.ceil(u.sharpUntil - t)}</span>`);
+    if (u.slow.until > t) out.push(`<span class="bad">느려짐 ${Math.ceil(u.slow.until - t)}</span>`);
+    if (state.mode === 'match' && u.fed <= 0) out.push('<span class="bad">굶주림</span>');
+    if (state.mode === 'match' && u.warmth <= 0) out.push('<span class="bad">얼어붙음</span>');
+    return out.length ? `<div class="effects">${out.join('')}</div>` : '';
+  }
+  private updateDeck(state: GameState, u: Unit, civ: Civ): void {
+    const part = Math.max(0, u.hp / u.maxHp), down = u.activity === 'down', kind = weaponOf(u), w = WEAPONS[kind], ride = state.vehicles.find(x => x.id === u.vehicleId);
+    this.hpFill.style.width = this.hpLag.style.width = `${(part * 100).toFixed(1)}%`;
+    this.hpText.textContent = down ? `${Math.max(0, Math.ceil(u.reviveAt - state.time))}초 뒤 일어남` : `${Math.ceil(u.hp)} / ${u.maxHp}`;
+    this.deck.classList.toggle('low', !down && part < 0.3);
+    this.stFill.style.width = `${((u.stamina / HERO.stamina) * 100).toFixed(1)}%`;
+    this.stFill.parentElement!.classList.toggle('low', u.stamina < HERO.dodge.cost);
+    const skills = skillsFor(u.job, kind), rank = masteryView(u, u.job).level, slotHtml = (body: string, key: string, what: string, name: string, o: { cd?: number; total?: number; off?: boolean; count?: string; color?: string } = {}) => {
+      const cd = o.cd ?? 0;
+      return `<button type="button" class="slot${o.off || cd > 0 ? ' off' : ''}" data-do="${what}" title="${name}"${o.color ? ` style="--g:${o.color}"` : ''}>${body}<kbd>${key}</kbd>${o.count !== undefined ? `<b>${o.count}</b>` : ''}${cd > 0 ? `<i class="cool" style="--c:${((cd / (o.total || 1)) * 360).toFixed(0)}deg"></i><em>${cd >= 1 ? Math.ceil(cd) : cd.toFixed(1)}</em>` : ''}<span>${name}</span></button>`;
+    };
+    const g = u.gear.weapon, reload = kind === 'gun' ? Math.max(0, u.reloadAt - state.time) : 0, dish = quickDish(u), swap = otherWeapon(u);
+    const weapon = ride ? slotHtml(vehicleIcon(ride.type), 'R', 'none', VEHICLES[ride.type].name, { count: `${Math.round((ride.hp / ride.maxHp) * 100)}%` })
+      : slotHtml(itemIcon(g?.item ?? 'blade1'), swap >= 0 ? 'Q' : '', 'swap', g ? ITEMS[g.item].name : '맨손', { cd: reload, total: w.reload, color: g ? gradeColor(g) : GRADES[0].color, count: kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
+    void civ;
+    patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < spec.stamina }); }).join('')}<i class="split"></i>${slotHtml(itemIcon('potion'), '4', 'drink', '물약', { count: String(u.potions), off: !u.potions })}${slotHtml(dishIcon(dish ?? 'stew'), '5', 'eat', dish ? DISHES[dish].name : '음식', { count: String(dish ? u.dishes[dish] : 0), off: !dish })}`);
+  }
+  private updateTools(state: GameState, civ: Civ, hero: Unit): void {
+    const ready = civ.era < 2 && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t));
+    const hall = state.buildings.find(b => b.civId === civ.id && b.type === 'hall');
+    for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
+  }
+
+  // ---------- 시작과 끝 ----------
+
+  showStart(): void {
+    const s = el('div', 'sheet first'), card = el('div', 'card start');
+    let pick: FactionId = 'neoul', level: Difficulty = 'easy', mode: Mode = 'match';
+    const choices = <T extends string>(name: string, list: [T, string][], get: () => T, put: (v: T) => void, cls: string, paint?: (id: T, b: HTMLButtonElement) => void) => {
+      const box = el('div', cls), all = new Map<T, HTMLButtonElement>(), mark = () => all.forEach((b, id) => b.setAttribute('aria-pressed', String(id === get())));
+      box.setAttribute('role', 'group'); box.setAttribute('aria-label', name);
+      for (const [id, html] of list) { const b = button(html, () => { put(id); mark(); }); paint?.(id, b); all.set(id, b); box.append(b); }
+      mark();
+      return box;
+    };
+    const intro = el('div', 'intro', '<h1>첫불</h1><p>작은 불씨 하나로 시작해 60분 동안 문명을 키웁니다. 직접 캐고, 만들고, 짓고, 싸우세요.</p>');
+    const factions = choices('진영', (Object.keys(FACTIONS) as FactionId[]).map(id => [id, `<b>${FACTIONS[id].name}</b><small>${FACTIONS[id].motto}</small><span><em>${TRAITS[id].name}</em> ${TRAITS[id].desc}</span>`]), () => pick, v => { pick = v; }, 'factions', (id, b) => b.style.setProperty('--c', FACTIONS[id].color));
+    const modes = choices<Mode>('놀이', [['match', `${uiIcon('auto')}<b>문명 한 판</b><small>60분. 네 가지 승리</small>`], ['duel', `${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`]], () => mode, v => { mode = v; card.classList.toggle('practice', v === 'duel'); }, 'modes');
+    const levels = choices('상대의 세기', (Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]).map(([id, n]) => [id, `상대 ${n}`]), () => level, v => { level = v; }, 'levels');
+    const go = button('시작하기', () => { s.remove(); this.game.hidden = false; this.act.start(pick, level, mode); }, 'go');
+    const foot = el('div', 'row'); foot.append(this.pause.check('guide', '처음이에요. 하나씩 알려 주세요'), go);
+    card.append(intro, modes, el('h3', '', '진영'), factions, levels, foot, el('p', 'dim', '이름과 진영은 임시안입니다.'));
+    s.append(card); this.root.append(s);
+    this.showSettings(this.settings);
+    go.focus({ preventScroll: true });
   }
 
   showEnd(state: GameState, civId: number, again: () => void): void {
-    const won = state.winner === civId, s = el('div', 'sheet');
-    const card = el('div', 'card', `<h1>${won ? '승리' : '패배'}</h1><p>${FACTIONS[state.civs[state.winner!].factionId].name}: ${state.winReason}.</p><p class="dim">걸린 시간 ${clock(state.time)}, 우리 영토 ${Math.round(tileShare(state, civId) * 100)}%</p>`);
+    const won = state.winner === civId, s = el('div', 'sheet'), c = state.civs[civId], u = state.units.find(x => x.civId === civId && x.hero);
+    const facts: [string, string][] = [['걸린 시간', clock(state.time)], ['우리 땅', `${Math.round(tileShare(state, civId) * 100)}%`], ['캔 자원', `${Math.round(c.deeds.mined)}`], ['지은 건물', `${c.deeds.built}`], ['만든 장비', `${c.deeds.crafted}`], ['쓰러뜨린 적', `${c.deeds.kills}`], ['몰아낸 야영지', `${c.deeds.camps}`], ['배운 기술', `${c.techs.length}`], ['쓰러진 횟수', `${u?.deaths ?? 0}`]];
+    const card = el('div', 'card end', `<h1>${won ? '승리' : '패배'}</h1><p>${FACTIONS[state.civs[state.winner!].factionId].name}: ${state.winReason}.</p><dl class="stats">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`);
     const b = button('다시 하기', again, 'go');
-    card.append(b); this.dialog(s, card, won ? '승리' : '패배'); s.hidden = false;
-    this.over = this.game.inert = true; this.root.append(s); b.focus();
+    card.append(b); card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', won ? '승리' : '패배');
+    s.append(card); this.over = this.game.inert = true; this.root.append(s); b.focus();
   }
 }
+

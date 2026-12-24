@@ -32,22 +32,62 @@ export function steer(L: Lookup, u: Unit, dir: Vec2, speed: number, dt: number):
   advance(u, dx, dz, speed * dt);
 }
 
-/** NPC가 길을 찾아 걷는다. 도착했으면 true */
-export function goTo(state: GameState, L: Lookup, u: Unit, at: Vec2, reach: number, dt: number): boolean {
-  if (dist(u.pos, at) <= reach) { face(u, at); return true; }
+/** 끼었는지 살피는 간격(초)과, 그동안 이만큼도 못 갔으면 끼인 것으로 본다(m). */
+const STUCK = { every: 0.8, least: 0.45 };
+
+/**
+ * at까지 가려면 지금 어디로 걸어야 하는가. 길은 u.nav에 적어 두고 다시 쓴다.
+ * NPC와 AI가 조종하는 캐릭터가 함께 쓴다. 한자리에서 버둥대면 옆으로 비켜 돌아간다.
+ */
+export function route(state: GameState, L: Lookup, u: Unit, at: Vec2, reach: number): Vec2 {
+  const npc = u.kind !== 'hero', breach = npc && (atWar(state) || state.civs[u.civId].wild), who = { civId: u.civId, breach, climb: npc }, key = breach ? ~L.key : L.key;
   let nav = u.nav;
-  const breach = u.kind !== 'hero' && atWar(state), key = breach ? ~L.key : L.key;
-  if (!nav || nav.key !== key || state.time >= nav.until || dist(nav.to, at) > 1.5) {
-    nav = u.nav = { to: { ...at }, pts: findPath(state, u.pos, at, reach, { civId: u.civId, breach }, L.key), key, until: state.time + 5 + (u.id % 8) * 0.25 };
+  // 멀리 있는 목표가 조금 움직였다고 길을 새로 찾지는 않는다.
+  if (!nav || nav.key !== key || state.time >= nav.until || dist(nav.to, at) > 1.5 + dist(u.pos, at) * 0.1) {
+    const old = nav;
+    nav = u.nav = { to: { ...at }, pts: findPath(state, u.pos, at, reach, who, L.key), key, until: state.time + 5 + (u.id % 8) * 0.25 };
+    if (old?.mark) { nav.mark = old.mark; nav.markAt = old.markAt; nav.stuck = old.stuck; }
+  }
+  const since = state.time - (nav.markAt ?? -99);
+  if (since > STUCK.every * 2) { nav.mark = { ...u.pos }; nav.markAt = state.time; nav.stuck = 0; } // 한동안 걷지 않았다.
+  else if (since >= STUCK.every) {
+    if (dist(nav.mark!, u.pos) >= STUCK.least) nav.stuck = 0;
+    else {
+      nav.stuck = (nav.stuck ?? 0) + 1;
+      const side = detour(L, u, at, nav.stuck);
+      if (side) { nav.pts = [side, ...findPath(state, side, at, reach, who, L.key)]; nav.until = state.time + 4; }
+    }
+    nav.mark = { ...u.pos }; nav.markAt = state.time;
   }
   while (nav.pts.length && dist(u.pos, nav.pts[0]) < 0.6) nav.pts.shift();
-  const next = nav.pts[0] ?? at, dx = next.x - u.pos.x, dz = next.z - u.pos.z, d = length(dx, dz);
+  return nav.pts[0] ?? at;
+}
+/** 끼었을 때 비켜설 빈자리. 낄 때마다 방향과 거리를 바꾼다. */
+function detour(L: Lookup, u: Unit, at: Vec2, times: number): Vec2 | null {
+  const base = Math.atan2(at.z - u.pos.z, at.x - u.pos.x), r = 1.6 + Math.min(4, times) * 0.8, limit = WORLD / 2 - 2;
+  for (let i = 0; i < 6; i++) {
+    const turn = (0.9 + 0.45 * i) * ((u.id + times + i) % 2 ? 1 : -1), p = { x: clamp(u.pos.x + Math.cos(base + turn) * r, -limit, limit), z: clamp(u.pos.z + Math.sin(base + turn) * r, -limit, limit) };
+    if (nearBuildings(L, p).every(b => gap(b, p) > BODY.radius)) return p;
+  }
+  return null;
+}
+
+/** NPC가 길을 찾아 걷는다. pace는 속도 배율. 도착했으면 true */
+export function goTo(state: GameState, L: Lookup, u: Unit, at: Vec2, reach: number, dt: number, pace = 1): boolean {
+  if (dist(u.pos, at) <= reach) { face(u, at); return true; }
+  const next = route(state, L, u, at, reach), dx = next.x - u.pos.x, dz = next.z - u.pos.z, d = length(dx, dz);
   if (d < 1e-4) return false;
-  let speed = speedOf(state, u);
+  let speed = speedOf(state, u) * pace;
   // 문 없는 우리 성벽에 갇힌 NPC는 천천히 넘어간다.
   if (L.walled[u.civId]) for (const b of nearBuildings(L, u.pos)) if (b.type === 'wall' && b.civId === u.civId && gap(b, u.pos) < 0.2) { speed *= NPC.climb; break; }
   advance(u, dx / d, dz / d, Math.min(d, speed * dt));
   return false;
+}
+/** 상대를 바라본 채 옆이나 뒤로 걷는다. */
+export function sidle(state: GameState, u: Unit, dir: Vec2, look: Vec2, pace: number, dt: number): void {
+  const d = length(dir.x, dir.z);
+  if (d > 1e-4) { const k = (speedOf(state, u) * pace * dt) / d; u.pos.x += dir.x * k; u.pos.z += dir.z * k; u.activity = 'walk'; }
+  face(u, look);
 }
 
 /** 건물 겉면에서 extra 안까지 다가간다. */
@@ -74,42 +114,55 @@ export function blocker(L: Lookup, u: Unit): Building | null {
   return best;
 }
 
+// ---------- 겹친 몸 떼어 놓기 ----------
+
+/** 몸의 반경. 우두머리와 멧돼지는 크고, 탈것에 탄 사람은 더 넓은 자리를 차지한다. */
+export const bodyOf = (u: Unit): number => (u.vehicleId !== null ? 0.85 : u.kind === 'chief' ? 0.6 : u.kind === 'boar' ? 0.5 : 0.4);
+/** 밀리지 않으려는 무게. 무거운 쪽이 덜 밀린다. */
+const heft = (u: Unit): number => (u.vehicleId !== null ? 12 : u.kind === 'chief' ? 5 : u.kind === 'bulwark' || u.kind === 'boar' ? 2.5 : u.hero ? 2 : 1);
+/** 가장 큰 두 몸이 닿는 거리. 이보다 가까운 칸만 살핀다. */
+const TOUCH = 1.75;
 // 2m 칸마다 사람을 이어 둔 목록. 부를 때마다 새로 채운다.
 const CELLS = WORLD / 2, head = new Int32Array(CELLS * CELLS);
-// 사람은 늘 지도 끝에서 1m 넘게 안쪽에 있어 옆 칸을 보아도 범위를 벗어나지 않는다.
-const bucket = (v: number) => ((v + WORLD / 2) * 0.5) | 0;
-let xs = new Float64Array(256), zs = new Float64Array(256), link = new Int32Array(256), moved = new Uint8Array(256);
-function nudge(i: number, j: number): void {
-  const dx = xs[j] - xs[i];
-  if (dx >= 0.8 || dx <= -0.8) return;
+const bucket = (v: number) => Math.max(0, Math.min(CELLS - 1, ((v + WORLD / 2) * 0.5) | 0));
+let xs = new Float64Array(256), zs = new Float64Array(256), rs = new Float64Array(256), ms = new Float64Array(256), link = new Int32Array(256), moved = new Uint8Array(256);
+function nudge(us: Unit[], i: number, j: number): void {
+  const min = rs[i] + rs[j], dx = xs[j] - xs[i];
+  if (dx >= min || dx <= -min) return;
   const dz = zs[j] - zs[i], d2 = dx * dx + dz * dz;
-  if (d2 >= 0.64) return;
-  const d = Math.sqrt(d2), push = (0.8 - d) * 0.25, nx = d > 0.001 ? dx / d : 1, nz = d > 0.001 ? dz / d : 0;
-  xs[i] -= nx * push; zs[i] -= nz * push; xs[j] += nx * push; zs[j] += nz * push;
+  if (d2 >= min * min) return;
+  const d = Math.sqrt(d2), nx = d > 0.001 ? dx / d : 1, nz = d > 0.001 ? dz / d : 0, push = (min - d) * 0.5;
+  // 우리 용병은 조종하는 사람에게 길을 비켜 주고, 밀지 않는다.
+  const a = us[i], b = us[j], ally = a.civId === b.civId;
+  const share = ally && a.hero && !b.hero ? 0 : ally && b.hero && !a.hero ? 1 : ms[j] / (ms[i] + ms[j]);
+  xs[i] -= nx * push * share; zs[i] -= nz * push * share; xs[j] += nx * push * (1 - share); zs[j] += nz * push * (1 - share);
   moved[i] = moved[j] = 1;
 }
 /** 서로 겹친 몸을 떼어 놓고, 건물과 지도 밖으로 밀어낸다. 가만히 선 사람은 everyone일 때만 살핀다. */
 export function separate(state: GameState, L: Lookup, everyone: boolean): void {
   const us = state.units.filter(u => u.activity !== 'down'), n = us.length, limit = WORLD / 2 - 1.5;
-  if (xs.length < n) { xs = new Float64Array(n * 2); zs = new Float64Array(n * 2); link = new Int32Array(n * 2); moved = new Uint8Array(n * 2); }
+  if (xs.length < n) { const f = () => new Float64Array(n * 2); xs = f(); zs = f(); rs = f(); ms = f(); link = new Int32Array(n * 2); moved = new Uint8Array(n * 2); }
   for (let i = 0; i < n; i++) {
-    xs[i] = us[i].pos.x; zs[i] = us[i].pos.z; moved[i] = everyone || us[i].activity === 'walk' ? 1 : 0;
+    const u = us[i];
+    xs[i] = u.pos.x; zs[i] = u.pos.z; rs[i] = bodyOf(u); ms[i] = heft(u);
+    // 구르거나 밀려나는 몸도 벽을 뚫지 않게 살핀다.
+    moved[i] = everyone || u.activity === 'walk' || u.act || u.push.x || u.push.z ? 1 : 0;
     const c = bucket(zs[i]) * CELLS + bucket(xs[i]);
     link[i] = head[c]; head[c] = i + 1;
   }
   for (let i = 0; i < n; i++) {
-    const px = us[i].pos.x, pz = us[i].pos.z, x0 = bucket(px - 1), x1 = bucket(px + 1), z1 = bucket(pz + 1);
-    for (let z = bucket(pz - 1); z <= z1; z++) for (let x = x0; x <= x1; x++)
-      for (let k = head[z * CELLS + x]; k > i + 1; k = link[k - 1]) nudge(i, k - 1);
+    const px = us[i].pos.x, pz = us[i].pos.z, x0 = bucket(px - TOUCH), x1 = bucket(px + TOUCH), z1 = bucket(pz + TOUCH);
+    for (let z = bucket(pz - TOUCH); z <= z1; z++) for (let x = x0; x <= x1; x++)
+      for (let k = head[z * CELLS + x]; k > i + 1; k = link[k - 1]) nudge(us, i, k - 1);
   }
   for (let i = 0; i < n; i++) head[bucket(us[i].pos.z) * CELLS + bucket(us[i].pos.x)] = 0;
   for (let i = 0; i < n; i++) {
     if (!moved[i]) continue;
-    const u = us[i], p = u.pos;
-    p.x = xs[i]; p.z = zs[i];
+    const u = us[i], p = u.pos, body = Math.max(BODY.radius, rs[i]);
+    p.x = clamp(xs[i], -limit, limit); p.z = clamp(zs[i], -limit, limit);
     for (const b of nearBuildings(L, p)) {
       if (isBarrier(b.type) && b.civId === u.civId && (b.type === 'gate' || !u.hero)) continue;
-      pushOut(b, p, BODY.radius);
+      pushOut(b, p, body);
     }
     p.x = clamp(p.x, -limit, limit); p.z = clamp(p.z, -limit, limit);
   }

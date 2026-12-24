@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { botHeard, thinkBot } from '../src/sim/bot';
+import { SKILLS } from '../src/sim/bot-body';
+import { TICK } from '../src/sim/config';
+import { startSwing } from '../src/sim/combat';
+import { lookup } from '../src/sim/lookup';
+import { makeNpc } from '../src/sim/npc';
+import { applyCommand, step } from '../src/sim/step';
+import type { Command, Danger, Difficulty, GameState, Unit } from '../src/sim/types';
+import { dist } from '../src/sim/util';
+import { arena, done, game, hall, hero, rich, rivalHero, run, startSiege } from './helpers';
+
+/** 상대 캐릭터만 깨어 있는 빈 판 */
+function duelGround(level: Difficulty = 'normal'): { s: GameState; b: Unit; me: Unit } {
+  const s = arena(), b = rivalHero(s), me = hero(s);
+  s.difficulty = level; b.bot!.thinkAt = 0; s.time = 100;
+  return { s, b, me };
+}
+/** 봇이 스스로 바꿔도 되는 것(기억, 길, 난수)을 뺀 나머지 상태 */
+const outside = (s: GameState) => JSON.stringify({ ...s, rng: 0, units: s.units.map(u => ({ ...u, bot: null, nav: null })) });
+
+describe('사람과 같은 규칙', () => {
+  it('생각하는 동안 상태를 고치지 않고 명령만 내보낸다', () => {
+    const s = game(3, 'normal'), b = rivalHero(s), seen = new Set<string>();
+    for (let i = 0; i < 20 * 240; i++) {
+      b.bot!.thinkAt = 0;
+      const before = i % 10 ? '' : outside(s), cmds: Command[] = thinkBot(s, lookup(s), b);
+      if (before) expect(outside(s)).toBe(before);
+      for (const c of cmds) { seen.add(c.type); expect('unitId' in c ? c.unitId : 'civId' in c ? c.civId : -1).toBe('unitId' in c ? b.id : b.civId); botHeard(s, b, c, applyCommand(s, c)); }
+      b.bot!.thinkAt = 1e9; step(s, TICK);
+    }
+    for (const t of ['heroInput', 'place', 'learn'] as const) expect(seen).toContain(t);
+  });
+  it('난이도는 손놀림만 바꾸고 자재는 똑같이 준다', () => {
+    const [a, b] = (['easy', 'normal'] as const).map(d => { const s = game(5, d); for (const u of s.units) if (u.bot) u.bot.thinkAt = 1e9; run(s, 60); return s; });
+    expect(b.civs[1].stock).toEqual(a.civs[1].stock); expect(b.civs[1].knowledge).toBe(a.civs[1].knowledge);
+    expect(rivalHero(b).maxHp).toBe(rivalHero(a).maxHp);
+    expect(SKILLS.easy.react).toBeGreaterThan(SKILLS.normal.react); expect(SKILLS.normal.react).toBeGreaterThan(0.2);
+  });
+  it('저장했다 불러와도 똑같이 이어서 생각한다', () => {
+    const a = game(9, 'normal'); run(a, 150);
+    const b = JSON.parse(JSON.stringify(a)) as GameState;
+    run(a, 60); run(b, 60);
+    expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+  });
+});
+
+describe('살림', () => {
+  it('캐서 맡기고 건물을 짓고, 옛터를 뒤지고 야영지를 몰아낸다', () => {
+    const s = game(1, 'normal'), civ = s.civs[1]; run(s, 60 * 9);
+    expect(civ.deeds.mined).toBeGreaterThan(500);
+    expect(s.buildings.filter(b => b.civId === 1 && b.progress >= 1).length).toBeGreaterThanOrEqual(6);
+    expect(civ.techs.length).toBeGreaterThanOrEqual(3); expect(civ.deeds.relics).toBeGreaterThan(0); expect(civ.deeds.camps).toBeGreaterThan(0);
+  });
+  it('쉬움은 보통보다 느리지만 멈추지 않는다', () => {
+    const [e, n] = (['easy', 'normal'] as const).map(d => [1, 2].reduce((sum, seed) => { const s = game(seed, d); run(s, 60 * 6); return sum + s.civs[1].deeds.mined; }, 0));
+    expect(e).toBeGreaterThan(400); expect(n).toBeGreaterThan(e);
+  });
+  it('아직 안 되는 일이 많아도 할 수 있는 일을 계속한다', () => {
+    const s = game(2, 'normal'), b = rivalHero(s);
+    b.bot!.later = Object.fromEntries(['craft', 'refine', 'cook', 'eat', 'trade', 'temper', 'upgrade', 'skill', 'drink', 'hire', 'equip'].map(k => [`*${k}`, 1e9]));
+    run(s, 60 * 6);
+    expect(s.civs[1].deeds.mined).toBeGreaterThan(350); expect(s.buildings.filter(x => x.civId === 1 && x.progress >= 1).length).toBeGreaterThanOrEqual(5);
+  });
+  it('거절당한 명령은 미루고, 없는 기능은 그 종류를 통째로 미룬다', () => {
+    const { s, b } = duelGround();
+    botHeard(s, b, { type: 'craft', unitId: b.id, item: 'axe1' }, '자재가 부족합니다');
+    botHeard(s, b, { type: 'refine', unitId: b.id, good: 'plank', count: 1 }, '아직 준비 중입니다');
+    expect(b.bot!.later!['craft:axe1']).toBeGreaterThan(s.time); expect(b.bot!.later!['*craft']).toBeUndefined(); expect(b.bot!.later!['*refine']).toBeGreaterThan(s.time + 30);
+  });
+  it('들고 있는 것까지 합쳐야 자재가 되면 먼저 맡기고 짓는다', () => {
+    const { s, b } = duelGround(), h = hall(s, 1), site = done(s, 1, 'storehouse', { x: h.pos.x + 14, z: h.pos.z });
+    Object.assign(site, { progress: 0, delivered: {} }); b.pos = { x: site.pos.x + 5, z: site.pos.z };
+    Object.assign(s.civs[1].stock, { wood: 30, stone: 40 }); b.carry = { kind: 'wood', amount: 14 };
+    run(s, 60);
+    expect(site.progress).toBe(1);
+  });
+  it('금이 모이면 수련터에서 용병을 고용한다', () => {
+    const { s, b } = duelGround(), h = hall(s, 1); rich(s);
+    done(s, 1, 'barracks', { x: h.pos.x + 13, z: h.pos.z }); b.bot!.later = Object.fromEntries(['craft', 'place', 'cook'].map(k => [`*${k}`, 1e9]));
+    for (const t of ['workshop', 'cookfire', 'house', 'outpost', 'storehouse', 'farm'] as const) b.bot!.later[`place:${t}`] = 1e9;
+    run(s, 40);
+    expect(s.units.some(u => u.civId === 1 && u.squadId !== null)).toBe(true);
+  });
+});
+
+describe('싸움', () => {
+  it('상대의 동작을 본 뒤 반응 시간이 지나야 막거나 피한다', () => {
+    const rate = (level: Difficulty): number => {
+      let hit = 0;
+      for (let k = 0; k < 60; k++) {
+        const { s, b, me } = duelGround(level); s.rng = k * 7919; me.pos = { x: 0, z: 0 }; b.pos = { x: 0, z: 2.2 }; b.stamina = 100;
+        startSwing(s, me, { x: 0, z: 1 }); me.act!.hitAt = s.time + 0.9; me.act!.until = s.time + 1.3;
+        const from = s.time;
+        for (; s.time < from + 0.85; s.time += TICK) {
+          b.bot!.thinkAt = 0; b.act = null;
+          const answer = thinkBot(s, lookup(s), b).some(c => c.type === 'dodge' || (c.type === 'heroInput' && c.input.block));
+          if (!answer) continue;
+          expect(s.time - from).toBeGreaterThanOrEqual(SKILLS[level].react - 1e-9); hit++; break;
+        }
+      }
+      return hit / 60;
+    };
+    const easy = rate('easy'), normal = rate('normal');
+    expect(easy).toBeGreaterThan(0.15); expect(normal).toBeGreaterThan(easy + 0.1); expect(normal).toBeLessThan(1);
+  });
+  it('큰 공격이 떨어질 자리에서 벗어난다', () => {
+    const { s, b, me } = duelGround(); me.pos = { x: 60, z: 60 }; b.pos = { x: 0, z: 0 }; const wild = s.civs.length - 1;
+    makeNpc(s, wild, 'raider', { x: 0, z: 3 });
+    s.dangers.push({ id: 999, at: { x: 0, z: 0 }, radius: 3.5, from: s.time, until: s.time + 1.3, civId: wild } as Danger); run(s, 1.25);
+    expect(dist(b.pos, { x: 0, z: 0 })).toBeGreaterThan(3.5);
+  });
+  it('크게 밀리면 화톳마루로 물러난다', () => {
+    const { s, b, me } = duelGround(), h = hall(s, 1); me.pos = { x: 60, z: 60 }; b.pos = { x: h.pos.x - 40, z: h.pos.z }; b.hp = b.maxHp * 0.25;
+    for (let i = 0; i < 4; i++) { const w = makeNpc(s, s.civs.length - 1, 'raider', { x: b.pos.x - 6, z: b.pos.z + i }); w.mind = { ...w.mind!, mode: 'fight', until: 1e9 }; }
+    const far = dist(b.pos, h.pos); run(s, 3);
+    expect(b.activity === 'down' || dist(b.pos, h.pos) < far - 8).toBe(true); expect(b.bot!.tally!.fled).toBeGreaterThan(0);
+  });
+  it('덤비는 야만인과 싸워 이긴다', () => {
+    const { s, b, me } = duelGround(); me.pos = { x: 60, z: 60 }; b.pos = { x: 0, z: 0 };
+    const w = makeNpc(s, s.civs.length - 1, 'raider', { x: 5, z: 0 }); run(s, 40);
+    expect(s.units.includes(w) && w.activity !== 'down').toBe(false); expect(b.kills).toBe(1);
+  });
+});
+
+describe('공방전', () => {
+  it('이길 만하면 가까운 봉화대로 쳐들어간다', () => {
+    const { s, b, me } = duelGround(); me.pos = { x: -70, z: 70 }; b.pos = { x: 6, z: 0 };
+    const post = done(s, 0, 'outpost', { x: -8, z: 0 }); startSiege(s); run(s, 30);
+    expect(b.bot!.tally!.sorties).toBeGreaterThan(0); expect(post.hp).toBeLessThan(post.maxHp);
+  });
+  it('평화 때는 남의 건물을 치러 가지 않는다', () => {
+    const { s, b, me } = duelGround(); me.pos = { x: -70, z: 70 }; b.pos = { x: 6, z: 0 };
+    const post = done(s, 0, 'outpost', { x: -8, z: 0 }); run(s, 30);
+    expect(post.hp).toBe(post.maxHp); expect(b.bot!.tally?.sorties).toBeUndefined();
+  });
+  it('우리 건물이 맞으면 지키러 온다', () => {
+    const { s, b, me } = duelGround(), h = hall(s, 1), post = done(s, 1, 'outpost', { x: h.pos.x - 30, z: h.pos.z });
+    b.pos = { x: h.pos.x + 6, z: h.pos.z }; me.pos = { x: post.pos.x - 3, z: post.pos.z }; me.hp = me.maxHp = 1e5; startSiege(s);
+    for (let i = 0; i < 8; i++) { post.hurtAt = s.time; run(s, 1); }
+    expect(dist(b.pos, post.pos)).toBeLessThan(12);
+  });
+});

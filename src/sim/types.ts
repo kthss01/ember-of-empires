@@ -44,7 +44,7 @@ export interface Gear { item: ItemId; plus: number; grade: Grade }
 
 /** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
 export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
-export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost }
+export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost; /** 충차가 들이받거나 투석기가 놓는 시각. 그 전까지는 뒤로 당기는 중 */ strikeAt?: number; hurtAt?: number }
 
 export type SkillId =
   | 'dash' | 'bash' | 'whirl' | 'pierce' | 'sweep' | 'leap' | 'fan' | 'backstep' | 'longshot'
@@ -65,7 +65,7 @@ export type Order =
   | { type: 'follow'; unitId: number };
 
 /** NPC가 따라가는 길. pts가 비면 곧장 간다. */
-export interface Nav { to: Vec2; pts: Vec2[]; /** 길을 찾을 때의 건물 배치 번호 */ key: number; /** 다시 찾을 시각 */ until: number }
+export interface Nav { to: Vec2; pts: Vec2[]; /** 길을 찾을 때의 건물 배치 번호 */ key: number; /** 다시 찾을 시각 */ until: number; /** 끼었는지 가리려고 적어 둔 자리와 시각, 잇달아 끼인 횟수 */ mark?: Vec2; markAt?: number; stuck?: number }
 
 export interface HeroInput { dir: Vec2; sprint: boolean; work: boolean; attack: boolean; /** 누르고 있는 동안 막는다 */ block: boolean; /** 어깨 너머로 겨누는 중 */ aiming: boolean; /** 노리는 방향. 0이면 가까운 적을 고른다 */ aim: Vec2; /** 위아래로 겨눈 각도 (라디안). 위가 + */ pitch: number }
 
@@ -80,10 +80,54 @@ export interface Act {
   done: boolean;
   /** 무기가 지나가며 이미 맞힌 대상 */
   hit: number[];
+  /** 무기가 여기까지 훑었다 0~1. 그림은 combat.ts의 swingPose로 읽는다. */
+  swept?: number;
+  /** 동작에 딸린 이동을 여기까지 했다 0~1 */
+  went?: number;
+  /** 활이나 총을 쏘지 않고 몽둥이처럼 휘두르는 중 */
+  club?: boolean;
 }
 
+/** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
+export interface Queued { kind: 'swing' | 'skill' | 'dodge'; slot: number; dir: Vec2; until: number }
+
 /** AI가 조종하는 캐릭터의 생각 */
-export interface Bot { thinkAt: number; planAt: number; goal: string; targetId: number | null; at: Vec2 | null; restUntil: number; seenAct: number; dodgeAt: number }
+export interface Bot {
+  thinkAt: number; planAt: number; goal: string; targetId: number | null; at: Vec2 | null; restUntil: number; seenAct: number; dodgeAt: number;
+  /** 지금 모으거나 만들려는 것 */
+  kind?: string;
+  /** 거절당했거나 소용없던 일을 다시 해 볼 시각 */
+  later?: Record<string, number>;
+  /** 일이 나아가는지 살피는 값과 마지막으로 나아간 시각 */
+  mark?: number; markAt?: number;
+  /** 노리는 승리와 싸움에 나설지 다시 정할 시각 */
+  aim?: 'conquest' | 'land' | 'culture' | 'science'; warAt?: number;
+  /** 싸우는 상대, 물러나는 중인 끝 시각, 맴도는 방향, 다음 박자를 누를 때 */
+  foeId?: number | null; fleeUntil?: number; side?: 1 | -1; beatAt?: number;
+  /** 지금 일을 시작한 때와 이루려는 것, 같은 일이 헛돈 횟수 */
+  beganAt?: number; want?: string; spin?: number; spinKey?: string;
+  /** 한 일의 수. 살림이 멈췄는지 볼 때 쓴다. */
+  tally?: Record<string, number>;
+}
+/** NPC의 생각. 종류마다 다른 버릇은 wild.ts와 merc.ts에 있다. */
+export interface Mind {
+  /** rest 쉼, alert 알아챔(곧 덤빔), fight 싸움, charge 돌진, flee 달아남, back 자리로 돌아감, raid 습격 */
+  mode: 'rest' | 'alert' | 'fight' | 'charge' | 'flee' | 'back' | 'raid';
+  until: number;
+  /** 돌아갈 자리 */
+  home: Vec2;
+  /** 때릴 차례를 쥔 끝 시각과, 다음 차례를 청할 수 있는 시각 */
+  turnUntil: number; turnAt: number;
+  /** 큰 공격을 다시 쓸 수 있는 시각 */
+  heavyAt: number;
+  /** 맴도는 방향 */
+  side: 1 | -1;
+  /** 어슬렁거리거나 달아나거나 돌진하는 곳 */
+  spot: Vec2 | null;
+  /** 준비 중인 큰 공격. dangers에 같은 자리를 표시한다. */
+  slams: Slam[];
+}
+export interface Slam { at: Vec2; radius: number; hitAt: number; dangerId: number; /** 이 동작이 끊기면 함께 사라진다 */ actAt: number }
 
 export interface Unit {
   id: number;
@@ -132,6 +176,12 @@ export interface Unit {
   haste: { until: number; power: number };
   /** 숫돌 갈기처럼 피해를 올리는 효과가 끝나는 시각 */
   sharpUntil: number;
+  /** 받는 피해를 줄이는 효과(큰 외침)와, 다음 한 발을 세게 하고 흔들림을 없애는 효과(숨 고르기) */
+  tough: { until: number; power: number };
+  focus: { until: number; power: number };
+  /** 맞을수록 쌓이고 저절로 빠지는 흔들림. 한도(combat.ts의 poiseOf)를 넘으면 비틀거린다. */
+  poise: number;
+  queued: Queued | null;
   reviveAt: number;
   /** 마지막으로 맞은 시각, 마지막으로 싸운 시각 */
   hurtAt: number;
@@ -140,6 +190,9 @@ export interface Unit {
   /** 일할 때의 박자 0~1과 박자를 이어 맞힌 수 */
   beat: number;
   rhythm: number;
+  /** 이번 박자를 이미 맞혔는가, 누르지 않고 흘려보낸 박자 수 */
+  struck: boolean;
+  idleBeats: number;
   workedAt: number;
   kills: number;
   deaths: number;
@@ -151,6 +204,10 @@ export interface Unit {
   campId: number | null;
   /** 타고 있는 것 */
   vehicleId: number | null;
+  /** NPC만 가진다. */
+  mind?: Mind | null;
+  /** 야만인과 짐승의 센 정도. 체력과 피해에 곱한다. 없으면 1 */
+  power?: number;
 }
 
 export interface Squad { id: number; civId: number; name: string; kind: UnitKind; order: Order }
@@ -182,6 +239,8 @@ export interface Building {
   queue: Batch[];
   /** 버팀목 효과가 끝나는 시각 */
   braceUntil: number;
+  /** 마무리 솜씨 0~1. 지붕을 올릴 때 박자를 잘 맞추면 더 튼튼해진다. */
+  fine: number;
 }
 
 /** 무너진 봉화대 자리. until까지 byCiv 문명이 여기에 봉화대를 세울 수 있다. */
@@ -193,7 +252,9 @@ export interface Regrowth { kind: ResourceKind; pos: Vec2; max: number; at: numb
 export interface ResourceNode { id: number; kind: ResourceKind; pos: Vec2; amount: number; max: number }
 
 /** 야만인 야영지. 비면 respawnAt에 다시 모인다. */
-export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number }
+export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null }
+/** 예고했거나 벌이고 있는 습격. goAt에 떠나서 until까지 싸운다. */
+export interface Raid { civId: number; targetId: number; goAt: number; until: number }
 /** 한 번 살펴볼 수 있는 옛터 */
 export interface Relic { id: number; pos: Vec2; found: number | null; progress: number }
 
@@ -213,10 +274,20 @@ export interface Civ {
   culture: number;
   /** 별바라기터의 관측 진행도 0~1 */
   observation: number;
+  /** 재료를 넣은 관측 단계의 수 */
+  starStage: number;
+  /** 가득 찬 문화를 공방전 동안 지켜 낸 초 */
+  hold: number;
+  /** 이길 만큼 넓은 땅을 공방전 동안 지켜 낸 초 */
+  landHold: number;
+  /** 이미 모두에게 알린 승리 소식 */
+  told: string[];
   policy: Policy;
   policyAt: number;
   /** 지금까지 한 일의 수. 깨달음과 점수에 쓴다. */
   deeds: { mined: number; built: number; crafted: number; camps: number; relics: number; kills: number; refined: number; traded: number; hired: number };
+  /** 용병 유지비를 내지 못한 초. 0이면 잘 내고 있다. */
+  debt?: number;
   /** 장터 시세. 사면 오르고 팔면 내린다. */
   prices: Partial<Stock>;
 }
@@ -229,11 +300,11 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[] }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat'; amount: number; by: number; to: number; good?: Good }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
-export interface Danger { id: number; by: number; civId: number; at: Vec2; radius: number; from: number; until: number }
+export interface Danger { id: number; by: number; civId: number; at: Vec2; radius: number; from: number; until: number; /** 그림을 고르는 종류. 없으면 그냥 때릴 자리 */ kind?: 'stone' | 'fire' | 'leap' | 'quake'; /** 타오르는 자리. until까지 0.5초마다 damage만큼 다친다. */ burn?: { damage: number; next: number } }
 
 export interface GameState {
   time: number;

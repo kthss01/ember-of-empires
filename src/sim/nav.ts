@@ -8,8 +8,8 @@ import { length } from './util';
 const N = WORLD, SIZE = N * N;
 const FREE = 0, SOLID = 1, WALL = 2, GATE = 3;
 interface Grid { key: number; kind: Uint8Array; owner: Uint8Array; empty: boolean }
-/** 길을 찾는 쪽. breach는 막히면 적의 벽을 부수고 갈 수 있는지를 뜻한다. */
-export interface Walker { civId: number; breach: boolean }
+/** 길을 찾는 쪽. breach는 막히면 적의 벽을 부수고 갈 수 있는지, climb은 문 없는 우리 성벽을 넘을 수 있는지를 뜻한다. */
+export interface Walker { civId: number; breach: boolean; climb?: boolean }
 
 const cache = new WeakMap<GameState, Grid>();
 
@@ -19,7 +19,7 @@ export function navGrid(state: GameState, key = buildingKey(state)): Grid {
   const g: Grid = { key, kind: hit?.kind.fill(0) ?? new Uint8Array(SIZE), owner: hit?.owner ?? new Uint8Array(SIZE), empty: state.buildings.length === 0 };
   for (const b of state.buildings) {
     const barrier = isBarrier(b.type);
-    if (barrier && b.progress < 1) continue;
+    if (b.type === 'trap' || (barrier && b.progress < 1)) continue;
     const kind = !barrier ? SOLID : b.type === 'wall' ? WALL : GATE;
     for (let z = Math.max(0, cell(b.pos.z - 6)); z <= Math.min(N - 1, cell(b.pos.z + 6)); z++) for (let x = Math.max(0, cell(b.pos.x - 6)); x <= Math.min(N - 1, cell(b.pos.x + 6)); x++) {
       const i = z * N + x, old = g.kind[i];
@@ -40,7 +40,7 @@ function toll(g: Grid, i: number, who: Walker): number {
   const k = g.kind[i];
   if (k === FREE) return 0;
   if (k === SOLID) return 60;
-  if (g.owner[i] === who.civId) return k === GATE ? 0 : 20;
+  if (g.owner[i] === who.civId) return k === GATE ? 0 : who.climb === false ? 200 : 20;
   return who.breach ? (k === GATE ? 9 : 12) : 200;
 }
 

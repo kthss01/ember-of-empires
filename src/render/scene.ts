@@ -3,8 +3,9 @@ import { BARRIER, BUILDINGS, FACTIONS, WORLD } from '../sim/config';
 import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
-import { clamp } from '../sim/util';
 import { buildingModel } from './architecture';
+import { Rig } from './camera';
+import { Effects } from './effects';
 import { merge, paint } from './kit';
 import { Grass } from './grass';
 import { mountains } from './mountains';
@@ -20,13 +21,19 @@ function modelHeight(g: THREE.BufferGeometry): number {
   return g.boundingBox!.max.y;
 }
 
+/** 아직 모델이 없는 건물은 벼림터 모습으로 대신한다. 모델이 모두 갖춰지면 지워도 된다. */
+const missing = new Set<BuildingType>();
+const modelFor: typeof buildingModel = (type, ...rest) => {
+  if (!missing.has(type)) try { return buildingModel(type, ...rest); } catch { missing.add(type); }
+  return buildingModel('workshop', ...rest);
+};
+
 export class GameView {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 460);
   readonly people = new People();
-  yaw = Math.PI * 0.75;
-  pitch = 0.42;
-  distance = 13;
+  readonly effects = new Effects();
+  readonly rig = new Rig((b, state) => modelHeight(modelFor(b.type, state.civs[b.civId].factionId, state.civs[b.civId].era).solid));
   private scene = new THREE.Scene();
   private terrain = new Terrain();
   private sun = new THREE.DirectionalLight('#ffe2b8', 3.1);
@@ -70,7 +77,7 @@ export class GameView {
     this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
-    this.scene.add(this.ghost, this.marker);
+    this.scene.add(this.ghost, this.marker, this.effects.group);
     addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -79,12 +86,6 @@ export class GameView {
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
-  }
-
-  /** 화면 기준 입력을 땅 위의 방향으로 바꾼다. */
-  toWorld(right: number, forward: number): Vec2 {
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-    return { x: -s * forward + c * right, z: -c * forward - s * right };
   }
 
   /** 가리킨 땅. 땅의 삼각형을 모두 검사하면 10ms가 넘어, 높이 함수를 따라가며 찾는다. */
@@ -113,28 +114,25 @@ export class GameView {
   setGhost(type: BuildingType | null, state?: GameState, civId = 0, at?: Vec2, ok = true, rot = 0): void {
     this.ghost.visible = !!type;
     if (!type || !state || !at) return;
-    this.ghost.geometry = buildingModel(type, state.civs[civId].factionId, state.civs[civId].era).solid;
+    this.ghost.geometry = modelFor(type, state.civs[civId].factionId, state.civs[civId].era).solid;
     (this.ghost.material as THREE.MeshBasicMaterial).color.set(ok ? '#b9f28c' : '#ff7a5c');
     this.ghost.position.set(at.x, heightAt(at.x, at.z) + 0.05, at.z);
     this.ghost.rotation.y = rot;
   }
 
-  render(state: GameState, hero: Unit, dt: number, selected: Set<number>): void {
+  /** ahead는 마지막 규칙 계산 뒤로 흐른 초 */
+  render(state: GameState, hero: Unit, dt: number, selected: Set<number>, ahead = 0): void {
     this.clock += dt;
     this.adapt(dt);
     this.terrain.update(state);
     this.people.update(state, dt, this.camera, selected);
     this.updateBuildings(state);
     const s = this.people.shown.get(hero.id)!;
-    const target = new THREE.Vector3(s.x, heightAt(s.x, s.z) + 1.7, s.z);
-    this.look.lerp(target, this.ready ? 1 - Math.exp(-dt * 12) : 1);
+    const target = new THREE.Vector3(s.x, heightAt(s.x, s.z), s.z);
+    this.look.lerp(target, this.ready ? 1 - Math.exp(-dt * 20) : 1);
     this.ready = true;
-    this.pitch = clamp(this.pitch, 0.12, 1.25);
-    const flat = Math.cos(this.pitch) * this.distance;
-    this.camera.position.set(this.look.x + Math.sin(this.yaw) * flat, this.look.y + Math.sin(this.pitch) * this.distance, this.look.z + Math.cos(this.yaw) * flat);
-    this.camera.position.y = Math.max(this.camera.position.y, heightAt(this.camera.position.x, this.camera.position.z) + 0.6);
-    this.camera.lookAt(this.look);
-    this.camera.updateMatrixWorld();
+    this.rig.update(this.camera, this.look, dt, state);
+    this.effects.update(state, hero, this.people.shown, this.camera, dt, ahead);
     this.resources.update(state, this.look, this.clock, this.camera);
     this.grass.update(state, this.look, this.clock);
     this.sun.target.position.copy(this.look);
@@ -162,7 +160,7 @@ export class GameView {
       let v = this.buildings.get(b.id);
       if (!v) {
         const r = BUILDINGS[b.type].radius, root = new THREE.Group();
-        const era = state.civs[b.civId].era, model = buildingModel(b.type, state.civs[b.civId].factionId, era);
+        const era = state.civs[b.civId].era, model = modelFor(b.type, state.civs[b.civId].factionId, era);
         const body = new THREE.Mesh(model.solid, this.solid), glow = new THREE.Mesh(model.glow ?? new THREE.BufferGeometry(), this.glow);
         body.castShadow = body.receiveShadow = true;
         const post = (x: number, z: number) => paint(new THREE.CylinderGeometry(0.07, 0.09, 3, 5).translate(x, 1.5, z), '#a67c4e');
@@ -183,7 +181,7 @@ export class GameView {
       }
       const done = b.progress >= 1, era = state.civs[b.civId].era;
       if (v.era !== era) { // 시대가 오르면 건물도 새 모습이 된다.
-        const model = buildingModel(b.type, state.civs[b.civId].factionId, era);
+        const model = modelFor(b.type, state.civs[b.civId].factionId, era);
         v.era = era; v.body.geometry = model.solid; v.glow.geometry = model.glow ?? new THREE.BufferGeometry();
         v.bar.position.y = modelHeight(model.solid) + 0.6;
       }
