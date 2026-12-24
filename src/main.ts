@@ -2,11 +2,11 @@ import { Sound } from './audio/sound';
 import type { Sfx } from './audio/synth';
 import { Keys } from './input/keyboard';
 import { Pointer } from './input/pointer';
-import type { AimMode, Look } from './render/camera';
+import type { AimMode, Look, Shot } from './render/camera';
 import { ramView } from './render/engineAim';
 import { GameView } from './render/scene';
 import { buildNear } from './sim/build';
-import { BUILDINGS, HERO, JOBS, TICK } from './sim/config';
+import { BUILDINGS, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
 import { GRADES, SKILL_LEVEL, VEHICLES, WEAPONS } from './sim/items';
 import { atWar, mayBreak, mayHurt } from './sim/law';
@@ -23,6 +23,7 @@ import { Chronicle } from './ui/chronicle';
 import { groupPlans, planAt, SquadReader, type Plan } from './ui/command';
 import { Demo } from './ui/demo';
 import { endScreen } from './ui/end-screen';
+import { rivalEra } from './ui/era-card';
 import { claimKey, claimView, type ClaimView } from './ui/flow';
 import { Guide } from './ui/guide';
 import { Hud, type Prompt, type Target } from './ui/hud';
@@ -31,7 +32,7 @@ import { setUpPractice } from './ui/practice';
 import { dayView, dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
 import { StartScreen, veilFor, type StartChoice } from './ui/start-screen';
-import { dayNews, eraNews, HORSE_RUN, siegeNews, Watcher, type Signal } from './ui/watch';
+import { dayNews, HORSE_RUN, siegeNews, Watcher, type Signal } from './ui/watch';
 import { Windows, type WinId } from './ui/windows';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -46,10 +47,12 @@ const demo = new Demo();
 let state: GameState = demo.state;
 let heroId = demo.hero.id;
 let chronicle = new Chronicle(), setup: StartChoice | null = null, epilogue = 0;
-let watcher = new Watcher(state, 0), squadReader = new SquadReader();
+let watcher = new Watcher(state), squadReader = new SquadReader();
 let running = false, ended = false, paused = false, map = false, optionsOpen = false;
 /** 새 판을 막으로 덮어 둔 동안. 시간이 흐르지 않는다. */
 let curtain = false;
+/** 판에 들어가며 터전을 보여 주는 동안. 화면 표시를 숨긴다. */
+let arriving = false;
 const raise = (): void => { curtain = false; };
 let selected = new Set<number>();
 let placing: BuildingType | null = null, turn = 0;
@@ -189,13 +192,14 @@ function restart(choice: StartChoice): void {
   const h = state.units.find(u => u.hero && !u.bot)!;
   heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0; stallUntil = 0; planned = 0; goalsDoneUntil = 0;
   placing = null; map = paused = ended = tapped = autoWork = false; plans = []; look = null; chronicle = new Chronicle();
-  watcher = new Watcher(state, h.civId); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state);
+  watcher = new Watcher(state); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state); view.pageant.reset();
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
   const at = mode === 'duel' ? state.units.find(u => u.civId !== h.civId)!.pos : state.buildings.find(b => b.civId === h.civId && b.type === 'hall')!.pos;
   rig.yaw = Math.atan2(h.pos.x - at.x, h.pos.z - at.z) + (mode === 'duel' ? 0 : 0.5); rig.pitch = 0.24;
   keys.clear(); running = curtain = true; rig.stage = null; rig.mode = 'none';
   // 터전을 높은 곳에서 한 번 보여 준 뒤 몸으로 내려온다. 무엇이든 누르면 바로 내려온다.
   if (mode === 'match' && !calm()) rig.show({ at, aim: 2, yaw: rig.yaw + 0.9, distance: 46, height: 24, go: 0, hold: 1.5, back: 2.4, spin: -0.12 });
+  arriving = rig.showing;
   hud.open();
   regrip();
 }
@@ -449,9 +453,31 @@ function react(s: Signal, h: Unit): void {
       if (state.mode === 'duel') return;
       if (s.part !== 'dawn') hud.notify(dayNews[s.part], false);
       return sound.play(s.part === 'day' ? 'dawn' : s.part === 'dawn' ? 'heal' : s.part);
-    case 'era': hud.announce(eraNews(s.era)); return sound.play('era');
+    case 'era': {
+      const c = state.civs[s.civId];
+      if (s.at) view.pageant.dawn(c, s.from, s.at, s.mine);
+      if (!s.mine) { const n = rivalEra(state, s.civId, h.civId, s.first); hud.eras.other(c.factionId, n.title, n.text); return sound.play('goal', 0.6); }
+      windows.close(); hud.turnEra(s.era, c.factionId, s.first, calm());
+      if (s.at) glance(h, s.at, { aim: 6, distance: 24, height: 7, go: 0.5, hold: 2, back: 1.1 });
+      return sound.play('era');
+    }
+    case 'wonder': {
+      const c = state.civs[s.civId], b = state.buildings.find(x => x.id === s.id), name = BUILDINGS[s.building].name;
+      if (b) view.pageant.finish(b, state, s.mine);
+      if (!s.mine) { hud.eras.other(c.factionId, `${josa(FACTIONS[c.factionId].name, '이가')} ${josa(name, '을를')} 완성했습니다`, '무너뜨리면 문화 승리를 막을 수 있습니다'); return sound.play('complete', 0.5); }
+      hud.announce({ title: name, text: '우리 걸작을 완성했습니다' });
+      glance(h, s.at, { aim: 7, distance: 25, height: 4, go: 0.9, hold: 4.6, back: 1.4, spin: 0.09 });
+      rig.shake(0.35);
+      return sound.play('complete');
+    }
     case 'siege': hud.announce(siegeNews[s.phase]); return sound.play(s.phase === 'warning' ? 'warning' : s.phase === 'active' ? 'siege' : 'peace');
   }
+}
+/** 큰 순간에 카메라가 잠깐 그쪽을 본다. 싸우는 중이거나 움직이는 중이거나 너무 멀면 그대로 둔다. 무엇이든 누르면 바로 돌아온다. */
+function glance(h: Unit, at: Vec2, s: Omit<Shot, 'at' | 'yaw'>): void {
+  const busy = state.time - Math.max(h.foughtAt, h.hurtAt) < 6 || h.activity === 'down' || h.vehicleId !== null || placing || map || paused;
+  if (busy || calm() || dist(at, h.pos) > 60 || keys.has('KeyW', 'KeyA', 'KeyS', 'KeyD')) return;
+  rig.show({ ...s, at, yaw: Math.atan2(h.pos.x - at.x, h.pos.z - at.z) });
 }
 /** 맞고 때리는 손맛: 소리, 화면 흔들림, 짧은 멈칫, 십자선 표시 */
 function feelHit(s: Extract<Signal, { kind: 'hit' }>, h: Unit, play: (n: Sfx, at: Vec2, k?: number) => void): void {
@@ -587,7 +613,7 @@ function frame(now: number): void {
     }
     if (goalsDoneUntil && now > goalsDoneUntil) change({ guide: false });
     chronicle.sample(state);
-    hud.arriving(rig.showing);
+    arriving &&= rig.showing; hud.arriving(arriving);
   } else if (!running) { demo.tick(dt); rig.stage = demo.stage(now / 1000, innerWidth / innerHeight < 1.5); }
   else if (ended && !calm()) epilogue += dt;
   sound.mood(live ? heat(h) : 0, state.mode === 'match' && dayView(state.time).part === 'night');

@@ -9,7 +9,7 @@ import { heightAt } from './terrain';
 import { guessBlade, Trails, type Blade, type BladeOf, type TrailStyle } from './trail';
 
 // 전투 효과. 종류마다 그리기 호출 하나로 끝내고, 투명한 면은 작게만 쓴다(내장 그래픽 배려).
-const PARTICLES = 420, SWEEPS = 28, GLYPHS = 160, SHOTS = 64, STUCK = 24, ZONES = 10;
+const PARTICLES = 560, SWEEPS = 28, GLYPHS = 160, SHOTS = 64, STUCK = 24, ZONES = 10;
 type Shape = 0 | 1 | 2 | 3;
 /** 0 불티, 1 연기, 2 부스러기, 3 불꽃 */
 const SPARK: Shape = 0, SMOKE: Shape = 1, CHIP: Shape = 2, FLAME: Shape = 3;
@@ -394,6 +394,46 @@ export class Effects {
     this.burst(at.x, 0.8, at.z, 22, { color: '#cdbf9f', shape: SMOKE, speed: 2.2, size: 1.3, grow: 1.4, life: 1.6, alpha: 0.5, spread: radius * 0.8 });
     this.burst(at.x, 1.4, at.z, 22, { color: '#8a6a48', shape: CHIP, speed: 4.5, size: 0.26, life: 1.1, fall: 10, spread: radius * 0.7 });
   }
+  // ---------- 큰 순간 (pageant.ts가 부른다) ----------
+
+  /** 둘레에서 가운데로 모여드는 불티 */
+  gather(at: Vec2, radius: number, n: number, color: string): void {
+    for (let i = 0; i < n; i++) { const a = rnd(0, 6.28), s = Math.sin(a), c = Math.cos(a); this.burst(at.x + s * radius, rnd(0.4, 3), at.z + c * radius, 1, { color, shape: SPARK, speed: radius * 1.9, size: 0.2, life: 0.55, dir: [-s * 1.4, 0.35, -c * 1.4], spread: 0.6 }); }
+  }
+  /** 가운데에서 솟는 불꽃과 불티, 바깥으로 밀려나는 먼지 */
+  fountain(at: Vec2, up: number, n: number): void {
+    this.burst(at.x, up, at.z, n * 0.4, { color: '#ff9a3c', shape: FLAME, speed: 6, size: 1.5, life: 0.9, fall: -1.5, spread: 0.9, dir: [0, 1.1, 0] });
+    this.burst(at.x, up, at.z, n, { color: '#ffd27a', shape: SPARK, speed: 9, size: 0.2, life: 1.8, fall: 4, spread: 0.8, dir: [0, 1, 0] });
+    this.ringDust(at, 4.5, 20, 6);
+  }
+  private ringDust(at: Vec2, radius: number, n: number, speed: number): void {
+    for (let i = 0; i < n; i++) { const a = (i / n) * 6.28 + rnd(-0.1, 0.1), s = Math.sin(a), c = Math.cos(a); this.burst(at.x + s * radius, 0.35, at.z + c * radius, 1, { color: '#d6c7a2', shape: SMOKE, speed, size: 1.1, grow: 1.3, life: 1.3, alpha: 0.5, dir: [s, 0.08, c], spread: 0.3 }); }
+  }
+  /** 새 시대의 물결이 지나간 건물 */
+  renew(at: Vec2, radius: number, color: string): void {
+    this.burst(at.x, 0.6, at.z, 7, { color: '#dccdab', shape: SMOKE, speed: 1.6, size: 0.9, grow: 1.1, life: 0.9, alpha: 0.42, spread: radius });
+    this.burst(at.x, radius * 0.8, at.z, 9, { color: '#ffd27a', shape: SPARK, speed: 2.2, size: 0.14, life: 1.1, fall: -1.4, spread: radius });
+    this.burst(at.x, radius, at.z, 4, { color, shape: SPARK, speed: 1.6, size: 0.2, life: 1.2, fall: -1.2, spread: radius });
+  }
+  /** 가림막과 비계가 떨어지고 먼지가 바깥으로 퍼진다. */
+  unveil(at: Vec2, radius: number, top: number): void {
+    this.ringDust(at, radius, 26, 7); this.ringDust(at, radius * 0.7, 14, 4);
+    for (let i = 0; i < 5; i++) this.burst(at.x, top * (0.2 + i * 0.17), at.z, 6, { color: i % 2 ? '#c49a65' : '#e3d6b8', shape: CHIP, speed: 3.6, size: 0.3, life: 1.6, fall: 8, spread: radius * 0.8 });
+  }
+  /** 훑고 올라가는 빛에서 흩어지는 불티 */
+  climb(at: Vec2, radius: number, y: number, color: string): void {
+    const a = rnd(0, 6.28), base = heightAt(at.x, at.z) + y;
+    for (const k of [0, 3.14]) this.burst(at.x + Math.sin(a + k) * radius, base, at.z + Math.cos(a + k) * radius, 1, { color: k ? color : '#ffdc94', shape: SPARK, speed: 1.4, size: 0.2, life: 0.9, fall: 1.5, exact: true });
+  }
+  /** 꼭대기에서 터지는 빛 */
+  crown(at: Vec2, top: number, color: string): void {
+    this.burst(at.x, top, at.z, 46, { color: '#ffd98a', shape: SPARK, speed: 9, size: 0.24, life: 1.7, fall: 5, spread: 0.4 });
+    this.burst(at.x, top, at.z, 26, { color, shape: SPARK, speed: 7, size: 0.3, life: 1.9, fall: 4.5, spread: 0.4 });
+    this.burst(at.x, top, at.z, 1, { color: '#fff3cf', shape: SPARK, speed: 0, size: 5, life: 0.5, spread: 0 });
+  }
+  /** 천천히 떠오르는 불티 하나 */
+  mote(at: Vec2, up: number, radius: number): void { this.burst(at.x, up, at.z, 1, { color: '#ffcf85', shape: SPARK, speed: 0.5, size: 0.13, life: 3.4, fall: -0.35, alpha: 0.85, spread: radius }); }
+
   /** 캐거나 지을 때 튀는 부스러기 */
   chips(at: Vec2, color: string, n: number): void { this.burst(at.x, 0.8, at.z, n, { color, shape: CHIP, speed: 2.4, size: 0.1, life: 0.5, fall: 9, spread: 0.25 }); }
 

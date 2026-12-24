@@ -6,12 +6,13 @@ import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, skillsFor, VEHI
 import { carryMax, weaponOf } from '../sim/stats';
 import { techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { landGains, tileShare } from '../sim/territory';
-import type { Building, BuildingType, Civ, Cost, GameState, Good, Unit, Vec2 } from '../sim/types';
+import type { Building, BuildingType, Civ, Cost, Era, FactionId, GameState, Good, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
 import { cultureRate } from '../sim/victory';
 import type { SquadView } from './command';
 import { button, clock, el, patch, set } from './dom';
 import { drawMap, type MapView, type Ping } from './draw-map';
+import { EraCard } from './era-card';
 import { ERA_LIST, eraCost, flowOf, JUMP, lacks, nextEra, rateText, type ClaimView } from './flow';
 import type { GoalView } from './guide';
 import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, uiIcon, unitIcon, vehicleIcon, type IconName } from './icons';
@@ -83,6 +84,8 @@ export class Hud {
   private age = el('div', 'panel age');
   private siege = el('div', 'panel siege');
   private banner = el('div', 'banner');
+  /** 시대가 바뀌는 것과 다른 문명의 큰 소식 */
+  readonly eras = new EraCard();
   private target = el('div', 'panel target');
   private share = el('div', 'share');
   private land = el('div', 'land-now');
@@ -150,8 +153,8 @@ export class Hud {
     this.goal.setAttribute('aria-label', '처음 안내'); this.goal.append(this.goalBody, hide);
     const left = el('div', 'left'), middle = el('div', 'middle'), low = el('div', 'low'), corner = el('div', 'corner'), top = el('div', 'panel stock');
     top.append(this.stock, this.lack, this.more);
-    left.append(top, this.goal); middle.append(this.age, this.siege, this.target, this.banner); low.append(this.scout, this.site, this.tip, this.deck); corner.append(this.squads, this.self);
-    this.game.append(left, middle, side, corner, low, this.gains, this.toolRow);
+    left.append(top, this.goal); middle.append(this.age, this.siege, this.eras.brief, this.target, this.eras.root, this.banner); low.append(this.scout, this.site, this.tip, this.deck); corner.append(this.squads, this.self);
+    this.game.append(this.eras.light, left, middle, side, corner, low, this.gains, this.toolRow);
     this.map = new MapSheet(act); this.pause = new PauseSheet(act);
     root.append(this.game, this.map.root, this.pause.root);
   }
@@ -161,12 +164,18 @@ export class Hud {
   /** 큰 소식. 시대와 공방전 소식이 겹치면 차례로 보여 준다. */
   announce(news: { title: string; text: string }): void { if (this.news.length < 4) this.news.push(news); }
   private showNews(now: number): void {
-    if (now < this.bannerUntil) return;
+    this.eras.tick(now);
+    if (now < this.bannerUntil || this.eras.busy) return;
     const next = this.news.shift();
     this.banner.hidden = !next;
     if (!next) return;
     set(this.banner, `<b>${next.title}</b><span>${next.text}</span>`);
     this.bannerUntil = now + 3400;
+  }
+  /** 우리 시대가 바뀌었다. calm이면 화면 전체의 빛은 뺀다. */
+  turnEra(era: Era, faction: FactionId, first: boolean, calm: boolean): void {
+    this.eras.ours(era, faction, first, calm); this.banner.hidden = true; this.bannerUntil = 0;
+    this.age.classList.remove('turned'); void this.age.offsetWidth; this.age.classList.add('turned');
   }
   /** 명령이 먹힌 조와 자리를 눈에 띄게 한다. */
   confirmOrder(indexes: number[], at?: Vec2): void {
@@ -394,6 +403,7 @@ export class Hud {
   open(): void {
     this.over = this.game.inert = false; this.game.hidden = false; this.wide = false;
     this.last.clear(); this.jumps.clear(); this.changed = []; this.flow = { at: -Infinity, key: '', rate: {} }; this.siegeSeen = { key: '', from: 0 };
+    this.eras.clear(); this.age.classList.remove('turned');
     this.news = []; this.bannerUntil = 0; this.banner.hidden = true; this.toast.until = 0; this.orderPings = [];
     for (const r of this.gainRows.values()) r.node.remove();
     this.gainRows.clear(); this.drawn = 0;

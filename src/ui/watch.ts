@@ -1,7 +1,8 @@
-import { ERA_NAMES, MASTERY, STAGES } from '../sim/config';
+import { GRAND } from '../render/pageant';
+import { MASTERY, STAGES } from '../sim/config';
 import { isBeast, ITEMS, WEAPONS } from '../sim/items';
 import { weaponOf } from '../sim/stats';
-import type { Act, Danger, Era, GameState, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
+import type { Act, BuildingType, Danger, Era, GameState, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
 import { dist } from '../sim/util';
 import { dayView, type DayPart } from './read';
 
@@ -38,7 +39,9 @@ export type Signal =
   | { kind: 'mount'; vehicle: VehicleType }
   | { kind: 'level'; job: Job; level: number }
   | { kind: 'day'; part: DayPart }
-  | { kind: 'era'; era: Era }
+  /** 어느 문명이든 새 시대를 열었을 때. first는 세상에서 처음 */
+  | { kind: 'era'; era: Era; from: Era; civId: number; mine: boolean; first: boolean; at: Vec2 | null }
+  | { kind: 'wonder'; id: number; civId: number; mine: boolean; at: Vec2; building: BuildingType }
   | { kind: 'siege'; phase: Siege['phase'] };
 
 type BeastKind = Extract<UnitKind, 'deer' | 'boar' | 'wolf'>;
@@ -66,7 +69,7 @@ export class Watcher {
   private rides = new Map<number, { type: VehicleType; at: Vec2; gone: number; strike: boolean; busy: boolean; crank: number; far: boolean }>();
   private walked = 0;
   private from: Vec2 | null = null;
-  private era: Era;
+  private eras = new Map<number, Era>();
   private phase: Siege['phase'];
   private part: DayPart;
   private down = false;
@@ -74,8 +77,9 @@ export class Watcher {
   private taut = false;
   private seen: Seen | null = null;
 
-  constructor(state: GameState, civId: number) {
-    this.era = state.civs[civId].era; this.phase = state.siege.phase; this.part = dayView(state.time).part;
+  constructor(state: GameState) {
+    for (const c of state.civs) if (!c.wild) this.eras.set(c.id, c.era);
+    this.phase = state.siege.phase; this.part = dayView(state.time).part;
     this.lastHit = this.lastEvent = state.nextId - 1;
     for (const b of state.buildings) this.works.set(b.id, { done: b.progress >= 1, stage: 0, at: b.pos, radius: 3, civId: b.civId });
   }
@@ -100,8 +104,14 @@ export class Watcher {
     }
     this.buildings(state, hero, out);
     this.own(state, hero, out);
-    const era = state.civs[hero.civId].era, part = dayView(state.time).part;
-    if (era !== this.era) { this.era = era; out.push({ kind: 'era', era }); }
+    const part = dayView(state.time).part;
+    for (const c of state.civs) {
+      const from = this.eras.get(c.id);
+      if (from === undefined || from === c.era) continue;
+      const first = ![...this.eras.values()].some(e => e >= c.era);
+      this.eras.set(c.id, c.era);
+      out.push({ kind: 'era', era: c.era, from, civId: c.id, mine: c.id === hero.civId, first, at: state.buildings.find(b => b.civId === c.id && b.type === 'hall')?.pos ?? null });
+    }
     if (part !== this.part) { this.part = part; out.push({ kind: 'day', part }); }
     if (state.siege.phase !== this.phase) { this.phase = state.siege.phase; out.push({ kind: 'siege', phase: this.phase }); }
     for (const e of state.events) {
@@ -198,8 +208,10 @@ export class Watcher {
     for (const b of state.buildings) {
       live.add(b.id);
       const was = this.works.get(b.id), done = b.progress >= 1, stage = STAGES.filter(s => b.progress >= s.upto - 1e-6).length;
+      const grand = GRAND.has(b.type);
+      if (was && done && !was.done && grand) out.push({ kind: 'wonder', id: b.id, civId: b.civId, mine: b.civId === hero.civId, at: b.pos, building: b.type });
       if (was && b.civId === hero.civId) {
-        if (done && !was.done) out.push({ kind: 'complete', at: b.pos, radius: 3, mine: true });
+        if (done && !was.done && !grand) out.push({ kind: 'complete', at: b.pos, radius: 3, mine: true });
         else if (!done && stage > was.stage) out.push({ kind: 'stage', stage, at: b.pos });
       }
       this.works.set(b.id, { done, stage, at: b.pos, radius: 3, civId: b.civId });
@@ -240,7 +252,6 @@ export class Watcher {
   }
 }
 
-export const eraNews = (era: Era) => ({ title: `${ERA_NAMES[era]} 시대`, text: '새 건물과 장비가 열렸습니다' });
 export const siegeNews: Record<Siege['phase'], { title: string; text: string }> = {
   peace: { title: '공방전이 끝났습니다', text: '무너진 곳을 고치고 터전을 넓히세요' },
   warning: { title: '곧 공방전이 시작됩니다', text: '장비와 물약을 챙기고 성벽을 살피세요' },
