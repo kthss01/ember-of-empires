@@ -124,8 +124,9 @@ function monument(k: Kit, s: Style, x: number, y: number, z: number, h: number, 
 }
 
 const cache = new Map<string, ReturnType<Kit['build']>>();
-export function buildingModel(type: BuildingType, f: FactionId, era: Era): ReturnType<Kit['build']> {
-  const key = `${type}|${f}|${era}`, hit = cache.get(key);
+/** level은 건물 등급(1~3). 등급에 따라 달라지는 모습은 여기서 만든다. */
+export function buildingModel(type: BuildingType, f: FactionId, era: Era, level = 1): ReturnType<Kit['build']> {
+  const key = `${type}|${f}|${era}|${level}`, hit = cache.get(key);
   if (hit) return hit;
   const k = new Kit(), s = STYLE[f], cloth = FACTIONS[f].color, round = f === 'irang';
   const flat = (r: number, h = 0.16) => k.cyl(r, r + 0.12, h, 18, s.pave);
