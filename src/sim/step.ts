@@ -1,5 +1,5 @@
 import { HERO, POLICIES, POLICY_WAIT } from './config';
-import { thinkBot } from './bot';
+import { botHeard, thinkBot } from './bot';
 import { buildCommand } from './build';
 import { clearFallen, combatCommand, revive, startSwing, stepAct, stepDefence } from './combat';
 import { craftCommand, stepCraft } from './craft';
@@ -78,7 +78,7 @@ export function step(state: GameState, dt: number): void {
   state.time += dt;
   const passed = Math.floor(state.time) - second; // 영토 비율처럼 천천히 변하는 것은 1초에 한 번만 센다.
   if (state.mode === 'match') stepSiege(state);
-  for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) applyCommand(state, cmd);
+  for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
   if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepWild(state); }
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.

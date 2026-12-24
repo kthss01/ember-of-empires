@@ -1,8 +1,117 @@
+import { count, press, putOff, SKILLS, walk, walkTo, type Ctx } from './bot-body';
+import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, storm } from './bot-fight';
+import { changeJob, choose, chores, perform, setGoal } from './bot-plan';
+import { SIEGE } from './config';
+import { gap } from './shape';
 import type { Lookup } from './lookup';
 import type { Command, GameState, Unit } from './types';
+import { dist, nearest, random } from './util';
+
+export { botHeard } from './bot-body';
 
 /**
  * 상대 문명의 캐릭터를 조종한다. 사람과 똑같이 Command만 내보낼 수 있다.
- * NPC 세션이 채운다: 캐기, 짓기, 만들기, 배우기, 시대, 싸우기, 승리 노리기
+ * 급한 순서: 물러나기, 싸우기, 지키기와 쳐들어가기, 살림. 거절당한 명령은 botHeard가 듣고 한동안 미룬다.
  */
-export function thinkBot(_state: GameState, _L: Lookup, _u: Unit): Command[] { return []; }
+export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
+  const bot = u.bot!, hall = L.halls[u.civId];
+  if (state.time < bot.thinkAt || !hall) return [];
+  const skill = SKILLS[state.difficulty], c: Ctx = { state, L, u, bot, civ: state.civs[u.civId], skill, hall, out: [] };
+  bot.thinkAt = state.time + skill.tick;
+  if ((bot.tally?.deaths ?? 0) !== u.deaths) fallen(c);
+  if (state.time >= (bot.later?.chores ?? 0)) { putOff(state, bot, 'chores', 1); chores(c); }
+  if (state.mode === 'duel') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
+
+  const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', foe = findFoe(c, camping ? 24 : 12);
+  if (state.time < (bot.fleeUntil ?? 0) || (foe && shouldFlee(c, foe))) { command(c, { type: 'follow', unitId: u.id }); flee(c); drop(c); return c.out; }
+  if (foe) { command(c, camping || dist(u.pos, hall.pos) > 30 ? { type: 'follow', unitId: u.id } : { type: 'auto' }); duel(c, foe); bot.markAt = state.time; return c.out; }
+  bot.foeId = null;
+  if (war(c)) return c.out;
+  if (bot.goal === 'attack' || bot.goal === 'defend') bot.goal = '';
+  command(c, camping ? { type: 'follow', unitId: u.id } : { type: 'auto' });
+  if (camping || hunting) { if (chase(c)) finish(c); return c.out; }
+
+  if (state.time < bot.restUntil) { press(c); return c.out; }
+  if (!bot.goal) { if (state.time < bot.planAt) { press(c); return c.out; } choose(c); if (!bot.goal) { press(c); return c.out; } }
+  if (bot.goal as string === 'camp' || bot.goal as string === 'hunt') return c.out;
+  if (perform(c)) finish(c); else watch(c);
+  return c.out;
+}
+/** 일을 하나 마치고 잠깐 숨을 돌린다. 쉬움은 더 오래 쉰다. */
+function finish(c: Ctx): void {
+  count(c.bot, `did:${c.bot.goal}`);
+  c.bot.goal = ''; c.bot.restUntil = c.state.time + random(c.state) * c.skill.pause;
+}
+const drop = (c: Ctx): void => { c.bot.goal = ''; c.bot.targetId = null; };
+/** 쓰러졌다 일어났다. 진 야영지는 한동안 피한다. */
+function fallen(c: Ctx): void {
+  const { bot, u, state } = c;
+  bot.tally = { ...bot.tally, deaths: u.deaths };
+  if (bot.goal === 'camp' && bot.targetId !== null) putOff(state, bot, `camp:${bot.targetId}`, 420);
+  if (bot.goal === 'attack') bot.warAt = state.time + 45;
+  bot.fleeUntil = 0; drop(c);
+}
+/** 일이 나아가지 않으면 그만두고, 같은 것을 한동안 피한다. */
+function watch(c: Ctx): void {
+  const { state, u, bot } = c, b = state.buildings.find(x => x.id === bot.targetId), n = state.nodes.find(x => x.id === bot.targetId), r = state.relics.find(x => x.id === bot.targetId);
+  // 다가가면 커지고, 도착한 뒤에는 일이 나아갈 때 커지는 값
+  const way = b ? -gap(b, u.pos) : bot.goal === 'store' ? -Math.min(99, ...c.L.stores[u.civId].map(x => gap(x, u.pos))) : bot.at ? -dist(bot.at, u.pos) : 0;
+  const done = (n ? (u.carry?.amount ?? 0) : 0) + (r ? r.progress * 10 : 0) + (b ? b.progress * 100 + (b.upgrade ?? 0) * 100 + (b.hp / b.maxHp) * 30 + Object.values(b.delivered).reduce((x, y) => x + y, 0) * 0.2 : 0) + (bot.goal === 'warm' ? u.warmth : 0) + (bot.goal === 'refine' ? c.civ.deeds.refined : 0) + c.civ.observation * 1000;
+  const mark = Math.min(-0, way) + done * 3;
+  if (mark > (bot.mark ?? -1e9) + 0.25) { bot.mark = mark; bot.markAt = state.time; return; }
+  if (state.time - (bot.markAt ?? state.time) < (bot.goal === 'refine' || bot.goal === 'observe' || bot.goal === 'warm' ? 30 : 12)) return;
+  const kind = n ? 'node' : r ? 'relic' : b ? 'site' : '';
+  if (kind) putOff(state, bot, `${kind}:${bot.targetId}`, 60);
+  count(bot, 'gaveup'); count(bot, `gaveup:${bot.goal}`);
+  u.nav = null; drop(c);
+}
+/** 야영지나 사냥감을 쫓는다. 끝났으면 true */
+function chase(c: Ctx): boolean {
+  const { state, u, bot } = c;
+  if (state.time - (bot.markAt ?? 0) > (bot.goal === 'camp' ? 75 : 30)) { putOff(state, bot, bot.goal === 'camp' ? `camp:${bot.targetId}` : 'hunt', 90); count(bot, `gaveup:${bot.goal}`); drop(c); return false; }
+  if (bot.goal === 'hunt') {
+    const prey = state.units.find(x => x.id === bot.targetId);
+    if (prey && prey.activity !== 'down') { duel(c, prey); return false; }
+    const meat = nearest(state.nodes, u.pos, 14, n => n.kind === 'meat');
+    if (meat) { setGoal(c, 'gather', 'meat', meat.id, meat.pos); bot.tally = { ...bot.tally, aimFor: 20 }; return false; }
+    return true;
+  }
+  const camp = state.camps.find(x => x.id === bot.targetId);
+  if (!camp || camp.cleared) return true;
+  // 가는 길에 화톳마루를 지나면 전사가 된다. 다쳤거나 힘에 부치면 그만둔다.
+  changeJob(c, 'soldier');
+  if (u.hp < u.maxHp * 0.55 || !canClear(c, camp)) { putOff(state, bot, `camp:${camp.id}`, 60); return true; }
+  walk(c, camp.pos, 2);
+  return false;
+}
+/** 습격과 공방전. 지키거나 쳐들어가는 중이면 true */
+function war(c: Ctx): boolean {
+  const { state, u, bot, skill } = c, { phase, until, round } = state.siege, alarm = alarmAt(c);
+  if (alarm && dist(alarm, u.pos) < 95) {
+    if (bot.goal !== 'defend') setGoal(c, 'defend');
+    changeJob(c, 'soldier');
+    command(c, phase === 'active' ? { type: 'guard', at: alarm } : { type: 'auto' });
+    if (walk(c, alarm, 5, true)) { press(c); if (state.time - (bot.markAt ?? 0) > 20) { bot.goal = ''; return false; } } else if (dist(alarm, u.pos) > 8) bot.markAt = state.time;
+    return true;
+  }
+  if (phase === 'warning' && until - state.time < 25) {
+    // 시작하기 전에 돌아와 채비한다.
+    if (u.carry) return false;
+    changeJob(c, 'soldier');
+    if (walkTo(c, c.hall, 4)) press(c);
+    return true;
+  }
+  if (phase !== 'active' || state.time < (bot.warAt ?? 0) || until - state.time < 25 || round > SIEGE.starts.length) return false;
+  const now = bot.goal === 'attack' ? state.buildings.find(b => b.id === bot.targetId) : null;
+  if (now && u.hp > u.maxHp * 0.45 && state.time - (bot.markAt ?? 0) < 60) {
+    if (dist(now.pos, u.pos) > 12 || state.time - now.hurtAt < 3) bot.markAt = state.time;
+    command(c, dist(u.pos, now.pos) < 24 ? { type: 'attack', at: { ...now.pos } } : { type: 'follow', unitId: u.id });
+    storm(c, now);
+    return true;
+  }
+  if (u.hp < u.maxHp * 0.75) { bot.warAt = state.time + 12; return false; }
+  const target = pickTarget(c);
+  if (!target) { bot.warAt = state.time + (skill.pause > 1 ? 40 : 20); return false; }
+  setGoal(c, 'attack', target.type, target.id, target.pos); count(bot, 'sorties');
+  return true;
+}
