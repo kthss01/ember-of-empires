@@ -97,6 +97,8 @@ const usable = (c: Ctx, type: 'ram' | 'catapult', range = 50): Vehicle | null =>
   // 끌고 갈 시간이 남아 있어야 한다.
   return nearest(c.state.vehicles, c.u.pos, range, v => v.civId === c.u.civId && v.type === type && (v.rider === c.u.id || (v.rider === null && v.hp > v.maxHp * 0.25)));
 };
+/** 짐을 들고는 탈 수 없다. 쓸 탈것이 있는데 짐이 있으면 true: 먼저 맡기고 온다. */
+export const ladenBy = (c: Ctx): boolean => !!c.u.carry && c.u.vehicleId === null && !!(usable(c, 'ram') ?? usable(c, 'catapult'));
 /** 건물을 부술 탈것. 타고 있는 것이 먼저이고, 탑이 지키는 곳에는 멀리서 던지는 투석기를 쓴다. */
 export function engineFor(c: Ctx, b: Building | null): Vehicle | null {
   if (c.u.carry) return null;

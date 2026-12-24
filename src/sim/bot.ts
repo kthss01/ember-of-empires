@@ -1,6 +1,6 @@
 import { count, press, putOff, ready, SKILLS, walk, walkTo, type Ctx } from './bot-body';
 import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, storm } from './bot-fight';
-import { crowded, getOff, horseOf } from './bot-ride';
+import { crowded, getOff, horseOf, ladenBy } from './bot-ride';
 import { changeJob, choose, chores, perform, setGoal } from './bot-plan';
 import { SIEGE } from './config';
 import { atWar } from './law';
@@ -127,6 +127,7 @@ function war(c: Ctx): boolean {
     return true;
   }
   if (u.hp < u.maxHp * 0.75) { bot.warAt = state.time + 12; return false; }
+  if (ladenBy(c)) { if (bot.goal !== 'store') setGoal(c, 'store'); return false; }
   const target = pickTarget(c);
   if (!target) { bot.warAt = state.time + (skill.pause > 1 ? 40 : 20); return false; }
   setGoal(c, 'attack', target.type, target.id, target.pos); count(bot, 'sorties');

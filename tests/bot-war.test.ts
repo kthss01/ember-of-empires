@@ -80,6 +80,12 @@ describe('투석기', () => {
     expect(n.left).toBeLessThan(0.75); expect(e.left).toBeGreaterThanOrEqual(n.left);
     expect(n.near).toBeGreaterThan(28); expect(e.near).toBeLessThan(n.near);
   });
+  it('짐을 들고 있으면 먼저 맡기고 탄다', () => {
+    const { s, b } = field(), h = hall(s, b.civId); s.units = s.units.filter(u => u === b); b.bot!.aim = 'conquest'; s.civs[b.civId].techs.push('siegecraft');
+    b.pos = { x: h.pos.x - 6, z: h.pos.z + 6 }; own(s, b, 'catapult', b.pos.x - 3, b.pos.z + 3); b.carry = { kind: 'wood', amount: 12 }; b.bot!.thinkAt = 0;
+    let rode = false; for (let i = 0; i < 25 / TICK && !rode; i++) { step(s, TICK); rode = b.vehicleId !== null; }
+    expect(rode).toBe(true); expect(b.carry).toBeNull();
+  });
   it('정복을 노리면 세 번째 공방전부터 화톳마루로 곧장 간다', () => {
     const { s, b } = field(), aim = (round: number, engine: boolean) => {
       s.siege.round = round; s.vehicles = []; if (engine) own(s, b, 'catapult', 2.8, 0);

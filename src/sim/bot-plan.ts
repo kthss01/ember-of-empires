@@ -407,13 +407,15 @@ function besideOnly(c: Ctx, b: Building): boolean {
   const { state, u } = c;
   const star = b.type === 'observatory' ? null : c.L.buildings[u.civId].find(x => x.type === 'observatory' && x.progress >= 1) ?? null;
   if (!nodeNear(state, u) && !(star && starNear(c.L, u))) return true;
-  const r = BUILDINGS[b.type].radius + 1.3, base = Math.atan2(u.pos.x - b.pos.x, u.pos.z - b.pos.z);
-  for (let i = 1; i < 12; i++) {
-    const a = base + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * (Math.PI / 6), p = { x: b.pos.x + Math.sin(a) * r, z: b.pos.z + Math.cos(a) * r };
-    if (state.nodes.some(n => n.amount > 0 && dist(n.pos, p) < 3) || state.buildings.some(x => x !== b && gap(x, p) < (x === star ? 2.6 : 0.6))) continue;
-    return walk(c, p, 0.5);
+  // 자리는 건물 둘레의 정해진 곳에서만 고른다. 내가 선 곳을 따라 바뀌면 두 자리를 오가게 된다.
+  const r = BUILDINGS[b.type].radius + 1.3;
+  let best: Vec2 | null = null;
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8, p = { x: b.pos.x + Math.sin(a) * r, z: b.pos.z + Math.cos(a) * r };
+    if (state.nodes.some(n => n.amount > 0 && dist(n.pos, p) < 3) || state.buildings.some(x => x !== b && gap(x, p) < (x === star ? 2.6 : 0.8))) continue;
+    if (!best || dist(p, u.pos) < dist(best, u.pos)) best = p;
   }
-  return true;
+  return !best || walk(c, best, 0.5);
 }
 /** 일하는 직업의 스킬을 쓴다. 썼으면 true */
 function trick(c: Ctx, slot: number): boolean {
