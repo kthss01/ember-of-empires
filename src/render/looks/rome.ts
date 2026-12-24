@@ -3,6 +3,7 @@ import { hairPaint, onFace, onHead, outward, scalp, type Look, type Pal } from '
 import { ARM, BODY, cloth, dark, fur, loop, pt, radial, SB, sideOf, SKIRT, soft } from '../heroForm';
 import { armBind, blend, METAL, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
 import { ball, band, CELLS, ease, facet, lerp, lid, surface, sweep, TAU, type Cell } from '../sculpt';
+import { shield, tool } from './romeArms';
 import { armor, cloak, drape, hat, pin, ringPin, shawl, SHAWL, shawlBind, SHORT, shoes } from './romeGear';
 import { job } from './romeJobs';
 import { inlay, MEANDER, mount, rough, sheet, STRIPES, type At } from './romeKit';
@@ -152,5 +153,5 @@ export const rome: CivLook = {
   hairs: ['#33241d', '#5a3a26', '#211c1e', '#7b4f2e'],
   hem: [0.6, 0.58, 0.57],
   cell: era => (era === 2 ? MEANDER : STRIPES),
-  hair, sleeves, clothes, shoes, job, hat, armor, cloak,
+  hair, sleeves, clothes, shoes, job, hat, armor, cloak, shield, tool,
 };
