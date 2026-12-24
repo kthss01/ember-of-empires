@@ -1,11 +1,10 @@
-import type * as THREE from 'three';
 import { Sound } from './audio/sound';
 import { Keys } from './input/keyboard';
 import { GameView } from './render/scene';
 import { TICK } from './sim/config';
 import { applyCommand, step } from './sim/step';
-import { placementProblem } from './sim/territory';
-import type { BuildingType, Command, FactionId, GameState, Order, Unit, Vec2 } from './sim/types';
+import { placementProblem, snapBarrier } from './sim/territory';
+import type { BuildingType, Command, Difficulty, FactionId, GameState, Order, Unit, Vec2 } from './sim/types';
 import { clamp, dist, nearest } from './sim/util';
 import { createGame } from './sim/world';
 import { groupPlans, planAt, SquadReader, type Plan } from './ui/command';
@@ -97,8 +96,9 @@ const TURN = Math.PI / 12;
 function toggleMenu(): void { menu = !menu && !placing; placing = null; }
 /** 가리킨 곳, 너무 멀면 영웅 앞을 건설 위치로 삼는다. */
 function aim(): Vec2 {
-  const h = hero(), at = pointer.active ? overlay.groundAt(pointer.x, pointer.y) : null;
-  return at && dist(at, h.pos) < 45 ? at : { x: h.pos.x + Math.sin(h.facing) * 6, z: h.pos.z + Math.cos(h.facing) * 6 };
+  const h = hero(), at = pointer.active ? view.groundAt(pointer.x, pointer.y) : null;
+  const spot = at && dist(at, h.pos) < 45 ? at : { x: h.pos.x + Math.sin(h.facing) * 6, z: h.pos.z + Math.cos(h.facing) * 6 };
+  return canTurn(placing) ? snapBarrier(state, h.civId, spot, turn) : spot; // 성벽은 가까운 성벽 끝에 맞붙인다.
 }
 function confirmPlace(): void {
   if (!placing) return;
@@ -124,9 +124,7 @@ function change(patch: Partial<Settings>): void {
 }
 function applySettings(): void {
   sound.volume(settings.sound, settings.sfx, settings.music);
-  // 그림자 지도만 끄면 마지막 그림자가 굳어 남는다. 빛의 그림자까지 함께 꺼야 깨끗이 사라진다.
-  view.renderer.shadowMap.enabled = settings.shadows;
-  view.people.group.parent?.traverse(o => { if ((o as THREE.DirectionalLight).isDirectionalLight) o.castShadow = settings.shadows; });
+  view.setShadows(settings.shadows);
   hud.showSettings(settings);
 }
 
@@ -136,8 +134,8 @@ const hud = new Hud(uiRoot, {
   setPolicy: policy => { if (send({ type: 'setPolicy', civId: hero().civId, policy })) sound.play('select'); },
   pickBuilding, toggleMenu, toggleMap, togglePause, change,
   restartGuide: () => { guide.restart(state); change({ guide: true }); },
-  start: (factionId: FactionId) => {
-    state = createGame({ seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId, heroes: 1 }, { factionId: factionId === 'moru' ? 'seori' : 'moru', heroes: 0 }] });
+  start: (factionId: FactionId, difficulty: Difficulty) => {
+    state = createGame({ difficulty, seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId, heroes: 1 }, { factionId: factionId === 'moru' ? 'seori' : 'moru', heroes: 0 }] });
     heroId = state.units.find(u => u.hero)!.id;
     watcher = new Watcher(state, hero().civId); squadReader = new SquadReader(); guide.restart(state);
     keys.clear(); running = true;
@@ -182,7 +180,7 @@ canvas.addEventListener('pointerup', e => {
   drag = null;
   if (!click || !running || paused || ended) return;
   if (placing) return confirmPlace();
-  const at = overlay.groundAt(e.clientX, e.clientY);
+  const at = view.groundAt(e.clientX, e.clientY);
   if (at && selected.size) command(at);
 });
 canvas.addEventListener('pointercancel', () => { drag = null; });
@@ -205,7 +203,7 @@ function hintFor(h: Unit): string {
 function updatePlans(now: number, live: boolean): void {
   if (now - planned < 48) return;
   planned = now;
-  const at = !live || !selected.size || placing ? null : map ? mapPoint?.at ?? null : pointer.active && !(drag && drag.moved >= 6) ? overlay.groundAt(pointer.x, pointer.y) : null;
+  const at = !live || !selected.size || placing ? null : map ? mapPoint?.at ?? null : pointer.active && !(drag && drag.moved >= 6) ? view.groundAt(pointer.x, pointer.y) : null;
   plans = at ? planAt(state, picked(), at) : [];
 }
 
@@ -239,20 +237,19 @@ function frame(now: number): void {
   } else if (!running) view.yaw += dt * 0.05;
   sound.mood(live && state.siege.phase === 'active');
 
-  const at = placing && aim(), problem = placing && at ? placementProblem(state, h.civId, placing, at) : null, turning = canTurn(placing);
+  const at = placing && aim(), rot = canTurn(placing) ? turn : 0, problem = placing && at ? placementProblem(state, h.civId, placing, at, rot) : null;
   updatePlans(now, live);
-  // 3D 미리보기는 아직 방향을 받지 않아, 성벽과 성문은 화면 위에 윤곽으로 그린다.
-  view.setGhost(turning ? null : placing, state, h.civId, at ?? undefined, !problem);
+  view.setGhost(placing, state, h.civId, at ?? undefined, !problem, rot);
   view.render(state, h, paused ? 0 : dt, new Set(picked().map(s => s.id)));
   const goal = running && settings.guide ? guide.view(state, h, selected.size > 0) : null;
   overlay.root.hidden = !running || ended;
-  overlay.update({ aims: map ? [] : plans.map(p => p.at), wall: placing && at && turning ? { type: placing, at, rot: turn, ok: !problem } : null, goal: goal?.at ?? null });
+  overlay.update({ aims: map ? [] : plans.map(p => p.at), goal: goal?.at ?? null });
   const tipAt = map ? mapPoint : pointer;
   overlay.showChip(tipAt && plans.length ? groupPlans(plans) : null, tipAt?.x ?? 0, tipAt?.y ?? 0);
   canvas.style.cursor = placing || selected.size ? 'crosshair' : '';
   if (running) hud.update(state, h, {
     selected, squads: mySquads().map(s => squadReader.read(state, s)), placing, placeProblem: problem, menu, map, paused, hint: hintFor(h),
-    goal, goalsDone: goalsDoneUntil > now, alerts: watcher.alerts, look: view.toWorld(0, 1), aims: map ? plans.map(p => p.at) : [],
+    goal, goalsDone: goalsDoneUntil > now, look: view.toWorld(0, 1), aims: map ? plans.map(p => p.at) : [],
   });
   if (state.winner !== null && !ended) {
     ended = true; map = false; placing = null; menu = false; plans = [];

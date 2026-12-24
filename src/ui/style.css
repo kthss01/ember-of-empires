@@ -112,6 +112,8 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .buildmenu .dim { font-size: .86rem; white-space: nowrap; }
 .cost { font-size: .9rem; }
 .cost .short { color: var(--bad); text-decoration: underline; }
+#ui .buildmenu button.locked { opacity: .62; }
+.levels { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 
 /* 오른쪽 아래: 나 */
 .mine { position: absolute; right: 1rem; bottom: 1rem; width: 15.5rem; display: grid; gap: .5rem; }
@@ -124,8 +126,6 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .overlay { position: absolute; inset: 0; overflow: hidden; }
 .overlay > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .overlay .aim { fill: rgb(255 179 71 / .16); stroke: var(--ember); stroke-width: 2.5; }
-.overlay .wall { fill: rgb(185 242 140 / .2); stroke: #d3f7b2; stroke-width: 2; stroke-linejoin: round; }
-.overlay .wall.bad { fill: rgb(255 122 92 / .26); stroke: #ff7a5c; }
 .chip, .flash { position: absolute; top: 0; left: 0; }
 .chip { display: grid; gap: .2rem; z-index: 5; }
 .chip div { display: flex; align-items: center; gap: .45rem; background: rgb(24 38 40 / .93); padding: .22rem .65rem .22rem .4rem; border-left: .25rem solid var(--ember); white-space: nowrap; }

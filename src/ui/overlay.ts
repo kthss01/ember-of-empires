@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { heightAt } from '../render/terrain';
 import type { GameView } from '../render/scene';
-import { BUILDINGS, WORLD } from '../sim/config';
+import { isBarrier } from '../sim/shape';
 import type { BuildingType, Vec2 } from '../sim/types';
 import { clamp } from '../sim/util';
 import type { PlanGroup } from './command';
@@ -14,14 +14,11 @@ export const VERB_ICON: Record<PlanGroup['verb'], string> = {
   attack: '<path d="M5 19 18 6m-5-1h6v6M4 14l6 6"/>',
 };
 export const icon = (verb: PlanGroup['verb']) => `<svg viewBox="0 0 24 24" aria-hidden="true">${VERB_ICON[verb]}</svg>`;
-/** 성벽과 성문의 폭, 높이, 두께. 놓을 방향을 보여 주는 데만 쓴다. */
-const SOLID: Partial<Record<BuildingType, [number, number, number]>> = { wall: [3.4, 2.4, 1], gate: [3.4, 3.1, 1.1] };
-export const canTurn = (t: BuildingType | null): boolean => t === 'wall' || t === 'gate';
+export const canTurn = (t: BuildingType | null): boolean => !!t && isBarrier(t);
 
 export interface OverlayView {
   /** 명령이 실제로 닿을 곳들 */
   aims: Vec2[];
-  wall: { type: BuildingType; at: Vec2; rot: number; ok: boolean } | null;
   goal: Vec2 | null;
 }
 
@@ -33,30 +30,11 @@ export class Overlay {
   private pin = el('div', 'pin', '<i></i>');
   private flashes: { at: Vec2; node: HTMLElement; until: number }[] = [];
   private v = new THREE.Vector3();
-  private ray = new THREE.Raycaster();
 
   constructor(private view: GameView) {
     this.root.setAttribute('aria-hidden', 'true');
     this.chip.hidden = this.pin.hidden = true;
     this.root.append(this.svg, this.pin);
-  }
-
-  /**
-   * 화면에서 가리킨 땅의 위치. 땅 모델의 삼각형을 모두 검사하면 한 번에 10ms가 넘어,
-   * 매 화면 써야 하는 미리보기에서는 높이 함수를 따라가며 찾는다.
-   */
-  groundAt(clientX: number, clientY: number): Vec2 | null {
-    this.ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2), this.view.camera);
-    const { origin: o, direction: d } = this.ray.ray, above = (t: number) => o.y + d.y * t - heightAt(o.x + d.x * t, o.z + d.z * t);
-    let t = 0, before = 0, gap = above(0);
-    while (gap > 0) {
-      before = t; t += Math.max(0.25, gap * 0.7);
-      if (t > 300) return null;
-      gap = above(t);
-    }
-    for (let i = 0; i < 12; i++) { const mid = (before + t) / 2; if (above(mid) > 0) before = mid; else t = mid; }
-    const at = { x: o.x + d.x * t, z: o.z + d.z * t }, edge = WORLD / 2 + 22;
-    return Math.abs(at.x) < edge && Math.abs(at.z) < edge ? at : null;
   }
 
   private project(x: number, z: number, up: number): { x: number; y: number; front: boolean } {
@@ -86,12 +64,6 @@ export class Overlay {
   update(o: OverlayView): void {
     let out = '';
     for (const a of o.aims) out += this.shape(Array.from({ length: 22 }, (_, i) => { const t = (i / 22) * Math.PI * 2; return this.project(a.x + Math.cos(t) * 1.9, a.z + Math.sin(t) * 1.9, 0.12); }), 'aim');
-    if (o.wall) {
-      const [w, h, d] = SOLID[o.wall.type] ?? [BUILDINGS[o.wall.type].radius * 2, 2, 1], c = Math.cos(o.wall.rot), s = Math.sin(o.wall.rot), { at } = o.wall;
-      const foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const x = (a * w) / 2, z = (b * d) / 2; return { x: at.x + x * c + z * s, z: at.z - x * s + z * c }; });
-      const low = foot.map(f => this.project(f.x, f.z, 0)), top = foot.map(f => this.project(f.x, f.z, h)), cls = o.wall.ok ? 'wall' : 'wall bad';
-      out += this.shape(low, cls) + low.map((_, i) => this.shape([low[i], low[(i + 1) % 4], top[(i + 1) % 4], top[i]], cls)).join('') + this.shape(top, cls);
-    }
     set(this.svg, out);
     this.placePin(o.goal);
     const now = performance.now();

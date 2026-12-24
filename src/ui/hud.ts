@@ -1,14 +1,13 @@
 import './style.css';
-import { BUILDINGS, ERA_NAMES, FACTIONS, MATCH_SECONDS, POLICY_NAMES, RESOURCE_NAMES, TERRITORY_WIN, WORLD } from '../sim/config';
-import { tileShare } from '../sim/territory';
-import type { BuildingType, Civ, Era, FactionId, GameState, Policy, ResourceKind, Unit, Vec2 } from '../sim/types';
+import { BUILDINGS, DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, MATCH_SECONDS, POLICY_NAMES, RESOURCE_NAMES, TERRITORY_WIN, WORLD } from '../sim/config';
+import { buildingLimit, buildingLock, tileShare } from '../sim/territory';
+import type { BuildingType, Civ, Difficulty, Era, FactionId, GameState, Policy, ResourceKind, Unit, Vec2 } from '../sim/types';
 import type { SquadView } from './command';
 import { button, clock, el, set } from './dom';
 import { drawMap, RES_COLOR, type MapView, type Ping } from './draw-map';
 import type { GoalView } from './guide';
 import { canTurn } from './overlay';
 import type { Settings } from './settings';
-import type { Alert } from './watch';
 
 export const BUILD_MENU: BuildingType[] = ['storehouse', 'house', 'barracks', 'outpost', 'tower', 'workshop', 'wall', 'gate'];
 const KINDS: ResourceKind[] = ['wood', 'stone', 'food'];
@@ -28,7 +27,7 @@ export interface HudActions {
   togglePause(open: boolean): void;
   change(patch: Partial<Settings>): void;
   restartGuide(): void;
-  start(faction: FactionId): void;
+  start(faction: FactionId, difficulty: Difficulty): void;
 }
 
 export interface HudView {
@@ -42,7 +41,6 @@ export interface HudView {
   hint: string;
   goal: GoalView | null;
   goalsDone: boolean;
-  alerts: Alert[];
   look: Vec2;
   aims: Vec2[];
 }
@@ -222,8 +220,14 @@ export class Hud {
       b.style.setProperty('--c', f.color); buttons.set(id, b); grid.append(b);
     }
     mark();
-    const go = button('시작하기', () => { s.remove(); this.game.hidden = false; this.act.start(pick); }, 'go');
-    card.append(grid, this.check('guide', '처음이에요. 하나씩 알려 주세요'), go, el('p', 'dim', '이름과 진영은 임시안입니다.'));
+    let level: Difficulty = 'easy';
+    const levels = el('div', 'levels'), levelButtons = new Map<Difficulty, HTMLButtonElement>();
+    levels.setAttribute('role', 'group'); levels.setAttribute('aria-label', '상대의 세기');
+    const markLevel = () => levelButtons.forEach((b, id) => b.setAttribute('aria-pressed', String(id === level)));
+    for (const [id, name] of Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]) { const b = button(`상대 ${name}`, () => { level = id; markLevel(); }); levelButtons.set(id, b); levels.append(b); }
+    markLevel();
+    const go = button('시작하기', () => { s.remove(); this.game.hidden = false; this.act.start(pick, level); }, 'go');
+    card.append(grid, levels, this.check('guide', '처음이에요. 하나씩 알려 주세요'), go, el('p', 'dim', '이름과 진영은 임시안입니다.'));
     s.append(card); this.root.append(s);
     this.showSettings(this.settings);
     go.focus();
@@ -255,8 +259,10 @@ export class Hud {
     this.updateSiege(state);
     this.showNews(now);
     set(this.share, state.civs.map(c => { const s = tileShare(state, c.id), g = FACTIONS[c.factionId]; return `<div><span>${g.name}</span><div class="land"><i style="width:${(s * 100).toFixed(1)}%;background:${g.color}"></i><u style="left:${TERRITORY_WIN * 100}%"></u></div><b>${Math.round(s * 100)}%</b></div>`; }).join('') + `<p class="dim">영토 ${Math.round(TERRITORY_WIN * 100)}%를 먼저 채우면 승리</p>`);
-    const news = [...state.events.filter(e => e.civId === null || e.civId === civ.id).map(e => ({ ...e, bad: false })), ...v.alerts.map(a => ({ ...a, bad: true }))].filter(e => state.time - e.time < 9).sort((a, b) => a.time - b.time).slice(-4);
-    set(this.log, news.map(e => `<div${e.bad ? ' class="bad"' : ''}>${e.text}</div>`).join(''));
+    const events = state.events.filter(e => e.civId === null || e.civId === civ.id);
+    // 공방전과 우리 시대 소식은 가운데에 크게 띄우므로 목록에서는 뺀다.
+    const news = events.filter(e => state.time - e.time < 9 && e.kind !== 'siege' && !(e.kind === 'era' && e.by === civ.id)).slice(-4);
+    set(this.log, news.map(e => `<div${e.kind === 'attacked' ? ' class="bad"' : ''}>${e.text}</div>`).join(''));
 
     this.updateGoal(v);
     for (const group of this.squadButtons) group.forEach((b, i) => this.updateSquad(b, i, v));
@@ -264,7 +270,9 @@ export class Hud {
     this.build.hidden = !v.menu && !v.placing;
     if (!this.build.hidden) this.buildButtons.forEach((b, t) => {
       const spec = BUILDINGS[t], cost = KINDS.filter(k => spec.cost[k] > 0).map(k => `<span class="${civ.stock[k] < spec.cost[k] ? 'short' : ''}">${RESOURCE_NAMES[k]} ${spec.cost[k]}</span>`).join(' ');
-      set(b, `<span><kbd>${b.dataset.i}</kbd> <b>${spec.name}</b></span><span class="dim">${spec.desc}</span><span class="cost">${cost}</span>`);
+      const locked = !!buildingLock(state, civ.id, t), why = civ.era < spec.era ? `'${ERA_NAMES[spec.era]}' 시대부터` : `지금은 ${buildingLimit(t, civ.era)}개까지`;
+      b.classList.toggle('locked', locked);
+      set(b, `<span><kbd>${b.dataset.i}</kbd> <b>${spec.name}</b></span><span class="dim">${locked ? why : spec.desc}</span><span class="cost">${cost}</span>`);
       b.setAttribute('aria-pressed', String(v.placing === t));
     });
 
@@ -285,8 +293,7 @@ export class Hud {
       this.miniAt = now;
       this.orderPings = this.orderPings.filter(p => now - p.from < 900);
       const pings: Ping[] = [
-        ...state.events.filter(e => e.at && (e.civId === null || e.civId === civ.id)).map(e => ({ at: e.at!, age: (state.time - e.time) / 12, kind: 'news' as const })),
-        ...v.alerts.map(a => ({ at: a.at, age: (state.time - a.time) / 12, kind: 'danger' as const })),
+        ...events.filter(e => e.at).map(e => ({ at: e.at!, age: (state.time - e.time) / 12, kind: e.kind === 'attacked' ? 'danger' as const : 'news' as const })),
         ...this.orderPings.map(p => ({ at: p.at, age: (now - p.from) / 900, kind: 'order' as const })),
       ].filter(p => p.age < 1);
       const view: MapView = { hero, look: v.look, chosen: new Set([...v.selected].map(i => v.squads[i]?.squad.id)), pings, goal: v.goal?.at ?? null, aim: v.aims };

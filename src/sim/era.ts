@@ -34,5 +34,5 @@ function advanceEra(state: GameState, civ: Civ): void {
     if (u.activity !== 'down') u.hp += max - u.maxHp;
     u.maxHp = max;
   }
-  pushEvent(state, `${FACTIONS[civ.factionId].name}, '${ERA_NAMES[civ.era]}' 시대를 열었습니다`, null, undefined, 'era');
+  pushEvent(state, `${FACTIONS[civ.factionId].name}, '${ERA_NAMES[civ.era]}' 시대를 열었습니다`, null, undefined, 'era', civ.id);
 }

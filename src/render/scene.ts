@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BUILDINGS, FACTIONS } from '../sim/config';
+import { BARRIER, BUILDINGS, FACTIONS, WORLD } from '../sim/config';
+import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
 import { clamp } from '../sim/util';
 import { buildingModel } from './architecture';
@@ -38,6 +39,7 @@ export class GameView {
   private markerUntil = 0;
   private clock = 0;
   private look = new THREE.Vector3();
+  private ray = new THREE.Raycaster();
   private ready = false;
   private slow = 0;
   private ratio = Math.min(devicePixelRatio, 1.75);
@@ -84,24 +86,36 @@ export class GameView {
     return { x: -s * forward + c * right, z: -c * forward - s * right };
   }
 
+  /** 가리킨 땅. 땅의 삼각형을 모두 검사하면 10ms가 넘어, 높이 함수를 따라가며 찾는다. */
   groundAt(clientX: number, clientY: number): Vec2 | null {
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2), this.camera);
-    const hit = ray.intersectObject(this.terrain.ground, false)[0];
-    return hit ? { x: hit.point.x, z: hit.point.z } : null;
+    this.ray.setFromCamera(new THREE.Vector2((clientX / innerWidth) * 2 - 1, 1 - (clientY / innerHeight) * 2), this.camera);
+    const { origin: o, direction: d } = this.ray.ray, above = (t: number) => o.y + d.y * t - heightAt(o.x + d.x * t, o.z + d.z * t);
+    let t = 0, before = 0, gap = above(0);
+    while (gap > 0) {
+      before = t; t += Math.max(0.25, gap * 0.7);
+      if (t > 300) return null;
+      gap = above(t);
+    }
+    for (let i = 0; i < 12; i++) { const mid = (before + t) / 2; if (above(mid) > 0) before = mid; else t = mid; }
+    const at = { x: o.x + d.x * t, z: o.z + d.z * t }, edge = WORLD / 2 + 22;
+    return Math.abs(at.x) < edge && Math.abs(at.z) < edge ? at : null;
   }
+
+  /** 그림자 지도만 끄면 마지막 그림자가 굳어 남으므로 빛의 그림자까지 함께 바꾼다. */
+  setShadows(on: boolean): void { this.renderer.shadowMap.enabled = this.sun.castShadow = on; }
 
   mark(at: Vec2): void {
     this.marker.position.set(at.x, heightAt(at.x, at.z) + 0.25, at.z);
     this.markerUntil = this.clock + 1.2;
   }
 
-  setGhost(type: BuildingType | null, state?: GameState, civId = 0, at?: Vec2, ok = true): void {
+  setGhost(type: BuildingType | null, state?: GameState, civId = 0, at?: Vec2, ok = true, rot = 0): void {
     this.ghost.visible = !!type;
     if (!type || !state || !at) return;
     this.ghost.geometry = buildingModel(type, state.civs[civId].factionId, state.civs[civId].era).solid;
     (this.ghost.material as THREE.MeshBasicMaterial).color.set(ok ? '#b9f28c' : '#ff7a5c');
     this.ghost.position.set(at.x, heightAt(at.x, at.z) + 0.05, at.z);
+    this.ghost.rotation.y = rot;
   }
 
   render(state: GameState, hero: Unit, dt: number, selected: Set<number>): void {
@@ -151,8 +165,8 @@ export class GameView {
         body.castShadow = body.receiveShadow = true;
         const post = (x: number, z: number) => paint(new THREE.CylinderGeometry(0.07, 0.09, 3, 5).translate(x, 1.5, z), '#a67c4e');
         const rail = (w: number, d: number, x: number, y: number, z: number) => paint(new THREE.BoxGeometry(w, 0.1, d).translate(x, y, z), '#c49a65');
-        const e = r * 0.8;
-        const frame = new THREE.Mesh(merge([post(e, e), post(-e, e), post(e, -e), post(-e, -e), rail(e * 2, 0.1, 0, 1.4, e), rail(e * 2, 0.1, 0, 1.4, -e), rail(0.1, e * 2, e, 2.4, 0), rail(0.1, e * 2, -e, 2.4, 0), rail(e * 2, e * 2, 0, 0.05, 0)]), this.solid);
+        const line = isBarrier(b.type), e = line ? BARRIER.halfLength - 0.05 : r * 0.8, q = line ? 0.7 : e; // 성벽은 길고 얇게 두른다.
+        const frame = new THREE.Mesh(merge([post(e, q), post(-e, q), post(e, -q), post(-e, -q), rail(e * 2, 0.1, 0, 1.4, q), rail(e * 2, 0.1, 0, 1.4, -q), rail(0.1, q * 2, e, 2.4, 0), rail(0.1, q * 2, -e, 2.4, 0), rail(e * 2, q * 2, 0, 0.05, 0)]), this.solid);
         frame.castShadow = true;
         const bar = new THREE.Group();
         const back = new THREE.Mesh(new THREE.PlaneGeometry(3.12, 0.32), new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true }));
