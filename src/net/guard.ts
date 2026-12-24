@@ -52,6 +52,7 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   advanceEra: (_, w) => ({ type: 'advanceEra', civId: w.civId }),
   squadOrder: (r, w) => { const o = order(r.order, w); return o && count(r.squadId, ID) ? { type: 'squadOrder', civId: w.civId, squadId: r.squadId, order: o } : null; },
   setPolicy: (r, w) => (named(POLICIES, r.policy) ? { type: 'setPolicy', civId: w.civId, policy: r.policy } : null),
+  placeLine: (r, w) => { const from = spot(r.from, MAP), to = spot(r.to, MAP); return from && to ? { type: 'placeLine', civId: w.civId, from, to } : null; },
   place: (r, w) => { const at = spot(r.at, MAP); return at && named(BUILDINGS, r.building) && (r.rot === undefined || num(r.rot, 100)) ? { type: 'place', civId: w.civId, building: r.building, at, ...(r.rot !== undefined && { rot: r.rot }) } : null; },
 };
 export function readCommand(v: unknown, who: Owner): Command | null {

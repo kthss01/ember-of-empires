@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BODY, BUILDINGS, HEIGHT, SIZE, SPACING, TICK } from '../src/sim/config';
+import { BODY, BUILDINGS, HEIGHT, LINE_MAX, SIZE, SPACING, TICK } from '../src/sim/config';
 import { between, corners, gap, gapTo, pushOut } from '../src/sim/shape';
 import { findPath } from '../src/sim/nav';
 import { applyCommand, step } from '../src/sim/step';
-import { clearedBy, placementProblem, recomputeTerritory, snapBarrier } from '../src/sim/territory';
+import { clearedBy, placementIssue, placementProblem, recomputeTerritory, snapBarrier, wallLine } from '../src/sim/territory';
 import { makeVehicle } from '../src/sim/vehicle';
 import { createGame, makeBuilding } from '../src/sim/world';
 import { dist } from '../src/sim/util';
@@ -93,5 +93,61 @@ describe('새 크기로 지나가기', () => {
         if (path.length) expect(dist(end, h)).toBeLessThan(11);
       }
     }
+  });
+});
+
+describe('놓을 수 없는 까닭과 걸리는 곳', () => {
+  const ready = () => { const s = arena(); rich(s); s.civs[0].era = 2; return s; };
+  it('가까운 건물은 어느 것에서 얼마나 띄울지 알려 준다', () => {
+    const s = ready(), b = done(s, 0, 'workshop', { x: -20, z: 48 }), at = { x: -20 + 5 + 3.5 + 1.2, z: 48 }, issue = placementIssue(s, 0, 'house', at)!;
+    expect(issue.buildings).toEqual([b.id]); expect(issue.text).toContain(BUILDINGS.workshop.name); expect(issue.text).toContain('1.2m 더');
+    expect(placementProblem(s, 0, 'house', { x: at.x + 1.21, z: at.z })).toBeNull();
+  });
+  it('땅 밖으로 나간 귀퉁이와 막고 있는 돌을 짚는다', () => {
+    const s = ready(), out = placementIssue(s, 0, 'house', { x: Math.max(...s.tiles.map((t, i) => (t === 0 && Math.floor(i / 20) === 13 ? ((i % 20) + 1) * 16 - 160 : -999))) - 3, z: 56 })!;
+    expect(out.corners).toHaveLength(2); for (const p of out.corners!) expect(s.tiles[Math.floor((p.z + 160) / 16) * 20 + Math.floor((p.x + 160) / 16)]).not.toBe(0);
+    const n = { id: s.nextId++, kind: 'stone' as const, pos: { x: -28, z: 48 }, amount: 9, max: 9 }; s.nodes = [n];
+    expect(placementIssue(s, 0, 'house', { x: -27, z: 48 })).toMatchObject({ nodes: [n.id], text: expect.stringContaining('캐면') });
+  });
+  it('물이나 비탈에 걸린 자리도 귀퉁이를 짚는다', () => {
+    const s = createGame({ seed: 8, difficulty: 'easy', civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'moru', heroes: 0 }] }); rich(s); s.tiles = s.tiles.map(() => 0); s.nodes = []; let seen = 0;
+    for (let x = -150; x < 150; x += 7) for (let z = -150; z < 150; z += 7) { const i = placementIssue(s, 0, 'house', { x, z }); if (i?.text.includes('비탈') && i.corners) { seen++; expect(i.corners.length).toBeGreaterThan(0); expect(i.corners.length).toBeLessThan(5); } }
+    expect(seen).toBeGreaterThan(0);
+  });
+});
+
+describe('성벽 이어서 놓기', () => {
+  const ready = () => { const s = arena(); rich(s); return s; }, walls = (s: ReturnType<typeof ready>) => s.buildings.filter(b => b.type === 'wall');
+  /** 사람이 빠져나갈 틈이 없는가: 줄을 따라가며 어느 성벽에도 몸이 닿지 않는 곳이 있는지 본다. */
+  const sealed = (s: ReturnType<typeof ready>, a: { x: number; z: number }, b: { x: number; z: number }) => { for (let k = 0; k <= 200; k++) { const p = { x: a.x + ((b.x - a.x) * k) / 200, z: a.z + ((b.z - a.z) * k) / 200 }; if (!s.buildings.some(w => gap(w, p) < BODY.radius)) return false; } return true; };
+  it('끌어 놓은 줄은 틈 없이 이어지고, 한 번에 열두 칸까지다', () => {
+    const s = ready(), from = { x: -72, z: 30 }, to = { x: -41, z: 34 };
+    expect(applyCommand(s, { type: 'placeLine', civId: 0, from, to })).toBeNull(); expect(walls(s)).toHaveLength(5);
+    for (let i = 1; i < 5; i++) expect(dist(walls(s)[i].pos, walls(s)[i - 1].pos)).toBeCloseTo(6);
+    expect(wallLine(s, 0, { x: -150, z: 0 }, { x: 150, z: 0 })).toHaveLength(LINE_MAX);
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s);
+  });
+  it('이미 선 성벽 사이의 틈은 길이가 어떻든 사람이 못 지나가게 메운다', () => {
+    for (let far = 1.2; far < 26; far += 0.7) {
+      const s = ready(), a = { x: -66, z: 30 }, b = { x: a.x + far, z: 30 }; done(s, 0, 'wall', { x: a.x - 3, z: 30 }); done(s, 0, 'wall', { x: b.x + 3, z: 30 }); const before = walls(s).length;
+      expect(applyCommand(s, { type: 'placeLine', civId: 0, from: { x: a.x + 0.4, z: 30.5 }, to: { x: b.x - 0.4, z: 29.6 } }), `틈 ${far}`).toBeNull();
+      expect(sealed(s, a, b), `틈 ${far}`).toBe(true); expect(walls(s).length - before, `틈 ${far}`).toBe(wallsFor(far));
+    }
+  });
+  const wallsFor = (far: number) => Math.max(1, Math.ceil(far / 6 - 0.05));
+  it('꺾어서 이어도 모서리에 틈이 없다', () => {
+    const s = ready(); applyCommand(s, { type: 'placeLine', civId: 0, from: { x: -66, z: 30 }, to: { x: -48, z: 30 } });
+    expect(applyCommand(s, { type: 'placeLine', civId: 0, from: { x: -48.8, z: 29 }, to: { x: -48, z: 18 } })).toBeNull();
+    const last = walls(s).at(-2)!; expect(gap(last, { x: -48, z: 30 })).toBeCloseTo(0); expect(sealed(s, { x: -48, z: 30 }, { x: -48, z: 20 })).toBe(true);
+  });
+  it('걸리는 칸은 건너뛰고, 한 칸도 놓지 못하면 까닭을 돌려준다', () => {
+    const s = ready(); s.nodes = [{ id: s.nextId++, kind: 'stone', pos: { x: -57, z: 30 }, amount: 9, max: 9 }];
+    const line = wallLine(s, 0, { x: -66, z: 30 }, { x: -48, z: 30 }); expect(line.map(l => !!l.issue)).toEqual([false, true, false]);
+    applyCommand(s, { type: 'placeLine', civId: 0, from: { x: -66, z: 30 }, to: { x: -48, z: 30 } }); expect(walls(s)).toHaveLength(2);
+    expect(applyCommand(s, { type: 'placeLine', civId: 0, from: { x: 40, z: -30 }, to: { x: 58, z: -30 } })).toMatch('다른 문명'); expect(walls(s)).toHaveLength(2);
+    expect(applyCommand(s, { type: 'placeLine', civId: 0, from: { x: -60, z: 40 }, to: { x: -60, z: 40 } })).toMatch('끌어'); expect(applyCommand(s, { type: 'placeLine', civId: 0, from: { x: NaN, z: 0 }, to: { x: 0, z: 0 } })).toMatch('끌어');
+  });
+  it('두 배로 쌓은 성벽은 놓지 못한다', () => {
+    const s = ready(); done(s, 0, 'wall', { x: -60, z: 30 }); expect(placementProblem(s, 0, 'wall', { x: -59, z: 30 })).toMatch('겹칩'); expect(placementProblem(s, 0, 'wall', { x: -60, z: 31 })).toMatch('겹칩');
   });
 });

@@ -87,7 +87,9 @@ export const HEIGHT: Record<BuildingType, [number, number, number]> = {
   tower: [14, 14, 17], academy: [10, 10, 13], market: [6, 6, 7], monument: [12, 12, 15], wonder: [44, 44, 44], observatory: [28, 28, 28],
 };
 /** 놓을 때 띄울 거리(m): 건물끼리, 성벽과 건물, 우리 봉화대끼리. way는 성문 가운데 뚫린 길의 너비, node는 자원과의 틈 */
-export const SPACING = { gap: 2.4, barrier: 0.2, outpost: 24, way: 6, node: 0.8, /** 터를 닦으며 치운 것에서 곳간으로 들어오는 몫 */ clear: 0.25 };
+export const SPACING = { gap: 2.4, barrier: 0.2, outpost: 24, way: 6, node: 0.8, /** 나란한 성벽 두 칸이 겹쳐도 되는 길이 */ overlap: 2.8, /** 터를 닦으며 치운 것에서 곳간으로 들어오는 몫 */ clear: 0.25 };
+/** 한 번에 끌어 놓는 성벽의 칸 수 */
+export const LINE_MAX = 12;
 /** 공격 소식: radius 안에서는 한 번만 알리고, quiet초 동안 잠잠하면 다시 알린다. */
 export const ALARM = { radius: 30, quiet: 15 };
 export const RUIN = { seconds: 240, radius: 5 };

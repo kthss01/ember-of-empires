@@ -379,5 +379,7 @@ export type Command =
   | { type: 'squadOrder'; civId: number; squadId: number; order: Order }
   | { type: 'setPolicy'; civId: number; policy: Policy }
   | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }
+  /** from에서 to까지 성벽을 한 줄로 놓는다. 걸리는 칸은 건너뛰고, 한 칸도 못 놓으면 까닭을 돌려준다. */
+  | { type: 'placeLine'; civId: number; from: Vec2; to: Vec2 }
   /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
   | { type: 'demolish'; civId: number; buildingId: number };
