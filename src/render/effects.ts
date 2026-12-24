@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { WEAPONS } from '../sim/items';
+import { swingPose } from '../sim/combat';
+import { ITEMS, WEAPONS } from '../sim/items';
 import { weaponOf } from '../sim/stats';
 import type { Danger, GameState, Hit, Shot, SkillId, Unit, Vec2, WeaponKind } from '../sim/types';
 import { length } from '../sim/util';
@@ -20,17 +21,32 @@ interface Sweep { x: number; y: number; z: number; facing: number; arc: number; 
 interface Pop { x: number; y: number; z: number; text: string; from: number; life: number; size: number; color: THREE.Color; dx: number }
 interface Stuck { m: THREE.Matrix4; until: number }
 
-/** 스킬이 화면에 남기는 모양. 실제로 맞는 범위는 규칙(skills.ts)이 정한다. */
-interface SkillLook { arc?: number; reach?: number; thrust?: number; ring?: number; dust?: number; flame?: number; repeat?: number; /** 무기를 휘두르지 않는 스킬 */ plain?: boolean; color: string }
+/**
+ * 스킬의 빛깔과 먼지. 무기가 지나는 길과 닿는 거리는 규칙의 자세(swingPose)에서, 내리찍는 자리는 규칙이 표시한 자리(dangers)에서 읽는다.
+ * ring은 무기 없이 둘레에 퍼지는 스킬에만 적는다. 규칙(skills.ts의 run)에 적힌 거리와 같다.
+ */
+interface SkillLook { ring?: number; dust?: number; flame?: number; /** 무기를 휘두르지 않는 스킬 */ plain?: boolean; color: string }
 const LOOKS: Partial<Record<SkillId, SkillLook>> = {
-  dash: { arc: 2, reach: 3, dust: 6, color: '#ffe0a3' }, bash: { plain: true, arc: 1.3, reach: 1.9, dust: 5, color: '#dfe9ec' }, whirl: { arc: 6.28, reach: 3.3, dust: 8, color: '#ffc46e' },
-  pierce: { thrust: 6, color: '#dff1ff' }, sweep: { arc: 3.4, reach: 3.9, dust: 6, color: '#c8e6ea' }, leap: { ring: 3.4, dust: 14, color: '#ffd28a' },
-  cleave: { arc: 6.28, reach: 3.4, color: '#ffb074' }, hook: { thrust: 4.6, color: '#e2c79a' }, frenzy: { arc: 2.6, reach: 3, repeat: 4, color: '#ff9a62' },
-  smash: { ring: 2.6, dust: 14, color: '#ffcf8f' }, quake: { ring: 5, dust: 20, color: '#d9b98a' }, roar: { plain: true, ring: 6, color: '#ffb347' },
-  backstep: { plain: true, dust: 6, color: '#dff1ff' }, butt: { plain: true, arc: 1.2, reach: 1.8, dust: 4, color: '#e8e2d0' }, steady: { plain: true, ring: 1.4, color: '#bfe8f2' }, volley: { plain: true, ring: 1.2, color: '#ffe0a3' },
-  heavy: { arc: 1.8, reach: 2.4, dust: 6, color: '#ffe0a3' }, wind: { plain: true, ring: 2, dust: 8, color: '#d5f2e4' }, harvest: { plain: true, ring: 5, color: '#c9ef9a' }, hammering: { arc: 1.6, reach: 2.2, dust: 6, color: '#ffe0a3' },
-  mend: { plain: true, ring: 6, color: '#a9da78' }, brace: { plain: true, ring: 6, color: '#9fd3e0' }, quick: { plain: true, ring: 2.4, flame: 8, color: '#ffc46e' }, whet: { plain: true, ring: 2.4, flame: 10, color: '#ffe6b0' },
+  dash: { dust: 6, color: '#ffe0a3' }, bash: { plain: true, dust: 5, color: '#dfe9ec' }, whirl: { dust: 8, color: '#ffc46e' },
+  pierce: { color: '#dff1ff' }, sweep: { dust: 6, color: '#c8e6ea' }, leap: { color: '#ffd28a' },
+  cleave: { color: '#ffb074' }, hook: { color: '#e2c79a' }, frenzy: { color: '#ff9a62' },
+  smash: { color: '#ffcf8f' }, quake: { color: '#d9b98a' }, roar: { plain: true, ring: 6, color: '#ffb347' },
+  backstep: { plain: true, dust: 6, color: '#dff1ff' }, butt: { plain: true, dust: 4, color: '#e8e2d0' }, steady: { plain: true, ring: 1.4, color: '#bfe8f2' }, volley: { plain: true, ring: 1.2, color: '#ffe0a3' },
+  heavy: { dust: 6, color: '#ffe0a3' }, wind: { plain: true, ring: 2, dust: 8, color: '#d5f2e4' }, harvest: { plain: true, ring: 7, color: '#c9ef9a' }, hammering: { dust: 6, color: '#ffe0a3' },
+  mend: { plain: true, ring: 10, color: '#a9da78' }, brace: { plain: true, ring: 12, color: '#9fd3e0' }, quick: { plain: true, ring: 2.4, flame: 8, color: '#ffc46e' }, whet: { plain: true, ring: 10, flame: 10, color: '#ffe6b0' },
 };
+/** 스킬의 무기가 훑는 각도와 가장 멀리 닿는 거리. 규칙을 고치면 저절로 따라간다. */
+function swath(u: Unit): { shape: string; from: number; to: number; reach: number } | null {
+  const a = u.act!;
+  let out: { shape: string; from: number; to: number; reach: number } | null = null;
+  for (let i = 0; i <= 16; i++) {
+    const p = swingPose(u, a.hitAt - 0.05 + ((a.until - a.hitAt) * i) / 16);
+    if (!p) continue;
+    out ??= { shape: p.shape, from: p.angle, to: p.angle, reach: 0 };
+    out.from = Math.min(out.from, p.angle, p.wide ? -p.wide : p.angle); out.to = Math.max(out.to, p.angle, p.wide ?? p.angle); out.reach = Math.max(out.reach, p.length);
+  }
+  return out;
+}
 
 /** 무기마다 다른 자국. 무거울수록 넓고 오래 남는다. */
 const BLADES: Partial<Record<WeaponKind, TrailStyle>> = {
@@ -78,6 +94,8 @@ export class Effects {
   private acts = new Map<number, number>();
   private landed = new Map<number, number>();
   private lastHit = -1;
+  /** 조금 뒤에 이어질 것 */
+  private later: { at: number; run: () => void }[] = [];
   private loads = new Map<number, number>();
   private marks = new Map<number, Danger>();
   private flameAt = 0;
@@ -99,7 +117,7 @@ export class Effects {
       vertexShader: /* glsl */`
         attribute vec4 pColor; attribute vec3 pInfo; uniform float scale; varying vec4 vColor; varying vec2 vInfo;
         void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; vColor = pColor; vInfo = pInfo.yz;
-          gl_PointSize = clamp(pInfo.x * scale / max(0.1, -mv.z), 1.0, 90.0); }`,
+          gl_PointSize = clamp(pInfo.x * scale / max(0.1, -mv.z), 1.0, 140.0); }`,
       fragmentShader: /* glsl */`
         varying vec4 vColor; varying vec2 vInfo;
         void main() {
@@ -175,13 +193,14 @@ export class Effects {
 
   /** 새 판을 시작할 때 비운다. */
   reset(state: GameState): void {
-    this.puffs = []; this.sweeps = []; this.pops = []; this.stuck = []; this.flying.clear(); this.marks.clear(); this.loads.clear(); this.acts.clear(); this.landed.clear(); this.trails.clear(); this.tips.clear();
+    this.puffs = []; this.sweeps = []; this.pops = []; this.stuck = []; this.flying.clear(); this.marks.clear(); this.loads.clear(); this.acts.clear(); this.landed.clear(); this.trails.clear(); this.tips.clear(); this.later = [];
     this.lastHit = state.nextId - 1;
   }
 
   /** ahead는 마지막 규칙 계산 뒤로 흐른 초. 날아가는 것을 그만큼 앞에 그려 끊겨 보이지 않게 한다. */
   update(state: GameState, hero: Unit, shown: Map<number, { x: number; z: number; f: number }>, camera: THREE.PerspectiveCamera, dt: number, ahead: number): void {
     this.clock += dt;
+    if (this.later.length) { const due = this.later.filter(l => l.at <= this.clock); if (due.length) { this.later = this.later.filter(l => l.at > this.clock); for (const l of due) l.run(); } }
     this.readHits(state, hero, shown);
     this.readActs(state, hero, shown, state.time + ahead);
     this.drawBlades(state, hero, shown, state.time + ahead);
@@ -216,15 +235,19 @@ export class Effects {
     let dx = 0, dz = 0;
     if (by) { const d = length(by.pos.x - p.x, by.pos.z - p.z) || 1; dx = (by.pos.x - p.x) / d; dz = (by.pos.z - p.z) / d; }
     const x = p.x + dx * 0.4, z = p.z + dz * 0.4;
+    // 불꽃은 칼끝이 지난 높이에서 튄다. 화살과 총알의 급소는 머리다.
+    const tip = by && this.tips.get(by.id), foe = h.kind === 'building' ? undefined : state.units.find(u => u.id === h.to), mail = !!foe?.gear.body && ITEMS[foe.gear.body.item].tier >= 2;
+    const high = h.kind === 'crit' && by && WEAPONS[weaponOf(by)].range ? 1.62 : tip ? THREE.MathUtils.clamp(tip.y, 0.55, 1.65) : 1.2;
     switch (h.kind) {
       case 'hit': case 'crit': case 'kill': {
         const big = h.kind !== 'hit', color = me ? '#ff7a5c' : mine ? (big ? '#ffb347' : '#fff1d6') : '#cfd3cc';
         if (h.amount > 0) this.pop(p, 2.05, h.kind === 'crit' ? `${h.amount}!` : `${h.amount}`, color, me || mine ? (big ? 0.62 : 0.44) : 0.3, big ? 1.05 : 0.8);
         if (h.kind === 'crit') this.pop(p, 2.55, '급소', '#ffb347', 0.36, 0.9);
-        // 화살과 총알의 급소는 머리다.
-        const high = h.kind === 'crit' && by && WEAPONS[weaponOf(by)].range ? 1.62 : 1.2;
-        this.burst(x, high, z, big ? 12 : 7, { color: '#ffd9a0', shape: SPARK, speed: big ? 5 : 3.6, size: 0.1, life: 0.28, fall: 6, dir: [-dx, 0.35, -dz] });
-        this.burst(x, 1.15, z, big ? 6 : 3, { color: '#b5523a', shape: CHIP, speed: 2.6, size: 0.09, life: 0.45, fall: 9 });
+        // 맞은 자리에 짧게 번쩍이는 빛과, 때린 방향을 가로지르는 한 줄기
+        this.burst(x, high, z, 1, { color: big ? '#ffdf9c' : '#fff4dc', shape: SPARK, speed: 0, size: big ? 1.15 : 0.7, life: big ? 0.1 : 0.075, spread: 0 });
+        if (by && (me || mine)) this.sweep({ x, z, up: high, facing: Math.atan2(-dx, -dz) + (h.id % 2 ? 1.15 : -1.15), arc: 0, inner: big ? -1 : -0.6, outer: big ? 1 : 0.6, time: big ? 0.16 : 0.12, kind: 1, color: big ? '#ffc46e' : '#fff1d6', alpha: 0.9 });
+        this.burst(x, high, z, (big ? 12 : 7) + (mail ? 5 : 0), { color: mail ? '#fff0c4' : '#ffd9a0', shape: SPARK, speed: (big ? 5 : 3.6) + (mail ? 1.5 : 0), size: mail ? 0.07 : 0.1, life: 0.28, fall: 6, dir: [-dx, 0.35, -dz] });
+        this.burst(x, high, z, big ? 6 : 3, { color: '#b5523a', shape: CHIP, speed: 2.6, size: 0.09, life: 0.45, fall: 9 });
         if (h.kind === 'kill') this.burst(p.x, 0.5, p.z, 8, { color: '#d8c9a4', shape: SMOKE, speed: 1.1, size: 0.55, grow: 0.9, life: 0.8, alpha: 0.4 });
         break;
       }
@@ -286,19 +309,17 @@ export class Effects {
     if (weaponOf(u) === 'maul' && !u.act!.club) this.burst(p.x + Math.sin(facing) * 2, 0.15, p.z + Math.cos(facing) * 2, u.act!.step ? 9 : 4, { color: '#cbb98f', shape: SMOKE, speed: 1.3, size: 0.4, grow: 0.9, life: 0.55, alpha: 0.4 });
   }
   private showSkill(id: SkillId, u: Unit, p: Vec2, facing: number): void {
-    const l = LOOKS[id];
+    const l = LOOKS[id], path = l && !l.plain ? swath(u) : null, { x, z } = p;
     if (!l) return;
-    const ahead = id === 'leap' || id === 'smash' ? 1.6 : 0, x = p.x + Math.sin(facing) * ahead, z = p.z + Math.cos(facing) * ahead;
     // 넓게 베는 스킬은 닿는 거리를 발밑 먼지로 알린다. 몸은 가리지 않는다.
-    if (l.arc && l.reach! > 2.5) for (let i = 0, n = Math.round(4 + l.arc * 2); i < n; i++) {
-      const a = facing + (i / (n - 1) - 0.5) * l.arc, r = l.reach! * 0.9;
+    if (path?.shape === 'arc') for (let i = 0, n = Math.round(4 + (path.to - path.from) * 2); i < n; i++) {
+      const a = facing + path.from + ((path.to - path.from) * i) / (n - 1), r = path.reach * 0.92;
       this.burst(x + Math.sin(a) * r, 0.1, z + Math.cos(a) * r, 1, { color: '#d8c69c', shape: SMOKE, speed: 1.2, size: 0.42, grow: 0.9, life: 0.5, alpha: 0.38, dir: [Math.sin(a), 0, Math.cos(a)] });
     }
-    if (l.thrust) this.sweep({ x, z, up: 1.15, facing, arc: 0, inner: 1.4, outer: l.thrust, time: 0.2, kind: 1, color: l.color, alpha: 0.55 });
-    if (l.ring) this.sweep({ x, z, up: 0.14, facing, arc: 6.28, inner: l.ring * 0.72, outer: l.ring, time: 0.5, kind: 2, color: l.color, alpha: 0.5 });
+    if (path?.shape === 'thrust') this.sweep({ x, z, up: 1.15, facing, arc: 0, inner: path.reach * 0.35, outer: path.reach, time: 0.2, kind: 1, color: l.color, alpha: 0.55 });
+    if (l.ring) this.sweep({ x, z, up: 0.14, facing, arc: 6.28, inner: l.ring - Math.min(1.2, l.ring * 0.28), outer: l.ring, time: 0.5, kind: 2, color: l.color, alpha: 0.5 });
     if (l.dust) this.burst(x, 0.2, z, l.dust, { color: '#cdbb92', shape: SMOKE, speed: 2.2, size: 0.45, grow: 1, life: 0.7, alpha: 0.45, spread: 0.6 });
-    if (l.flame) this.burst(p.x, 0.9, p.z, l.flame, { color: '#ffb347', shape: SPARK, speed: 2, size: 0.1, life: 0.6, fall: -1 });
-    void u;
+    if (l.flame) this.burst(x, 0.9, z, l.flame, { color: '#ffb347', shape: SPARK, speed: 2, size: 0.1, life: 0.6, fall: -1 });
   }
   /** 휘두르는 무기의 끝을 매 화면마다 읽어, 빠르게 지나간 만큼만 자국을 남긴다. */
   private drawBlades(state: GameState, hero: Unit, shown: Map<number, { x: number; z: number; f: number }>, now: number): void {
@@ -306,9 +327,9 @@ export class Effects {
       const a = u.act;
       if (!a || (a.kind !== 'swing' && a.kind !== 'skill') || isBeast(u.kind) || now < a.hitAt - 0.1 || now > a.until || length(u.pos.x - hero.pos.x, u.pos.z - hero.pos.z) > 30) { this.tips.delete(u.id); continue; }
       const w = weaponOf(u), look = a.kind === 'skill' ? (a.skill && LOOKS[a.skill]) || null : null;
-      if ((WEAPONS[w].range && !a.club) || (a.kind === 'skill' && !(look && (look.arc || look.thrust || look.ring) && !look.plain))) continue;
+      if ((WEAPONS[w].range && !a.club) || (a.kind === 'skill' && (!look || look.plain))) continue;
       const p = shown.get(u.id) ?? { ...u.pos, f: u.facing }, y = heightAt(p.x, p.z), b = this.blade, real = this.bladeOf?.(u.id, b) ?? false;
-      if (!real && !guessBlade(u, now, { x: p.x, y, z: p.z }, Math.atan2(a.dir.x, a.dir.z), look, b)) { this.tips.delete(u.id); continue; }
+      if (!real && !guessBlade(u, now, { x: p.x, y, z: p.z }, Math.atan2(a.dir.x, a.dir.z), b)) { this.tips.delete(u.id); continue; }
       // 몸이 옮겨 간 만큼은 빼고 잰 칼끝의 빠르기
       const was = this.tips.get(u.id), rel = { x: b.tip.x - p.x, y: b.tip.y - y, z: b.tip.z - p.z, at: now, act: a.at };
       if (was && now - was.at < 1e-4) continue;
@@ -379,7 +400,7 @@ export class Effects {
     if (s.kind === 'flask' || s.splash > 0) {
       const fire = s.kind === 'flask', r = Math.max(1.5, s.splash);
       if (fire) this.burst(f.x, 0.3, f.z, 26, { color: '#ff8a2c', shape: FLAME, speed: 2.4, size: 0.6, life: 0.7, fall: -2.4, spread: r * 0.6 });
-      else this.burst(f.x, 0.4, f.z, 16, { color: '#8f8778', shape: CHIP, speed: 6, size: 0.24, life: 0.9, fall: 11, spread: 0.6 });
+      else this.blast({ x: f.x, z: f.z }, r);
       this.burst(f.x, 0.3, f.z, 10, { color: fire ? '#6b5a4c' : '#cdbb92', shape: SMOKE, speed: 1.8, size: 0.8, grow: 1.2, life: 1.1, fall: -0.6, alpha: 0.45, spread: r * 0.5 });
       this.sweep({ x: f.x, z: f.z, up: 0.16, facing: 0, arc: 6.28, inner: r * 0.6, outer: r, time: 0.4, kind: 2, color: fire ? '#ffb05c' : '#e2d2ae', alpha: 0.8 });
       return;
@@ -388,7 +409,52 @@ export class Effects {
     this.burst(f.x, Math.max(0.1, up), f.z, 4, { color: '#cdbb92', shape: up < 0.6 ? SMOKE : CHIP, speed: 1.4, size: up < 0.6 ? 0.3 : 0.08, grow: 0.6, life: 0.4, fall: up < 0.6 ? 0 : 8, alpha: 0.5 });
   }
 
-  /** 건물이 무너지거나 완성될 때 */
+  /** 무거운 것이 떨어져 터질 때: 번쩍임, 튀어 오르는 흙과 돌, 늦게 걷히는 연기 */
+  private blast(at: Vec2, r: number): void {
+    this.burst(at.x, 0.7, at.z, 1, { color: '#ffe7b0', shape: SPARK, speed: 0, size: r * 1.9, life: 0.11, spread: 0 });
+    this.burst(at.x, 0.4, at.z, 10, { color: '#ffb35c', shape: SPARK, speed: 8, size: 0.12, life: 0.4, fall: 9, spread: 0.5 });
+    this.burst(at.x, 0.4, at.z, 24, { color: '#7d705c', shape: CHIP, speed: 7, size: 0.24, life: 1.2, fall: 12, spread: r * 0.35, dir: [0, 0.9, 0] });
+    this.burst(at.x, 0.5, at.z, 9, { color: '#a8946f', shape: SMOKE, speed: 5, size: 0.8, grow: 1.1, life: 0.8, fall: 3, alpha: 0.6, spread: r * 0.3, dir: [0, 1, 0] });
+    this.ringDust(at, r * 0.5, 14, 5);
+    this.after(0.12, () => this.burst(at.x, 0.9, at.z, 8, { color: '#827a6a', shape: SMOKE, speed: 0.9, size: 1.5, grow: 1.4, life: 2.8, fall: -0.7, alpha: 0.6, spread: r * 0.4 }));
+  }
+  private after(seconds: number, run: () => void): void { if (this.later.length < 40) this.later.push({ at: this.clock + seconds, run }); }
+
+  /** 건물이 무너진다. 위에서부터 부서져 내리고, 먼지가 바닥을 쓸며 퍼진 뒤 연기가 남는다. */
+  collapse(at: Vec2, radius: number): void {
+    const top = radius * 1.7;
+    for (let i = 0; i < 4; i++) this.after(i * 0.2, () => {
+      const y = top * (1 - i * 0.27);
+      this.burst(at.x, y, at.z, 10, { color: '#b5a688', shape: SMOKE, speed: 2, size: 2.1, grow: 1.2, life: 1.9, alpha: 0.85, spread: radius * 0.8 });
+      this.burst(at.x, y, at.z, 11, { color: i % 2 ? '#7a5a3c' : '#8f8676', shape: CHIP, speed: 4, size: 0.42, life: 1.4, fall: 11, spread: radius * 0.8 });
+    });
+    this.after(0.75, () => { this.ringDust(at, radius * 0.7, 26, 6.5, 2, 0.85); this.burst(at.x, 0.4, at.z, 14, { color: '#8a6a48', shape: CHIP, speed: 5, size: 0.3, life: 1.2, fall: 11, spread: radius * 0.7 }); });
+    this.after(1.1, () => this.burst(at.x, 1, at.z, 12, { color: '#8d8374', shape: SMOKE, speed: 0.8, size: 2.1, grow: 1.5, life: 4, fall: -0.55, alpha: 0.6, spread: radius * 0.7 }));
+  }
+  /** 건물을 다 지었다. 비계가 떨어지고 먼지가 털리며 불티가 오른다. */
+  complete(at: Vec2, radius: number): void {
+    this.ringDust(at, radius, 16, 3.6);
+    this.burst(at.x, radius * 1.1, at.z, 14, { color: '#c49a65', shape: CHIP, speed: 3, size: 0.2, life: 1.2, fall: 9, spread: radius });
+    this.burst(at.x, 0.6, at.z, 26, { color: '#ffc46e', shape: SPARK, speed: 2.4, size: 0.15, life: 1.4, fall: -1.5, spread: radius });
+    this.sweep({ x: at.x, z: at.z, up: 0.2, facing: 0, arc: 6.28, inner: radius + 0.6, outer: radius + 1.2, time: 0.7, kind: 2, color: '#ffc46e', alpha: 0.5 });
+  }
+  /** 망치질 한 번. 단계마다 날리는 것이 다르다: 흙먼지, 나무 부스러기, 돌가루, 못에서 튀는 불꽃. hand는 망치가 닿는 자리, up은 지금까지 올라간 높이 */
+  hammer(hand: Vec2, site: Vec2, radius: number, up: number, stage: number): void {
+    const [color, n] = ([['#a08a62', 4], ['#e6c48e', 6], ['#c9c2b2', 5], ['#e6c48e', 4]] as const)[Math.min(3, stage)], a = rnd(0, 6.28), sx = site.x + Math.sin(a) * radius * 0.85, sz = site.z + Math.cos(a) * radius * 0.85;
+    this.burst(hand.x, 0.9, hand.z, n, { color, shape: CHIP, speed: 2.6, size: 0.1, life: 0.55, fall: 9, spread: 0.2 });
+    this.burst(hand.x, stage ? 0.9 : 0.15, hand.z, 2, { color: '#d6c7a2', shape: SMOKE, speed: 0.6, size: stage ? 0.35 : 0.55, grow: 1, life: 0.8, alpha: 0.4, spread: 0.3 });
+    if (stage > 1) this.burst(hand.x, 1, hand.z, stage === 3 ? 7 : 4, { color: '#ffd27a', shape: SPARK, speed: 3.4, size: 0.07, life: 0.32, fall: 8 });
+    // 위쪽에서도 먼지가 조금 떨어져 건물이 자라는 자리를 알린다.
+    if (stage) this.burst(sx, Math.max(0.6, up), sz, 2, { color: '#d9cdb2', shape: SMOKE, speed: 0.5, size: 0.5, grow: 1, life: 1, fall: 0.7, alpha: 0.4, spread: 0.4 });
+  }
+  /** 많이 상한 건물에서 오르는 연기. 곧 무너질 것 같으면 불도 붙는다. */
+  smolder(at: Vec2, up: number, radius: number, burning: boolean): void {
+    const a = rnd(0, 6.28), x = at.x + Math.sin(a) * radius * 0.5, z = at.z + Math.cos(a) * radius * 0.5;
+    this.burst(x, up, z, 2, { color: burning ? '#3b3530' : '#6d675d', shape: SMOKE, speed: 0.5, size: 1.1, grow: 1.7, life: 2.8, fall: -1.1, alpha: burning ? 0.8 : 0.6, spread: 0.35 });
+    if (burning) this.burst(x, up * rnd(0.5, 1.05), z, 3, { color: Math.random() < 0.5 ? '#ff7a26' : '#ffa53c', shape: FLAME, speed: 0.8, size: 0.95, life: 0.6, fall: -2.4, spread: 0.4 });
+  }
+
+  /** 탈것이 부서지거나 한 단계를 마쳤을 때의 작은 먼지와 불티 */
   dust(at: Vec2, radius: number, glad: boolean): void {
     if (glad) return this.burst(at.x, 0.6, at.z, 26, { color: '#ffc46e', shape: SPARK, speed: 2.4, size: 0.14, life: 1.1, fall: -1.2, spread: radius });
     this.burst(at.x, 0.8, at.z, 22, { color: '#cdbf9f', shape: SMOKE, speed: 2.2, size: 1.3, grow: 1.4, life: 1.6, alpha: 0.5, spread: radius * 0.8 });
@@ -406,8 +472,8 @@ export class Effects {
     this.burst(at.x, up, at.z, n, { color: '#ffd27a', shape: SPARK, speed: 9, size: 0.2, life: 1.8, fall: 4, spread: 0.8, dir: [0, 1, 0] });
     this.ringDust(at, 4.5, 20, 6);
   }
-  private ringDust(at: Vec2, radius: number, n: number, speed: number): void {
-    for (let i = 0; i < n; i++) { const a = (i / n) * 6.28 + rnd(-0.1, 0.1), s = Math.sin(a), c = Math.cos(a); this.burst(at.x + s * radius, 0.35, at.z + c * radius, 1, { color: '#d6c7a2', shape: SMOKE, speed, size: 1.1, grow: 1.3, life: 1.3, alpha: 0.5, dir: [s, 0.08, c], spread: 0.3 }); }
+  private ringDust(at: Vec2, radius: number, n: number, speed: number, size = 1.2, alpha = 0.62): void {
+    for (let i = 0; i < n; i++) { const a = (i / n) * 6.28 + rnd(-0.1, 0.1), s = Math.sin(a), c = Math.cos(a); this.burst(at.x + s * radius, 0.35, at.z + c * radius, 1, { color: '#c9b991', shape: SMOKE, speed, size, grow: 1.3, life: 1.4, alpha, dir: [s, 0.08, c], spread: 0.3 }); }
   }
   /** 새 시대의 물결이 지나간 건물 */
   renew(at: Vec2, radius: number, color: string): void {
@@ -446,6 +512,7 @@ export class Effects {
       if (!onFire(d) && state.time >= d.until - 0.06) {
         this.burst(d.at.x, 0.2, d.at.z, 14, { color: '#cdbf9f', shape: SMOKE, speed: 2.2, size: 0.7, grow: 1.2, life: 0.8, alpha: 0.42, spread: d.radius * 0.8 });
         this.burst(d.at.x, 0.2, d.at.z, 12, { color: '#8a7458', shape: CHIP, speed: 4, size: 0.14, life: 0.7, fall: 10, spread: d.radius * 0.6 });
+        if (d.kind !== 'stone') this.sweep({ x: d.at.x, z: d.at.z, up: 0.14, facing: 0, arc: 6.28, inner: d.radius * 0.7, outer: d.radius, time: 0.4, kind: 2, color: '#ffd28a', alpha: 0.6 });
       }
     }
     for (const d of state.dangers) this.marks.set(d.id, d);

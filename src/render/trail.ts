@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { swingPose } from '../sim/combat';
-import { SKILLS } from '../sim/items';
+import { WEAPONS } from '../sim/items';
+import { weaponOf } from '../sim/stats';
 import type { Unit } from '../sim/types';
 
 // 칼끝, 화살, 총알이 지나간 길에 남는 얇은 자국. 모두 모아 그리기 호출 하나로 끝낸다.
@@ -15,25 +16,13 @@ export interface TrailStyle { color: string; alpha: number; /** 자국이 사라
 interface Mark { x: number; y: number; z: number; /** 끝에서 밑동 쪽으로 향하는 자국의 너비 */ bx: number; by: number; bz: number; at: number; a: number }
 interface Track { marks: Mark[]; style: TrailStyle; tint: THREE.Color }
 
-/** 스킬마다 무기가 지나는 길. 뼈대 모델이 없는 사람에게만 쓴다. */
-export interface SkillPath { arc?: number; thrust?: number; reach?: number; repeat?: number }
-
 /** 규칙의 각도로 어림한 무기의 자리. 무기가 지나가는 동안이 아니면 false. facing은 때리는 쪽 */
-export function guessBlade(u: Unit, now: number, at: { x: number; y: number; z: number }, facing: number, path: SkillPath | null, out: Blade): boolean {
-  const a = u.act;
-  if (!a) return false;
-  let angle = 0, reach = 0, lift = 0;
+export function guessBlade(u: Unit, now: number, at: { x: number; y: number; z: number }, facing: number, out: Blade): boolean {
   const pose = swingPose(u, now);
-  if (pose) {
-    if (pose.phase !== 'active') return false;
-    angle = pose.angle; reach = pose.length;
-    if (pose.shape === 'slam') { lift = (1 - pose.p * pose.p) * 1.9 - 0.35; reach = 2.6; }
-  } else if (a.kind === 'skill' && a.skill && path) {
-    const span = path.arc && path.arc > 6 ? 0.34 : path.repeat ? SKILLS[a.skill].total - SKILLS[a.skill].windup : 0.18, p = (now - a.hitAt) / span;
-    if (p < 0 || p > 1) return false;
-    const turn = p * (path.repeat ?? 1), q = Math.min(1, turn - Math.floor(turn)), side = Math.floor(turn) % 2 ? -1 : 1;
-    if (path.arc) { angle = (q - 0.5) * path.arc * side; reach = path.reach ?? 2.5; } else reach = (path.thrust ?? 3) * (0.35 + 0.65 * q);
-  } else return false;
+  if (!pose || pose.phase !== 'active') return false;
+  let reach = pose.length, lift = 0;
+  const angle = pose.angle;
+  if (pose.shape === 'slam') { lift = (1 - pose.p * pose.p) * 1.9 - 0.35; reach = WEAPONS[weaponOf(u)].reach; }
   // 규칙이 닿는다고 보는 거리는 무기보다 조금 길다.
   const far = Math.min(2.6, reach * 0.78), dir = facing + angle, flat = Math.cos(lift);
   const put = (v: THREE.Vector3, r: number) => v.set(at.x + Math.sin(dir) * r * flat, at.y + 1.15 + Math.sin(lift) * r + (lift ? 0 : angle * 0.16), at.z + Math.cos(dir) * r * flat);

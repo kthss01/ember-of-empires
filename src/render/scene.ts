@@ -88,6 +88,7 @@ export class GameView {
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
     this.scene.add(this.ghost, this.marker, this.effects.group, this.pageant.group);
+    this.effects.bladeOf = (id, out) => this.people.heroes.bladeOf(id, out);
     addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -224,6 +225,7 @@ export class GameView {
     }
     for (const [id, v] of this.buildings) if (!live.has(id)) {
       this.scene.remove(v.root); v.frame.geometry.dispose(); this.buildings.delete(id);
+      this.pageant.topple(v.body, v.root.position, state);
     }
   }
 }

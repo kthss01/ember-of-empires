@@ -5,7 +5,7 @@ import { Pointer } from './input/pointer';
 import type { AimMode, Look, Shot } from './render/camera';
 import { ramView } from './render/engineAim';
 import { GameView } from './render/scene';
-import { buildNear } from './sim/build';
+import { buildNear, stageOf } from './sim/build';
 import { BUILDINGS, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
 import { GRADES, SKILL_LEVEL, VEHICLES, WEAPONS } from './sim/items';
@@ -396,7 +396,12 @@ function react(s: Signal, h: Unit): void {
   const front = (d: number): Vec2 => ({ x: h.pos.x + Math.sin(h.facing) * d, z: h.pos.z + Math.cos(h.facing) * d });
   switch (s.kind) {
     case 'strike': play(DIG[s.good][0], s.at, s.mine ? 1 : 0.6); if (s.mine) view.effects.chips(front(1.3), DIG[s.good][1], 7); return;
-    case 'hammer': play('hammer', s.at, s.mine ? 1 : 0.6); if (s.mine) view.effects.chips(front(1.3), '#e6c48e', 5); return;
+    case 'hammer': {
+      play('hammer', s.at, s.mine ? 1 : 0.6);
+      const b = state.buildings.find(x => dist(x.pos, s.at) < BUILDINGS[x.type].radius + 3.2 && (x.progress < 1 || x.upgrade !== null || x.hp < x.maxHp));
+      if (b) view.effects.hammer({ x: s.at.x + Math.sin(s.facing) * 1.3, z: s.at.z + Math.cos(s.facing) * 1.3 }, b.pos, BUILDINGS[b.type].radius, b.progress * BUILDINGS[b.type].radius * 1.5, b.progress < 1 ? stageOf(b) : 3);
+      return;
+    }
     case 'act':
       if (s.act === 'skill' && s.skill && EARLY.has(s.skill)) play(SKILL_SOUND[s.skill], s.at);
       else if (s.act === 'dodge') play('dodge', s.at); else if (s.act === 'stagger') play('stagger', s.at);
@@ -432,7 +437,7 @@ function react(s: Signal, h: Unit): void {
     case 'gain': hud.gain(s.good, s.amount); return sound.play(s.stored ? 'stored' : 'refined', 0.7);
     case 'beat': return sound.play('beat', 0.5 + s.rhythm * 0.1);
     case 'complete': case 'collapse':
-      view.effects.dust(s.at, s.radius, s.kind === 'complete');
+      if (s.kind === 'complete') view.effects.complete(s.at, s.radius); else view.effects.collapse(s.at, s.radius);
       if (s.kind === 'collapse') rig.shake(clamp(0.7 - dist(s.at, h.pos) / 40, 0, 0.6));
       return sound.play(s.kind, clamp(1.1 - dist(s.at, h.pos) / 90, 0.35, 1), place(s.at)[1]);
     case 'stage': view.effects.dust(s.at, 1.6, true); return play('stage', s.at);
@@ -466,7 +471,7 @@ function react(s: Signal, h: Unit): void {
       if (b) view.pageant.finish(b, state, s.mine);
       if (!s.mine) { hud.eras.other(c.factionId, `${josa(FACTIONS[c.factionId].name, '이가')} ${josa(name, '을를')} 완성했습니다`, '무너뜨리면 문화 승리를 막을 수 있습니다'); return sound.play('complete', 0.5); }
       hud.announce({ title: name, text: '우리 걸작을 완성했습니다' });
-      glance(h, s.at, { aim: 7, distance: 25, height: 4, go: 0.9, hold: 4.6, back: 1.4, spin: 0.09 });
+      glance(h, s.at, { aim: 7, distance: 25, height: 4, go: 0.9, hold: 4.6, back: 1.4, spin: 0.045 });
       rig.shake(0.35);
       return sound.play('complete');
     }

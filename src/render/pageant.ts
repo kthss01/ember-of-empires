@@ -71,11 +71,11 @@ function spread(m: Lit, at: Vec2, r: number, tail: number, wall: number): void {
 function hoop(color: string, ring: boolean): Lit {
   const m = new THREE.Mesh(ring ? new THREE.RingGeometry(0.86, 1, 56, 1).rotateX(-Math.PI / 2) : new THREE.CylinderGeometry(1, 1, 1, 32, 1, true), new THREE.ShaderMaterial({
     ...glow, uniforms: { t: { value: 0 }, power: { value: 0 }, tint: { value: new THREE.Color(color) } },
-    vertexShader: 'varying vec3 vP; varying vec2 vUv; void main() { vP = position; vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */`uniform float t, power; uniform vec3 tint; varying vec3 vP; varying vec2 vUv;
+    vertexShader: 'varying vec3 vP; varying vec2 vUv; varying float vFace; void main() { vP = position; vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vFace = abs(dot(normalize(normalMatrix * normal), normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: /* glsl */`uniform float t, power; uniform vec3 tint; varying vec3 vP; varying vec2 vUv; varying float vFace;
       void main() { ${ring
     ? 'float g = atan(vP.x, vP.z) / 6.2832 + t * 0.03, d = abs(fract(g * 12.0) - 0.5) * 2.0, l = (length(vP.xz) - 0.86) / 0.14, a = smoothstep(0.24, 0.42, d) * (1.0 - abs(l * 2.0 - 1.0)) * power;'
-    : 'float a = smoothstep(0.0, 0.85, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y)) * power;'}
+    : 'float a = smoothstep(0.0, 0.8, vUv.y) * (1.0 - smoothstep(0.8, 1.0, vUv.y)) * smoothstep(0.05, 0.75, vFace) * power;'}
         if (a < 0.008) discard; float dense = 0.5; vec3 c = mix(tint, vec3(1.0, 0.92, 0.7), 0.45); ${TAIL}`,
   }));
   m.frustumCulled = false; m.renderOrder = 7;
@@ -103,6 +103,8 @@ export class Pageant {
   private turns: Turn[] = [];
   private rises: Rise[] = [];
   private rests = new Map<number, Rest>();
+  private falls: { mesh: THREE.Mesh; start: number; top: number; y: number; lean: number }[] = [];
+  private smokeAt = 0;
 
   /** roof는 건물의 높이, tint는 문명의 색 */
   constructor(private effects: Effects, private roof: (b: Building, state: GameState) => number, private tint: (civ: Civ) => string) {}
@@ -111,7 +113,35 @@ export class Pageant {
     for (const t of this.turns) this.drop(t.column, t.wave);
     for (const r of this.rises) this.drop(r.column, r.wave, r.band);
     for (const r of this.rests.values()) this.drop(r.ring, r.light);
-    this.turns = []; this.rises = []; this.rests.clear();
+    for (const f of this.falls) this.group.remove(f.mesh);
+    this.turns = []; this.rises = []; this.falls = []; this.rests.clear();
+  }
+  /** 무너진 건물의 모습을 넘겨받아 기울며 가라앉게 한다. 장면이 건물을 치울 때 부른다. 모양은 함께 쓰는 것이라 버리지 않는다. */
+  topple(mesh: THREE.Mesh, at: THREE.Vector3, state: GameState): void {
+    if (!mesh.visible || state.buildings.some(b => b.pos.x === at.x && b.pos.z === at.z)) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const spin = mesh.rotation.y;
+    mesh.position.copy(at); mesh.rotation.set(0, spin, 0, 'YXZ'); this.group.add(mesh);
+    this.falls.push({ mesh, start: this.clock, top: mesh.geometry.boundingBox!.max.y * mesh.scale.y, y: at.y, lean: (Math.abs(Math.round(at.x * 7 + at.z * 13)) % 2 ? 1 : -1) * 0.16 });
+  }
+  private sink(): void {
+    this.falls = this.falls.filter(f => {
+      const t = (this.clock - f.start) / 1.15;
+      if (t >= 1) { this.group.remove(f.mesh); return false; }
+      f.mesh.position.y = f.y - f.top * t * t; f.mesh.rotation.x = f.lean * t; f.mesh.rotation.z = Math.sin(this.clock * 60) * 0.012 * (1 - t);
+      return true;
+    });
+  }
+  /** 체력이 절반 아래면 연기가, 네 번에 하나 아래면 불길이 오른다. */
+  private smoke(state: GameState, look: THREE.Vector3): void {
+    if (this.clock < this.smokeAt) return;
+    this.smokeAt = this.clock + 0.24;
+    let n = 0;
+    for (const b of state.buildings) {
+      if (b.progress < 1 || b.hp > b.maxHp * 0.5 || length(b.pos.x - look.x, b.pos.z - look.z) > 60 || ++n > 5) continue;
+      const top = this.roof(b, state);
+      this.effects.smolder(b.pos, top * 0.7, Math.max(0.8, top * 0.3), b.hp < b.maxHp * 0.25);
+    }
   }
   private drop(...list: Lit[]): void { for (const m of list) { this.group.remove(m); m.geometry.dispose(); m.material.dispose(); } }
 
@@ -138,7 +168,7 @@ export class Pageant {
     const face = (m: Lit, at: Vec2) => { m.position.set(at.x, heightAt(at.x, at.z), at.z); m.rotation.y = Math.atan2(camera.position.x - at.x, camera.position.z - at.z); m.material.uniforms.t.value = this.clock; };
     this.turns = this.turns.filter(t => this.turn(t, state, face));
     this.rises = this.rises.filter(r => this.rise(r, face));
-    this.rest(state, look, night);
+    this.rest(state, look, night); this.sink(); this.smoke(state, look);
   }
 
   private turn(t: Turn, state: GameState, face: (m: Lit, at: Vec2) => void): boolean {

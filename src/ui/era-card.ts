@@ -13,7 +13,7 @@ import { josa } from './read';
 /** 시대마다 한마디. 아직 없는 시대는 적지 않는다. */
 const LINES: Partial<Record<number, string>> = { 1: '벽돌과 청동으로 터를 잡습니다', 2: '쇠와 화약, 길로 이어진 나라가 됩니다', 3: '석탄을 때고 기계를 돌립니다', 4: '번개를 불로 씁니다' };
 
-const few = (names: string[], n = 3): string => names.slice(0, n).join(', ') + (names.length > n ? ` 외 ${names.length - n}개` : '');
+const few = (names: string[], n = 3): string => names.slice(0, n).join(', ') + (names.length > n ? ` 외\u00a0${names.length - n}개` : '');
 /** 이 시대에 새로 열리는 것. 규칙의 표에서 바로 읽는다. */
 export function opens(era: Era): { icon: string; title: string; text: string }[] {
   const houses = (Object.keys(BUILDINGS) as BuildingType[]).filter(b => BUILDINGS[b].era === era), techs = (Object.keys(TECHS) as TechId[]).filter(t => TECHS[t].era === era);

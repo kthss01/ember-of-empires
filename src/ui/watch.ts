@@ -1,5 +1,5 @@
 import { GRAND } from '../render/pageant';
-import { MASTERY, STAGES } from '../sim/config';
+import { BUILDINGS, MASTERY, STAGES } from '../sim/config';
 import { isBeast, ITEMS, WEAPONS } from '../sim/items';
 import { weaponOf } from '../sim/stats';
 import type { Act, BuildingType, Danger, Era, GameState, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
@@ -9,7 +9,7 @@ import { dayView, type DayPart } from './read';
 /** 상태가 바뀐 것을 보고 화면과 소리가 반응할 일을 알려 준다. */
 export type Signal =
   | { kind: 'strike'; good: ResourceKind; at: Vec2; mine: boolean }
-  | { kind: 'hammer'; at: Vec2; mine: boolean }
+  | { kind: 'hammer'; at: Vec2; facing: number; mine: boolean }
   | { kind: 'act'; act: Act['kind']; skill: SkillId | null; weapon: WeaponKind; step: number; at: Vec2; mine: boolean }
   /** 무기가 실제로 지나가기 바로 앞. act는 동작을 시작할 때 온다. */
   | { kind: 'blow'; skill: SkillId | null; weapon: WeaponKind; club: boolean; at: Vec2; mine: boolean }
@@ -81,7 +81,7 @@ export class Watcher {
     for (const c of state.civs) if (!c.wild) this.eras.set(c.id, c.era);
     this.phase = state.siege.phase; this.part = dayView(state.time).part;
     this.lastHit = this.lastEvent = state.nextId - 1;
-    for (const b of state.buildings) this.works.set(b.id, { done: b.progress >= 1, stage: 0, at: b.pos, radius: 3, civId: b.civId });
+    for (const b of state.buildings) this.works.set(b.id, { done: b.progress >= 1, stage: 0, at: b.pos, radius: BUILDINGS[b.type].radius, civId: b.civId });
   }
 
   update(state: GameState, hero: Unit): Signal[] {
@@ -130,7 +130,7 @@ export class Watcher {
       this.beats.set(u.id, u.beat);
       if (u.beat < before && near(u.pos)) { // 박자가 한 바퀴 돌면 내려친 것이다.
         if (u.activity === 'gather' && u.carry) out.push({ kind: 'strike', good: u.carry.kind, at: u.pos, mine });
-        else if (u.activity === 'build') out.push({ kind: 'hammer', at: u.pos, mine });
+        else if (u.activity === 'build') out.push({ kind: 'hammer', at: u.pos, facing: u.facing, mine });
       }
       const beast = beastOf(u);
       if (beast) this.beast(u, beast, out, near);
@@ -211,10 +211,10 @@ export class Watcher {
       const grand = GRAND.has(b.type);
       if (was && done && !was.done && grand) out.push({ kind: 'wonder', id: b.id, civId: b.civId, mine: b.civId === hero.civId, at: b.pos, building: b.type });
       if (was && b.civId === hero.civId) {
-        if (done && !was.done && !grand) out.push({ kind: 'complete', at: b.pos, radius: 3, mine: true });
+        if (done && !was.done && !grand) out.push({ kind: 'complete', at: b.pos, radius: BUILDINGS[b.type].radius, mine: true });
         else if (!done && stage > was.stage) out.push({ kind: 'stage', stage, at: b.pos });
       }
-      this.works.set(b.id, { done, stage, at: b.pos, radius: 3, civId: b.civId });
+      this.works.set(b.id, { done, stage, at: b.pos, radius: BUILDINGS[b.type].radius, civId: b.civId });
     }
     for (const [id, w] of this.works) if (!live.has(id)) { this.works.delete(id); out.push({ kind: 'collapse', at: w.at, radius: w.radius, mine: w.civId === hero.civId }); }
   }
