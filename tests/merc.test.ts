@@ -49,8 +49,10 @@ describe('고용', () => {
   });
   it('유지비를 내고, 못 내면 경고한 뒤 비싼 용병부터 떠난다', () => {
     const { s, me } = camp(); hire(s, me, 'pikeman', 2); hire(s, me, 'bulwark');
-    const gold = s.civs[0].stock.gold, due = upkeepOf(s, 0); run(s, 60);
-    expect(gold - s.civs[0].stock.gold).toBeCloseTo(due, 0);
+    // 땅에서 들어오는 금은 용병이 없는 같은 판과 견줘 뺀다.
+    const free = JSON.parse(JSON.stringify(s)) as GameState, due = upkeepOf(s, 0); free.squads = []; free.units = free.units.filter(u => u.squadId === null);
+    run(s, 60); run(free, 60);
+    expect(due).toBeGreaterThan(5); expect(free.civs[0].stock.gold - s.civs[0].stock.gold).toBeCloseTo(due, 0);
     s.civs[0].stock.gold = 0; run(s, 3);
     expect(s.events.some(e => e.text.includes('금이 떨어졌습니다'))).toBe(true); expect(mercCount(s, 0)).toBe(3);
     for (let i = 0; i < MERC.leave; i++) { s.civs[0].stock.gold = 0; run(s, 1); }

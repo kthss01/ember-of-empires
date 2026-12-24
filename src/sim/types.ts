@@ -95,6 +95,8 @@ export interface Bot {
   aim?: 'conquest' | 'land' | 'culture' | 'science'; warAt?: number;
   /** 싸우는 상대, 물러나는 중인 끝 시각, 맴도는 방향, 다음 박자를 누를 때 */
   foeId?: number | null; fleeUntil?: number; side?: 1 | -1; beatAt?: number;
+  /** 지금 일을 시작한 때와 이루려는 것, 같은 일이 헛돈 횟수 */
+  beganAt?: number; want?: string; spin?: number; spinKey?: string;
   /** 한 일의 수. 살림이 멈췄는지 볼 때 쓴다. */
   tally?: Record<string, number>;
 }

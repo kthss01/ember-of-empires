@@ -196,7 +196,8 @@ describe('옛터', () => {
     expect(r.found).toBeNull(); expect(r.progress).toBeCloseTo(0.5, 1);
     run(s, RELIC.seconds);
     expect(r.found).toBe(0); expect(c.deeds.relics).toBe(1); expect(c.stock.gold).toBeGreaterThanOrEqual(gold + RELIC.gold);
-    const after = c.stock.gold; run(s, 5); expect(c.stock.gold).toBe(after);
+    // 땅에서 들어오는 금보다 많이 늘지 않는다.
+    const after = c.stock.gold; run(s, 5); expect(c.stock.gold).toBeLessThan(after + 5); expect(c.deeds.relics).toBe(1);
   });
 });
 

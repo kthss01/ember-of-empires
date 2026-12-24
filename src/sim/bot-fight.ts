@@ -19,7 +19,7 @@ function dps(state: GameState, u: Unit): number {
 }
 const tough = (u: Unit): number => u.hp / (1 - guardOf(u));
 /** 무리의 힘. 한꺼번에 때리는 피해와 버티는 체력을 함께 본다. */
-export const powerOf = (state: GameState, us: Unit[]): number => Math.sqrt(us.reduce((n, u) => n + dps(state, u), 0) * us.reduce((n, u) => n + tough(u), 0));
+export const forceOf = (state: GameState, us: Unit[]): number => Math.sqrt(us.reduce((n, u) => n + dps(state, u), 0) * us.reduce((n, u) => n + tough(u), 0));
 const near = (c: Ctx, at: Vec2, range: number, ok: (u: Unit) => boolean): Unit[] => c.state.units.filter(u => alive(u) && dist(u.pos, at) < range && ok(u));
 const ours = (c: Ctx, range = 25): Unit[] => near(c, c.u.pos, range, u => u.civId === c.u.civId);
 
@@ -125,7 +125,7 @@ export function shouldFlee(c: Ctx, foe: Unit): boolean {
   if (state.time < (c.bot.fleeUntil ?? 0)) return true;
   const home = dist(u.pos, c.hall.pos) < 14, foes = near(c, u.pos, 14, x => x.civId !== u.civId && hostile(x) && mayHurt(state, x.civId, u) && (!x.mind || x.mind.mode !== 'rest'));
   if (!foes.length || home) return false;
-  const odds = powerOf(state, ours(c, 16)) / (powerOf(state, foes.length > 3 ? foes.slice(0, 4) : foes) || 1);
+  const odds = forceOf(state, ours(c, 16)) / (forceOf(state, foes.length > 3 ? foes.slice(0, 4) : foes) || 1);
   // 이미 거의 쓰러뜨렸으면 끝까지 싸운다.
   if (u.hp < u.maxHp * 0.28 ? foe.hp > foe.maxHp * 0.25 || foes.length > 1 : odds < 0.55) { c.bot.fleeUntil = state.time + 7; count(c.bot, 'fled'); return true; }
   return false;
@@ -151,16 +151,16 @@ export function alarmAt(c: Ctx): Vec2 | null {
 }
 /** 약하고 가까운 곳부터. 이길 만한 곳이 없으면 null */
 export function pickTarget(c: Ctx): Building | null {
-  const { state, u, skill } = c, team = state.units.filter(x => alive(x) && x.civId === u.civId), strong = powerOf(state, team);
+  const { state, u, skill } = c, team = state.units.filter(x => alive(x) && x.civId === u.civId), strong = forceOf(state, team);
   let best: Building | null = null, bestScore = Infinity;
   for (const b of state.buildings) {
-    if (b.civId === u.civId || state.civs[b.civId].wild || isBarrier(b.type) || b.type === 'trap' || (b.type === 'hall' && state.siege.round < skill.hallRound)) continue;
+    if (b.civId === u.civId || state.civs[b.civId].wild || isBarrier(b.type) || b.type === 'trap' || !ready(c, `storm:${b.id}`) || (b.type === 'hall' && state.siege.round < skill.hallRound)) continue;
     const guards = state.units.filter(x => alive(x) && x.civId === b.civId && dist(x.pos, b.pos) < 26);
     const towers = state.buildings.reduce((n, x) => n + (x.civId === b.civId && x.progress >= 1 && (x.type === 'tower' || x.type === 'slingtower' || x.type === 'hall') && dist(x.pos, b.pos) < 17 ? 28 * (1 + state.civs[b.civId].era * 0.4) : 0), 0);
-    const guard = (guards.length ? powerOf(state, guards) : 0) + towers;
+    const guard = (guards.length ? forceOf(state, guards) : 0) + towers;
     if (guard * skill.courage > strong) continue;
     // 승리를 앞둔 걸작과 별바라기터는 먼저 노린다. 정복을 노리면 화톳마루를 피하지 않는다.
-    const worth = b.type === 'wonder' || b.type === 'observatory' ? -45 : b.type === 'outpost' ? -6 : b.type === 'hall' ? (c.bot.aim === 'conquest' ? -25 : state.siege.round >= SIEGE.starts.length ? -10 : 20) : 14;
+    const worth = b.type === 'wonder' || b.type === 'observatory' ? -45 : b.type === 'outpost' ? -6 : b.type === 'hall' ? (c.bot.aim === 'conquest' ? -60 : state.siege.round >= SIEGE.starts.length ? -10 : 20) : 14;
     const score = dist(b.pos, u.pos) * 0.45 + guard * 0.12 + worth - (b.id === c.bot.targetId ? 12 : 0);
     if (score < bestScore) { bestScore = score; best = b; }
   }

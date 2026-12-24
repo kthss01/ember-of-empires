@@ -1,7 +1,8 @@
-import { count, press, putOff, SKILLS, walk, walkTo, type Ctx } from './bot-body';
+import { count, press, putOff, ready, SKILLS, walk, walkTo, type Ctx } from './bot-body';
 import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, storm } from './bot-fight';
 import { changeJob, choose, chores, perform, setGoal } from './bot-plan';
 import { SIEGE } from './config';
+import { atWar } from './law';
 import { gap } from './shape';
 import type { Lookup } from './lookup';
 import type { Command, GameState, Unit } from './types';
@@ -22,7 +23,7 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
   if (state.time >= (bot.later?.chores ?? 0)) { putOff(state, bot, 'chores', 1); chores(c); }
   if (state.mode === 'duel') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
 
-  const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', foe = findFoe(c, camping ? 24 : 12);
+  const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, camping || shot || bot.goal === 'defend' ? 24 : 12);
   if (state.time < (bot.fleeUntil ?? 0) || (foe && shouldFlee(c, foe))) { command(c, { type: 'follow', unitId: u.id }); flee(c); drop(c); return c.out; }
   if (foe) { command(c, camping || dist(u.pos, hall.pos) > 30 ? { type: 'follow', unitId: u.id } : { type: 'auto' }); duel(c, foe); bot.markAt = state.time; return c.out; }
   bot.foeId = null;
@@ -39,7 +40,11 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
 }
 /** 일을 하나 마치고 잠깐 숨을 돌린다. 쉬움은 더 오래 쉰다. */
 function finish(c: Ctx): void {
-  count(c.bot, `did:${c.bot.goal}`);
+  const { bot, state } = c, key = `${bot.goal}:${bot.targetId ?? bot.kind}`;
+  count(bot, `did:${bot.goal}`);
+  // 시작하자마자 끝나는 일이 되풀이되면 헛도는 것이다. 한동안 다른 일을 한다.
+  bot.spin = state.time - (bot.beganAt ?? 0) < 0.3 && bot.spinKey === key ? (bot.spin ?? 0) + 1 : 0; bot.spinKey = key;
+  if (bot.spin > 3) { bot.spin = 0; count(bot, 'spun'); putOff(state, bot, `site:${bot.targetId}`, 40); putOff(state, bot, `want:${bot.want}`, 40); }
   c.bot.goal = ''; c.bot.restUntil = c.state.time + random(c.state) * c.skill.pause;
 }
 const drop = (c: Ctx): void => { c.bot.goal = ''; c.bot.targetId = null; };
@@ -48,7 +53,12 @@ function fallen(c: Ctx): void {
   const { bot, u, state } = c;
   bot.tally = { ...bot.tally, deaths: u.deaths };
   if (bot.goal === 'camp' && bot.targetId !== null) putOff(state, bot, `camp:${bot.targetId}`, 420);
-  if (bot.goal === 'attack') bot.warAt = state.time + 45;
+  if (bot.goal === 'attack' || bot.goal === 'defend' || atWar(state)) {
+    // 같은 공방전에서 거듭 쓰러지면 점점 오래 쉬고, 진 곳은 다시 넘보지 않는다.
+    const round = state.siege.round, falls = bot.tally.round === round ? (bot.tally.falls ?? 0) + 1 : 1;
+    bot.tally = { ...bot.tally, round, falls }; bot.warAt = state.time + 40 * falls;
+    if (bot.goal === 'attack' && bot.targetId !== null) putOff(state, bot, `storm:${bot.targetId}`, 60 + 60 * falls);
+  }
   bot.fleeUntil = 0; drop(c);
 }
 /** 일이 나아가지 않으면 그만두고, 같은 것을 한동안 피한다. */
@@ -87,14 +97,14 @@ function chase(c: Ctx): boolean {
 /** 습격과 공방전. 지키거나 쳐들어가는 중이면 true */
 function war(c: Ctx): boolean {
   const { state, u, bot, skill } = c, { phase, until, round } = state.siege, alarm = alarmAt(c);
-  if (alarm && dist(alarm, u.pos) < 95) {
+  if (alarm && dist(alarm, u.pos) < 95 && ready(c, 'alarm')) {
     if (bot.goal !== 'defend') setGoal(c, 'defend');
     changeJob(c, 'soldier');
     command(c, phase === 'active' ? { type: 'guard', at: alarm } : { type: 'auto' });
-    if (walk(c, alarm, 5, true)) { press(c); if (state.time - (bot.markAt ?? 0) > 20) { bot.goal = ''; return false; } } else if (dist(alarm, u.pos) > 8) bot.markAt = state.time;
+    if (walk(c, alarm, 5, true)) { press(c); if (state.time - (bot.markAt ?? 0) > 10) { putOff(state, bot, 'alarm', 15); bot.goal = ''; return false; } } else if (dist(alarm, u.pos) > 8) bot.markAt = state.time;
     return true;
   }
-  if (phase === 'warning' && until - state.time < 25) {
+  if (phase === 'warning' && until - state.time < 12) {
     // 시작하기 전에 돌아와 채비한다.
     if (u.carry) return false;
     changeJob(c, 'soldier');

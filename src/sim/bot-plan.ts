@@ -3,10 +3,10 @@ import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from '.
 import { isNight } from './clock';
 import { BUILDINGS, ERAS, LAND, STAGES, UPGRADE } from './config';
 import { costEntries, LOT, NODES, PRICES, RECIPES } from './goods';
-import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost } from './items';
+import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost, WEAPONS } from './items';
 import { mercCount, mercLimit, mercPrice, upkeepOf } from './merc';
 import { gap, isBarrier } from './shape';
-import { carryMax, level } from './stats';
+import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf } from './techs';
 import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem, tileShare } from './territory';
 import type { Building, BuildingType, Command, Cost, DishId, Gear, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, WeaponKind } from './types';
@@ -19,7 +19,7 @@ const has = (c: Ctx, type: BuildingType, n = 1): boolean => c.L.buildings[c.u.ci
 const station = (c: Ctx, type: BuildingType): Building | null => nearest(c.L.buildings[c.u.civId], c.u.pos, Infinity, b => b.type === type && b.progress >= 1);
 export function setGoal(c: Ctx, goal: string, kind = '', targetId: number | null = null, at: Vec2 | null = null): void {
   const b = c.bot;
-  b.goal = goal; b.kind = kind; b.targetId = targetId; b.at = at && { ...at }; b.mark = -1e9; b.markAt = c.state.time;
+  b.beganAt = c.state.time; b.goal = goal; b.kind = kind; b.targetId = targetId; b.at = at && { ...at }; b.mark = -1e9; b.markAt = c.state.time;
 }
 
 // ---------- 재료 셈 ----------
@@ -39,7 +39,7 @@ function needOf(c: Ctx, cost: Cost): Need {
     for (const [x, k] of costEntries(r.cost)) add(x as ResourceKind, k * lack);
   }
   const out: [ResourceKind, number][] = [];
-  for (const [g, n] of raw) { const lack = n - civ.stock[g] - (u.carry?.kind === g ? u.carry.amount : 0); if (lack > 0.01) out.push([g, lack]); }
+  for (const [g, n] of raw) { const lack = n - civ.stock[g] - (u.carry?.kind === g ? u.carry.amount : 0); if (lack > 1e-6) out.push([g, lack]); }
   return { raw: out, make, ok };
 }
 
@@ -61,9 +61,10 @@ export function findNode(c: Ctx, kind: ResourceKind, from: Vec2 = c.u.pos): Reso
 function obtain(c: Ctx, kind: ResourceKind, amount: number): boolean {
   const { state, u } = c, node = findNode(c, kind);
   if (u.carry && u.carry.kind !== kind) { setGoal(c, 'store'); return true; }
-  if (node) { setGoal(c, 'gather', kind, node.id, node.pos); c.bot.restUntil = 0; c.bot.tally = { ...c.bot.tally, aimFor: Math.ceil(amount) }; return true; }
+  if (node) { setGoal(c, 'gather', kind, node.id, node.pos); c.bot.restUntil = 0; c.bot.tally = { ...c.bot.tally, aimFor: Math.ceil(amount) + 8 }; return true; }
   if ((kind === 'meat' || kind === 'hide') && ready(c, 'hunt')) {
-    const prey = nearest(state.units, u.pos, 70, x => (x.kind === 'deer' || (x.kind === 'boar' && !!u.gear.weapon && u.hp > u.maxHp * 0.7)) && x.activity !== 'down' && !risky(c, x.pos));
+    // 사슴은 걸어서 따라잡기 어렵다. 활이나 총이 없으면 아주 가까운 것만 노린다.
+    const far = !!WEAPONS[weaponOf(u)].range, prey = nearest(state.units, u.pos, 70, x => ((x.kind === 'deer' && (far || dist(x.pos, u.pos) < 14)) || (x.kind === 'boar' && !!u.gear.weapon && u.hp > u.maxHp * 0.7)) && x.activity !== 'down' && !risky(c, x.pos));
     if (prey) { setGoal(c, 'hunt', prey.kind, prey.id); return true; }
   }
   return buy(c, kind);
@@ -100,7 +101,7 @@ const building = (c: Ctx, type: BuildingType, n = 1, toward?: ResourceKind): Wan
 };
 const raise = (c: Ctx, type: BuildingType, to: number): Want | null => {
   if (UPGRADE.max[c.civ.era] < to || !ready(c, '*upgrade')) return null;
-  const b = c.L.buildings[c.u.civId].find(x => x.type === type && x.progress >= 1 && x.upgrade === null && x.level < to && ready(c, `upgrade:${x.id}`));
+  const b = c.L.buildings[c.u.civId].find(x => x.type === type && x.progress >= 1 && x.upgrade === null && x.level === to - 1 && ready(c, `upgrade:${x.id}`));
   if (!b) return null;
   const cost: Cost = {}, spec = BUILDINGS[type];
   for (const [g, n] of costEntries(spec.cost)) cost[g] = Math.ceil(n * UPGRADE.cost * (to >= 3 ? 1.5 : 1));
@@ -113,6 +114,7 @@ const hire = (c: Ctx, n: number): Want | null => {
   if (!has(c, 'barracks') || have >= Math.min(n, mercLimit(state, u.civId)) || !ready(c, '*hire')) return null;
   // 유지비를 감당할 수 있을 때만 늘린다.
   const land = state.tiles.reduce((k, t) => k + (t === u.civId ? 1 : 0), 0);
+  if (c.bot.aim === 'science' && has(c, 'observatory') && civ.stock.gold < STARS[3].gold! + 60) return null;
   if (civ.debt || upkeepOf(state, u.civId) > land * LAND.gold + civ.stock.gold / 8) return null;
   const mix = state.units.filter(x => x.civId === u.civId && x.squadId !== null && x.activity !== 'down').map(x => x.kind), of = (k: UnitKind) => mix.filter(x => x === k).length;
   const kind = civ.era >= 2 && knows(civ, 'gunpowder') && of('musketeer') < 2 ? 'musketeer' : civ.era >= 1 && of('bulwark') < 2 ? 'bulwark' : of('archer') < of('pikeman') ? 'archer' : 'pikeman';
@@ -144,6 +146,7 @@ function dish(c: Ctx, n = 1): Want | null {
 const FAVORITE: Exclude<WeaponKind, 'gun'>[] = ['blade', 'spear', 'bow', 'cleaver', 'maul'];
 function weapon(c: Ctx, tier: 1 | 2 | 3): Want | null {
   let kind = FAVORITE[(c.u.id + c.civ.id) % FAVORITE.length];
+  if (c.bot.aim === 'conquest' && tier === 3) kind = 'maul'; // 건물을 무너뜨리기 좋다.
   if (kind === 'bow' && tier === 1 && !knows(c.civ, 'cord')) kind = 'spear';
   return item(c, `${kind}${tier}`);
 }
@@ -151,7 +154,7 @@ function weapon(c: Ctx, tier: 1 | 2 | 3): Want | null {
 /** 갖고 싶은 것을 급한 순서로. 앞의 것이 막히면 뒤의 것을 한다. */
 function wants(c: Ctx): (Want | null)[] {
   const { civ, state, bot, u } = c, era = civ.era, easy = state.difficulty === 'easy', aim = bot.aim ?? 'land', food = u.fed < 55 ? dish(c, 2) : null, n = (e: number, h: number) => (easy ? e : h);
-  const techsDone = era < 2 && techsOf(civ, era) >= ERAS[era].techs, dawn: Want | null = techsDone ? { key: 'era', cost: ERAS[era].cost, act: () => c.out.push({ type: 'advanceEra', civId: civ.id }) } : null;
+  const techsDone = era < 2 && techsOf(civ, era) >= ERAS[era].techs, dawn: Want | null = techsDone && may(c, { type: 'advanceEra', civId: civ.id }) ? { key: 'era', cost: ERAS[era].cost, act: () => c.out.push({ type: 'advanceEra', civId: civ.id }) } : null;
   if (era === 0) return [
     building(c, 'workshop'), item(c, 'axe1'), item(c, 'pick1'), food, building(c, 'storehouse'), weapon(c, 1), building(c, 'cookfire'), building(c, 'outpost'), building(c, 'house'), dawn,
     item(c, 'hammer1'), building(c, 'farm'), item(c, 'body1'), building(c, 'outpost', 2), item(c, 'feet1'), item(c, 'head1'), dish(c), item(c, 'cloak1'), building(c, 'barracks'), hire(c, n(1, 2)), potion(c, 1), building(c, 'outpost', 3),
@@ -168,9 +171,9 @@ function wants(c: Ctx): (Want | null)[] {
   ];
   const army = [weapon(c, 3), item(c, 'body3'), ammo(c), hire(c, n(4, 9)), item(c, 'head3'), item(c, 'feet3')], finish: (Want | null)[] =
     aim === 'culture' ? [building(c, 'stage'), building(c, 'wonder'), building(c, 'monument', 3), building(c, 'stage', 2), building(c, 'monument', 4)]
-      : aim === 'science' ? [building(c, 'observatory'), stars(c), building(c, 'academy', 3)]
+      : aim === 'science' ? [building(c, 'observatory'), stars(c), building(c, 'market'), building(c, 'academy', 3)]
         : aim === 'conquest' ? [...army, building(c, 'barracks', 3), building(c, 'house', 5)]
-          : [building(c, 'outpost', 13), raise(c, 'outpost', 2)];
+          : [building(c, 'outpost', 13), raise(c, 'outpost', 3), raise(c, 'outpost', 2)];
   return [
     ...base, item(c, 'pick3'), ...finish, ...army, building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
     temper(c, 'weapon', 3), temper(c, 'body', 2), building(c, 'slingtower', n(0, 2)), building(c, 'market'), raise(c, 'house', 2), raise(c, 'barracks', 2), raise(c, 'tower', 2), building(c, 'monument', 2), building(c, 'stage'),
@@ -229,7 +232,12 @@ export function changeJob(c: Ctx, job: Job | undefined): void {
 /** 비용을 마련하는 다음 걸음. 다 갖췄으면 'ready', 방법이 없으면 'stuck' */
 function pursue(c: Ctx, cost: Cost): 'ready' | 'going' | 'stuck' {
   const need = needOf(c, cost);
-  if (!need.raw.length && !need.make.length) return 'ready';
+  if (!need.raw.length && !need.make.length) {
+    // 들고 있는 것까지 합쳐야 채워지면 먼저 맡긴다.
+    if (!c.u.carry || canAfford(c.civ.stock, cost)) return 'ready';
+    setGoal(c, 'store');
+    return 'going';
+  }
   if (!need.ok) { for (const [g] of need.make) if (buy(c, g)) return 'going'; return 'stuck'; }
   for (const [g, n] of need.raw.sort((a, b) => b[1] - a[1])) if (obtain(c, g, n)) return 'going';
   if (need.raw.length) return 'stuck';
@@ -255,7 +263,7 @@ export function choose(c: Ctx): void {
       const cost: Cost = w.part ? Object.fromEntries(costEntries(w.cost).map(([g, n]) => [g, Math.ceil(n * w.part!)])) : w.cost, step = pursue(c, cost);
       if (step === 'stuck') { putOff(state, bot, `want:${w.key}`, 30); continue; }
       if (step === 'ready') { w.act(); if (!bot.goal && bot.planAt <= state.time && !c.out.length) continue; }
-      bot.tally = { ...bot.tally }; if (bot.goal) bot.kind ||= w.key;
+      bot.want = w.key;
       break;
     }
     if (!bot.goal && !c.out.length) stockpile(c);
@@ -308,7 +316,7 @@ export function perform(c: Ctx): boolean {
     }
     case 'build': {
       if (!b || (b.progress >= 1 && b.upgrade === null && b.hp >= b.maxHp - 0.5)) return true;
-      if (b.progress < 1 && !canAfford(civ.stock, stageNeeds(b)) && costEntries(stageNeeds(b)).some(([g]) => civ.stock[g] < 0.01)) return true; // 자재가 떨어졌으니 다시 마련한다.
+      if (b.progress < 1 && !canAfford(civ.stock, stageNeeds(b)) && costEntries(stageNeeds(b)).some(([g, n]) => n - civ.stock[g] > 1e-6 && civ.stock[g] < 0.01)) return true; // 자재가 떨어졌으니 다시 마련한다.
       if (walkTo(c, b, 1.5)) { if (trick(c, 0)) press(c); else work(c); }
       return false;
     }
