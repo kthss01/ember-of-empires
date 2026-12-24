@@ -86,6 +86,8 @@ export interface Act {
   went?: number;
   /** 활이나 총을 쏘지 않고 몽둥이처럼 휘두르는 중 */
   club?: boolean;
+  /** 활을 놓을 때 당기고 있던 정도 0~1. 그림은 combat.ts의 shotPose로 읽는다. */
+  draw?: number;
 }
 
 /** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
