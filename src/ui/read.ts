@@ -45,9 +45,9 @@ export interface Need { good: Good; name: string; need: number; have: number; sh
 export const needs = (stock: Stock, cost: Cost): Need[] => costEntries(cost).map(([good, need]) => ({ good, name: GOOD_NAMES[good], need: Math.ceil(need), have: Math.floor(stock[good]), short: stock[good] < need }));
 
 const ERA_GOODS: Good[][] = [['wood', 'stone', 'food', 'fiber', 'gold'], ['plank', 'brick', 'food', 'copper', 'bronze', 'gold'], ['plank', 'brick', 'iron', 'steel', 'bronze', 'gold', 'powder'], ['brick', 'steel', 'coal', 'parts', 'copper', 'gold', 'food'], ['steel', 'parts', 'coal', 'oil', 'fuel', 'circuit', 'gold']];
-/** 지금 쓸모 있는 자원부터 고른다: 지으려는 것 → 방금 바뀐 것 → 다음 시대에 드는 것 → 시대마다 늘 쓰는 것 */
+/** 지금 쓸모 있는 자원부터 고른다: 지으려는 것 → 방금 바뀐 것 두 가지 → 다음 시대에 드는 것 → 시대마다 늘 쓰는 것 */
 export function usefulGoods(civ: Civ, pinned: Cost | null, changed: Good[], max: number): Good[] {
-  const list: Good[] = [...costEntries(pinned ?? {}).map(([g]) => g), ...changed, ...costEntries(ERAS[civ.era].cost).map(([g]) => g), ...ERA_GOODS[civ.era]];
+  const list: Good[] = [...costEntries(pinned ?? {}).map(([g]) => g), ...changed.slice(0, 2), ...costEntries(ERAS[civ.era].cost).map(([g]) => g), ...ERA_GOODS[civ.era]];
   return [...new Set(list)].slice(0, max);
 }
 

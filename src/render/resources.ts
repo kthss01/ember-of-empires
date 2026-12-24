@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameState, ResourceKind, ResourceNode } from '../sim/types';
+import { sendInstances } from './instances';
 import { nodeGeometries } from './nature';
 import { detailedNodes } from './natureDetail';
 import { shadowOnly } from './shadowOnly';
@@ -90,8 +91,7 @@ export class Resources {
         if (v.n[2] < CAP) v.shade.setMatrixAt(v.n[2]++, m.compose(p, q, sc.multiplyScalar(0.95)));
       }
       for (const v of list) {
-        v.fine.count = v.n[0]; v.plain.count = v.n[1]; v.shade.count = v.n[2]; v.rough.count = v.n[3];
-        for (const mesh of [v.fine, v.shade, v.plain, v.rough]) { mesh.visible = mesh.count > 0; mesh.instanceMatrix.needsUpdate = true; }
+        sendInstances(v.fine, v.n[0]); sendInstances(v.plain, v.n[1]); sendInstances(v.shade, v.n[2]); sendInstances(v.rough, v.n[3]);
       }
     }
   }

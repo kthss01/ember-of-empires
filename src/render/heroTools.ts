@@ -1,55 +1,20 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
-import type { FactionId, ResourceKind, WeaponKind } from '../sim/types';
+import type { FactionId, ResourceKind } from '../sim/types';
 import { emblem } from './emblem';
-import { blend, GLOW, METAL, shaded, SkinKit, SOFT } from './rig';
+import { CIVS } from './looks';
+import { GLOW, METAL, shaded, SkinKit, SOFT } from './rig';
 import { ball, ease, facet, sweep, type P3 } from './sculpt';
+import { BOW, EDGES, FLINT, GRADE, Maker, METALS, plate, rock, rod, STONE, WOOD, wrap, type ToolKind, type ToolModel } from './toolKit';
 
-// 손에 드는 것들. 손아귀가 원점이고 자루는 z+로 뻗으며, 날은 y- 쪽을 본다.
-// 단계가 오르면 돌과 끈에서 청동, 강철로 바뀐다. 0단계는 장비 없이 주워 쓰는 막대와 돌이다.
-export type ToolKind = 'axe' | 'pick' | 'hammer' | WeaponKind;
-export interface ToolModel { geo: THREE.BufferGeometry; /** 두 손으로 쥘 때 왼손이 잡는 자리. 한 손 도구는 null */ support: number | null }
-
-const WOOD = ['#8a6243', '#80593a', '#6f4a33', '#5e3b29'], STONE = '#8d9093', FLINT = '#565c63', CORD = '#d6c39a';
-const METALS = ['', '', '#c98a48', '#b9c3ca'], EDGES = ['', '', '#e0b06a', '#e4ebef'];
-/** 등급을 알리는 색 끈: 일반은 없고 고급, 희귀, 최고급 */
-const GRADE = ['', '#8fd16a', '#6fb4ff', '#ffb347'];
-
-const rod = (z0: number, z1: number, r0: number, r1 = r0, sides = 6) => new THREE.CylinderGeometry(r1, r0, z1 - z0, sides).rotateX(Math.PI / 2).translate(0, 0, (z0 + z1) / 2);
-const wrap = (z: number, r: number, thick = 0.005) => new THREE.TorusGeometry(r, thick, 4, 8).translate(0, 0, z);
-/** 날처럼 납작한 판. 점은 [z, y]이고 가장자리를 얇게 깎는다. */
-function plate(points: [number, number][], thick: number, bevel = 0.012): THREE.BufferGeometry {
-  const s = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
-  const g = new THREE.ExtrudeGeometry(s, { depth: thick * 0.3, bevelEnabled: true, bevelThickness: thick * 0.35, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1 });
-  g.deleteAttribute('uv');
-  return facet(g.translate(0, 0, -thick * 0.15).rotateY(-Math.PI / 2));
-}
-const rock = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, turn = 0) => facet(new THREE.DodecahedronGeometry(r, 0).rotateZ(turn).scale(sx, sy, sz).translate(x, y, z));
-
-class Maker {
-  k = new SkinKit();
-  constructor(readonly tier: number, readonly grade: number) {}
-  get metal(): string { return METALS[this.tier]; }
-  get edge(): string { return EDGES[this.tier]; }
-  soft(g: THREE.BufferGeometry, color: string): this { this.k.add(g, color, 'root', SOFT); return this; }
-  /** 쇠붙이. 돌 단계까지는 빛나지 않는다. */
-  hard(g: THREE.BufferGeometry, color: string): this { this.k.add(g, color, 'root', this.tier > 1 ? METAL : SOFT); return this; }
-  /** 나무 자루와 손잡이 감개, 등급 끈 */
-  shaft(z0: number, z1: number, r: number, mark = z1 * 0.45): this {
-    this.soft(rod(z0, z1, r * 1.08, r * 0.92), WOOD[this.tier]).soft(rod(-0.055, 0.055, r + 0.003, r + 0.003, 7), this.tier ? blend(WOOD[this.tier], '#2a2030', 0.35) : WOOD[0]);
-    if (this.tier === 3) this.hard(rod(z0 - 0.012, z0 + 0.02, r * 1.3, r * 1.15), this.metal);
-    if (this.grade > 0) for (let i = 0; i < this.grade; i++) this.soft(wrap(mark + i * 0.02, r + 0.003, 0.006), GRADE[this.grade]);
-    if (this.grade === 3) this.k.add(ball(0.012, 0, r + 0.012, mark - 0.03, 1, 1, 1, 6), '#ffd27a', 'root', GLOW);
-    return this;
-  }
-  /** 돌머리를 자루에 묶은 끈 */
-  lash(z: number, r: number): this { for (const d of [-0.022, 0, 0.022]) this.soft(wrap(z + d, r + 0.004, 0.006), CORD); return this; }
-}
+export { BOW, type ToolKind, type ToolModel };
 
 const cache = new Map<string, ToolModel>();
 export function toolModel(kind: ToolKind, tier: number, grade: number, faction: FactionId): ToolModel {
-  const key = `${kind}|${tier}|${grade}|${kind === 'spear' || kind === 'bow' ? faction : ''}`, hit = cache.get(key);
+  const key = `${kind}|${tier}|${grade}|${faction}`, hit = cache.get(key);
   if (hit) return hit;
+  const own = CIVS[faction].tool?.(kind, tier, grade); // 문명이 따로 만든 모양이 있으면 그것을 쓴다
+  if (own) { cache.set(key, own); return own; }
   const m = new Maker(tier, grade), color = FACTIONS[faction].color;
   let support: number | null = null;
   if (kind === 'axe') {
@@ -134,13 +99,12 @@ export function toolModel(kind: ToolKind, tier: number, grade: number, faction: 
   return out;
 }
 
-/** 활의 끝과 시위가 걸리는 자리 */
-export const BOW = { tipY: 0.13, tipZ: 0.6 };
-
-/** 방패. 왼팔 바깥에 붙고 x+가 바깥을 본다. 단계가 오르면 가죽에서 청동 테, 강철 테로 바뀐다. */
+/** 방패. 왼팔 바깥에 붙고 x+가 바깥을 본다. 높이는 y, 너비는 z이고 아래팔은 z를 따라 지나간다. 단계가 오르면 가죽에서 청동 테, 강철 테로 바뀐다. */
 export function shieldModel(tier: number, faction: FactionId): THREE.BufferGeometry {
   const key = `shield|${tier}|${faction}`, hit = cache.get(key);
   if (hit) return hit.geo;
+  const own = CIVS[faction].shield?.(tier);
+  if (own) { cache.set(key, { geo: own, support: null }); return own; }
   const k = new SkinKit(), color = FACTIONS[faction].color, r = tier === 1 ? 0.25 : 0.29, tall = tier === 3 ? 1.28 : 1, mat = tier > 1 ? METAL : SOFT;
   const disc = (rad: number, thick: number, x: number, seg = 18) => new THREE.CylinderGeometry(rad, rad, thick, seg).rotateZ(-Math.PI / 2).scale(1, tall, 1).translate(x, 0, 0);
   k.add(disc(r, 0.024, 0), shaded(tier === 1 ? '#b08a5e' : color, v => ease(Math.hypot(v.y / tall, v.z), r * 0.3, r) * 0.35), 'root');
@@ -148,7 +112,7 @@ export function shieldModel(tier: number, faction: FactionId): THREE.BufferGeome
   k.add(ball(0.06, 0.012, 0, 0, 0.6, 1, 1, 8), tier === 1 ? '#6f4a33' : EDGES[tier], 'root', mat);
   if (tier === 1) for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.add(sweep([[0.014, Math.sin(a) * 0.07, Math.cos(a) * 0.07], [0.014, Math.sin(a) * r * 0.92, Math.cos(a) * r * 0.92]], () => 0.006, 4, 2), '#d6c39a', 'root'); }
   else k.add(emblem(faction, (x, y) => new THREE.Vector3(0.0135, y * r * 0.62 * tall, -x * r * 0.62)), tier === 3 ? '#e6b450' : '#f1e4c4', 'root', tier === 3 ? METAL : SOFT);
-  for (const z of [-0.07, 0.07]) k.add(new THREE.TorusGeometry(0.05, 0.008, 4, 8, Math.PI).rotateY(Math.PI / 2).rotateZ(Math.PI / 2).translate(-0.012, 0, z), '#6f4a33', 'root'); // 팔을 끼우는 끈
+  for (const z of [-0.07, 0.07]) k.add(new THREE.TorusGeometry(0.05, 0.008, 4, 8, Math.PI).rotateZ(Math.PI / 2).translate(-0.012, 0, z), '#6f4a33', 'root'); // 팔을 끼우는 끈. 아래팔은 z를 따라 지나간다
   const geo = k.build();
   cache.set(key, { geo, support: null });
   return geo;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { FACTIONS } from '../sim/config';
-import type { Era, FactionId, Job } from '../sim/types';
+import type { LookEra } from '../sim/era';
+import type { FactionId, Job } from '../sim/types';
 import { blend, ramp, shaded, SkinKit, type Paint, type Side } from './rig';
 import { ball, ease, lerp, sweep, TAU, type P3 } from './sculpt';
 
@@ -9,7 +9,7 @@ export const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
 export const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
 
 /** 한 사람의 겉모습을 정하는 값. head, body, feet, cloak은 입은 장비의 단계(0이면 없음)이다. */
-export interface Look { faction: FactionId; job: Job; era: Era; skin: string; hair: string; head: number; body: number; feet: number; cloak: number; charm: string }
+export interface Look { faction: FactionId; job: Job; era: LookEra; skin: string; hair: string; head: number; body: number; feet: number; cloak: number; charm: string }
 export const lookKey = (l: Look) => `${l.faction}|${l.job}|${l.era}|${l.skin}|${l.hair}|${l.head}${l.body}${l.feet}${l.cloak}|${l.charm}`;
 
 /** 옷과 장신구에 쓰는 색. 시대가 오르면 옷감은 선명해지고 쇠붙이는 뼈와 돌에서 청동, 강철로 바뀐다. */
@@ -19,23 +19,11 @@ export interface Pal {
   metal: string; metal2: string; /** 쇠붙이가 들어갈 재질 묶음. 첫불 시대에는 빛나지 않는다. */ shiny: number;
   scarf: string; gold: string;
 }
-const ACCENT: Record<FactionId, [string, string]> = { neoul: ['#e07a55', '#f1e4c4'], moru: ['#dc9042', '#4d4441'], irang: ['#b64a31', '#4f7d4b'], seori: ['#8cc0d6', '#e8eef5'] };
-
-export function palette(f: FactionId, era: Era): Pal {
-  const color = FACTIONS[f].color, rich = '#' + new THREE.Color(color).offsetHSL(0, 0.08, -0.03).getHexString();
-  const main = era === 0 ? blend(color, '#8a745c', 0.4) : era === 1 ? color : rich;
-  return {
-    main, deep: blend(main, '#1d1a22', 0.42), accent: ACCENT[f][0], accent2: ACCENT[f][1],
-    linen: era === 0 ? '#d8c6a4' : '#efe4cb', hide: '#a47c56', fur: f === 'seori' ? '#e6e9ee' : '#cdb89a', leather: era === 2 ? '#5e3b29' : '#6f4a33', strap: '#8c6242', wood: '#80593a',
-    metal: ['#e6dabd', '#c98a48', '#b9c3ca'][era], metal2: ['#8d9093', '#a36c35', '#e6b450'][era], shiny: era === 0 ? 0 : 1,
-    scarf: '#a83a33', gold: '#e6b450',
-  };
-}
-
 const HEAD = new THREE.Vector3(0, 1.7, 0);
 /** 머리 중심에서 본 방향으로 점을 찍는다. az는 앞에서 왼쪽으로 도는 각, el은 위로 드는 각 */
-const onHead = (az: number, el: number, r = 0.178): P3 => [Math.sin(az) * Math.cos(el) * r * 0.97, 1.705 + Math.sin(el) * r * 1.12, Math.cos(az) * Math.cos(el) * r - 0.004];
-const outward = (p: THREE.Vector3) => p.clone().sub(HEAD).normalize();
+export const onHead = (az: number, el: number, r = 0.178): P3 => [Math.sin(az) * Math.cos(el) * r * 0.97, 1.705 + Math.sin(el) * r * 1.12, Math.cos(az) * Math.cos(el) * r - 0.004];
+/** 머리 바깥쪽을 보는 방향. 머리카락 가닥의 넓은 면을 머리에 붙일 때 쓴다. */
+export const outward = (p: THREE.Vector3) => p.clone().sub(HEAD).normalize();
 
 /** 얼굴 앞면의 깊이. 눈가는 평평하게 다듬어 두 눈이 같은 곳을 보게 하고, 볼은 도톰하게 한다. */
 export function faceZ(x: number, y: number): number {
@@ -45,7 +33,8 @@ export function faceZ(x: number, y: number): number {
   z -= 0.005 * Math.exp(-(((ax - 0.06) / 0.04) ** 2 + ((y - 1.704) / 0.03) ** 2));
   return z + 0.006 * Math.exp(-(((ax - 0.085) / 0.045) ** 2 + ((y - 1.645) / 0.04) ** 2));
 }
-const onFace = (x: number, y: number, lift = 0): P3 => [x, y, faceZ(x, y) + lift];
+/** 얼굴 앞면 위의 점 */
+export const onFace = (x: number, y: number, lift = 0): P3 => [x, y, faceZ(x, y) + lift];
 
 /** 이마는 둥글고 턱으로 갈수록 좁아지는 머리 */
 function skull(): THREE.BufferGeometry {
@@ -111,15 +100,17 @@ export function face(k: SkinKit, look: Look): void {
   k.add(ball(0.0145, 0, 1.6165, faceZ(0, 1.6165) - 0.006, 1.4, 0.5, 0.6, 10), lip, 'head');
 }
 
-/** 묶어 내린 머리. 앞머리와 옆머리는 모자를 써도 보인다. tie는 묶은 끈의 색 */
-export function hair(k: SkinKit, look: Look, tie: string): void {
+/** 머리카락의 색. 정수리의 윤기와 아래쪽 그늘, 가닥의 결을 넣는다. */
+export function hairPaint(look: Look): Paint {
   const base = new THREE.Color(look.hair), light = base.clone().lerp(new THREE.Color('#ffe9c4'), 0.34), dark = base.clone().multiplyScalar(0.55);
-  const paint: Paint = (p, n, out) => {
+  return (p, n, out) => {
     const a = Math.atan2(p.x, p.z), streak = 0.5 + 0.5 * Math.sin(a * 23 + p.y * 50);
     out.copy(base).lerp(light, Math.exp(-(((p.y - 1.845) / 0.024) ** 2)) * (0.2 + 0.25 * streak) * (n.y > -0.1 ? 1 : 0.3));
     out.lerp(dark, ease(n.y, 0.25, -0.8) * 0.5 + (1 - streak) * 0.08);
   };
-  // 두피에 붙는 덩어리. 이마 선은 가운데가 높고 귀 앞으로 내려온다.
+}
+/** 두피에 붙는 머리 덩어리. 이마 선은 가운데가 높고 귀 앞으로 내려온다. 어떤 머리 모양이든 이것부터 씌운다. */
+export function scalp(k: SkinKit, paint: Paint): void {
   const g = new THREE.SphereGeometry(0.178, 24, 16).rotateY(Math.PI), p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i), b = Math.abs(Math.atan2(x, z));
@@ -129,6 +120,12 @@ export function hair(k: SkinKit, look: Look, tie: string): void {
   }
   g.computeVertexNormals();
   k.add(g.translate(0, 1.705, -0.004), paint, 'head');
+}
+
+/** 묶어 내린 머리. 앞머리와 옆머리는 모자를 써도 보인다. tie는 묶은 끈의 색 */
+export function hair(k: SkinKit, look: Look, tie: string): void {
+  const paint = hairPaint(look);
+  scalp(k, paint);
   // 한쪽으로 쓸어 넘긴 앞머리
   [-0.92, -0.58, -0.22, 0.14, 0.5, 0.86].forEach((az, i) => {
     const tip = onHead(az - 0.1, 0.3 + (i % 2) * 0.05 + Math.abs(az) * 0.05, 0.181);

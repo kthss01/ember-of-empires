@@ -21,7 +21,7 @@ export type BuildingType =
 export type WonderId = 'lighthouse' | 'garden' | 'archive' | 'greatgate' | 'glasshall' | 'irontower' | 'skyear' | 'shellhouse';
 /** 0 첫불, 1 돌터, 2 큰길, 3 굴뚝, 4 번갯불 */
 export type Era = 0 | 1 | 2 | 3 | 4;
-export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number; /** 마지막 버티기가 연 공방전인가 */ called?: boolean; /** 이때까지는 마지막 버티기로 공방전을 다시 열 수 없다 */ rest?: number }
+export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number; /** 마지막 버티기가 연 공방전인가 */ called?: boolean; /** 이때까지는 마지막 버티기로 공방전을 다시 열 수 없다 */ rest?: number; /** 이번 공방전에서 문명마다 무너진 봉화대 수 */ lost?: Record<number, number> }
 export type Difficulty = 'easy' | 'normal';
 /** match는 문명 한 판, duel은 전투 연습 */
 export type Mode = 'match' | 'duel';

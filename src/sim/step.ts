@@ -76,7 +76,9 @@ function setInput(state: GameState, u: Unit, input: import('./types').HeroInput)
   return null;
 }
 
-export function step(state: GameState, dt: number): void {
+/** 서버가 규칙의 둘레에 끼어드는 자리. 싱글은 쓰지 않는다. 늦게 보이는 상대를 때린 사람이 본 자리에서 가리는 데 쓴다(net/rewind.ts). */
+export interface Around { act(u: Unit, run: () => void): void; shots(run: () => void): void }
+export function step(state: GameState, dt: number, around?: Around): void {
   if (state.winner !== null) return;
   const second = Math.floor(state.time);
   state.time += dt;
@@ -87,21 +89,24 @@ export function step(state: GameState, dt: number): void {
   if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepWild(state); }
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
   const n = state.units.length, flip = Math.round(state.time / dt) % 2 === 1;
-  for (let i = 0; i < n; i++) {
-    const u = state.units[flip ? n - 1 - i : i];
-    if (u.activity === 'down') { revive(state, L, u); continue; }
-    u.cooldown = Math.max(0, u.cooldown - dt);
-    slide(L, u, dt);
-    if (u.hero) stepHero(state, L, u, dt); else stepNpc(state, L, u, dt);
-    if (u.activity as string !== 'down') stepAct(state, L, u);
-  }
+  for (let i = 0; i < n; i++) stepUnit(state, L, state.units[flip ? n - 1 - i : i], dt, around);
   separate(state, L, passed > 0);
   stepVehicles(state, dt);
-  stepShots(state, L, dt);
+  if (around) around.shots(() => stepShots(state, L, dt)); else stepShots(state, L, dt);
   for (const list of L.buildings) for (const b of list) stepDefence(state, L, b, dt);
   clearFallen(state);
   if (passed) stepNodes(state);
   checkWinner(state, passed > 0);
+}
+
+/** 한 사람의 한 틱. 멀티의 화면은 서버의 답을 기다리는 동안 내 몸만 이것으로 먼저 움직인다(net/predict.ts). */
+export function stepUnit(state: GameState, L: Lookup, u: Unit, dt: number, around?: Around): void {
+  if (u.activity === 'down') { revive(state, L, u); return; }
+  u.cooldown = Math.max(0, u.cooldown - dt);
+  slide(L, u, dt);
+  if (u.hero) stepHero(state, L, u, dt); else stepNpc(state, L, u, dt);
+  if (u.activity as string === 'down') return;
+  if (around && u.hero) around.act(u, () => stepAct(state, L, u)); else stepAct(state, L, u);
 }
 
 function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {

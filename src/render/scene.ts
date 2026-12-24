@@ -1,10 +1,10 @@
-import { lookEraAt } from '../sim/era';
 import * as THREE from 'three';
 import { BARRIER, BUILDINGS, FACTIONS, WORLD } from '../sim/config';
 import { costEntries } from '../sim/goods';
 import { landOf } from '../sim/land';
 import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
+import { Ambience } from './ambience';
 import { buildingModel } from './architecture';
 import { Beasts } from './beasts';
 import { Rig } from './camera';
@@ -14,6 +14,7 @@ import { Effects } from './effects';
 import { merge, paint } from './kit';
 import { Grass } from './grass';
 import { mountains } from './mountains';
+import { Pageant } from './pageant';
 import { People } from './people';
 import { Resources } from './resources';
 import { Sites } from './sites';
@@ -40,7 +41,9 @@ export class GameView {
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 640);
   readonly people = new People();
   readonly effects = new Effects();
-  readonly rig = new Rig((b, state) => modelHeight(modelFor(b.type, state.civs[b.civId].factionId, lookEraAt(state, b.civId, b.pos)).solid));
+  readonly rig = new Rig((b, state) => modelHeight(modelFor(b.type, state.civs[b.civId].factionId, state.civs[b.civId].era).solid));
+  /** 시대가 바뀔 때와 불가사의가 완공될 때의 연출 */
+  readonly pageant = new Pageant(this.effects, (b, state) => modelHeight(modelFor(b.type, state.civs[b.civId].factionId, state.civs[b.civId].era).solid), civ => FACTIONS[civ.factionId].color);
   private scene = new THREE.Scene();
   private terrain = new Terrain();
   private sun = new THREE.DirectionalLight('#ffe2b8', 3.1);
@@ -54,7 +57,8 @@ export class GameView {
   private sites = new Sites(this.solid);
   private town = new Town(this.solid);
   private day: Daylight;
-  private grass = new Grass(this.solid);
+  private grass = new Grass();
+  private ambience = new Ambience();
   private resources = new Resources(this.solid);
   private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
   private marker: THREE.Mesh;
@@ -81,11 +85,13 @@ export class GameView {
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     Object.assign(this.sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 150 });
     this.scene.add(this.sun, this.sun.target, this.terrain.group, this.people.group);
-    this.scene.add(this.resources.group, this.grass.group, mountains());
+    this.scene.add(this.resources.group, this.grass.group, mountains(), this.ambience.group);
     this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
-    this.scene.add(this.ghost, this.marker, this.effects.group);
+    this.scene.add(this.ghost, this.marker, this.effects.group, this.pageant.group);
+    // 휘두른 자국과 총구 불빛이 뼈대 모델의 실제 칼끝과 총구에서 나오게 한다.
+    this.effects.bladeOf = (id, out) => this.people.heroes.bladeOf(id, out);
     addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -142,21 +148,24 @@ export class GameView {
     this.clock += dt;
     this.adapt(dt);
     this.settle(state);
-    this.terrain.update(state, this.look, this.clock);
+    this.terrain.update(state, this.look);
     this.people.update(state, dt, this.camera, selected, ahead);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
     this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
+    this.pageant.update(state, this.look, this.camera, dt, this.day.night);
     this.updateBuildings(state);
     const s = this.people.shown.get(hero.id)!;
     const target = new THREE.Vector3(s.x, heightAt(s.x, s.z), s.z);
     this.look.lerp(target, this.ready ? 1 - Math.exp(-dt * 20) : 1);
     this.ready = true;
     this.rig.update(this.camera, this.look, dt, state);
+    const rich = this.sun.castShadow && this.ratio > 0.8 ? 1 : 0.5; // 그림자를 끄거나 해상도가 내려가면 배경도 가볍게 그린다.
     this.engineAim.update(state, hero);
     this.effects.update(state, hero, this.people.shown, this.camera, dt, ahead);
     this.resources.update(state, this.look, this.clock, this.camera);
-    this.grass.update(state, this.look, this.clock);
-    this.day.update(state.time + ahead, this.look, this.camera);
+    this.grass.update(state, this.look, this.camera, rich);
+    this.day.update(state, state.time + ahead, this.clock, this.look);
+    this.ambience.update(state, hero, this.people.shown, this.look, this.clock, dt, rich);
     this.sites.update(state, this.clock, this.day.night);
     this.town.update(state, this.look, this.camera, this.clock, this.day.night);
     const left = this.markerUntil - this.clock;
@@ -182,7 +191,7 @@ export class GameView {
       let v = this.buildings.get(b.id);
       if (!v) {
         const r = BUILDINGS[b.type].radius, root = new THREE.Group();
-        const era = lookEraAt(state, b.civId, b.pos), model = modelFor(b.type, state.civs[b.civId].factionId, era);
+        const era = this.pageant.eraAt(state.civs[b.civId], b.pos), model = modelFor(b.type, state.civs[b.civId].factionId, era);
         const body = new THREE.Mesh(model.solid, this.solid), glow = new THREE.Mesh(model.glow ?? new THREE.BufferGeometry(), this.glow);
         body.castShadow = body.receiveShadow = true;
         const post = (x: number, z: number) => paint(new THREE.CylinderGeometry(0.07, 0.09, 3, 5).translate(x, 1.5, z), '#a67c4e');
@@ -201,7 +210,7 @@ export class GameView {
         this.scene.add(root);
         this.buildings.set(b.id, (v = { root, body, glow, era, frame, bar, fill }));
       }
-      const done = b.progress >= 1, era = lookEraAt(state, b.civId, b.pos);
+      const done = b.progress >= 1, era = this.pageant.eraAt(state.civs[b.civId], b.pos);
       if (v.era !== era) { // 시대가 오르면 건물도 새 모습이 된다.
         const model = modelFor(b.type, state.civs[b.civId].factionId, era);
         v.era = era; v.body.geometry = model.solid; v.glow.geometry = model.glow ?? new THREE.BufferGeometry();
@@ -221,6 +230,7 @@ export class GameView {
     }
     for (const [id, v] of this.buildings) if (!live.has(id)) {
       this.scene.remove(v.root); v.frame.geometry.dispose(); this.buildings.delete(id);
+      this.pageant.topple(v.body, v.root.position, state);
     }
   }
 }

@@ -18,14 +18,16 @@ export interface Settings {
   sound: boolean;
   sfx: number;
   music: number;
+  /** 바람, 새, 물, 비 같은 자연 소리의 크기 */
+  nature: number;
   shadows: boolean;
   /** 처음 하는 사람을 위한 안내를 보일지 */
   guide: boolean;
 }
 
 const KEY = 'first-ember.settings';
-const BASE: Settings = { sens: 1, aimSens: 0.8, invert: false, lock: true, assist: true, autoWork: false, shake: 0.7, stall: true, sound: true, sfx: 0.7, music: 0.45, shadows: true, guide: true };
-export const RANGES = { sens: [0.2, 3], aimSens: [0.2, 2], shake: [0, 1], sfx: [0, 1], music: [0, 1] } as const;
+const BASE: Settings = { sens: 1, aimSens: 0.8, invert: false, lock: true, assist: true, autoWork: false, shake: 0.7, stall: true, sound: true, sfx: 0.7, music: 0.45, nature: 0.6, shadows: true, guide: true };
+export const RANGES = { sens: [0.2, 3], aimSens: [0.2, 2], shake: [0, 1], sfx: [0, 1], music: [0, 1], nature: [0, 1] } as const;
 
 /** 저장된 값을 믿지 않고 범위와 종류를 맞춘다. */
 export function readSettings(raw: Partial<Record<keyof Settings, unknown>>, calm = false): Settings {

@@ -17,9 +17,9 @@ const WEAPON_DESC: Record<WeaponKind, string> = { blade: '빠른 3연속 베기�
 const table = {
   blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 19, 29, 43], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
   spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 27, 39, 57], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
-  cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 26, 39, 58], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
-  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 35, 53, 77], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
-  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 34, 49, 74], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
+  cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 27, 41, 61], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
+  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 36, 55, 81], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
+  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 34, 46, 66], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
 } as const;
 const wear = (slot: 'head' | 'body' | 'feet', names: string[], hp: number[], guard: number[], speed: number[], costs: Cost[]): Partial<Record<ItemId, ItemSpec>> =>
   Object.fromEntries(([1, 2, 3] as Tier[]).map(t => [`${slot}${t}`, { name: names[t], slot, tier: t, hp: hp[t], guard: guard[t], speed: speed[t], tech: TECH[t], cost: costs[t], desc: [`체력 +${hp[t]}`, guard[t] ? `피해 ${Math.round(guard[t] * 100)}% 감소` : '', speed[t] ? `이동 +${Math.round(speed[t] * 100)}%` : ''].filter(Boolean).join(', ') }]));
@@ -33,7 +33,7 @@ const cloaks: Partial<Record<ItemId, ItemSpec>> = {
 const arms = Object.fromEntries((Object.keys(table) as (keyof typeof table)[]).flatMap(w => ([1, 2, 3] as Tier[]).map(t => [`${w}${t}`, { name: table[w].name[t], slot: 'weapon', tier: t, weapon: w, damage: table[w].damage[t], tech: w === 'bow' && t === 1 ? 'cord' : TECH[t], cost: table[w].cost[t], desc: WEAPON_DESC[w] }])));
 export const ITEMS = {
   ...arms,
-  gun3: { name: '화승총', slot: 'weapon', tier: 3, weapon: 'gun', damage: 126, tech: 'gunpowder', cost: { steel: 10, plank: 8, bronze: 3 }, desc: WEAPON_DESC.gun },
+  gun3: { name: '화승총', slot: 'weapon', tier: 3, weapon: 'gun', damage: 101, tech: 'gunpowder', cost: { steel: 10, plank: 8, bronze: 3 }, desc: WEAPON_DESC.gun },
   ...cloaks,
   ...wear('head', ['', '엮은 모자', '청동 투구', '강철 투구'], [0, 10, 24, 44], [0, 0.03, 0.06, 0.09], [0, 0, 0, 0], [{}, { fiber: 14 }, { bronze: 4, cloth: 2 }, { steel: 5, cloth: 3 }]),
   ...wear('body', ['', '엮은 갑옷', '청동 비늘옷', '강철판옷'], [0, 20, 48, 88], [0, 0.08, 0.15, 0.22], [0, 0, 0, 0], [{}, { fiber: 26, wood: 8 }, { bronze: 8, cloth: 6 }, { steel: 11, cloth: 8 }]),
@@ -116,8 +116,8 @@ export const WEAPONS: Record<WeaponKind, WeaponSpec> = {
   spear: { name: '창', reach: 3.2, arc: 0.75, windup: 0.24, active: 0.15, total: 0.68, combo: [1, 1.05, 1.5], strokes: [thrust(1, 0.6), thrust(1, 0.6), thrust(1.12, 1.4)], through: 0.65, close: { under: 1.3, power: 0.7 }, guard: 0.55, siege: 0.9, stagger: 1 },
   cleaver: { name: '싸움도끼', reach: 2.3, arc: 2.5, windup: 0.32, active: 0.2, total: 0.82, combo: [1, 1.15, 1.6], strokes: [slash(-0.5, 0.5, 0.8), slash(0.5, -0.5, 0.8), slash(-0.75, 0.75, 1.1)], through: 0.95, guard: 0.45, siege: 1.4, stagger: 1.4 },
   maul: { name: '큰메', reach: 2.5, arc: 1.7, windup: 0.42, active: 0.2, total: 1.02, combo: [1, 1.5], strokes: [slash(-0.5, 0.5, 0.9), { shape: 'slam', from: 0, to: 0, reach: 1, lunge: 1.3 }], through: 0.85, guard: 0.4, siege: 1.8, stagger: 2 },
-  bow: { name: '활', reach: 1.5, arc: 1, windup: 0.34, active: 0.12, total: 0.72, combo: [1], strokes: [slash(-0.5, 0.5, 0)], through: 0.6, draw: 0.85, recoil: 0.35, guard: 0, range: 34, speed: 32, siege: 0.35, stagger: 0.5 },
-  gun: { name: '화승총', reach: 1.6, arc: 1, windup: 0.24, active: 0.15, total: 0.65, combo: [1], strokes: [slash(-0.5, 0.5, 0.3)], through: 0.6, guard: 0, range: 60, speed: 120, reload: 4.5, recoil: 0.5, siege: 0.5, stagger: 2 },
+  bow: { name: '활', reach: 1.5, arc: 1, windup: 0.34, active: 0.12, total: 0.72, combo: [1], strokes: [slash(-0.5, 0.5, 0)], through: 0.6, draw: 0.85, recoil: 0.35, guard: 0, range: 34, speed: 38, siege: 0.35, stagger: 0.5 },
+  gun: { name: '화승총', reach: 1.6, arc: 1, windup: 0.24, active: 0.15, total: 0.65, combo: [1], strokes: [slash(-0.5, 0.5, 0.3)], through: 0.6, guard: 0, range: 60, speed: 120, reload: 3.6, recoil: 0.5, siege: 0.5, stagger: 2 },
 };
 /** 연속 공격의 마지막 한 방은 조금 더 느리다. */
 export const FINISH = 1.45;
@@ -136,12 +136,12 @@ export const SKILLS: Record<SkillId, SkillSpec> = {
   smash: { name: '무너뜨리기', desc: '크게 내려쳐 막기를 깨뜨리고 건물에 세 배로 아픕니다', cooldown: 8, stamina: 22, windup: 0.5, total: 0.95, move: 1.6 },
   quake: { name: '땅울림', desc: '땅을 쳐 앞쪽으로 퍼지는 충격을 보냅니다', cooldown: 12, stamina: 24, windup: 0.55, total: 1.05 },
   roar: { name: '큰 외침', desc: '6초 동안 피해를 35% 덜 받고 둘레의 적을 느리게 합니다', cooldown: 22, stamina: 20, windup: 0.25, total: 0.6 },
-  fan: { name: '겹화살', desc: '화살 세 대를 부채꼴로 쏩니다', cooldown: 7, stamina: 16, windup: 0.34, total: 0.72 },
-  backstep: { name: '물러쏘기', desc: '뒤로 뛰며 적을 느리게 하는 화살을 쏩니다', cooldown: 10, stamina: 18, windup: 0.24, total: 0.6, move: -5.5 },
+  fan: { name: '겹화살', desc: '화살 세 대를 부채꼴로 쏩니다', cooldown: 11, stamina: 26, windup: 0.45, total: 0.85 },
+  backstep: { name: '물러쏘기', desc: '뒤로 뛰며 적을 느리게 하는 화살을 쏩니다', cooldown: 14, stamina: 32, windup: 0.24, total: 0.6, move: -4 },
   longshot: { name: '꿰는 화살', desc: '힘껏 당겨 멀리 있는 적까지 꿰뚫습니다', cooldown: 15, stamina: 26, windup: 0.85, total: 1.2 },
-  steady: { name: '숨 고르기', desc: '8초 동안 흔들림이 사라지고 다음 한 발이 40% 더 아픕니다', cooldown: 14, stamina: 12, windup: 0.3, total: 0.5 },
-  butt: { name: '개머리치기', desc: '붙은 적을 밀쳐 거리를 벌립니다', cooldown: 8, stamina: 14, windup: 0.22, total: 0.55, move: 1.4 },
-  volley: { name: '재빨리 재기', desc: '바로 다시 재어 쏠 수 있습니다', cooldown: 22, stamina: 22, windup: 0.5, total: 0.8 },
+  steady: { name: '숨 고르기', desc: '8초 동안 흔들림이 사라지고 다음 한 발이 40% 더 아픕니다', cooldown: 20, stamina: 20, windup: 0.5, total: 0.7 },
+  butt: { name: '개머리치기', desc: '붙은 적을 밀쳐 거리를 벌립니다', cooldown: 11, stamina: 26, windup: 0.22, total: 0.55, move: 1.4 },
+  volley: { name: '재빨리 재기', desc: '바로 다시 재어 쏠 수 있습니다', cooldown: 30, stamina: 40, windup: 0.9, total: 1.1 },
   heavy: { name: '힘껏 캐기', desc: '앞의 자원을 한 번에 많이 캡니다', cooldown: 8, stamina: 20, windup: 0.4, total: 0.75 },
   wind: { name: '바람걸음', desc: '6초 동안 40% 빨라집니다', cooldown: 20, stamina: 10, windup: 0.1, total: 0.25 },
   harvest: { name: '훑어 캐기', desc: '둘레의 자원을 모두 조금씩 캐 곳간으로 보냅니다', cooldown: 32, stamina: 30, windup: 0.5, total: 1 },
