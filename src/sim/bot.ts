@@ -1,6 +1,6 @@
 import { count, press, putOff, ready, SKILLS, walk, walkTo, type Ctx } from './bot-body';
 import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, storm } from './bot-fight';
-import { crowded, getOff, horseOf, ladenBy } from './bot-ride';
+import { crowded, engineFor, getOff, horseOf, ladenBy, march } from './bot-ride';
 import { changeJob, choose, chores, perform, setGoal } from './bot-plan';
 import { SIEGE } from './config';
 import { atWar } from './law';
@@ -27,7 +27,7 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
 
   if (u.vehicleId !== null && !horseOf(c)) { // 충차를 모는 동안에는 곁의 적을 용병에게 맡긴다. 투석기는 적이 붙으면 버리고 싸운다.
     if (vehicleOf(state, u)?.type === 'catapult' && crowded(c)) { putOff(state, bot, 'catapult', 6); getOff(c); return c.out; }
-    if (!atWar(state) || !war(c)) getOff(c);
+    if ((!atWar(state) && !marching(c)) || !war(c)) getOff(c);
     return c.out;
   }
   const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, camping || shot || bot.goal === 'defend' ? 24 : 12);
@@ -105,6 +105,8 @@ function chase(c: Ctx): boolean {
 const lastStand = (c: Ctx): boolean => !!c.civ.rocket?.go || c.civ.feastHold !== undefined;
 /** 문화와 과학을 노리면 공방전에도 큰 건축에 매달린다. 남이 승리를 눈앞에 두었을 때만 막으러 나선다. */
 const homebody = (c: Ctx): boolean => c.civ.era >= 2 && (c.bot.aim === 'science' || c.bot.aim === 'culture') && !c.state.civs.some(x => x.id !== c.civ.id && (x.rocket?.go || x.feastHold !== undefined || x.landHold > 0 || x.told.includes('땅 가득')));
+/** 정복을 노리면 예고가 뜬 동안 충차나 투석기를 끌고 먼저 나선다. */
+const marching = (c: Ctx): boolean => c.state.siege.phase === 'warning' && c.bot.aim === 'conquest' && c.state.siege.round >= 3 && !lastStand(c) && !!engineFor(c, null);
 function keepWatch(c: Ctx): boolean {
   const spot = c.L.buildings[c.u.civId].find(b => b.type === (c.civ.rocket?.go ? 'launchpad' : 'wonder') && b.progress >= 1);
   if (!spot) return false;
@@ -121,6 +123,10 @@ function war(c: Ctx): boolean {
     command(c, phase === 'active' ? { type: 'guard', at: alarm } : { type: 'auto' });
     if (walk(c, alarm, 5, true)) { press(c); if (state.time - (bot.markAt ?? 0) > 10) { putOff(state, bot, 'alarm', 15); bot.goal = ''; return false; } } else if (dist(alarm, u.pos) > 8) bot.markAt = state.time;
     return true;
+  }
+  if (marching(c)) {
+    const target = pickTarget(c);
+    if (target && march(c, target)) { changeJob(c, 'soldier'); command(c, { type: 'follow', unitId: u.id }); return true; }
   }
   if (phase === 'warning' && until - state.time < 12) {
     // 시작하기 전에 돌아와 채비한다.
