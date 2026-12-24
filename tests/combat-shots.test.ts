@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BODY, ERAS, TICK, TOWER } from '../src/sim/config';
 import { AMMO, WEAPONS } from '../src/sim/items';
+import { startSwing } from '../src/sim/combat';
 import { lookup } from '../src/sim/lookup';
 import { aimShot, EYE, launch, launchLob, pitchFor, previewShot } from '../src/sim/shots';
 import { applyCommand, step } from '../src/sim/step';
@@ -105,9 +106,9 @@ describe('활과 총', () => {
     act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.4); expect(a.act?.club).toBe(true); expect(b.hp).toBeLessThan(hp); expect(AMMO.max).toBe(40);
   });
   it('활잡이와 돌팔매꾼도 투사체를 쏘고, 옆으로 피하면 빗나간다', () => {
-    const { s, a } = field(5); a.pos = { x: 0, z: 0 }; makeUnit(s, 1, 'archer', { x: 0, z: 12 });
+    const { s, a } = field(5); a.pos = { x: 0, z: 0 }; const toward = { x: 0, z: -1 }; startSwing(s, makeUnit(s, 1, 'archer', { x: 0, z: 12 }), toward);
     run(s, 1.4); expect(a.hp).toBeLessThan(a.maxHp);
-    const t = field(5); t.a.pos = { x: 0, z: 0 }; makeUnit(t.s, 1, 'slinger', { x: 0, z: 11 }); run(t.s, 0.85); expect(t.s.shots[0]?.kind).toBe('stone');
+    const t = field(5); t.a.pos = { x: 0, z: 0 }; startSwing(t.s, makeUnit(t.s, 1, 'slinger', { x: 0, z: 11 }), toward); run(t.s, 0.85); expect(t.s.shots[0]?.kind).toBe('stone');
     t.a.pos = { x: 4, z: 0 }; run(t.s, 0.9); expect(t.a.hp).toBe(t.a.maxHp);
   });
 });

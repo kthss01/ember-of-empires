@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hurtUnit, inArc, inLine, poiseOf, stagger, swingPose, type Blow } from '../src/sim/combat';
+import { hurtUnit, inArc, inLine, poiseOf, stagger, startSwing, swingPose, type Blow } from '../src/sim/combat';
 import { COMBAT, HERO, TICK } from '../src/sim/config';
 import { NPCS, WEAPONS } from '../src/sim/items';
 import { applyCommand, step } from '../src/sim/step';
@@ -221,7 +221,7 @@ describe('되풀이와 저장', () => {
   });
   it('NPC의 무기도 같은 궤적을 쓴다', () => {
     const { s, a } = field(3); a.pos = { x: 0, z: 0 };
-    makeUnit(s, 1, 'raider', { x: 0, z: 2 }); run(s, NPCS.raider.windup + 0.4);
+    const x = makeUnit(s, 1, 'raider', { x: 0, z: 2 }); expect(startSwing(s, x, { x: 0, z: -1 })).toBe(true); run(s, NPCS.raider.windup + 0.4);
     expect(a.hp).toBeLessThan(a.maxHp);
   });
 });

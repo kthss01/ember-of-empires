@@ -1,10 +1,11 @@
-import { BODY, BUILDINGS, DAY, ERAS, HERO, LAND, MASTERY, TRAITS, UPGRADE } from '../sim/config';
+import { BODY, DAY, ERAS, HERO, MASTERY } from '../sim/config';
 import { costEntries, GOOD_NAMES, LOT, PRICES } from '../sim/goods';
-import { DISHES, GEM_LUCK, gearPower, GRADE_ODDS, GRADES, ITEMS, WEAPONS } from '../sim/items';
+import { DISHES, gearPower, GRADES, ITEMS, WEAPONS } from '../sim/items';
 import { atWar, ownerAt } from '../sim/law';
 import { gap } from '../sim/shape';
 import { level } from '../sim/stats';
 import { knows, TECHS } from '../sim/techs';
+import { lotPrice, priceOf } from '../sim/trade';
 import type { Building, BuildingType, Civ, Cost, DishId, GameState, Gear, Good, ItemId, Job, Stock, Unit, Vec2 } from '../sim/types';
 
 // 화면이 상태를 읽어 사람이 볼 말과 숫자로 바꾸는 곳. 상태를 바꾸지 않는다.
@@ -68,12 +69,6 @@ export function gearStats(g: Gear, other?: Gear | null): StatLine[] {
   });
 }
 export const gearName = (g: Gear): string => ITEMS[g.item].name + (g.plus ? ` +${g.plus}` : '');
-/** 일반, 고급, 희귀, 최고급이 나올 확률 */
-export function gradeOdds(u: Unit, civ: Civ, gem: boolean): [number, number, number, number] {
-  const base = GRADE_ODDS[u.job === 'crafter' ? level(u, 'crafter') - 1 : 0], k = (gem ? GEM_LUCK : 1) * (1 + (TRAITS[civ.factionId].craft ?? 0));
-  const up = base.map(v => v * k), sum = up.reduce((n, v) => n + v, 0), fit = sum > 1 ? 1 / sum : 1;
-  return [Math.max(0, 1 - sum * fit), up[0] * fit, up[1] * fit, up[2] * fit];
-}
 /** 아직 만들 수 없는 이유 */
 export const itemLock = (civ: Civ, item: ItemId): string | null => { const t = ITEMS[item].tech; return t && !knows(civ, t) ? `'${TECHS[t].name}' 기술 필요` : null; };
 /** 가방에서 바꿔 들 무기의 번호. 지금과 다른 종류 가운데 가장 센 것 */
@@ -108,11 +103,6 @@ export function stationNear(state: GameState, u: Unit, extra = 0): Building | nu
   return best;
 }
 export const landTiles = (state: GameState, civId: number): number => state.tiles.reduce((n, t) => n + (t === civId ? 1 : 0), 0);
-/** 거느릴 수 있는 용병 수 */
-export function mercSlots(state: GameState, civ: Civ): number {
-  const homes = state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === 'house' && b.progress >= 1 ? b.level : 0), 0);
-  return ERAS[civ.era].mercs + homes + Math.floor(landTiles(state, civ.id) / LAND.step) + (knows(civ, 'drill') ? 2 : 0);
-}
 export const mercs = (state: GameState, civId: number): Unit[] => state.units.filter(u => u.civId === civId && u.kind !== 'hero' && u.activity !== 'down');
 
 export const BUILD_GROUPS: { id: string; name: string; list: BuildingType[] }[] = [
@@ -121,16 +111,9 @@ export const BUILD_GROUPS: { id: string; name: string; list: BuildingType[] }[] 
   { id: 'win', name: '땅과 큰 뜻', list: ['outpost', 'academy', 'monument', 'stage', 'wonder', 'observatory'] },
 ];
 export const ownCount = (state: GameState, civId: number, type: BuildingType): number => state.buildings.filter(b => b.civId === civId && b.type === type).length;
-/** to단계로 올려 짓는 비용 */
-export function upgradeCost(type: BuildingType, to: number): Cost {
-  const rate = UPGRADE.cost * (to >= 3 ? 1.5 : 1), cost: Cost = Object.fromEntries(costEntries(BUILDINGS[type].cost).map(([g, n]) => [g, Math.ceil(n * rate - 1e-9)])), extra = to >= 3 ? 'steel' : 'brick';
-  cost[extra] = (cost[extra] ?? 0) + Math.ceil(BUILDINGS[type].work / (to >= 3 ? 12 : 6));
-  return cost;
-}
 /** 장터에서 한 묶음을 사고파는 값. trend는 평소와 견준 시세의 배율 */
-export function marketPrice(civ: Civ, good: Good, market: number): { lot: number; buy: number; sell: number; trend: number } {
-  const base = PRICES[good] ?? 1, now = civ.prices[good] ?? base, lot = LOT[good] ?? 1;
-  return { lot, buy: Math.ceil(now * lot * (1.15 - (market - 1) * 0.05)), sell: Math.floor(now * lot * (0.75 + (market - 1) * 0.06)), trend: now / base };
+export function marketPrice(civ: Civ, good: Good, market: Building | null): { lot: number; buy: number; sell: number; trend: number } {
+  return { lot: LOT[good] ?? 1, buy: lotPrice(civ, good, true, market), sell: lotPrice(civ, good, false, market), trend: priceOf(civ, good) / (PRICES[good] ?? 1) };
 }
 
 // ---------- 활과 총 ----------

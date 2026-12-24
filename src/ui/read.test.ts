@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { BUILDINGS, DAY } from '../sim/config';
 import { PRICES } from '../sim/goods';
 import { game, hero } from '../../tests/helpers';
-import type { BuildingType, Gear } from '../sim/types';
-import { BUILD_GROUPS, dayView, dropAngle, gearStats, gradeOdds, josa, landView, marketPrice, masteryView, needs, otherWeapon, quickDish, upgradeCost, usefulGoods } from './read';
+import type { Building, BuildingType, Gear } from '../sim/types';
+import { BUILD_GROUPS, dayView, dropAngle, gearStats, josa, landView, marketPrice, masteryView, needs, otherWeapon, quickDish, usefulGoods } from './read';
+import { upgradeCost } from '../sim/build';
+import { gradeOdds } from '../sim/craft';
 import { readSettings } from './settings';
 
 const start = () => { const s = game(); return { s, me: hero(s), civ: s.civs[0] }; };
@@ -38,9 +40,9 @@ describe('장비와 숙련', () => {
     expect(better.diff).toBeGreaterThan(0); expect(same.diff).toBe(0); expect(gearStats(gear('blade1'))[0].diff).toBeNull();
   });
   it('등급 확률의 합은 1이고 장인과 별돌이 좋은 쪽으로 옮긴다', () => {
-    const { me, civ } = start(), sum = (o: number[]) => o.reduce((a, b) => a + b, 0), plain = gradeOdds(me, civ, false);
+    const { s, me } = start(), sum = (o: number[]) => o.reduce((a, b) => a + b, 0), plain = gradeOdds(s, me, false);
     me.job = 'crafter'; me.mastery.crafter = 9999;
-    const best = gradeOdds(me, civ, true);
+    const best = gradeOdds(s, me, true);
     expect(sum(plain)).toBeCloseTo(1); expect(sum(best)).toBeCloseTo(1); expect(best[0]).toBeLessThan(plain[0]); expect(Math.min(...best)).toBeGreaterThanOrEqual(0);
   });
   it('바꿔 들 무기는 지금과 다른 종류에서 고른다', () => {
@@ -66,7 +68,7 @@ describe('건물과 장터', () => {
   it('올려 지을수록 비싸고, 살 때가 팔 때보다 비싸다', () => {
     expect(upgradeCost('house', 2).brick).toBeGreaterThan(0); expect(upgradeCost('house', 3).steel).toBeGreaterThan(0);
     const { civ } = start();
-    for (const g of Object.keys(PRICES) as (keyof typeof PRICES)[]) for (const l of [1, 2, 3]) { const p = marketPrice(civ, g, l); expect(p.buy).toBeGreaterThan(p.sell); expect(p.trend).toBeGreaterThan(0); }
+    for (const g of Object.keys(PRICES) as (keyof typeof PRICES)[]) for (const l of [1, 2, 3]) { const p = marketPrice(civ, g, { level: l } as Building); expect(p.buy).toBeGreaterThan(p.sell); expect(p.trend).toBeGreaterThan(0); }
   });
   it('활의 낙차는 멀수록 크다', () => { expect(dropAngle(20, 32)).toBeGreaterThan(dropAngle(10, 32)); expect(dropAngle(0, 32)).toBe(0); });
 });

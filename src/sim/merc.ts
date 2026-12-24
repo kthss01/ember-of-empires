@@ -1,12 +1,13 @@
-import { BUILDINGS, ERAS, HERO, LAND, MERC, NPC } from './config';
+import { BUILDINGS, HERO, MERC, NPC } from './config';
 import { HIRABLE, NPCS } from './items';
 import { atWar, ownerAt } from './law';
 import { nearBuildings, type Lookup } from './lookup';
 import { face, goTo } from './move';
 import { batter, brawl, isRanged, leaveDanger, makeNpc, march, mindOf, seek, skirmish, unitById } from './npc';
 import { gap, isBarrier, pushOut } from './shape';
-import { maxHpOf, speedOf } from './stats';
+import { maxHpOf, speedOf, upkeepRate } from './stats';
 import { knows } from './techs';
+import { mercLimit } from './territory';
 import type { Building, Civ, Command, GameState, Order, Unit, UnitKind, Vec2 } from './types';
 import { dist, length, pushEvent } from './util';
 import { runFrom } from './wild';
@@ -14,20 +15,10 @@ import { runFrom } from './wild';
 type Merc = Exclude<UnitKind, 'hero'>;
 const mercsOf = (state: GameState, civId: number): Unit[] => state.units.filter(u => u.civId === civId && u.squadId !== null && u.activity !== 'down');
 export const mercCount = (state: GameState, civId: number): number => mercsOf(state, civId).length;
-/** 용병 자리: 시대, 살림집(단계만큼), 넓힌 땅, 진법 기술 */
-export function mercLimit(state: GameState, civId: number): number {
-  const civ = state.civs[civId];
-  let n = ERAS[civ.era].mercs + (knows(civ, 'drill') ? 2 : 0), land = 0;
-  for (const b of state.buildings) if (b.civId === civId && b.type === 'house' && b.progress >= 1) n += b.level;
-  for (const t of state.tiles) if (t === civId) land++;
-  return n + Math.floor(land / LAND.step);
-}
+export { mercLimit };
 export const mercPrice = (civ: Civ, kind: Merc): number => Math.round(NPCS[kind].gold * (knows(civ, 'trade') ? MERC.discount : 1));
-/** 1분마다 드는 유지비. 정책 '날 선 창'은 절반, 놀이마당은 하나마다 20%를 깎는다. */
-export function upkeepOf(state: GameState, civId: number): number {
-  const stages = state.buildings.filter(b => b.civId === civId && b.type === 'stage' && b.progress >= 1).length;
-  return mercsOf(state, civId).reduce((n, u) => n + NPCS[u.kind as Merc].upkeep, 0) * (state.civs[civId].policy === 'arms' ? 0.5 : 1) * Math.max(0.4, 1 - stages * 0.2);
-}
+/** 1분마다 드는 유지비 */
+export const upkeepOf = (state: GameState, civId: number): number => mercsOf(state, civId).reduce((n, u) => n + NPCS[u.kind as Merc].upkeep, 0) * upkeepRate(state, civId);
 /** 지금 이 용병을 고용할 수 없는 이유. 고용 화면에도 쓴다. */
 export function hireProblem(state: GameState, u: Unit, kind: UnitKind): string | null {
   const civ = state.civs[u.civId];

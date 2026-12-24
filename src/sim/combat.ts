@@ -5,7 +5,7 @@ import { lookup, nearBuildings, type Lookup } from './lookup';
 import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget } from './shots';
 import { gap, isBarrier, pushOut } from './shape';
 import { stepSkill, useSkill } from './skills';
-import { damageOf, guardOf, maxHpOf, train, weaponOf } from './stats';
+import { charmPower, damageOf, guardOf, maxHpOf, train, weaponOf } from './stats';
 import { recomputeTerritory } from './territory';
 import type { Act, Building, Command, GameState, Hit, Unit, Vec2, WeaponKind } from './types';
 import { clamp, dist, length, pushEvent, random } from './util';
@@ -97,7 +97,8 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   foe.hp -= damage; foe.hurtAt = state.time;
   if (by) {
     train(by, 'soldier', damage * 0.06);
-    if (by.gear.charm?.item === 'ember' && by.activity !== 'down') by.hp = Math.min(by.maxHp, by.hp + damage * 0.06);
+    const ember = charmPower(by, 'ember');
+    if (ember && by.activity !== 'down') by.hp = Math.min(by.maxHp, by.hp + damage * 0.06 * ember);
   }
   tell(foe.hp <= 0 ? 'kill' : kind, damage);
   if (foe.hero && by?.civId !== foe.civId) alarm(state, foe.civId, foe.pos, '공격받고 있습니다');

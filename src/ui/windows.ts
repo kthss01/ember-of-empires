@@ -1,17 +1,19 @@
 import { BUILDINGS, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, POLICIES, STAGES, TERRITORY_WIN, UPGRADE } from '../sim/config';
-import { stageOf } from '../sim/build';
+import { stageOf, upgradeCost } from '../sim/build';
+import { gradeOdds } from '../sim/craft';
 import { eraProblem, studyRate } from '../sim/era';
 import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES } from '../sim/goods';
 import { AMMO, BAG, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SKILL_LEVEL, SKILLS, skillsFor, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS } from '../sim/items';
+import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap } from '../sim/shape';
 import { carryMax, damageOf, guardOf, speedOf, warmOf, weaponOf } from '../sim/stats';
 import { knows, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
-import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Gear, Good, ItemId, Job, Policy, Slot, TechId, Unit, UnitKind, VehicleType } from '../sim/types';
+import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Gear, Good, ItemId, Job, Policy, Slot, TechId, Unit, VehicleType } from '../sim/types';
 import { victories } from '../sim/victory';
 import { clock, el, moveFocus, patch } from './dom';
 import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, slotIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
-import { BUILD_GROUPS, gearName, gearStats, gradeColor, gradeOdds, itemLock, landTiles, marketPrice, masteryView, mercs, mercSlots, needs, ownCount, upgradeCost } from './read';
+import { BUILD_GROUPS, gearName, gearStats, gradeColor, itemLock, landTiles, marketPrice, masteryView, mercs, needs, ownCount } from './read';
 
 export type WinId = 'bag' | 'tech' | 'job' | 'victory' | 'build' | 'place';
 export interface WindowHooks {
@@ -202,7 +204,7 @@ export class Windows {
       }).join('')}</div>`;
   }
   private craft(c: Ctx, slots: Slot[]): string {
-    const list = ITEM_IDS.filter(i => slots.includes(ITEMS[i].slot)), show = this.hovered && list.includes(this.hovered) ? this.hovered : list[0], s = ITEMS[show], odds = gradeOdds(c.hero, c.civ, this.gem), full = c.hero.bag.length >= BAG;
+    const list = ITEM_IDS.filter(i => slots.includes(ITEMS[i].slot)), show = this.hovered && list.includes(this.hovered) ? this.hovered : list[0], s = ITEMS[show], odds = gradeOdds(c.state, c.hero, this.gem), full = c.hero.bag.length >= BAG;
     return `<div class="craft"><div class="grid three">${list.map((id, i) => {
       const it = ITEMS[id], lock = itemLock(c.civ, id), cost = this.withGem(it.cost), worn = c.hero.gear[it.slot]?.item === id;
       return this.btn(`${itemIcon(id)}<span><b>${it.name}</b>${worn ? ' <small class="good">쓰는 중</small>' : ''}</span>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, cost)}`, () => this.hook.send({ type: 'craft', unitId: c.hero.id, item: id, ...(this.gem ? { gem: true } : {}) }), { cls: 'tile', off: !!lock || full || !canAfford(c.civ.stock, cost), item: id, n: i + 1 });
@@ -236,14 +238,14 @@ export class Windows {
   private market(c: Ctx, b: Building): string {
     const goods = [...RAW, ...MATERIALS].filter(g => PRICES[g]);
     return `<div class="row"><p>${goodIcon('gold')} 금 <b>${Math.floor(c.civ.stock.gold)}</b></p><p class="dim">사면 오르고, 팔면 내립니다. 시간이 지나면 제자리로 돌아옵니다.</p></div><div class="market">${goods.map(g => {
-      const { lot, buy, sell, trend } = marketPrice(c.civ, g, b.level), t = trend > 1.03 ? '▲' : trend < 0.97 ? '▼' : '';
+      const { lot, buy, sell, trend } = marketPrice(c.civ, g, b), t = trend > 1.03 ? '▲' : trend < 0.97 ? '▼' : '';
       return `<div>${goodIcon(g)}<b>${GOOD_NAMES[g]}</b><small>${Math.floor(c.civ.stock[g])}</small><i class="${t === '▲' ? 'bad' : 'good'}">${t}</i>${this.btn(`${lot}개 사기 <b>${buy}금</b>`, () => this.hook.send({ type: 'trade', unitId: c.hero.id, good: g, buy: true }), { off: c.civ.stock.gold < buy })}${this.btn(`${lot}개 팔기 <b>${sell}금</b>`, () => this.hook.send({ type: 'trade', unitId: c.hero.id, good: g, buy: false }), { off: c.civ.stock[g] < lot })}</div>`;
     }).join('')}</div>`;
   }
   private hire(c: Ctx): string {
-    const have = mercs(c.state, c.civ.id), slots = mercSlots(c.state, c.civ), keep = have.reduce((n, u) => n + NPCS[u.kind as Exclude<UnitKind, 'hero'>].upkeep, 0);
-    return `<div class="row"><p>용병 <b>${have.length}/${slots}</b></p><p>${goodIcon('gold')} 금 <b>${Math.floor(c.civ.stock.gold)}</b>, 1분마다 유지비 <b>${keep}</b></p><p class="dim">금이 떨어지면 떠납니다.</p></div><div class="grid two-c">${HIRABLE.map((k, i) => {
-      const s = NPCS[k], price = Math.round(s.gold * (knows(c.civ, 'trade') ? 0.8 : 1)), lock = c.civ.era < s.era ? `'${ERA_NAMES[s.era]}' 시대부터` : k === 'musketeer' && !knows(c.civ, 'gunpowder') ? `'${TECHS.gunpowder.name}' 기술 필요` : null;
+    const have = mercs(c.state, c.civ.id), slots = mercLimit(c.state, c.civ.id), keep = upkeepOf(c.state, c.civ.id);
+    return `<div class="row"><p>용병 <b>${have.length}/${slots}</b></p><p>${goodIcon('gold')} 금 <b>${Math.floor(c.civ.stock.gold)}</b>, 1분마다 유지비 <b>${Math.round(keep * 10) / 10}</b></p><p class="dim">금이 떨어지면 떠납니다.</p></div><div class="grid two-c">${HIRABLE.map((k, i) => {
+      const s = NPCS[k], price = mercPrice(c.civ, k), lock = c.civ.era < s.era ? `'${ERA_NAMES[s.era]}' 시대부터` : k === 'musketeer' && !knows(c.civ, 'gunpowder') ? `'${TECHS.gunpowder.name}' 기술 필요` : null;
       return this.btn(`${unitIcon(k)}<span><b>${s.name}</b> <small>${have.filter(u => u.kind === k).length}명</small></span><small class="dim">${s.desc}</small><small>체력 ${s.hp}, 피해 ${s.damage}, ${WEAPONS[s.weapon].name}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : `<span class="cost"><span class="${c.civ.stock.gold < price ? 'short' : ''}">${goodIcon('gold')}<b>${price}</b></span><span class="dim">1분마다 ${s.upkeep}</span></span>`}`, () => this.hook.send({ type: 'hire', unitId: c.hero.id, kind: k }), { cls: 'tile', off: !!lock || have.length >= slots || c.civ.stock.gold < price, n: i + 1 });
     }).join('')}</div>`;
   }

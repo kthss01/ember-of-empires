@@ -46,7 +46,7 @@ export function findFoe(c: Ctx, range: number): Unit | null {
     const d = dist(foe.pos, u.pos), wild = state.civs[foe.civId].wild;
     if (d > range || (wild && !isBeast(foe.kind) && foe.mind && (foe.mind.mode === 'rest' || foe.mind.mode === 'back') && bot.goal !== 'camp')) continue;
     // 평화 때 내 땅 안이면 다른 문명은 나를 해치지 못한다. 멀리까지 쫓지는 않는다.
-    if (!wild && !atWar(state) && d > 9) continue;
+    if (!wild && state.mode !== 'duel' && !atWar(state) && d > 9) continue;
     const score = d - (foe.id === bot.foeId ? 2 : 0) - (foe.hp < foe.maxHp * 0.35 ? 2 : 0) + (foe.kind === 'chief' ? 2 : 0);
     if (score < bestScore) { bestScore = score; best = foe; }
   }

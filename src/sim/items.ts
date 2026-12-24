@@ -16,9 +16,9 @@ const AGE = ['', '돌', '청동', '강철'], TECH: (TechId | undefined)[] = [und
 const WEAPON_DESC: Record<WeaponKind, string> = { blade: '빠른 3연속 베기와 단단한 방패', spear: '긴 찌르기로 거리를 둠', cleaver: '넓게 휘둘러 여럿을 베고 방패를 밀어냄', maul: '느리지만 크게 비틀거리게 하고 건물에 강함', bow: '당겼다 놓아 쏨. 멀수록 떨어짐', gun: '한 발이 아주 세지만 다시 재는 데 오래 걸림' };
 const table = {
   blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 14, 21, 31], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
-  spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 21, 32, 47], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
+  spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 22, 32, 47], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
   cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 22, 33, 49], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
-  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 32, 48, 70], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
+  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 30, 48, 70], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
   bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 30, 45, 66], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
 } as const;
 const wear = (slot: 'head' | 'body' | 'feet', names: string[], hp: number[], guard: number[], speed: number[], costs: Cost[]): Partial<Record<ItemId, ItemSpec>> =>

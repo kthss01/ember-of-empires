@@ -1,15 +1,15 @@
 import { ERAS, HERO } from './config';
 import { buildNear, workOn } from './build';
 import { aimOf, glide, inArc, inLine, note, strike, type Strike } from './combat';
-import { RECIPES } from './goods';
+import { hastenRefine } from './craft';
 import { SKILL_LEVEL, SKILLS, skillsFor, WEAPONS } from './items';
 import type { Lookup } from './lookup';
 import { EYE, fire, launchLob, pickTarget } from './shots';
 import { gap } from './shape';
-import { carryMax, damageOf, gatherRate, level, train, weaponOf } from './stats';
+import { charmPower, damageOf, gatherRate, level, train, weaponOf } from './stats';
 import type { Act, Danger, GameState, SkillId, Unit, Vec2 } from './types';
 import { clamp, dist } from './util';
-import { nodeNear, nodeProblem } from './work';
+import { nodeNear, nodeProblem, takeFrom } from './work';
 
 // 스킬 하나는 '언제 움직이고, 언제부터 얼마 동안 때리며, 무엇을 하는가'로 적는다.
 interface Play {
@@ -81,19 +81,17 @@ const PLAYS: Record<SkillId, Play> = {
   heavy: { run: c => {
     const { state, u } = c, node = nodeNear(state, u);
     if (!node || nodeProblem(state, u, node) || (u.carry && u.carry.kind !== node.kind)) return;
-    const have = u.carry?.amount ?? 0, n = Math.min(node.amount, gatherRate(state, u, node.kind) * 5, carryMax(state, u) - have);
+    const n = takeFrom(state, u, node, gatherRate(state, u, node.kind) * 5);
     if (n <= 0) return;
-    node.amount -= n; u.carry = { kind: node.kind, amount: have + n }; u.workedAt = state.time;
-    state.civs[u.civId].deeds.mined += n; train(u, 'gatherer', n * 0.22);
+    u.workedAt = state.time;
     note(state, { at: node.pos, kind: 'gain', amount: Math.round(n), by: u.id, to: u.id, good: node.kind });
   } },
   wind: { run: c => { c.u.haste = { until: c.state.time + 6, power: 0.4 }; } },
   harvest: { run: c => {
-    const { state, u } = c, civ = state.civs[u.civId];
+    const { state, u } = c;
     for (const n of state.nodes) {
       if (n.amount <= 0 || dist(n.pos, u.pos) > 7 || nodeProblem(state, u, n)) continue;
-      const got = Math.min(n.amount, gatherRate(state, u, n.kind) * 2.5);
-      n.amount -= got; civ.stock[n.kind] += got; civ.deeds.mined += got; train(u, 'gatherer', got * 0.15);
+      const got = takeFrom(state, u, n, gatherRate(state, u, n.kind) * 2.5, true);
       note(state, { at: n.pos, kind: 'gain', amount: Math.round(got), by: u.id, to: u.id, good: n.kind });
     }
   } },
@@ -113,14 +111,8 @@ const PLAYS: Record<SkillId, Play> = {
     launchLob(state, u.pos, EYE, to, 0.45 + d * 0.035, { civId: u.civId, by: u.id, damage: (4 + level(u) * 0.8) * ERAS[state.civs[u.civId].era].hallShot, kind: 'flask', splash: 2.4 });
   } },
   quick: { run: c => {
-    const b = homes(c, HERO.near + 2).find(x => x.type === 'workshop' && x.queue.length), stock = c.state.civs[c.u.civId].stock;
-    let time = 20;
-    while (b?.queue.length && time > 0) {
-      const q = b.queue[0];
-      if (q.wait > time) { q.wait -= time; break; }
-      time -= Math.max(0.01, q.wait); stock[q.good]++; c.state.civs[c.u.civId].deeds.refined++; train(c.u, 'crafter', 1);
-      if (--q.left <= 0) b.queue.shift(); else q.wait = RECIPES[q.good].seconds;
-    }
+    const b = homes(c, HERO.near + 2).find(x => x.type === 'workshop' && x.queue.length);
+    if (b) hastenRefine(c.state, b, 20);
   } },
   whet: { run: c => { for (const x of friends(c, 10)) if (x === c.u || x.kind !== 'hero') x.sharpUntil = c.state.time + 20; } },
 };
@@ -143,7 +135,7 @@ export function skillProblem(state: GameState, u: Unit, slot: number): string | 
   return null;
 }
 /** 다시 쓰는 데 걸리는 초. 별새 깃을 달면 짧아진다. */
-export const skillWait = (u: Unit, id: SkillId): number => SKILLS[id].cooldown * (u.gear.charm?.item === 'feather' ? 0.88 : 1);
+export const skillWait = (u: Unit, id: SkillId): number => SKILLS[id].cooldown * (1 - 0.12 * charmPower(u, 'feather'));
 
 export function useSkill(state: GameState, L: Lookup, u: Unit, slot: number): string | null {
   const problem = skillProblem(state, u, slot);

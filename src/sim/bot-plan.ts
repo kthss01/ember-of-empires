@@ -1,4 +1,5 @@
 import { campReach, canClear } from './bot-fight';
+import { OBSERVE } from './victory';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
 import { BUILDINGS, ERAS, LAND, STAGES, UPGRADE } from './config';
@@ -121,10 +122,10 @@ const hire = (c: Ctx, n: number): Want | null => {
   return may(c, { type: 'hire', unitId: u.id, kind }) ? { key: `hire:${kind}`, cost: { gold: mercPrice(civ, kind) + 12 }, act: () => setGoal(c, 'hire', kind) } : null;
 };
 /** 별바라기터의 단계마다 드는 재료 (victory.ts의 OBSERVE와 같다) */
-const STARS: Cost[] = [{ cloth: 14, plank: 12 }, { bronze: 12, brick: 16 }, { steel: 10, gem: 4 }, { gold: 100, gem: 4, powder: 6 }];
+const STARS: Cost[] = OBSERVE.map(o => o.cost);
 const stars = (c: Ctx): Want | null => {
   if (!has(c, 'observatory')) return null;
-  const stage = (c.civ as { starStage?: number }).starStage ?? 0, waiting = stage < STARS.length && c.civ.observation >= stage / STARS.length - 1e-9;
+  const stage = c.civ.starStage, waiting = stage < STARS.length && c.civ.observation >= stage / STARS.length - 1e-9;
   return { key: 'stars', cost: waiting ? STARS[stage] : {}, act: () => setGoal(c, 'observe', '', station(c, 'observatory')!.id) };
 };
 const potion = (c: Ctx, n: number): Want | null =>
