@@ -1,7 +1,9 @@
 import { GRID, TILE, WORLD } from './config';
-import type { GameState, Vec2 } from './types';
+import type { EventKind, GameState, Vec2 } from './types';
 
-export const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Math.hypot은 느리고 브라우저마다 끝자리가 다를 수 있어 쓰지 않는다. */
+export const length = (x: number, z: number): number => Math.sqrt(x * x + z * z);
+export const dist = (a: Vec2, b: Vec2): number => length(a.x - b.x, a.z - b.z);
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** 상태에 저장되는 난수. 같은 씨앗과 명령이면 항상 같은 결과가 나온다. */
@@ -25,8 +27,9 @@ export const tileCenter = (i: number): Vec2 => ({
   z: (Math.floor(i / GRID) + 0.5) * TILE - WORLD / 2,
 });
 
-export function pushEvent(state: GameState, text: string, civId: number | null = null, at?: Vec2): void {
-  state.events.push({ id: state.nextId++, time: state.time, civId, text, at: at && { ...at } });
+export function pushEvent(state: GameState, text: string, civId: number | null = null, at?: Vec2, kind?: EventKind): void {
+  // 없는 값은 아예 넣지 않아야 저장했다가 불러온 상태와 같다.
+  state.events.push({ id: state.nextId++, time: state.time, civId, text, ...(at && { at: { ...at } }), ...(kind && { kind }) });
   if (state.events.length > 40) state.events.shift();
 }
 

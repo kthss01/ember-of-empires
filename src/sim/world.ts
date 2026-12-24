@@ -1,29 +1,31 @@
 import { BUILDINGS, GRID, JOB_NAMES, UNIT, WORLD } from './config';
+import { buildingHp, npcHp } from './era';
+import { firstSiege } from './siege';
 import { recomputeTerritory } from './territory';
-import type { Building, BuildingType, FactionId, GameState, Job, ResourceKind, Unit, Vec2 } from './types';
+import type { Building, BuildingType, Difficulty, FactionId, GameState, Job, ResourceKind, Unit, Vec2 } from './types';
 import { dist, pushEvent, random } from './util';
 
 export interface CivSetup { factionId: FactionId; heroes: number }
-export interface GameSetup { seed: number; civs: CivSetup[] }
+export interface GameSetup { seed: number; civs: CivSetup[]; /** AI 문명의 실력. 기본은 쉬움 */ difficulty?: Difficulty }
 
 const STARTS: Vec2[] = [{ x: -48, z: 48 }, { x: 48, z: -48 }, { x: -48, z: -48 }, { x: 48, z: 48 }];
 
 export function makeUnit(state: GameState, civId: number, squadId: number | null, job: Job, pos: Vec2, hero = false): Unit {
-  const maxHp = hero ? UNIT.heroHp : job === 'soldier' ? UNIT.soldierHp : UNIT.workerHp;
+  const maxHp = hero ? UNIT.heroHp : npcHp(job, state.civs[civId].era);
   const u: Unit = {
     id: state.nextId++, civId, squadId, job, pos: { ...pos }, facing: 0, hp: maxHp, maxHp,
     hero: hero ? { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false } : null,
-    carry: null, activity: 'idle', cooldown: 0, reviveAt: 0, workedAt: -99,
+    carry: null, activity: 'idle', cooldown: 0, reviveAt: 0, workedAt: -99, nav: null, target: null, thinkAt: 0,
   };
   state.units.push(u);
   return u;
 }
 
 export function makeBuilding(state: GameState, civId: number, type: BuildingType, pos: Vec2, done = false, rot = 0): Building {
-  const spec = BUILDINGS[type];
+  const maxHp = buildingHp(type, state.civs[civId].era);
   const b: Building = {
-    id: state.nextId++, civId, type, pos: { ...pos }, maxHp: spec.hp, hp: done ? spec.hp : spec.hp * 0.1,
-    delivered: done ? { ...spec.cost } : { wood: 0, stone: 0, food: 0 }, progress: done ? 1 : 0, cooldown: 0, rot,
+    id: state.nextId++, civId, type, pos: { ...pos }, maxHp, hp: done ? maxHp : maxHp * 0.1,
+    delivered: done ? { ...BUILDINGS[type].cost } : { wood: 0, stone: 0, food: 0 }, progress: done ? 1 : 0, cooldown: 0, rot, hurtBy: null, hurtAt: -99,
   };
   state.buildings.push(b);
   return b;
@@ -47,11 +49,12 @@ export function createGame(setup: GameSetup): GameState {
   if (setup.civs.length < 2 || setup.civs.length > STARTS.length) throw new Error('문명은 2~4개여야 합니다');
   const state: GameState = {
     time: 0, rng: setup.seed | 0, nextId: 1, civs: [], units: [], squads: [], buildings: [], nodes: [],
-    tiles: new Array(GRID * GRID).fill(-1), tileVersion: 0, events: [], siege: { phase: 'peace', until: 0, round: 0 }, winner: null, winReason: '',
+    tiles: new Array(GRID * GRID).fill(-1), tileVersion: 0, events: [], siege: firstSiege(),
+    difficulty: setup.difficulty ?? 'easy', ruins: [], alarms: [], regrowth: [], winner: null, winReason: '',
   };
   setup.civs.forEach((c, id) => {
     const home = STARTS[id];
-    state.civs.push({ id, factionId: c.factionId, stock: { wood: 90, stone: 60, food: 80 }, era: 0, research: 0, policy: 'balanced', ai: c.heroes === 0, aiThinkAt: 8 + id });
+    state.civs.push({ id, factionId: c.factionId, stock: { wood: 90, stone: 60, food: 80 }, era: 0, research: 0, policy: 'balanced', ai: c.heroes === 0, aiThinkAt: 8 + random(state) * 4 });
     makeBuilding(state, id, 'hall', home, true);
     const jobs: Job[] = ['gatherer', 'gatherer', 'builder', 'soldier'];
     jobs.forEach((job, n) => {

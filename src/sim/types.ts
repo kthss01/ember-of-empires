@@ -11,6 +11,7 @@ export type BuildingType = 'hall' | 'storehouse' | 'house' | 'barracks' | 'outpo
 /** 0 첫불, 1 돌터, 2 큰길 */
 export type Era = 0 | 1 | 2;
 export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number }
+export type Difficulty = 'easy' | 'normal';
 export type Policy = 'balanced' | 'food' | 'build' | 'defend';
 export type Activity = 'idle' | 'walk' | 'gather' | 'build' | 'fight' | 'down';
 
@@ -21,6 +22,9 @@ export type Order =
   | { type: 'guard'; at: Vec2 }
   | { type: 'attack'; at: Vec2 }
   | { type: 'follow'; unitId: number };
+
+/** NPC가 따라가는 길. pts가 비면 곧장 간다. */
+export interface Nav { to: Vec2; pts: Vec2[]; /** 길을 찾을 때의 건물 배치 번호 */ key: number; /** 다시 찾을 시각 */ until: number }
 
 export interface HeroInput { dir: Vec2; sprint: boolean; work: boolean; attack: boolean }
 
@@ -42,6 +46,11 @@ export interface Unit {
   reviveAt: number;
   /** 영웅이 마지막으로 일한 시각. 주변 NPC 협동 보너스에 쓴다. */
   workedAt: number;
+  nav: Nav | null;
+  /** 채집 중인 자원 id. 병사는 뚫고 있는 성벽이나 성문 id */
+  target: number | null;
+  /** 할 일을 다시 고르는 시각 */
+  thinkAt: number;
 }
 
 export interface Squad { id: number; civId: number; name: string; job: Job; order: Order }
@@ -60,7 +69,17 @@ export interface Building {
   cooldown: number;
   /** 성벽과 성문의 방향 (라디안) */
   rot: number;
+  /** 마지막으로 피해를 준 문명. 봉화대를 무너뜨린 쪽을 가릴 때 쓴다. */
+  hurtBy: number | null;
+  /** 마지막으로 피해를 입은 시각 */
+  hurtAt: number;
 }
+
+/** 무너진 봉화대 자리. until까지 byCiv 문명이 여기에 봉화대를 세울 수 있다. */
+export interface Ruin { id: number; pos: Vec2; civId: number; byCiv: number; until: number }
+
+/** 바닥난 자원이 at 시각에 다시 자란다. */
+export interface Regrowth { kind: ResourceKind; pos: Vec2; max: number; at: number }
 
 export interface ResourceNode { id: number; kind: ResourceKind; pos: Vec2; amount: number; max: number }
 
@@ -77,7 +96,12 @@ export interface Civ {
   aiThinkAt: number;
 }
 
-export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2 }
+/** 화면이 글을 읽지 않고도 소리와 표시를 고를 수 있게 붙이는 종류. 그 밖의 소식에는 없다. */
+export type EventKind = 'attacked' | 'siege' | 'era';
+export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2; kind?: EventKind }
+
+/** 이미 알린 공격. 이 근처가 until까지 조용해야 다시 알린다. */
+export interface Alarm { civId: number; at: Vec2; until: number }
 
 export interface GameState {
   time: number;
@@ -93,6 +117,10 @@ export interface GameState {
   tileVersion: number;
   events: GameEvent[];
   siege: Siege;
+  difficulty: Difficulty;
+  ruins: Ruin[];
+  alarms: Alarm[];
+  regrowth: Regrowth[];
   winner: number | null;
   winReason: string;
 }
@@ -102,4 +130,6 @@ export type Command =
   | { type: 'heroInput'; unitId: number; input: HeroInput }
   | { type: 'squadOrder'; civId: number; squadId: number; order: Order }
   | { type: 'setPolicy'; civId: number; policy: Policy }
-  | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number };
+  | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }
+  /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
+  | { type: 'demolish'; civId: number; buildingId: number };
