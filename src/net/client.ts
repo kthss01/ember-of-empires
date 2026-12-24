@@ -10,6 +10,8 @@ import { patchView, type View } from './view';
 const DELAY = { least: 0.075, most: 0.3 };
 /** 어긋난 자리를 이만큼씩 줄이며 바로잡는다. 이보다 멀면 바로 옮긴다(m). */
 const HEAL = 0.8, JUMP = 3;
+/** 이만큼(틱) 답이 없으면 더 미리 움직이지 않는다. */
+const PATIENCE = 40;
 
 export interface NetStats { /** 아직 답이 오지 않은 내 틱 수 */ pending: number; /** 상대를 보여 주는 늦춤(초) */ delay: number; /** 상대가 지금보다 얼마나 늦게 보이는가(초) */ behind: number; /** 이번에 어긋난 거리(m) */ slip: number; bytes: number; messages: number }
 
@@ -30,6 +32,7 @@ export class NetGame {
   /** 상대를 보여 주는 시각 */
   private shownTime: number;
   private late = 0;
+  private stale = false;
   private slip: Vec2 = { x: 0, z: 0 };
   private held: HeroInput = { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false, block: false, aiming: false, aim: { x: 0, z: 0 }, pitch: 0 };
 
@@ -46,13 +49,18 @@ export class NetGame {
     if (m.t === 'no') { this.refuse(m.text); return; }
     this.stats.messages++;
     if (m.t === 'full') { this.view = m.view; this.heroId = m.heroId; this.past = []; this.pending = []; this.shownTime = m.view.time - this.stats.delay; if (m.n > this.seq) this.seq = m.n; } else this.view = patchView(this.view, m.p);
-    const was = this.predictor.me.pos, before = { x: was.x + this.slip.x, z: was.z + this.slip.z };
     this.pending = this.pending.filter(f => f.n > m.n);
+    this.keep(); this.stale = true;
+  }
+  /** 받은 모습에 내 몸을 맞춘다. 소식이 한꺼번에 몰려와도 틱마다 한 번만 한다. 올 때마다 하면 밀렸을 때 계산이 따라잡지 못한다. */
+  private settle(): void {
+    if (!this.stale) return;
+    this.stale = false;
+    const was = this.predictor.me.pos, before = { x: was.x + this.slip.x, z: was.z + this.slip.z };
     this.predictor.reset(this.view, this.heroId, this.pending);
     const now = this.predictor.me.pos, dx = before.x - now.x, dz = before.z - now.z, d = Math.hypot(dx, dz);
     this.stats.slip = Math.hypot(was.x - now.x, was.z - now.z);
     this.slip = d < JUMP ? { x: dx, z: dz } : { x: 0, z: 0 };
-    this.keep();
   }
   /** 이번 틱에 누르고 있는 것 */
   hold(input: HeroInput): void { this.held = input; }
@@ -66,7 +74,8 @@ export class NetGame {
   }
   /** 규칙의 한 틱마다 부른다. */
   tick(): void {
-    if (this.pending.length > 100) { this.state = this.compose(); return; } // 5초 넘게 답이 없다. 몸을 멈추고 기다린다.
+    this.settle();
+    if (this.pending.length > PATIENCE) { this.state = this.compose(); return; } // 2초 넘게 답이 없다. 몸을 멈추고 기다린다.
     const f: Frame = { t: 'f', n: ++this.seq, i: pressed(this.held), s: Math.min(1000, lagTicks(this.stats.behind) * 4) };
     if (this.queue.length) f.c = this.queue.splice(0, FRAME_COMMANDS);
     this.send(f);

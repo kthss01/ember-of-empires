@@ -291,7 +291,7 @@ export function choose(c: Ctx): void {
     if (step === 'going') break;
     putOff(state, bot, `site:${b.id}`, 40);
   }
-  if (!bot.goal && !outing(c)) {
+  if (!bot.goal && !outing(c) && !topUp(c)) {
     for (const w of wants(c)) {
       if (!w || !ready(c, `want:${w.key}`)) continue;
       const cost: Cost = w.part ? Object.fromEntries(costEntries(w.cost).map(([g, n]) => [g, Math.ceil(n * w.part!)])) : w.cost, step = pursue(c, cost);
@@ -318,10 +318,26 @@ function outing(c: Ctx): boolean {
   putOff(state, bot, 'camp', skill.hunt); setGoal(c, 'camp', '', camp.id, camp.pos);
   return true;
 }
+/** 넉넉하다고 여기는 재고. 금은 공방전마다 용병 자리를 다시 채울 만큼 둔다. */
+const plenty = (era: number): Partial<Record<ResourceKind, number>> => ({ wood: 220, stone: 220, food: 120, fiber: 90, herb: 25, copper: 90, iron: 90, gem: 12, gold: [120, 200, 420][Math.min(era, 2)] });
+/** 재고가 가장 모자란 자원부터 */
+const scarce = (c: Ctx): ResourceKind[] => { const goal = plenty(c.civ.era); return (Object.keys(goal) as ResourceKind[]).filter(k => NODES[k]).sort((a, b) => c.civ.stock[a] / goal[a]! - c.civ.stock[b] / goal[b]!); };
+/** 땅이 흔한 자원을 대 주어도, 넓은 땅에서 잘 나지 않는 것은 틈틈이 직접 캔다. 그러지 않으면 나무만 쌓이고 금과 철이 모자라 늦어진다. */
+function topUp(c: Ctx): boolean {
+  const { state, u, bot, civ, skill } = c;
+  if (civ.era < 1 || state.siege.phase !== 'peace' || !ready(c, 'topup')) return false;
+  putOff(state, bot, 'topup', skill.pause > 1 ? 150 : 110);
+  const goal = plenty(civ.era);
+  for (const k of scarce(c)) {
+    if (civ.stock[k] > goal[k]! * 0.6) return false;
+    const node = findNode(c, k);
+    if (node && dist(node.pos, u.pos) < 120 && obtain(c, k, 40)) return true;
+  }
+  return false;
+}
 /** 할 일이 없으면 모자란 자원을 쌓아 둔다. */
 function stockpile(c: Ctx): void {
-  const goal: Partial<Record<ResourceKind, number>> = { wood: 220, stone: 220, food: 120, fiber: 90, herb: 25, copper: 90, iron: 90, gem: 12, gold: 120 };
-  const list = (Object.keys(goal) as ResourceKind[]).filter(k => NODES[k]).sort((a, b) => c.civ.stock[a] / goal[a]! - c.civ.stock[b] / goal[b]!);
+  const list = scarce(c);
   for (const k of list) if (obtain(c, k, 60)) return;
   setGoal(c, 'rest');
 }

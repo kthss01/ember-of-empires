@@ -212,7 +212,7 @@ describe('땅의 이득', () => {
     run(s, 60); expect(s.civs[0].stock.wood - wood).toBeCloseTo(TITHE.wood, 1); expect(n.amount).toBe(60);
   });
   it('봉화대를 다 지으면 넓어진 땅과 더 모이는 것을 알려 준다', () => {
-    const s = arena(), b = beside(s, 'outpost', { x: -20, z: 40 }); node(s, 'stone', { x: -10, z: 34 }, 90); b.progress = 0.999; b.level = 1; recomputeTerritory(s); work(s, hero(s)); run(s, 2);
+    const s = arena(), b = beside(s, 'outpost', { x: 8, z: 40 }); node(s, 'stone', { x: 24, z: 34 }, 90); b.progress = 0.999; b.level = 1; recomputeTerritory(s); work(s, hero(s)); run(s, 2);
     expect(b.progress).toBe(1); expect(s.events.map(e => e.text).join()).toMatch(/땅이 \d+칸 넓어졌습니다. 1분마다 돌 1/);
   });
   it('살림집, 진법이 용병 자리를, 정책과 놀이마당이 유지비를 바꾼다', () => {
