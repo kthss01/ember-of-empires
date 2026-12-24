@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MOOD, MOOD_GLSL } from './mood';
 
 // 바다 건너의 산맥. 지도 밖 배경이라 게임 규칙과는 상관없다.
 const IN = 222, OUT = 452, TURN = 640, RINGS = 62, SECTORS = 10;
@@ -36,7 +37,7 @@ const C = (hex: string) => new THREE.Color(hex);
 const SHORE = C('#d9c79a'), GRASS = C('#86a35c'), WOODS = C('#567d4c'), ROCK = C('#a1937f'), DARK = C('#75695f'), HIGH = C('#b9b0a4'), SNOW = C('#fbf6ee');
 
 export function mountains(): THREE.Group {
-  const group = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+  const group = new THREE.Group(), mat = rocky();
   const grid: THREE.Vector3[][] = [];
   for (let j = 0; j <= RINGS; j++) {
     const row: THREE.Vector3[] = [];
@@ -56,6 +57,8 @@ export function mountains(): THREE.Group {
       const top = Math.max(p.y, q.y, r.y);
       if (top < -1) return; // 물속은 그리지 않는다
       n.crossVectors(ab.subVectors(q, p), ac.subVectors(r, p)).normalize();
+      // 맵 안 어디에서도 등만 보이는 면은 만들지 않는다.
+      if (-n.dot(p) + 205 * Math.hypot(n.x, n.z) + 45 * Math.max(0, n.y) < 0) return;
       const x = (p.x + q.x + r.x) / 3, y = (p.y + q.y + r.y) / 3, z = (p.z + q.z + r.z) / 3, flat = Math.abs(n.y);
       const patch = value(x * 0.07, z * 0.07), wear = value(x * 0.21 + 50, z * 0.21);
       // 바위 결: 높이를 따라 비스듬한 지층이 보인다
@@ -84,6 +87,28 @@ export function mountains(): THREE.Group {
   }
   group.add(forest(trees));
   return group;
+}
+
+/** 가까운 면에는 바위 결과 골의 그늘을 새기고, 멀거나 낮은 곳은 하늘빛 안개에 잠기게 한다. */
+function rocky(): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, MOOD);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${MOOD_GLSL}\nvarying vec3 vSpot;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec4 vein = texture2D(uNoise, vec2((vSpot.x - vSpot.z) * 0.011, vSpot.y * 0.021)), crack = texture2D(uNoise, vec2((vSpot.x + vSpot.z) * 0.034, vSpot.y * 0.05) + vein.r * 0.1);
+        diffuseColor.rgb *= (0.62 + 0.76 * vein.r) * (1.0 - 0.34 * smoothstep(0.55, 0.8, crack.a) * smoothstep(0.35, 0.65, crack.r));
+        diffuseColor.rgb *= cloudShade(vSpot.xz * 0.6);`)
+      .replace('#include <fog_fragment>', `
+        #ifdef USE_FOG
+          float fogFactor = smoothstep(fogNear, fogFar, vFogDepth) * 0.86, low = smoothstep(30.0, 0.0, vSpot.y);
+          // 산허리는 푸르게 멀어지고, 물가에는 안개가 띠처럼 깔린다.
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uSky, uTop, 0.42), smoothstep(120.0, 480.0, vFogDepth) * 0.34);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(max(fogFactor, low * (0.3 + 0.55 * uMist + 0.2 * uRain) * smoothstep(60.0, 260.0, vFogDepth)), 0.0, 1.0));
+        #endif`);
+  };
+  return mat;
 }
 
 /** 산기슭의 숲. 멀리 있으므로 나무 하나를 아주 단순하게 그린다. */

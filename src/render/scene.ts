@@ -4,6 +4,7 @@ import { costEntries } from '../sim/goods';
 import { landOf } from '../sim/land';
 import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
+import { Ambience } from './ambience';
 import { buildingModel } from './architecture';
 import { Beasts } from './beasts';
 import { Rig } from './camera';
@@ -51,7 +52,8 @@ export class GameView {
   private vehicles = new Vehicles(this.solid);
   private sites = new Sites(this.solid);
   private day: Daylight;
-  private grass = new Grass(this.solid);
+  private grass = new Grass();
+  private ambience = new Ambience();
   private resources = new Resources(this.solid);
   private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
   private marker: THREE.Mesh;
@@ -78,7 +80,7 @@ export class GameView {
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     Object.assign(this.sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 150 });
     this.scene.add(this.sun, this.sun.target, this.terrain.group, this.people.group);
-    this.scene.add(this.resources.group, this.grass.group, mountains());
+    this.scene.add(this.resources.group, this.grass.group, mountains(), this.ambience.group);
     this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
@@ -139,7 +141,7 @@ export class GameView {
     this.clock += dt;
     this.adapt(dt);
     this.settle(state);
-    this.terrain.update(state, this.look, this.clock);
+    this.terrain.update(state, this.look);
     this.people.update(state, dt, this.camera, selected);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
     this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
@@ -149,11 +151,13 @@ export class GameView {
     this.look.lerp(target, this.ready ? 1 - Math.exp(-dt * 20) : 1);
     this.ready = true;
     this.rig.update(this.camera, this.look, dt, state);
+    const rich = this.sun.castShadow && this.ratio > 0.8 ? 1 : 0.5; // 그림자를 끄거나 해상도가 내려가면 배경도 가볍게 그린다.
     this.engineAim.update(state, hero);
     this.effects.update(state, hero, this.people.shown, this.camera, dt, ahead);
     this.resources.update(state, this.look, this.clock, this.camera);
-    this.grass.update(state, this.look, this.clock);
-    this.day.update(state.time + ahead, this.look, this.camera);
+    this.grass.update(state, this.look, this.camera, rich);
+    this.day.update(state, state.time + ahead, this.clock, this.look);
+    this.ambience.update(state, hero, this.people.shown, this.look, this.clock, dt, rich);
     this.sites.update(state, this.clock, this.day.night);
     const left = this.markerUntil - this.clock;
     this.marker.visible = left > 0;
