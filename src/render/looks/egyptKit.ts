@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BODY } from '../heroForm';
+import { BODY, pt } from '../heroForm';
 import { TORSO, type SkinKit } from '../rig';
 import { lerp, surface, TAU, type Cell, type Surface } from '../sculpt';
 
@@ -15,8 +15,10 @@ export const WIG = surface([[1.42, 0.19, 0.178, -0.0145], [1.5, 0.19, 0.186, -0.
 
 /** 시대별 자락 끝의 높이 */
 export const HEMS: [number, number, number] = [0.66, 0.62, 0.52];
-// 구슬과 칠에 쓰는 색: 청록, 붉은 돌, 남색, 띠의 푸른색, 조개
-export const TURQUOISE = '#2fa39a', CARNELIAN = '#b5432c', LAPIS = '#27508c', SASH = '#2f6f9e', SHELL = '#f4e6d0', BRONZE = '#c98a48', GOLD = '#e2b23c';
+/** 머리 장비가 없을 때 두르는 띠의 자리: [아래, 위, 띄움]. 첫불은 짧은 곱슬머리 위, 그 뒤로는 가발의 이마 위다. 투구 자리(HELM)에 맞춘다. */
+export const BROW: [number, number, number][] = [[1.802, 1.824, -0.003], [1.774, 1.799, 0.004], [1.774, 1.797, 0.004]];
+// 구슬과 칠에 쓰는 색: 청록, 붉은 돌, 남색, 띠의 푸른색, 조개, 청동, 금, 흰 아마포
+export const TURQUOISE = '#2fa39a', CARNELIAN = '#b5432c', LAPIS = '#27508c', SASH = '#2f6f9e', SHELL = '#f4e6d0', BRONZE = '#c98a48', GOLD = '#e2b23c', WHITE = '#f6f1e2';
 
 function build(pos: number[], idx?: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -87,6 +89,16 @@ export const WAVE: Cell = [poly(1, 0, 0.18, 0.5, 0.52, 0.5, 0.84, 0, 0.5), poly(
 export const ROUND: Cell = [poly(1, 0.06, 1, 0.06, 0.42, 0.2, 0.16, 0.5, 0.04, 0.8, 0.16, 0.94, 0.42, 0.94, 1)];
 /** 징이나 구슬 하나 */
 export const STUD: Cell = [poly(1, 0.5, 0.08, 0.92, 0.5, 0.5, 0.92, 0.08, 0.5)];
+/** 위로 뾰족한 세모 줄. 바구니와 띠의 꾸밈에 쓴다. */
+export const TOOTH: Cell = [poly(1, 0.04, 0.06, 0.96, 0.06, 0.5, 0.94)];
+
+/** 큰길 치마 앞의 빳빳한 세모 덮개. 허리에서 좁고 아래로 넓어지며 앞으로 선다. t만큼 안으로 줄이고 out만큼 앞으로 민다. */
+export function apron(hem: number, t: number, out: number): THREE.BufferGeometry {
+  const mid = KILT(0, hem + 0.03, 0.075), heart = new THREE.Vector3(0, 0.74, mid.z * 0.8 + 0.02);
+  const at = (v: THREE.Vector3, w: number) => v.lerp(heart, w * t).add(new THREE.Vector3(0, 0, out));
+  const T = at(KILT(0, 0.975, 0.02), 1), M = at(mid, 0.85), L = at(KILT(0.46, hem + 0.045, 0.03), 1.15), R = at(KILT(-0.46, hem + 0.045, 0.03), 1.15);
+  return build([T, R, M, T, M, L].flatMap(v => pt(v) as number[]));
+}
 
 /** 넓은 구슬 목걸이. 목에서 어깨로 퍼지고 앞뒤가 어깨보다 더 내려온다. tones는 목 쪽부터의 줄 색, front와 side는 바깥 끝의 높이 */
 export function collar(k: SkinKit, tones: string[], front: number, side: number, lift: number, drop: string): void {
