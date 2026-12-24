@@ -1,0 +1,12 @@
+/* 결과 화면. 이긴 쪽의 터를 뒤에 두고 왼쪽에 글을 놓는다. */
+.ending { position: absolute; inset: 0; z-index: 4; pointer-events: auto; overflow: auto; display: grid; align-content: center; padding: 1.4rem 4vw; background: linear-gradient(90deg, rgb(12 20 22 / .9), rgb(12 20 22 / .74) 44rem, rgb(12 20 22 / .1) 74rem); animation: appear 1.1s ease-out; }
+.result { display: grid; gap: .8rem; width: min(46rem, 100%); }
+.result > header { display: flex; align-items: center; gap: 1.4rem; } .result .mark { width: 6.4rem; height: 6.4rem; padding: .9rem; fill: #fff; background: var(--c); clip-path: polygon(1rem 0, 100% 0, 100% calc(100% - 1rem), calc(100% - 1rem) 100%, 0 100%, 0 1rem); flex: none; }
+.result h1 { font-size: 4rem; line-height: 1.05; color: var(--dim); } .won h1 { color: var(--ember); text-shadow: 0 0 2.4rem rgb(255 150 50 / .55); } .result header p { font-size: var(--t4); }
+.result h3 { font-size: 1rem; } .story { display: grid; gap: .3rem; } .story svg { width: 100%; display: block; }
+.story text { font-size: 11px; fill: var(--dim); text-anchor: middle; } .story .left { text-anchor: end; } .story .tag { fill: var(--ink); paint-order: stroke; stroke: #1b2b2d; stroke-width: 3px; }
+.story .war { fill: rgb(196 71 42 / .3); } .story .base { stroke: var(--line); } .story .goal-line { stroke: var(--ember); stroke-dasharray: 4 4; opacity: .7; } .story .line { fill: none; stroke-width: 2.6; stroke-linejoin: round; } .story .era { stroke: var(--ink); stroke-width: 1.2; }
+.versus { display: grid; grid-template-columns: 1fr 13rem; gap: 1.6rem; align-items: start; } .versus table { border-collapse: collapse; width: 100%; } .versus th, .versus td { padding: .16rem .4rem; text-align: right; font-weight: 400; } .versus tbody th { text-align: left; color: var(--dim); } .versus thead th { font-weight: 700; white-space: nowrap; } .versus td { font-weight: 700; } .versus tr + tr { border-top: 1px solid var(--raise); }
+.versus i { display: inline-block; width: .65rem; height: .65rem; rotate: 45deg; margin-right: .5rem; } .versus dl { display: grid; gap: .25rem; } .versus dl div { display: flex; justify-content: space-between; } .versus dt { color: var(--dim); } .versus dd { font-weight: 700; }
+.result footer { justify-content: flex-start; } .result footer button { padding: .55rem 1.2rem; } .result footer .go { order: -1; }
+@media (max-width: 900px) { .versus { grid-template-columns: 1fr; } }

@@ -50,7 +50,7 @@
 
 - 시대를 열 때의 신호(`era`)는 그 시대의 악기까지 모두 나온다. 남이 열면 짧은 종소리(`eraFar`)만 난다.
 - 불가사의 완공(`wonder`)은 완공 연출의 때(1.5초, 4초)에 맞췄다. 남의 완공(`wonderFar`)은 낮은 뿔과 느린 북이고, 으뜸음에 닿지 않은 채 끝난다.
-- `sense.ts`의 `Herald`가 상태에서 찾아 울린다. 화면 세션을 합칠 때 `main.ts`에서 불가사의와 남의 시대 소식이 `sound`를 부르는 줄은 지운다. 그대로 두면 두 번 난다. 새 불가사의는 `sense.ts`의 `GRAND`에 더한다.
+- `sense.ts`의 `Herald`가 상태에서 찾아 울린다. `main.ts`에서 이 둘의 소리를 따로 부르지 않는다. 부르면 두 번 난다. 새 불가사의는 `sense.ts`의 `GRAND`에 더한다.
 - 짓는 소리는 흙, 뼈대, 벽, 지붕, 마무리(93%부터) 다섯이다. 벽은 자재에 따라 나무, 돌, 벽돌로 갈린다. 단계가 끝날 때의 소리도 터, 뼈대, 벽이 다르다.
 
 ## 바퀴와 엔진
@@ -62,17 +62,9 @@
 - `slip`(m/s), `turret`(라디안), `crashAt`(시각)이 탈것에 생기면 미끄러짐, 포탑, 부딪힘 소리가 저절로 난다.
 - 가까운 넷만 낸다. 수레와 충차, 투석기는 이미 이것으로 바뀌었다.
 
-## 날씨를 합칠 때 바꿀 줄
+## 땅과 날씨
 
-땅은 이미 맵에 이었다. 배경 세션의 `src/render/weather.ts`가 합쳐지면 `src/main.ts`의 `weatherNow`를 바꾼다.
-
-```ts
-import { fromSky } from './audio/sense'; // 이미 있는 import에 더한다
-import { weatherOf } from './render/weather';
-const weatherNow = (): Weather => fromSky(weatherOf(state));
-```
-
-그전까지 비와 천둥은 게임에서 나지 않는다.
+`src/main.ts`의 `groundOf`가 맵의 땅을, `weatherNow`가 하늘의 날씨(`src/render/weather.ts`)를 소리에 알려 준다. 싸움터 모드는 늘 맑다.
 
 ## 잰 값
 
