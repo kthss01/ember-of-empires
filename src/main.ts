@@ -20,6 +20,7 @@ import { mountNear } from './sim/vehicle';
 import { nodeNear, nodeProblem } from './sim/work';
 import { createGame } from './sim/world';
 import { groupPlans, planAt, SquadReader, type Plan } from './ui/command';
+import { claimKey, claimView, type ClaimView } from './ui/flow';
 import { Guide } from './ui/guide';
 import { Hud, type Prompt, type Target } from './ui/hud';
 import { canTurn, Overlay, type Reticle } from './ui/overlay';
@@ -529,9 +530,21 @@ function updatePlans(now: number, live: boolean): void {
   const at = !live || !selected.size || placing || windows.open ? null : map ? mapPoint?.at ?? null : pointAt();
   plans = at ? planAt(state, picked(), at) : [];
 }
-function pinnedCost(site: Building | null): Cost | null {
-  const type = placing ?? (site && site.progress < 1 ? site.type : null);
-  return type ? BUILDINGS[type].cost : null;
+/** 지으려는 것과 앞으로 더 들 자재. 이미 현장에 나른 것은 뺀다. */
+function pinnedCost(site: Building | null): { name: string; cost: Cost } | null {
+  if (placing) return { name: BUILDINGS[placing].name, cost: BUILDINGS[placing].cost };
+  if (!site || site.progress >= 1) return null;
+  const cost: Cost = {};
+  for (const [g, n] of costEntries(BUILDINGS[site.type].cost)) { const left = n - (site.delivered[g] ?? 0); if (left > 0.01) cost[g] = left; }
+  return { name: BUILDINGS[site.type].name, cost };
+}
+/** 봉화대 자리의 땅과 자원. 같은 칸을 가리키는 동안은 다시 세지 않는다. */
+let claimSeen: { key: string; view: ClaimView | null } = { key: '', view: null };
+function claimAt(civId: number, at: Vec2 | null): ClaimView | null {
+  if (!placing || !at) return null;
+  const key = claimKey(state, placing, at);
+  if (key !== claimSeen.key) claimSeen = { key, view: claimView(state, civId, placing, at) };
+  return claimSeen.view;
 }
 
 let last = performance.now(), debt = 0, lag = 0;
@@ -573,7 +586,7 @@ function frame(now: number): void {
   canvas.style.cursor = pointer.steering ? 'none' : placing || selected.size ? 'crosshair' : '';
   windows.update(state, h, now);
   if (running) hud.update(state, h, {
-    selected, squads: mySquads().map(s => squadReader.read(state, s)), placing, placeProblem: problem, pinned: pinnedCost(site), window: windows.open, map, paused, prompts: promptsFor(h, site),
+    selected, squads: mySquads().map(s => squadReader.read(state, s)), placing, placeProblem: problem, pinned: pinnedCost(site), claim: claimAt(h.civId, at), window: windows.open, map, paused, prompts: promptsFor(h, site),
     site, target, goal, goalsDone: goalsDoneUntil > now, look: rig.toWorld(0, 1), aims: map ? plans.map(p => p.at) : [], loose: handsOn() && settings.lock && !pointer.locked && !pointer.broken,
   });
   if (state.winner !== null && !ended) {

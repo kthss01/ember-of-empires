@@ -109,15 +109,26 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .left { position: absolute; top: .8rem; left: .8rem; width: 20rem; display: grid; gap: .5rem; }
 .stock { display: grid; gap: .3rem; }
 .goods { display: grid; gap: .3rem; }
-.goods > div { display: grid; grid-template-columns: repeat(3, minmax(max-content, 1fr)); gap: .3rem .35rem; }
-.goods h3 { font-size: .85rem; color: var(--dim); font-weight: 400; }
-.res { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: .35rem; line-height: 1.12; }
-.res .ico { grid-row: 1 / 3; width: 1.45rem; height: 1.45rem; }
-.res em { font-style: normal; font-size: .74rem; letter-spacing: -.04em; color: var(--dim); white-space: nowrap; overflow: hidden; }
-.res strong { font-size: 1.12rem; }
-.res.short strong { color: var(--bad); }
+.goods > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem .3rem; }
+.goods h3 { font-size: var(--t1); color: var(--dim); font-weight: 400; }
+.up { color: var(--good); } .down { color: var(--bad); }
+.res { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: .35rem; line-height: 1.12; padding: .12rem .3rem .12rem .15rem; border-bottom: 2px solid transparent; }
+.res .ico { grid-row: 1 / 3; width: 1.5rem; height: 1.5rem; }
+.res em { grid-column: 2; font-style: normal; font-size: .76rem; letter-spacing: -.04em; color: var(--dim); white-space: nowrap; overflow: hidden; }
+.res strong { grid-area: 2 / 2 / 3 / 4; font-size: 1.15rem; }
+.res strong i { font-style: normal; font-weight: 400; font-size: var(--t1); color: var(--dim); }
+.res small, .res u { grid-area: 1 / 3; font-size: .76rem; text-decoration: none; text-align: right; }
+.res u { font-size: .95rem; line-height: 1; font-weight: 700; animation: pop .22s ease-out; }
+.res .got { color: var(--ember-2); } .res .paid { color: var(--dim); }
+.res.need { background: var(--raise); border-bottom-color: var(--good); }
+.res.short { border-bottom-color: var(--bad); } .res.short strong { color: var(--bad); }
 .res.zero { opacity: .55; }
-#ui .more { justify-self: end; border: 0; background: none; padding: 0 .1rem; font-size: .85rem; color: var(--dim); }
+@keyframes pop { from { scale: 1.5; opacity: 0; } }
+.lack, .yield { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .6rem; font-size: var(--t2); }
+.lack { border-top: 1px solid var(--line); padding-top: .3rem; } .lack span { color: var(--dim); }
+.lack b, .yield b { display: inline-flex; align-items: center; gap: .2rem; white-space: nowrap; font-weight: 400; } .lack b { color: var(--bad); font-weight: 700; }
+.lack .ico, .yield .ico { width: 1.05rem; height: 1.05rem; }
+#ui .more { display: flex; justify-content: space-between; border: 0; background: none; padding: 0 .1rem; font-size: var(--t1); color: var(--dim); } .more b { font-weight: 400; }
 .goal { display: grid; gap: .35rem; justify-items: end; }
 .goal > div { width: 100%; display: grid; gap: .35rem; }
 .goal .row b { font-size: 1.1rem; color: var(--ember); }
@@ -131,12 +142,18 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 
 /* 가운데 위: 시간, 시대, 공방전, 가리킨 것 */
 .middle { position: absolute; top: .8rem; left: 50%; transform: translateX(-50%); display: grid; gap: .4rem; justify-items: center; }
-.age { display: flex; align-items: center; gap: 1.1rem; padding: .4rem 1rem; }
+.age { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .3rem 1.1rem; padding: .4rem 1rem .5rem; }
 .time { display: grid; text-align: center; font-size: .82rem; color: var(--dim); }
 .time b { font-size: 1.4rem; line-height: 1.1; color: var(--ink); min-width: 4.2rem; }
 .track { display: grid; gap: .1rem; font-size: .85rem; color: var(--dim); white-space: nowrap; }
 .track ol { list-style: none; display: flex; align-items: center; gap: .4rem; }
+.track p { display: flex; justify-content: space-between; gap: 1.2rem; } .track p b { color: var(--ink); }
 .track .ready { color: var(--ember); }
+/* 한 판의 흐름. 지난 시간은 타 들어간 심지처럼 밝고, 붉은 칸은 공방전이다. */
+.reel { grid-column: 1 / 3; position: relative; height: .34rem; background: var(--well); }
+.reel i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgb(255 179 71 / .25), var(--ember)); }
+.reel u { position: absolute; top: 0; bottom: 0; background: #c4472a; } .reel u.past { background: rgb(196 71 42 / .4); }
+.reel b { position: absolute; top: 50%; width: .6rem; height: .6rem; margin: -.3rem; rotate: 45deg; background: var(--ink); box-shadow: 0 0 .6rem var(--ember); }
 .track .fire { display: flex; align-items: center; gap: .3rem; font-size: 1rem; }
 .track .fire::before { content: ""; width: .62rem; height: .62rem; border-radius: 0 60% 55% 60%; rotate: 45deg; border: 1.5px solid var(--dim); }
 .track .lit { color: var(--ink); }
@@ -144,7 +161,7 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .track .now { font-weight: 700; }
 .track .way { width: 2.6rem; height: .3rem; background: var(--well); }
 .track .way i { display: block; height: 100%; background: var(--ember); }
-.siege { position: relative; --cut: .5rem; display: flex; gap: .7rem; align-items: baseline; padding: .2rem 1rem .4rem; }
+.siege { position: relative; --cut: .5rem; display: flex; gap: .5rem; align-items: center; padding: .2rem 1rem .4rem; } .siege .ico { width: 1.05rem; height: 1.05rem; }
 .siege b { font-size: 1.1rem; }
 .siege i { position: absolute; left: 0; right: 0; bottom: 0; height: .2rem; background: var(--dim); transform-origin: left; }
 .siege[data-phase="warning"] { background: rgb(92 58 14 / .92); }
@@ -226,6 +243,8 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .low { position: absolute; left: 50%; bottom: .8rem; transform: translateX(-50%); display: grid; justify-items: center; gap: .45rem; width: max-content; max-width: 44rem; }
 .tip { --cut: .45rem; padding: .3rem 1rem; text-align: center; display: flex; flex-wrap: wrap; justify-content: center; gap: .1rem 1.1rem; align-items: center; }
 .tip.bad { color: var(--bad); }
+.scout { --cut: .5rem; min-width: 20rem; max-width: 32rem; display: grid; gap: .3rem; padding: .45rem .9rem; }
+.finds { display: flex; flex-wrap: wrap; gap: .2rem .9rem; } .finds span { display: inline-flex; align-items: center; gap: .25rem; } .finds .ico { width: 1.15rem; height: 1.15rem; } .finds .later { opacity: .6; }
 .site { width: 24rem; display: grid; gap: .3rem; padding: .45rem .8rem; }
 .stages { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; font-size: .82rem; color: var(--dim); text-align: center; }
 .stages li { display: grid; gap: .2rem; } .stages div { height: .45rem; background: var(--well); }
