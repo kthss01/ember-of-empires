@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { BUILDINGS } from '../sim/config';
 import { isBlocked } from '../sim/land';
 import { gap } from '../sim/shape';
-import type { Building, BuildingType, Era, GameState } from '../sim/types';
+import type { Building, BuildingType, Civ, Era, GameState, Vec2 } from '../sim/types';
 import { heightAt, pathSpots, shownLand } from './terrain';
 import { townLook, type Banner, type PropKind, type Road } from './townKit';
 
 // 마을의 길과 길가 소품. 규칙과는 상관없이 보기만 좋게 한다.
 // 첫불에는 흙길에 돌 몇 개와 살림 시렁뿐이고, 돌터에는 자갈을 깔고 횃불을 세우며, 큰길에는 문명마다 다른 돌길과 등불, 깃발이 선다.
 // 소품은 모두 건물의 테두리 밖, 길에서 비켜난 자리에 놓는다. 건물이 들어서면 그 자리의 소품은 사라진다.
+// 시대가 바뀌면 새 모습의 물결(pageant.ts)이 지나간 자리부터 새 마을이 된다. 그래서 놓는 것을 가운데에서 가까운 차례로 늘어놓아 둔다.
 
 /** 돌을 까는 길이 닿는 건물. 덫이나 망루로 가는 길은 흙길로 둔다. */
 const PAVED = new Set<BuildingType>(['storehouse', 'house', 'workshop', 'barracks', 'market', 'academy', 'stage', 'monument', 'wonder', 'observatory', 'stable', 'siegeyard']);
@@ -32,16 +33,27 @@ interface Spot { x: number; z: number }
 /** 화톳마루에서 건물 하나로 가는 길 */
 interface Way { to: Building; /** 길 위의 점을 FINE 간격으로 다시 찍은 것: x, z가 번갈아 든다 */ fine: Float32Array; len: number; from: number; till: number; paved: boolean; n: number }
 const FINE = 0.25;
+/** 한 덩이로 구운 모양. far는 덩이마다 마을 가운데에서의 거리(가까운 차례), ends는 그 덩이까지의 꼭짓점 수 */
+interface Part { mesh: THREE.Mesh; far: Float32Array; ends: Uint32Array }
 interface View {
-  key: number; root: THREE.Group; x: number; z: number; r: number; fire: THREE.Mesh | null; pool: THREE.Mesh | null;
+  key: number; era: Era; root: THREE.Group; x: number; z: number; r: number; fire: THREE.Mesh | null; pool: THREE.Mesh | null;
   /** 나부끼는 천: 처음 자리, 흔들리는 방향, 꼭짓점마다 [풀린 정도, 물결의 늦음, 늘어짐] */
   cloth: { mesh: THREE.Mesh; rest: Float32Array; dir: Float32Array; free: Float32Array } | null;
+  /** 가까운 차례로 늘어놓은 것들, 깃발이 선 거리, 가장 먼 덩이의 거리 */
+  parts: Part[]; flagsAt: number; far: number;
+  /** 마지막으로 맞춘 물결의 거리 */
+  front: number;
 }
 
 /** 여러 모양을 한 덩이로 모은다. */
 class Bake {
   private pos: number[] = [];
   private col: number[] = [];
+  /** 덩이마다 [가운데에서의 거리, 끝 꼭짓점] */
+  private lumps: number[] = [];
+  /** (cx, cz)는 마을의 가운데 */
+  constructor(private cx: number, private cz: number) {}
+  private end(x: number, z: number): void { this.lumps.push(Math.hypot(x - this.cx, z - this.cz), this.pos.length / 3); }
   /** 소품 하나를 놓는다. ry는 소품의 앞(z+)이 볼 방향 */
   put(g: THREE.BufferGeometry | null | undefined, x: number, z: number, ry: number, s = 1, y = heightAt(x, z)): void {
     if (!g) return;
@@ -51,24 +63,35 @@ class Bake {
       this.pos.push(x + px * cos + pz * sin, y + p[i + 1] * s, z - px * sin + pz * cos);
       this.col.push(c[i], c[i + 1], c[i + 2]);
     }
+    this.end(x, z);
   }
   /** 위를 보는 세모 */
   tri(a: number[], b: number[], c: number[], color: THREE.Color): void {
     const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) >= 0;
     this.pos.push(...a, ...(up ? b : c), ...(up ? c : b));
     for (let i = 0; i < 3; i++) this.col.push(color.r, color.g, color.b);
+    this.end(a[0], a[2]);
   }
   quad(a: number[], b: number[], c: number[], d: number[], color: THREE.Color): void { this.tri(a, b, c, color); this.tri(a, c, d, color); }
   /** 꼭짓점마다 색이 다른 세모. 색은 [r, g, b] */
-  shade(a: number[], b: number[], c: number[], ca: number[], cb: number[], cc: number[]): void { this.pos.push(...a, ...b, ...c); this.col.push(...ca, ...cb, ...cc); }
+  shade(a: number[], b: number[], c: number[], ca: number[], cb: number[], cc: number[]): void { this.pos.push(...a, ...b, ...c); this.col.push(...ca, ...cb, ...cc); this.end(a[0], a[2]); }
   get size(): number { return this.pos.length / 9; }
-  mesh(material: THREE.Material): THREE.Mesh | null {
+  /** sorted면 가운데에서 가까운 덩이부터 늘어놓는다. 꼭짓점의 차례를 따로 쓰는 천은 그대로 둔다. */
+  part(material: THREE.Material, sorted = true): Part | null {
     if (!this.pos.length) return null;
+    const lumps = this.lumps, n = lumps.length / 2, order = Array.from({ length: n }, (_, i) => i);
+    if (sorted) order.sort((a, b) => lumps[a * 2] - lumps[b * 2]);
+    const pos = new Float32Array(this.pos.length), col = new Float32Array(this.col.length), far = new Float32Array(n), ends = new Uint32Array(n);
+    let at = 0;
+    order.forEach((i, k) => {
+      for (let j = (i ? lumps[i * 2 - 1] : 0) * 3, to = lumps[i * 2 + 1] * 3; j < to; j++) { pos[at] = this.pos[j]; col[at++] = this.col[j]; }
+      far[k] = lumps[i * 2]; ends[k] = at / 3;
+    });
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    return new THREE.Mesh(g, material);
+    return { mesh: new THREE.Mesh(g, material), far, ends };
   }
 }
 
@@ -77,6 +100,10 @@ export class Town {
   /** 마지막으로 놓은 것의 삼각형 수 (확인용) */
   triangles = 0;
   private views = new Map<number, View>();
+  /** 새 시대의 물결이 다 지나갈 때까지 남겨 두는 앞 시대의 마을 */
+  private fading = new Map<number, View>();
+  /** 그릴 시대. 시대가 바뀔 때 새 모습이 화톳마루에서 물결처럼 퍼지도록 장면이 갈아 끼운다. */
+  eraAt: (civ: Civ, at: Vec2) => Era = civ => civ.era;
   private job: { civId: number; steps: Generator<void, View | null, void> } | null = null;
   private fire = new THREE.MeshBasicMaterial({ vertexColors: true });
   private pool = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -93,14 +120,16 @@ export class Town {
     this.pool.color.setScalar(0.3 * lit);
     const keys = new Map<number, number>();
     for (const b of state.buildings) keys.set(b.civId, (Math.imul(keys.get(b.civId) ?? 17, 31) + b.id * 2 + (b.progress >= 1 ? 1 : 0)) | 0);
-    for (const [id, v] of this.views) if (!keys.has(id)) { this.drop(v); this.views.delete(id); }
+    for (const [id, v] of this.views) if (!keys.has(id)) { this.drop(v); this.views.delete(id); this.fade(id, null); }
     // 놓던 마을이 있으면 한 걸음 더 놓는다. 다 놓으면 옛것과 바꾼다.
     if (this.job) {
       const step = this.job.steps.next();
       if (step.done) {
-        const old = this.views.get(this.job.civId);
-        if (old) this.drop(old);
-        if (step.value) { this.views.set(this.job.civId, step.value); this.group.add(step.value.root); } else this.views.delete(this.job.civId);
+        const id = this.job.civId, old = this.views.get(id), fresh = step.value;
+        // 시대가 바뀌었으면 옛 마을을 바로 치우지 않고, 물결이 지나간 자리부터 새 마을로 바꾼다.
+        if (old && fresh && old.era !== fresh.era) this.fade(id, old);
+        else if (old) this.drop(old);
+        if (fresh) { this.views.set(id, fresh); this.group.add(fresh.root); } else { this.views.delete(id); this.fade(id, null); }
         this.job = null;
       }
     }
@@ -113,12 +142,43 @@ export class Town {
       // 보이는 마을만, 한 번에 하나씩 다시 놓는다. 놓는 일은 여러 장면에 나눠 한다.
       if (near && !this.job && (!v || v.key !== key)) this.job = { civId, steps: this.build(state, civId, civ.era, key) };
       if (!v) continue;
+      const old = this.fading.get(civId), front = old ? this.front(civ, v, Math.max(v.far, old.far) + 1) : Infinity;
+      if (old && (front === Infinity || !near)) this.fade(civId, null);
+      else if (old) this.light(old, lit, clock, front, false);
       v.root.visible = near;
-      if (!near) continue;
-      if (v.fire) v.fire.visible = lit > 0;
-      if (v.pool) v.pool.visible = lit > 0;
-      if (v.cloth) this.wave(v.cloth, clock);
+      if (near) this.light(v, lit, clock, front, true);
     }
+  }
+
+  /** 등불과 깃발을 움직이고, 물결이 front까지 온 만큼만 그린다. inside면 물결 안쪽(새 마을), 아니면 바깥쪽(옛 마을)이다. */
+  private light(v: View, lit: number, clock: number, front: number, inside: boolean): void {
+    if (v.fire) v.fire.visible = lit > 0;
+    if (v.pool) v.pool.visible = lit > 0;
+    if (v.cloth) { v.cloth.mesh.visible = inside ? front >= v.flagsAt : front < v.flagsAt; if (v.cloth.mesh.visible) this.wave(v.cloth, clock); }
+    if (v.front === front) return;
+    v.front = front;
+    for (const p of v.parts) {
+      let lo = 0, hi = p.far.length; // front 안쪽에 있는 덩이의 수
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (p.far[mid] <= front) lo = mid + 1; else hi = mid; }
+      const cut = lo ? p.ends[lo - 1] : 0, total = p.ends[p.ends.length - 1];
+      if (inside) p.mesh.geometry.setDrawRange(0, cut); else p.mesh.geometry.setDrawRange(cut, total - cut);
+    }
+  }
+
+  /** 새 시대의 물결이 마을 가운데에서 어디까지 갔는가. 다 지나갔거나 물결이 없으면 Infinity */
+  private front(civ: Civ, v: View, reach: number): number {
+    const at = { x: v.x, z: v.z }, fresh = (d: number) => { at.x = v.x + d; return this.eraAt(civ, at) === civ.era; };
+    if (fresh(reach)) return Infinity;
+    let lo = 0, hi = reach;
+    for (let i = 0; i < 12; i++) { const mid = (lo + hi) / 2; if (fresh(mid)) lo = mid; else hi = mid; }
+    return lo;
+  }
+
+  /** 앞 시대의 마을을 남겨 두거나(old), 치운다(null). */
+  private fade(civId: number, old: View | null): void {
+    const before = this.fading.get(civId);
+    if (before) this.drop(before);
+    if (old) this.fading.set(civId, old); else this.fading.delete(civId);
   }
 
   private drop(v: View): void {
@@ -147,9 +207,10 @@ export class Town {
     if (!hall) return null;
     const land = shownLand(), look = townLook(state.civs[civId].factionId, era), { props, road } = look;
     const mine = state.buildings.filter(b => b.civId === civId), ways = waysOf(state, hall);
-    const ground = new Bake(), things = new Bake(), fire = new Bake(), pool = new Bake(), cloth = new Bake();
+    const hx = hall.pos.x, hz = hall.pos.z;
+    const ground = new Bake(hx, hz), things = new Bake(hx, hz), fire = new Bake(hx, hz), pool = new Bake(hx, hz), cloth = new Bake(hx, hz);
     const rest: number[] = [], dir: number[] = [], free: number[] = [];
-    const hx = hall.pos.x, hz = hall.pos.z, plaza = BUILDINGS.hall.radius + 2 + (road?.edge?.width ?? 0), half = road ? road.width / 2 : 0.85;
+    const plaza = BUILDINGS.hall.radius + 2 + (road?.edge?.width ?? 0), half = road ? road.width / 2 : 0.85;
 
     // 지나다니는 자리. 소품은 여기를 비켜 놓는다. 2m 칸에 나눠 담아 가까운 점만 본다.
     const walked = new Map<number, number[]>(), cell = (x: number, z: number) => Math.floor(x / 2) * 4096 + Math.floor(z / 2);
@@ -283,19 +344,22 @@ export class Town {
     }
 
     yield;
-    const root = new THREE.Group(), add = (b: Bake, material: THREE.Material, cast: boolean, receive: boolean) => {
-      const m = b.mesh(material);
-      if (m) { m.castShadow = cast; m.receiveShadow = receive; root.add(m); }
-      return m;
+    const root = new THREE.Group(), parts: Part[] = [], add = (b: Bake, material: THREE.Material, cast: boolean, receive: boolean, sorted = true) => {
+      const part = b.part(material, sorted);
+      if (!part) return null;
+      part.mesh.castShadow = cast; part.mesh.receiveShadow = receive; root.add(part.mesh);
+      if (sorted) parts.push(part);
+      return part.mesh;
     };
     add(ground, this.solid, false, true); add(things, this.solid, true, true);
-    const f = add(fire, this.fire, false, false), p = add(pool, this.pool, false, false), c = add(cloth, this.cloth, true, false);
+    const f = add(fire, this.fire, false, false), p = add(pool, this.pool, false, false), c = add(cloth, this.cloth, true, false, false);
     if (p) p.renderOrder = 1;
     if (c) c.frustumCulled = false;
     this.triangles = ground.size + things.size + fire.size + pool.size + cloth.size;
     let r = 12;
     for (const w of ways) if (w.paved || Math.hypot(w.to.pos.x - hx, w.to.pos.z - hz) <= REACH) r = Math.max(r, Math.hypot(w.to.pos.x - hx, w.to.pos.z - hz) + 6);
-    return { key, root, x: hx, z: hz, r, fire: f, pool: p, cloth: c ? { mesh: c, rest: new Float32Array(rest), dir: new Float32Array(dir), free: new Float32Array(free) } : null };
+    const flagsAt = plaza + 0.45, far = Math.max(flagsAt, ...parts.map(q => q.far[q.far.length - 1]));
+    return { key, era, root, x: hx, z: hz, r, fire: f, pool: p, cloth: c ? { mesh: c, rest: new Float32Array(rest), dir: new Float32Array(dir), free: new Float32Array(free) } : null, parts, flagsAt, far, front: Infinity };
   }
 }
 

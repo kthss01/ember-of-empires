@@ -77,7 +77,7 @@ export class GameView {
     this.marker.visible = false; this.marker.renderOrder = 4;
     this.scene.add(this.ghost, this.marker, this.effects.group, this.pageant.group);
     // 새 시대의 모습은 화톳마루에서 물결처럼 퍼지고, 사라지는 건물은 기울며 가라앉는다(pageant.ts).
-    this.buildings.eraAt = (civ, at) => this.pageant.eraAt(civ, at);
+    this.buildings.eraAt = this.town.eraAt = (civ, at) => this.pageant.eraAt(civ, at);
     this.buildings.onGone = (body, at, state) => this.pageant.topple(body, at, state);
     // 휘두른 자국과 총구 불빛이 뼈대 모델의 실제 칼끝과 총구에서 나오게 한다.
     this.effects.bladeOf = (id, out) => this.people.heroes.bladeOf(id, out);
