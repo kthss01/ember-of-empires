@@ -1,10 +1,10 @@
-import { BARRIER, BODY, BUILDINGS, COMBAT, HERO, WORLD } from './config';
+import { BODY, COMBAT, HEIGHT, HERO, SIZE, WORLD } from './config';
 import { hurtBuilding, hurtUnit, nearestFoe, paceOf } from './combat';
 import { VEHICLES, WEAPONS } from './items';
 import { isCliff } from './land';
 import { mayHurt, mayWreck } from './law';
 import { nearBuildings, type Lookup } from './lookup';
-import { gap, isBarrier, toLocal } from './shape';
+import { gap, toLocal } from './shape';
 import { damageOf, speedOf, weaponOf } from './stats';
 import type { Building, BuildingType, GameState, ResourceKind, ResourceNode, Shot, Unit, Vec2, Vehicle } from './types';
 import { clamp, dist, length, random } from './util';
@@ -14,9 +14,9 @@ import { hurtVehicle, VEHICLE_HEIGHT } from './vehicle';
 const G = BODY.gravity;
 /** 눈과 활이 있는 높이, 겨눌 때 노리는 가슴 높이, 이보다 높이 맞으면 머리 */
 export const EYE = 1.45, HEAD = 1.5;
-const TALL: Partial<Record<BuildingType, number>> = { wall: 2.4, gate: 3.1, tower: 6, slingtower: 5, hall: 6, farm: 0.6, cookfire: 0.9, trap: 0, outpost: 5, wonder: 9, observatory: 8, monument: 5 };
+const TALL: Partial<Record<BuildingType, number>> = { farm: 0.6, cookfire: 0.9, trap: 0 };
 /** 화살을 막는 높이. 짓는 중이면 올라간 만큼만 막는다. */
-export const tallOf = (b: Building): number => (TALL[b.type] ?? 3.2) * Math.max(0.15, b.progress);
+export const tallOf = (b: Building): number => (TALL[b.type] ?? HEIGHT[b.type][0] * 0.85) * Math.max(0.15, b.progress);
 /** 화살과 총알을 막아 주는 자원의 [굵기, 높이]. 나무 뒤에는 숨을 수 있고, 바위는 낮게 나는 것만 막는다. */
 const COVER: Partial<Record<ResourceKind, [number, number]>> = { wood: [0.32, 4], stone: [0.8, 1], copper: [0.8, 1], iron: [0.8, 1], gem: [0.7, 1] };
 /** 몸의 반지름과 키. 탈것에 타면 탈것의 크기가 된다. */
@@ -36,12 +36,13 @@ function crossCircle(ax: number, az: number, dx: number, dz: number, c: Vec2, r:
   const q = Math.sqrt(D);
   return [(-B - q) / A, (-B + q) / A];
 }
-/** 선분이 건물에 들고 나는 때. 성벽은 방향이 있는 네모로 본다. */
+/** 선분이 건물에 들고 나는 때. 둥근 것 말고는 방향이 있는 네모로 본다. */
 export function crossBuilding(b: Building, from: Vec2, dx: number, dz: number): [number, number] | null {
-  if (!isBarrier(b.type)) return crossCircle(from.x, from.z, dx, dz, b.pos, BUILDINGS[b.type].radius);
+  const { w, d, round } = SIZE[b.type];
+  if (round) return crossCircle(from.x, from.z, dx, dz, b.pos, w / 2);
   const p = toLocal(b.pos, b.rot, from), q = toLocal(b.pos, b.rot, { x: from.x + dx, z: from.z + dz });
   let t0 = -Infinity, t1 = Infinity;
-  for (const [s, e, half] of [[p.a, q.a, BARRIER.halfLength], [p.c, q.c, BARRIER.halfThick]]) {
+  for (const [s, e, half] of [[p.a, q.a, w / 2], [p.c, q.c, d / 2]]) {
     const v = e - s;
     if (Math.abs(v) < 1e-9) { if (Math.abs(s) > half) return null; continue; }
     const u = (-half - s) / v, w = (half - s) / v;
@@ -49,7 +50,7 @@ export function crossBuilding(b: Building, from: Vec2, dx: number, dz: number): 
   }
   return t0 <= t1 ? [t0, t1] : null;
 }
-/** 선분이 처음 닿는 건물과 그때(0~1). 선분이 건물 안에서 시작하면 그 건물은 보지 않는다. */
+/** 선분이 처음 닿는 건물과 그때(0~1). 선분이 건물 안에서 시작하면 ok에 0보다 작은 때를 넘기고, ok가 없으면 그 건물은 보지 않는다. */
 export function firstWall(L: Lookup, from: Vec2, dx: number, dz: number, ok?: (b: Building, t0: number, t1: number) => number | null): { b: Building; t: number } | null {
   let best: { b: Building; t: number } | null = null;
   const n = Math.max(1, Math.ceil(length(dx, dz) / 3));
@@ -60,7 +61,7 @@ export function firstWall(L: Lookup, from: Vec2, dx: number, dz: number, ok?: (b
     last = list;
     for (const b of list) {
       const hit = crossBuilding(b, from, dx, dz);
-      if (!hit || hit[0] < 0 || hit[0] > 1) continue;
+      if (!hit || hit[1] < 0 || hit[0] > 1 || (hit[0] < 0 && !ok)) continue;
       const t = ok ? ok(b, hit[0], Math.min(1, hit[1])) : hit[0];
       if (t !== null && (!best || t < best.t)) best = { b, t };
     }
@@ -101,7 +102,7 @@ function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | nu
     const at = dip(s.y, y1, hit[0], Math.min(1, hit[1]), cover[1]);
     if (at !== null && at < t) { t = at; node = n; }
   }
-  const wall = firstWall(L, s.pos, dx, dz, (b, a, z) => dip(s.y, y1, a, z, tallOf(b)));
+  const wall = firstWall(L, s.pos, dx, dz, (b, a, z) => { const h = tallOf(b); return a >= 0 ? dip(s.y, y1, a, z, h) : s.y > h ? dip(s.y, y1, 0, z, h) : null; }); // 큰 지붕 위를 날다가 내려앉는 것도 본다.
   const point = (k: number) => ({ t: k, at: { x: s.pos.x + dx * k, z: s.pos.z + dz * k }, y: Math.max(0, s.y + (y1 - s.y) * k) });
   const ground = y1 <= 0 ? clamp(s.y / Math.max(1e-6, s.y - y1), 0, 1) : 2;
   if (wall && wall.t < t && wall.t < ground) return { ...point(wall.t), building: wall.b };

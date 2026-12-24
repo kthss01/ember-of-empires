@@ -41,7 +41,7 @@ export function cultureRate(state: GameState, civ: Civ): number {
 // ---------- 별 읽기 ----------
 
 /** 손이 닿는 별바라기터. 별을 다 읽었으면 없음 */
-export const starNear = (L: Lookup, u: Unit): Building | null => nearest(L.buildings[u.civId], u.pos, 10, b => b.type === 'observatory' && b.progress >= 1 && gap(b, u.pos) < 2.4);
+export const starNear = (L: Lookup, u: Unit): Building | null => nearest(L.buildings[u.civId], u.pos, 18, b => b.type === 'observatory' && b.progress >= 1 && gap(b, u.pos) < 2.4);
 const waiting = (civ: Civ): boolean => civ.starStage < OBSERVE.length && civ.observation >= civ.starStage / OBSERVE.length - 1e-9;
 /** 별을 읽을 수 없는 이유. 다음 단계의 재료가 모자랄 때 알려 준다. */
 export function starProblem(state: GameState, civId: number): string | null {

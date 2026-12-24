@@ -1,11 +1,11 @@
-import { BEAT, BUILDINGS, ERA_NAMES, STAGES, UPGRADE } from './config';
-import { addCost, costEntries, GOOD_NAMES, payCost, RECIPES, scaleCost } from './goods';
+import { BEAT, BUILDINGS, ERA_NAMES, SPACING, STAGES, UPGRADE } from './config';
+import { addCost, costEntries, GOOD_NAMES, NODES, payCost, RECIPES, scaleCost } from './goods';
 import type { Lookup } from './lookup';
 import { atWar } from './law';
 import { hpFor } from './era';
 import { gap, isBarrier } from './shape';
 import { buildRate, deliverRate, train } from './stats';
-import { canAfford, landGains, recomputeTerritory } from './territory';
+import { canAfford, clearedBy, landGains, recomputeTerritory } from './territory';
 import type { Building, BuildingType, Command, Cost, Era, GameState, Good, Unit } from './types';
 import { dist, pushEvent } from './util';
 
@@ -61,12 +61,25 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
   const before = b.progress;
   b.progress = Math.min(stage.upto, b.progress + (buildRate(state, u, stage.by) * lilt * dt) / BUILDINGS[b.type].work);
   if (stage.upto - b.progress < 1e-6) b.progress = stage.upto;
+  if (before < STAGES[0].upto && b.progress >= STAGES[0].upto) clearSite(state, b);
   const gain = b.progress - before;
   b.hp = Math.min(b.maxHp, b.hp + gain * b.maxHp * 0.9);
   // 지붕을 올릴 때 가락이 이어질수록 솜씨 좋게 끝난다.
   if (stage === STAGES[STAGES.length - 1]) b.fine = Math.min(1, b.fine + (gain / (1 - STAGES[STAGES.length - 2].upto)) * Math.min(1, (u.rhythm + (u.job === 'builder' ? 1 : 0)) / BEAT.max));
   train(u, 'builder', dt * 1.1);
   if (b.progress >= 1) finish(state, b);
+}
+/** 터를 다 닦으면 걸린 나무와 풀이 없어지고 일부가 곳간으로 들어온다. 건물이 사라지면 다시 자란다. */
+function clearSite(state: GameState, b: Building): void {
+  const gone = clearedBy(state, b.type, b.pos, b.rot), got: Cost = {};
+  if (!gone.length) return;
+  for (const n of gone) {
+    got[n.kind] = (got[n.kind] ?? 0) + Math.floor(n.amount * SPACING.clear);
+    if (n.kind !== 'meat' && n.kind !== 'hide') state.regrowth.push({ kind: n.kind, pos: { ...n.pos }, max: n.max, at: state.time + NODES[n.kind].regrow });
+  }
+  state.nodes = state.nodes.filter(n => !gone.includes(n));
+  payCost(state.civs[b.civId].stock, got, -1);
+  pushEvent(state, `터를 닦으며 ${costEntries(got).map(([g, n]) => `${GOOD_NAMES[g]} ${n}`).join(', ')}을(를) 얻었습니다`, b.civId, b.pos);
 }
 function finish(state: GameState, b: Building): void {
   const civ = state.civs[b.civId];

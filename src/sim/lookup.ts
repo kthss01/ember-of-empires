@@ -1,6 +1,6 @@
-import { BUILDINGS, GRID, TILE, WORLD } from './config';
+import { GRID, TILE, WORLD } from './config';
 import { landOf, type Land } from './land';
-import { isBarrier } from './shape';
+import { isBarrier, reachOf } from './shape';
 import type { Building, GameState, ResourceNode, Squad, Unit, Vec2 } from './types';
 
 /** 매 틱 배열을 뒤지지 않으려고 만드는 찾아보기 표. 상태에서 다시 만들 수 있는 것만 담으므로 저장하지 않는다. */
@@ -34,7 +34,7 @@ function nearTiles(state: GameState): Building[][] {
   const tile = (v: number) => Math.max(0, Math.min(GRID - 1, Math.floor((v + WORLD / 2) / TILE)));
   for (const b of state.buildings) {
     if (b.type === 'trap' || (isBarrier(b.type) && b.progress < 1)) continue; // 밟는 덫과 짓는 중인 성벽은 길을 막지 않는다.
-    const r = (isBarrier(b.type) ? 2 : BUILDINGS[b.type].radius) + 3;
+    const r = reachOf(b.type) + 3;
     for (let z = tile(b.pos.z - r); z <= tile(b.pos.z + r); z++) for (let x = tile(b.pos.x - r); x <= tile(b.pos.x + r); x++) near[z * GRID + x].push(b);
   }
   return near;

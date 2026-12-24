@@ -1,7 +1,7 @@
 import { BODY, BUILDINGS, NPC, WORLD } from './config';
 import { nearBuildings, type Lookup } from './lookup';
 import { findPath } from './nav';
-import { gap, isBarrier, pushOut } from './shape';
+import { gap, isBarrier, isOpen, pushOut, pushPosts } from './shape';
 import { keepOff, sample } from './land';
 import { atWar } from './law';
 import { speedOf } from './stats';
@@ -24,7 +24,7 @@ export function steer(L: Lookup, u: Unit, dir: Vec2, speed: number, dt: number):
   if (len < 1e-4) return;
   let dx = dir.x / len, dz = dir.z / len;
   for (const b of nearBuildings(L, u.pos)) {
-    if (isBarrier(b.type)) continue;
+    if (isBarrier(b.type) || isOpen(b.type)) continue;
     const ox = b.pos.x - u.pos.x, oz = b.pos.z - u.pos.z, d = length(ox, oz);
     if (d > BUILDINGS[b.type].radius + 1 || d < 1e-4 || ox * dx + oz * dz <= 0) continue;
     const side = -oz * dx + ox * dz >= 0 ? 1 : -1;
@@ -94,7 +94,7 @@ export function sidle(state: GameState, u: Unit, dir: Vec2, look: Vec2, pace: nu
 /** 건물 겉면에서 extra 안까지 다가간다. */
 export function goToBuilding(state: GameState, L: Lookup, u: Unit, b: Building, extra: number, dt: number): boolean {
   if (gap(b, u.pos) <= extra) { face(u, b.pos); return true; }
-  goTo(state, L, u, b.pos, (isBarrier(b.type) ? 0.55 : BUILDINGS[b.type].radius) + extra, dt);
+  goTo(state, L, u, b.pos, BUILDINGS[b.type].radius + extra, dt);
   return false;
 }
 
@@ -162,8 +162,8 @@ export function separate(state: GameState, L: Lookup, everyone: boolean): void {
     const u = us[i], p = u.pos, body = Math.max(BODY.radius, rs[i]);
     p.x = clamp(xs[i], -limit, limit); p.z = clamp(zs[i], -limit, limit);
     for (const b of nearBuildings(L, p)) {
-      if (isBarrier(b.type) && b.civId === u.civId && (b.type === 'gate' || !u.hero)) continue;
-      pushOut(b, p, body);
+      const ours = isBarrier(b.type) && b.civId === u.civId;
+      if (!ours) pushOut(b, p, body); else if (u.hero) (b.type === 'gate' ? pushPosts : pushOut)(b, p, body);
     }
     keepOff(L.land, p, body);
     p.x = clamp(p.x, -limit, limit); p.z = clamp(p.z, -limit, limit);

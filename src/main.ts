@@ -144,7 +144,7 @@ function pickBuilding(t: BuildingType): void {
 function placeSpot(): Vec2 {
   const h = hero(), free = !pointer.steering && pointer.inside, at = view.groundAt(free ? pointer.x : innerWidth / 2, free ? pointer.y : innerHeight / 2), f = rig.toWorld(0, 1);
   const spot = at && dist(at, h.pos) < 45 ? at : { x: h.pos.x + f.x * 8, z: h.pos.z + f.z * 8 };
-  return canTurn(placing) ? snapBarrier(state, h.civId, spot, turn) : spot; // 성벽은 가까운 성벽 끝에 맞붙인다.
+  return canTurn(placing) ? snapBarrier(state, h.civId, spot, turn, placing!) : spot; // 성벽은 가까운 성벽 끝에 맞붙인다.
 }
 function confirmPlace(): void {
   if (!placing) return;

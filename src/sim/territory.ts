@@ -1,10 +1,10 @@
-import { BARRIER, BUILDINGS, ERA_NAMES, ERAS, GRID, LAND, RUIN, STAGES, TILE, UPGRADE } from './config';
-import { landOf, siteProblem } from './land';
-import { along, gapTo, isBarrier, toLocal } from './shape';
-import { costEntries, NODES, PRODUCE, TITHE } from './goods';
+import { BUILDINGS, ERA_NAMES, ERAS, GRID, LAND, RUIN, SIZE, SPACING, STAGES, TILE, UPGRADE, WORLD } from './config';
+import { heightOf, landOf, sample, siteProblem, type Land } from './land';
+import { along, between, corners, gapTo, isBarrier, toLocal } from './shape';
+import { costEntries, GOOD_NAMES, NODES, PRODUCE, TITHE } from './goods';
 import { powerOf } from './stats';
 import { knows, NEEDS, TECHS } from './techs';
-import type { Building, BuildingType, Cost, Era, GameState, Ruin, Stock, Vec2 } from './types';
+import type { Building, BuildingType, Cost, Era, GameState, ResourceKind, ResourceNode, Ruin, Stock, Vec2 } from './types';
 import { dist, length, nearest, tileCenter, tileIndex } from './util';
 
 /** 영토는 건물에서 다시 계산한다. 건물이 선 칸은 그 건물의 것이고, 나머지는 먼저 지은 쪽이 차지한다. */
@@ -96,7 +96,7 @@ export function placementProblem(state: GameState, civId: number, type: Building
   const spec = BUILDINGS[type];
   const i = tileIndex(at);
   if (!(i >= 0) || !Number.isFinite(rot)) return '지도 밖입니다';
-  const land = landOf(state), rough = siteProblem(land, at, isBarrier(type) ? 0.4 : spec.radius + 0.4);
+  const land = landOf(state), rough = siteProblem(land, at, isBarrier(type) ? 0.4 : spec.radius + 0.4) ?? edgeProblem(land, type, at, rot);
   if (rough) return rough;
   if (!land.livable[i]) return '살 만한 땅이 아닙니다';
   const owner = state.tiles[i];
@@ -106,35 +106,51 @@ export function placementProblem(state: GameState, civId: number, type: Building
     const near = state.tiles.some((t, j) => t === civId && dist(tileCenter(j), tileCenter(i)) <= TILE * 2.15);
     if (!near) return '우리 영토와 너무 멉니다';
   }
+  if (type !== 'outpost' && !isBarrier(type) && corners(type, at, rot).some(p => state.tiles[tileIndex(p)] !== civId)) return '한쪽 귀퉁이가 우리 땅 밖입니다';
+  if (type === 'outpost' && !ruinFor(state, civId, at) && state.buildings.some(b => b.type === type && b.civId === civId && dist(b.pos, at) < SPACING.outpost)) return `봉화대끼리는 ${SPACING.outpost}m 넘게 띄워야 합니다`;
   if (state.buildings.some(b => tooClose(b, type, at, rot))) return isBarrier(type) ? '다른 건물이나 성벽과 겹칩니다' : '다른 건물과 너무 가깝습니다';
-  if (state.nodes.some(n => n.amount > 0 && gapTo(type, at, rot, n.pos) < 0.8)) return '자원이 자리를 막고 있습니다';
+  const stuck = state.nodes.find(n => n.amount > 0 && !CLEARED.includes(n.kind) && gapTo(type, at, rot, n.pos) < SPACING.node);
+  if (stuck) return `${GOOD_NAMES[stuck.kind]}이(가) 자리를 막고 있습니다`;
   if (type === 'mine' && ![...state.nodes, ...state.regrowth].some(n => PRODUCE.mine.kinds.includes(n.kind) && dist(n.pos, at) < PRODUCE.mine.range)) return '가까이에 돌이나 광석이 있어야 합니다';
   // 자재는 짓는 동안 단계마다 들어간다. 놓을 때는 첫 단계만큼만 있으면 된다.
   if (!costEntries(spec.cost).every(([g, n]) => state.civs[civId].stock[g] >= n * STAGES[0].mats)) return '터를 닦을 자재가 부족합니다';
   return null;
 }
 
+/** 터를 닦을 때 치우는 것. 돌과 광석은 캐야 없어진다. */
+export const CLEARED: ResourceKind[] = ['wood', 'food', 'fiber', 'herb', 'meat', 'hide'];
+/** 터에 걸려 치워질 자원 */
+export const clearedBy = (state: GameState, type: BuildingType, at: Vec2, rot = 0): ResourceNode[] =>
+  state.nodes.filter(n => n.amount > 0 && CLEARED.includes(n.kind) && gapTo(type, at, rot, n.pos) < SPACING.node);
+/** 밑변의 귀퉁이가 물, 벼랑, 비탈에 걸리는가 */
+function edgeProblem(land: Land, type: BuildingType, at: Vec2, rot: number): string | null {
+  if (land.flat) return null;
+  const ps = corners(type, at, rot);
+  if (ps.some(p => Math.abs(p.x) > WORLD / 2 - 1 || Math.abs(p.z) > WORLD / 2 - 1)) return '지도 밖입니다';
+  if (ps.some(p => sample(land, p) < 0.4)) return '물이나 벼랑에 너무 가깝습니다';
+  if (isBarrier(type)) return null; // 성벽은 비탈에도 선다.
+  const hs = ps.map(p => heightOf(land, p.x, p.z));
+  return Math.max(...hs) - Math.min(...hs) > 1.1 + (SIZE[type].w + SIZE[type].d) * 0.06 ? '땅이 너무 비탈졌습니다' : null;
+}
+
 function tooClose(b: Building, type: BuildingType, at: Vec2, rot: number): boolean {
-  const old = isBarrier(b.type), fresh = isBarrier(type);
-  if (old && fresh) { // 성벽끼리는 끝을 맞대어 잇고 모서리를 꺾을 수 있다.
-    const { a, c } = toLocal(b.pos, b.rot, at);
-    return Math.abs(Math.cos(b.rot - rot)) > 0.8 ? Math.abs(a) < 3.1 && Math.abs(c) < 1.2 : length(a, c) < 1.5;
+  if (isBarrier(b.type) && isBarrier(type)) { // 성벽끼리는 끝을 맞대어 잇고 모서리를 꺾을 수 있다.
+    const { a, c } = toLocal(b.pos, b.rot, at), L = (SIZE[b.type].w + SIZE[type].w) / 2, T = (SIZE[b.type].d + SIZE[type].d) / 2;
+    return Math.abs(Math.cos(b.rot - rot)) > 0.8 ? Math.abs(a) < L - 0.4 && Math.abs(c) < T + 0.1 : length(a, c) < Math.min(SIZE[b.type].w, SIZE[type].w) / 2 - 0.25;
   }
-  if (fresh) return gapTo(type, at, rot, b.pos) < BUILDINGS[b.type].radius + 0.2;
-  if (old) return gapTo(b.type, b.pos, b.rot, at) < BUILDINGS[type].radius + 0.2;
-  return dist(b.pos, at) < BUILDINGS[b.type].radius + BUILDINGS[type].radius + 1.4;
+  return between(b.type, b.pos, b.rot, type, at, rot) < (isBarrier(b.type) || isBarrier(type) ? SPACING.barrier : SPACING.gap);
 }
 
 /** 가까운 우리 성벽 끝에 새 성벽을 빈틈없이 잇는 자리. 이을 곳이 없으면 그대로 돌려준다. */
-export function snapBarrier(state: GameState, civId: number, at: Vec2, rot: number): Vec2 {
-  const L = BARRIER.halfLength, mine = along(rot);
-  let best = at, bestD = 2.2;
+export function snapBarrier(state: GameState, civId: number, at: Vec2, rot: number, type: BuildingType = 'wall'): Vec2 {
+  const M = SIZE[type].w / 2, mine = along(rot);
+  let best = at, bestD = 3;
   for (const b of state.buildings) {
     if (b.civId !== civId || !isBarrier(b.type)) continue;
-    const dir = along(b.rot);
-    for (const e of [-L, L]) for (const m of [-L, L]) {
+    const dir = along(b.rot), L = SIZE[b.type].w / 2;
+    for (const e of [-L, L]) for (const m of [-M, M]) {
       const p = { x: b.pos.x + dir.x * e + mine.x * m, z: b.pos.z + dir.z * e + mine.z * m }, d = dist(p, at);
-      if (d < bestD && !tooClose(b, 'wall', p, rot)) { best = p; bestD = d; }
+      if (d < bestD && !tooClose(b, type, p, rot)) { best = p; bestD = d; }
     }
   }
   return best;

@@ -5,7 +5,7 @@ import { VEHICLES, WEAPONS } from './items';
 import { keepOff, landOf, paceAt, sample } from './land';
 import { mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
-import { gap, isBarrier, pushOut } from './shape';
+import { gap, isBarrier, isOpen, pushOut, pushPosts, reachOf } from './shape';
 import { crossBuilding, launchLob } from './shots';
 import { weaponOf } from './stats';
 import { knows, TECHS } from './techs';
@@ -47,12 +47,12 @@ export function vehicleCommand(state: GameState, u: Unit, cmd: Command): string 
   if (cmd.type !== 'makeVehicle') return undefined;
   const problem = vehicleProblem(state, u, cmd.vehicle);
   if (problem) return problem;
-  const spec = VEHICLES[cmd.vehicle], c = state.civs[u.civId], shop = shopFor(state, u, cmd.vehicle)!, r = BUILDINGS[shop.type].radius + spec.radius + 0.4;
+  const spec = VEHICLES[cmd.vehicle], c = state.civs[u.civId], shop = shopFor(state, u, cmd.vehicle)!, r = reachOf(shop.type) + spec.radius + 0.4;
   // 만드는 사람 쪽부터 돌아가며 빈자리를 찾는다.
   const base = Math.atan2(u.pos.x - shop.pos.x, u.pos.z - shop.pos.z), edge = WORLD / 2 - 3;
   for (let i = 0; i < 12; i++) {
     const a = base + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * (Math.PI / 6), at = { x: shop.pos.x + Math.sin(a) * r, z: shop.pos.z + Math.cos(a) * r };
-    if (Math.abs(at.x) > edge || Math.abs(at.z) > edge || sample(landOf(state), at) < spec.radius || state.buildings.some(b => gap(b, at) < spec.radius) || state.vehicles.some(v => dist(v.pos, at) < VEHICLES[v.type].radius + spec.radius)) continue;
+    if (Math.abs(at.x) > edge || Math.abs(at.z) > edge || sample(landOf(state), at) < spec.radius || state.buildings.some(b => !isOpen(b.type) && gap(b, at) < spec.radius) || state.vehicles.some(v => dist(v.pos, at) < VEHICLES[v.type].radius + spec.radius)) continue;
     for (const [g, n] of costEntries(spec.cost)) c.stock[g] -= n;
     makeVehicle(state, u.civId, cmd.vehicle, at, a);
     pushEvent(state, `${spec.name}을(를) 마련했습니다`, u.civId, at);
@@ -90,7 +90,7 @@ export function dismount(state: GameState, u: Unit): void {
   const r = VEHICLES[v.type].radius + BODY.radius + 0.15, edge = WORLD / 2 - 1.5;
   const spots = [1, -1, 2, 0].map(k => ({ x: v.pos.x + Math.sin(v.facing + (k * Math.PI) / 2) * r, z: v.pos.z + Math.cos(v.facing + (k * Math.PI) / 2) * r }));
   // 성벽 너머로 내려 벽을 넘는 일이 없게 가는 길도 본다.
-  const free = spots.find(p => Math.abs(p.x) < edge && Math.abs(p.z) < edge && sample(landOf(state), p) >= BODY.radius && state.buildings.every(b => b.type === 'trap' || (gap(b, p) >= BODY.radius && !cuts(b, v.pos, p))));
+  const free = spots.find(p => Math.abs(p.x) < edge && Math.abs(p.z) < edge && sample(landOf(state), p) >= BODY.radius && state.buildings.every(b => isOpen(b.type) || (gap(b, p) >= BODY.radius && !cuts(b, v.pos, p))));
   u.pos = free ?? { ...v.pos };
 }
 const cuts = (b: Building, from: Vec2, to: Vec2): boolean => { const t = isBarrier(b.type) ? crossBuilding(b, from, to.x - from.x, to.z - from.z) : null; return !!t && t[1] >= 0 && t[0] <= 1; };
@@ -154,7 +154,7 @@ function move(L: Lookup, v: Vehicle, dt: number): void {
   const d = head(v), total = v.speed * dt, n = Math.ceil(Math.abs(total) / 0.4), r = VEHICLES[v.type].radius, edge = WORLD / 2 - 1.5 - r, x0 = v.pos.x, z0 = v.pos.z;
   for (let i = 0; i < n; i++) {
     v.pos.x = clamp(v.pos.x + (d.x * total) / n, -edge, edge); v.pos.z = clamp(v.pos.z + (d.z * total) / n, -edge, edge);
-    for (const b of nearBuildings(L, v.pos)) if (!passes(v, b)) pushOut(b, v.pos, r);
+    for (const b of nearBuildings(L, v.pos)) (passes(v, b) ? pushPosts : pushOut)(b, v.pos, r);
     keepOff(L.land, v.pos, r);
   }
   // 부딪혀 나아가지 못한 만큼 느려진다.
