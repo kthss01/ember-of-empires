@@ -37,7 +37,10 @@ export interface CivLook {
   armor?: Part;
   /** 겉옷. l.cloak은 1~3 */
   cloak?: Part;
-  /** 방패. 왼팔 바깥에 붙고 x+가 바깥을 본다. null이면 공통 방패 */
+  /**
+   * 방패. 가운데가 원점이고 x+가 바깥을 본다. 높이는 y(위가 y+), 너비는 z다. 등에 멜 때도 막을 때도 y+가 위로 간다.
+   * 아래팔은 안쪽 면에서 z를 따라 지나가므로 팔 끼우는 끈은 z로 나란히 둔다. null이면 공통 방패
+   */
   shield?: (tier: number) => THREE.BufferGeometry | null;
   /** 손에 드는 도구와 무기. 손아귀가 원점, 자루는 z+, 날은 y- 쪽. null이면 공통 모양 */
   tool?: (kind: ToolKind, tier: number, grade: number) => ToolModel | null;

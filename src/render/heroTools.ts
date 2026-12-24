@@ -99,7 +99,7 @@ export function toolModel(kind: ToolKind, tier: number, grade: number, faction: 
   return out;
 }
 
-/** 방패. 왼팔 바깥에 붙고 x+가 바깥을 본다. 단계가 오르면 가죽에서 청동 테, 강철 테로 바뀐다. */
+/** 방패. 왼팔 바깥에 붙고 x+가 바깥을 본다. 높이는 y, 너비는 z이고 아래팔은 z를 따라 지나간다. 단계가 오르면 가죽에서 청동 테, 강철 테로 바뀐다. */
 export function shieldModel(tier: number, faction: FactionId): THREE.BufferGeometry {
   const key = `shield|${tier}|${faction}`, hit = cache.get(key);
   if (hit) return hit.geo;
@@ -112,7 +112,7 @@ export function shieldModel(tier: number, faction: FactionId): THREE.BufferGeome
   k.add(ball(0.06, 0.012, 0, 0, 0.6, 1, 1, 8), tier === 1 ? '#6f4a33' : EDGES[tier], 'root', mat);
   if (tier === 1) for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.add(sweep([[0.014, Math.sin(a) * 0.07, Math.cos(a) * 0.07], [0.014, Math.sin(a) * r * 0.92, Math.cos(a) * r * 0.92]], () => 0.006, 4, 2), '#d6c39a', 'root'); }
   else k.add(emblem(faction, (x, y) => new THREE.Vector3(0.0135, y * r * 0.62 * tall, -x * r * 0.62)), tier === 3 ? '#e6b450' : '#f1e4c4', 'root', tier === 3 ? METAL : SOFT);
-  for (const z of [-0.07, 0.07]) k.add(new THREE.TorusGeometry(0.05, 0.008, 4, 8, Math.PI).rotateY(Math.PI / 2).rotateZ(Math.PI / 2).translate(-0.012, 0, z), '#6f4a33', 'root'); // 팔을 끼우는 끈
+  for (const z of [-0.07, 0.07]) k.add(new THREE.TorusGeometry(0.05, 0.008, 4, 8, Math.PI).rotateZ(Math.PI / 2).translate(-0.012, 0, z), '#6f4a33', 'root'); // 팔을 끼우는 끈. 아래팔은 z를 따라 지나간다
   const geo = k.build();
   cache.set(key, { geo, support: null });
   return geo;

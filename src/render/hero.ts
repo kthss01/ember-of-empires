@@ -60,7 +60,8 @@ const STOW = {
   blade: basis([1, 0, 0], [0.08, -0.9, -0.42], [0.075, 0.03, 0.07]),
   tool: basis([-1, 0, 0], [0, 1, 0], [-0.075, -0.42, 0.02]),
   shield: new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(0, -0.02, -0.07),
-  arm: new THREE.Matrix4().makeTranslation(0.075, -0.12, 0),
+  /** 아래팔에 찬 방패. 방패의 너비(z)가 아래팔을 따라 놓이고, 높이(y)는 팔을 가로로 들면 위를 본다. 막는 자세에서도 바로 서도록 20도 기울였다. */
+  arm: new THREE.Matrix4().makeRotationX((110 * Math.PI) / 180).setPosition(0.075, -0.12, 0),
 };
 const JOB_TOOL: Record<Job, ToolKind | null> = { gatherer: 'axe', builder: 'hammer', crafter: 'hammer', soldier: null };
 const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
