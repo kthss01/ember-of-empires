@@ -1,4 +1,4 @@
-import type { BuildingType, Cost, Difficulty, Era, FactionId, Job, Policy, ResourceKind, Stock } from './types';
+import type { BuildingType, Cost, Difficulty, Era, FactionId, Job, Policy, ResourceKind, Stock, UnitKind } from './types';
 
 export const TICK = 1 / 20;
 export const TILE = 8;
@@ -125,7 +125,55 @@ export const HERO = {
   /** 가까운 건물에서 할 수 있는 일의 거리 */
   near: 4.5,
 };
-export const NPC = { speed: 4.4, climb: 0.3, aggro: 13, revive: 60 };
+export const NPC = {
+  speed: 4.4, climb: 0.3, aggro: 13, revive: 60,
+  /** 싸움에서 벗어난 뒤 1초마다 채우는 체력의 비율. 야영지로 돌아가는 길에는 back만큼 빨리 찬다. */
+  regen: 0.02, back: 0.12,
+  /** 캐릭터 한 명에게 동시에 달려들 수 있는 근접과 원거리의 수. 나머지는 둘레를 맴돌며 차례를 기다린다. */
+  turns: { easy: { melee: 1, ranged: 1 }, normal: { melee: 2, ranged: 2 } } as Record<Difficulty, { melee: number; ranged: number }>,
+  /** 활잡이와 총잡이가 지키려는 거리 */
+  range: { near: 6.5, far: 13 },
+};
+/** 용병: 종류마다 한 조. 유지비가 밀리면 warn초마다 알리고, leave초가 지나면 비싼 용병부터 every초마다 한 명씩 떠난다. */
+export const MERC = {
+  gap: 1.5, discount: 0.8, warn: 30, leave: 60, every: 15,
+  /** 명령마다 적을 쫓아가는 한계 거리 */
+  leash: { auto: 16, guard: 9, attack: 20, follow: 13 },
+};
+
+export interface CampSpec { name: string; crew: UnitKind[]; power: number; /** 다시 모이는 초 */ back: number; /** 알아채는 거리 */ wake: number; gold: number; loot: Cost; /** 장비가 나올 확률 */ gear: number; /** 큰 공격의 반경 */ slam: number }
+/** 야영지의 등급. 중앙과 귀한 자원 곁일수록 세다. */
+export const CAMPS: Record<number, CampSpec> = {
+  1: { name: '작은 야영지', crew: ['raider', 'raider', 'slinger'], power: 1, back: 240, wake: 9, gold: 25, loot: { wood: 20, stone: 20, fiber: 12, herb: 4 }, gear: 0.2, slam: 0 },
+  2: { name: '야만인 소굴', crew: ['raider', 'raider', 'slinger', 'raider', 'chief'], power: 1.2, back: 330, wake: 10, gold: 60, loot: { stone: 30, hide: 10, herb: 8, gem: 1 }, gear: 0.45, slam: 2.6 },
+  3: { name: '우두머리의 요새', crew: ['raider', 'raider', 'slinger', 'raider', 'chief', 'slinger', 'raider'], power: 1.5, back: 420, wake: 11, gold: 120, loot: { stone: 40, hide: 16, copper: 20, gem: 3 }, gear: 0.8, slam: 3.2 },
+};
+export const CAMP = {
+  /** 야영지에서 이만큼 벗어나면 돌아간다. */
+  leash: 27,
+  /** 되살아날 때마다, 그리고 판이 끝날 때까지 시간이 흐르며 늘어나는 세기 */
+  grow: 0.15, growMax: 0.9, late: 1.1,
+};
+export const RAID = {
+  /** 첫 습격 시각과 간격, 예고부터 출발까지, 습격이 이어지는 초, 노리는 거리 */
+  first: 330, every: 540, notice: 30, length: 80, reach: 80,
+  /** 한 습격과 다음 습격 사이의 최소 간격 */
+  rest: { easy: 200, normal: 110 } as Record<Difficulty, number>,
+  gold: 20,
+};
+/** 살펴보는 데 걸리는 초와 보상 */
+export const RELIC = { seconds: 6, near: 2.8, gold: 25, knowledge: 45, gem: 1 };
+/** 짐승: 무리의 자리와 수, 다시 나타나는 간격 */
+export const BEASTS = {
+  every: 20, clear: 24,
+  herds: [
+    { kind: 'deer', count: 3, spots: [{ x: -20, z: 68 }, { x: 20, z: -68 }, { x: -68, z: -32 }, { x: 68, z: 32 }] },
+    { kind: 'boar', count: 1, spots: [{ x: -52, z: -14 }, { x: 52, z: 14 }, { x: -18, z: -42 }, { x: 18, z: 42 }] },
+    { kind: 'wolf', count: 3, spots: [{ x: -14, z: 32 }, { x: 14, z: -32 }] },
+  ] as { kind: UnitKind; count: number; spots: { x: number; z: number }[] }[],
+  /** 불빛 둘레 이 거리 안으로는 이리가 들어오지 않는다. */
+  fire: 9,
+};
 /** 영토 한 칸이 1분에 주는 금과, 영토 비율이 지식에 주는 배율 */
 export const LAND = { gold: 0.22, study: 1.6, /** 이만큼 칸이 늘 때마다 용병 자리와 건물 한도가 1 늘어난다 */ step: 40 };
 export const TOWER = { slingDamage: 26, slingRange: 24, trapDamage: 22, damage: 13, range: 18, hallDamage: 12, hallRange: 16 };

@@ -18,7 +18,7 @@ import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { stepVehicles, vehicleCommand } from './vehicle';
 import { checkWinner } from './victory';
-import { stepWild } from './wild';
+import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
 import { makeBuilding } from './world';
 
@@ -123,6 +123,6 @@ function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
   if (u.act) u.facing = u.act.kind === 'dodge' ? u.facing : Math.atan2(u.act.dir.x, u.act.dir.z);
   deposit(state, L, u);
   if (h.attack && !guard) startSwing(state, u, h.aim);
-  else if (h.work && !u.act && !guard && !moving) heroWork(state, L, u, dt);
+  else if (h.work && !u.act && !guard && !moving && !searchRelic(state, u, dt)) heroWork(state, L, u, dt);
   if (state.time - u.workedAt > 1.2) u.rhythm = 0;
 }

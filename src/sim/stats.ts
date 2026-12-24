@@ -13,7 +13,7 @@ const houses = (s: GameState, id: number, type: string) => s.buildings.reduce((n
 
 export const maxHpOf = (s: GameState, u: Unit): number =>
   u.kind === 'hero' ? Math.round(HERO.hp + sum(u, 'hp') + houses(s, u.civId, 'house') * 12 + (level(u, 'soldier') - 1) * 10)
-    : Math.round(NPCS[u.kind].hp * (knows(s.civs[u.civId], 'drill') ? 1.2 : 1));
+    : Math.round(NPCS[u.kind].hp * (u.power ?? 1) * (knows(s.civs[u.civId], 'drill') ? 1.2 : 1));
 export const guardOf = (u: Unit): number => Math.min(0.6, sum(u, 'guard'));
 export const warmOf = (s: GameState, u: Unit): number => Math.min(1, sum(u, 'warm') + (TRAITS[s.civs[u.civId].factionId].cold ?? 0) + (meal(u)?.warm ?? 0));
 
@@ -21,7 +21,7 @@ export const warmOf = (s: GameState, u: Unit): number => Math.min(1, sum(u, 'war
 export function damageOf(s: GameState, u: Unit): number {
   const c = s.civs[u.civId], w = u.gear.weapon;
   let k = 1 + (s.time < u.sharpUntil ? 0.25 : 0) + (c.policy === 'arms' && !c.wild ? 0.1 : 0);
-  if (u.kind !== 'hero') return NPCS[u.kind].damage * (k + (knows(c, 'drill') ? 0.2 : 0));
+  if (u.kind !== 'hero') return NPCS[u.kind].damage * (u.power ?? 1) * (k + (knows(c, 'drill') ? 0.2 : 0));
   k += (level(u, 'soldier') - 1) * 0.06 + (TRAITS[c.factionId].damage ?? 0) + (meal(u)?.damage ?? 0) + houses(s, u.civId, 'barracks') * 0.05 + (u.gear.charm?.item === 'fang' ? 0.06 : 0);
   return (w ? ITEMS[w.item].damage! * gearPower(w) : 8) * k * (u.job === 'soldier' ? 1.1 : 1);
 }
