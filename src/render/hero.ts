@@ -4,8 +4,9 @@ import { BEAT } from '../sim/config';
 import { ITEMS, WEAPONS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
 import type { GameState, Job, ResourceKind, Slot, Unit } from '../sim/types';
-import { HAIRS, lookKey, SKINS, type Look } from './heroBody';
+import { lookKey, type Look } from './heroBody';
 import { heroModel } from './heroDress';
+import { CIVS } from './looks';
 import { Motion, type Drive } from './heroMotion';
 import { BOW, loadModel, sackModel, shieldModel, toolModel, type ToolKind } from './heroTools';
 import { makeRig, type BoneName, type Rig } from './rig';
@@ -19,7 +20,7 @@ const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? ITEMS[u.gear[slo
 /** 유닛의 겉모습. 진영, 직업, 시대, 입은 장비가 모두 드러난다. */
 export function lookOf(state: GameState, u: Unit): Look {
   const civ = state.civs[u.civId];
-  return { faction: civ.factionId, job: u.job, era: civ.era, skin: pick(SKINS, u.id, 1), hair: pick(HAIRS, u.id, 2), head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
+  return { faction: civ.factionId, job: u.job, era: civ.era, skin: pick(CIVS[civ.factionId].skins, u.id, 1), hair: pick(CIVS[civ.factionId].hairs, u.id, 2), head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
 }
 
 /** 쇠붙이에 비치는 하늘. 해가 있는 쪽이 밝다. */
@@ -59,7 +60,8 @@ const STOW = {
   blade: basis([1, 0, 0], [0.08, -0.9, -0.42], [0.075, 0.03, 0.07]),
   tool: basis([-1, 0, 0], [0, 1, 0], [-0.075, -0.42, 0.02]),
   shield: new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(0, -0.02, -0.07),
-  arm: new THREE.Matrix4().makeTranslation(0.075, -0.12, 0),
+  /** 아래팔에 찬 방패. 방패의 너비(z)가 아래팔을 따라 놓이고, 높이(y)는 팔을 가로로 들면 위를 본다. 막는 자세에서도 바로 서도록 20도 기울였다. */
+  arm: new THREE.Matrix4().makeRotationX((110 * Math.PI) / 180).setPosition(0.075, -0.12, 0),
 };
 const JOB_TOOL: Record<Job, ToolKind | null> = { gatherer: 'axe', builder: 'hammer', crafter: 'hammer', soldier: null };
 const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
@@ -78,6 +80,17 @@ export class Heroes {
 
   /** 장비나 효과를 붙일 뼈. 그 사람이 뼈대 모델로 그려지고 있을 때만 돌려준다. */
   bone(unitId: number, name: BoneName): THREE.Bone | null { return this.list.get(unitId)?.rig.by[name] ?? null; }
+  /** 오른손에 쥔 무기나 연장의 뿌리와 끝을 세계 좌표로 채운다. 칼끝 자국과 총구 불꽃이 쓴다. 뼈대로 그리지 않거나 오른손이 비었으면 false. 총은 tip이 총구다. */
+  bladeOf(unitId: number, out: { root: THREE.Vector3; tip: THREE.Vector3 }): boolean {
+    const h = this.list.get(unitId);
+    if (!h || !h.holder.visible) return false;
+    const m = h.tool.visible && h.tool.parent === h.rig.by.gripR ? h.tool : h.arm;
+    if (m.parent !== h.rig.by.gripR || !m.visible) return false;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    h.holder.updateMatrixWorld(true);
+    m.localToWorld(out.tip.set(0, 0, m.geometry.boundingBox!.max.z)); m.localToWorld(out.root.set(0, 0, 0.1));
+    return true;
+  }
 
   private make(u: Unit): Hero {
     const holder = new THREE.Group(), rig = makeRig(), empty = new THREE.BufferGeometry();

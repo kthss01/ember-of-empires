@@ -1,0 +1,18 @@
+/* 시대가 바뀔 때. 가운데 위에만 놓아 싸우는 곳을 가리지 않는다. */
+.dawn { margin-top: .5rem; display: grid; justify-items: center; gap: .5rem; padding: .7rem 5rem .9rem; background: linear-gradient(90deg, transparent, rgb(20 32 34 / .86) 20% 80%, transparent); animation: unroll .5s .6s backwards cubic-bezier(.2, .8, .2, 1); transition: opacity .4s, translate .4s; }
+.dawn::before, .dawn::after { content: ""; position: absolute; } .dawn.leave { opacity: 0; translate: 0 -.8rem; }
+.dawn header { display: flex; align-items: center; gap: 1.1rem; } .dawn .mark { width: 3.8rem; height: 3.8rem; padding: .55rem; fill: #fff; background: var(--c); clip-path: polygon(.7rem 0, 100% 0, 100% calc(100% - .7rem), calc(100% - .7rem) 100%, 0 100%, 0 .7rem); animation: stamp .5s .7s backwards cubic-bezier(.2, 1.5, .4, 1); }
+.dawn header div { display: grid; } .dawn small { font-size: var(--t2); color: var(--ember); } .dawn header span { color: var(--ink); font-size: var(--t3); white-space: nowrap; }
+.dawn header b { font-size: 2.7rem; line-height: 1.1; color: var(--ember); text-shadow: 0 0 1.6rem rgb(255 150 50 / .6); } .dawn header i { display: inline-block; font-style: normal; animation: kindle .7s calc(.75s + var(--i) * .13s) backwards ease-out; }
+.dawn ul { list-style: none; display: flex; gap: .4rem; } .dawn li { display: flex; align-items: center; gap: .55rem; padding: .35rem .8rem .35rem .55rem; background: var(--well); border-left: 2px solid var(--ember); animation: rise .4s calc(1.15s + var(--i) * .16s) backwards ease-out; }
+.dawn li .ico { width: 1.7rem; height: 1.7rem; color: var(--ember); flex: none; } .dawn li div { display: grid; } .dawn li strong { font-size: var(--t2); color: var(--ember-2); } .dawn li span { font-size: var(--t2); max-width: 15rem; }
+.daybreak { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 42%, transparent 34%, rgb(255 158 62 / .5)); animation: daybreak 1.7s ease-out forwards; }
+.tidings { --cut: .5rem; padding: .35rem 1rem .4rem .4rem; border-left: 3px solid var(--c); overflow: hidden; } .tidings .line { display: flex; align-items: center; gap: .7rem; animation: slip .4s ease-out; } .tidings .mark { width: 2.3rem; height: 2.3rem; padding: .35rem; fill: #fff; background: var(--c); flex: none; }
+.tidings p { display: grid; } .tidings p b { font-size: var(--t3); white-space: nowrap; } .tidings p span { font-size: var(--t2); color: var(--dim); }
+.age.turned { animation: warm 2.4s ease-out; }
+@keyframes unroll { from { opacity: 0; clip-path: inset(0 50% 0 50%); } to { clip-path: inset(0 -1rem 0 -1rem); } }
+@keyframes stamp { from { opacity: 0; scale: 1.7; } } @keyframes slip { from { opacity: 0; translate: -1.2rem 0; } }
+@keyframes kindle { from { opacity: 0; translate: 0 .5rem; color: #fff; text-shadow: 0 0 2.6rem #ffb347; } }
+@keyframes daybreak { 0% { opacity: 0; } 22% { opacity: 1; } 100% { opacity: 0; } } @keyframes warm { 0%, 40% { filter: brightness(1.35); } 100% { filter: none; } }
+@media (max-width: 1180px) { .dawn { padding-inline: 2.4rem; } .dawn li span { max-width: 10rem; } }
+@media (prefers-reduced-motion: reduce) { .dawn, .dawn *, .tidings .line, .age.turned { animation: none !important; } .daybreak { display: none; } }

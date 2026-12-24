@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { FINISH, ITEMS, SKILLS, WEAPONS } from '../sim/items';
 import { weaponOf } from '../sim/stats';
-import type { Era, GameState, ItemId, Job, ResourceKind, SkillId, Unit } from '../sim/types';
+import type { Era, FactionId, GameState, ItemId, Job, ResourceKind, SkillId, Unit } from '../sim/types';
 import { createGame, makeUnit } from '../sim/world';
-import { Heroes } from './hero';
+import { Heroes, lookOf } from './hero';
+import { heroModel } from './heroDress';
 import { Motion } from './heroMotion';
 import type { PoseDef } from './heroPoses';
 import { heightAt, Terrain } from './terrain';
@@ -24,10 +25,13 @@ Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, n
 const terrain = new Terrain(), heroes = new Heroes();
 scene.add(sun, sun.target, terrain.group, heroes.group);
 
-const state: GameState = createGame({ seed: 7, civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'moru', heroes: 1 }, { factionId: 'irang', heroes: 1 }, { factionId: 'seori', heroes: 1 }] });
+/** 문명 자리 0~3의 처음 문명: 0 아즈텍(neoul), 1 로마(moru), 2 이집트(irang), 3 중국(seori) */
+const ORDER: FactionId[] = ['neoul', 'moru', 'irang', 'seori'];
+const state: GameState = createGame({ seed: 7, civs: ORDER.map(factionId => ({ factionId, heroes: 1 })) });
 state.units.length = 0; state.buildings.length = 0; state.nodes.length = 0;
 const HOME = { x: 0, z: 0 };
 const shown = new Map<number, { x: number; z: number; f: number }>();
+const failed = new Set<number>();
 
 const S = {
   state, heroes, scene, camera, renderer, Motion, units: [] as Unit[], time: 0,
@@ -37,7 +41,7 @@ const S = {
   cam: { yaw: 0.5, pitch: 0.12, dist: 4.2, x: 0, y: 1, z: 0 },
   /** 프레임마다 유닛의 상태를 바꾸는 함수 */
   tick: null as null | ((time: number, dt: number) => void),
-  clear(): void { state.units.length = 0; S.units = []; shown.clear(); },
+  clear(): void { state.units.length = 0; S.units = []; shown.clear(); failed.clear(); state.civs.forEach((c, i) => (c.factionId = ORDER[i])); },
   /** 사람을 하나 세운다. gear는 아이템 이름들. */
   spawn(civ: number, x: number, z: number, o: { job?: Job; era?: Era; gear?: ItemId[]; grade?: number; facing?: number } = {}): Unit {
     const u = makeUnit(state, civ, 'hero', { x: HOME.x + x, z: HOME.z + z });
@@ -46,6 +50,24 @@ const S = {
     for (const item of o.gear ?? []) u.gear[ITEMS[item].slot] = { item, plus: 0, grade: (o.grade ?? 0) as 0 };
     S.units.push(u);
     return u;
+  },
+  /**
+   * 한 문명의 세 시대(첫불, 돌터, 큰길)를 왼쪽부터 나란히 세운다. gear에 배열 셋을 주면 시대마다 다른 장비를 입힌다.
+   * 예: __studio.lineup('moru', { job: 'soldier', gear: [['head1', 'body1'], ['head2', 'body2'], ['head3', 'body3']] }); __studio.run(30)
+   */
+  lineup(faction: FactionId, o: { job?: Job; gear?: ItemId[] | ItemId[][]; grade?: number; yaw?: number; pitch?: number; dist?: number; y?: number; space?: number } = {}): Unit[] {
+    S.clear(); S.time = 0; S.tick = null; Motion.debug = null;
+    const list = ([0, 1, 2] as Era[]).map(era => {
+      state.civs[era].factionId = faction;
+      const gear = (Array.isArray(o.gear?.[0]) ? (o.gear as ItemId[][])[era] : o.gear) as ItemId[] | undefined;
+      return S.spawn(era, (era - 1) * (o.space ?? 1.25), 0, { job: o.job, era, gear, grade: o.grade });
+    });
+    Object.assign(S.cam, { yaw: o.yaw ?? 0.35, pitch: o.pitch ?? 0.1, dist: o.dist ?? 4.6, y: o.y ?? 1.05, x: 0, z: 0 });
+    return list;
+  },
+  /** 세워 둔 사람마다 몸 모델(손에 든 것은 빼고)의 삼각형 수 */
+  count(): number[] {
+    return S.units.map(u => { const g = heroModel(lookOf(state, u)).body; return (g.index ? g.index.count : g.getAttribute('position').count) / 3; });
   },
   heightAt,
   /** 정해진 수의 프레임을 한꺼번에 보낸다. 화면이 가려져 있어도 같은 결과가 나온다. */
@@ -207,7 +229,8 @@ function update(dt: number): void {
       let s = shown.get(u.id);
       if (!s) shown.set(u.id, (s = { x: u.pos.x, z: u.pos.z, f: u.facing }));
       s.x = u.pos.x; s.z = u.pos.z; s.f = u.facing;
-      heroes.show(state, u, s, true, dt, S.time);
+      // 한 문명의 차림이 고쳐지는 중이라 오류가 나도 다른 사람은 그대로 보이게 한다.
+      try { heroes.show(state, u, s, true, dt, S.time); } catch (e) { if (!failed.has(u.id)) { failed.add(u.id); console.error(`사람 ${u.id}(${state.civs[u.civId].factionId})을 그리지 못했다`, e); } }
     }
     heroes.sweep(alive);
   }

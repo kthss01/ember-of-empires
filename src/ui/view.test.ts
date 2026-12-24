@@ -53,14 +53,14 @@ describe('전투 연습', () => {
 
 describe('신호 읽기', () => {
   it('소식과 시대를 한 번씩만 알린다', () => {
-    const s = game(), me = hero(s), w = new Watcher(s, 0); w.update(s, me);
+    const s = game(), me = hero(s), w = new Watcher(s); w.update(s, me);
     s.civs[0].era = 1; s.events.push({ id: s.nextId++, time: s.time, civId: 0, kind: 'raid', text: '야만인', at: { x: 1, z: 1 } } as (typeof s.events)[number]);
     const kinds = w.update(s, me).map(x => x.kind); expect(kinds).toContain('era'); expect(kinds).toContain('raid');
     expect(w.update(s, me).filter(x => x.kind === 'era' || x.kind === 'raid')).toEqual([]);
   });
   /** 0.05초씩 나아가며 신호를 모은다. */
   const run = (s: ReturnType<typeof game>, w: Watcher, seconds: number) => { const out: ReturnType<Watcher['update']> = []; for (let i = 0; i < seconds * 20; i++) { step(s, 0.05); out.push(...w.update(s, hero(s))); } return out; };
-  const duel = () => { const s = game(); s.mode = 'duel'; setUpPractice(s); const w = new Watcher(s, 0); w.update(s, hero(s)); s.units[1].bot = null as never; return { s, w, me: hero(s) }; };
+  const duel = () => { const s = game(); s.mode = 'duel'; setUpPractice(s); const w = new Watcher(s); w.update(s, hero(s)); s.units[1].bot = null as never; return { s, w, me: hero(s) }; };
   const input = { dir: { x: 0, z: 0 }, aim: { x: 0, z: -1 }, sprint: false, work: false, attack: false, block: false, aiming: false, pitch: 0 };
 
   it('무기 소리는 동작을 시작할 때가 아니라 무기가 지나갈 때 난다', () => {

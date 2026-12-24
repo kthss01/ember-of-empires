@@ -1,0 +1,124 @@
+import * as THREE from 'three';
+import { BARRIER, BUILDINGS, ERA_NAMES, FACTIONS, UPGRADE } from '../sim/config';
+import type { BuildingType, Era, FactionId } from '../sim/types';
+import { buildingModel } from './architecture';
+
+// 건물을 시대, 진영, 등급별로 늘어놓고 보는 개발용 화면(gallery.html). 게임에는 들어가지 않는다.
+// 브라우저 콘솔에서 __gallery로 무엇을 볼지 고르고, 끌어서 돌리고 굴려서 당겨 본다.
+type Cell = { type: BuildingType; f: FactionId; era: Era; level: number };
+const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.1, 900);
+scene.background = new THREE.Color('#f3d9b8');
+const hemi = new THREE.HemisphereLight('#dcecff', '#8a7a52', 1.35), sun = new THREE.DirectionalLight('#ffe2b8', 3.1);
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#8fae5d', roughness: 1 }));
+ground.receiveShadow = true;
+const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }), glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+const ringLook = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, depthWrite: false }), shown = new THREE.Group();
+scene.add(hemi, sun, sun.target, ground, shown);
+
+const FACTION_IDS = Object.keys(FACTIONS) as FactionId[], TYPES = Object.keys(BUILDINGS) as BuildingType[], ERAS: Era[] = [0, 1, 2];
+const topLevel = (type: BuildingType, era: Era) => (UPGRADE.types.includes(type) ? UPGRADE.max[era] : 1);
+/** 규칙에서 실제로 나올 수 있는 시대와 등급의 짝 */
+const stepsOf = (type: BuildingType): [Era, number][] => ERAS.filter(e => e >= BUILDINGS[type].era).flatMap(e => Array.from({ length: topLevel(type, e) }, (_, i): [Era, number] => [e, i + 1]));
+
+function label(text: string): THREE.Sprite {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = 512; c.height = 64;
+  g.font = '600 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 7; g.strokeStyle = '#1d2526'; g.strokeText(text, 256, 34); g.fillStyle = '#fff6dc'; g.fillText(text, 256, 34);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  s.scale.set(8, 1, 1); s.renderOrder = 9;
+  return s;
+}
+
+const G = {
+  scene, camera, renderer, THREE, buildingModel,
+  /** 카메라: 보는 곳(x, y, z)을 yaw, pitch 방향에서 dist만큼 떨어져 본다. yaw 0이면 문(+z) 쪽에서 본다. */
+  cam: { yaw: 0.35, pitch: 0.5, dist: 40, x: 0, y: 1.5, z: 0 },
+  opts: { rings: true, labels: true, gap: 1.6 },
+  night: 0,
+  cells: [] as Cell[][],
+  /** 줄과 칸으로 늘어놓는다. 카메라는 전체가 보이게 다시 잡는다. */
+  grid(rows: Cell[][], fit = true): string {
+    for (const o of [...shown.children]) { shown.remove(o); if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } }
+    G.cells = rows;
+    const sizeOf = (c: Cell) => (c.type === 'wall' || c.type === 'gate' ? BARRIER.halfLength : BUILDINGS[c.type].radius);
+    const step = Math.max(...rows.flat().map(sizeOf)) * 2 + G.opts.gap, cols = Math.max(...rows.map(r => r.length));
+    rows.forEach((row, j) => row.forEach((c, i) => {
+      const x = (i - (cols - 1) / 2) * step, z = (j - (rows.length - 1) / 2) * step, m = buildingModel(c.type, c.f, c.era, c.level);
+      const body = new THREE.Mesh(m.solid, solid); body.castShadow = body.receiveShadow = true; body.position.set(x, 0, z);
+      shown.add(body);
+      if (m.glow) { const g = new THREE.Mesh(m.glow, glow); g.position.set(x, 0, z); shown.add(g); }
+      if (G.opts.rings) {
+        const line = c.type === 'wall' || c.type === 'gate', r = BUILDINGS[c.type].radius;
+        const geo = line ? new THREE.PlaneGeometry(BARRIER.halfLength * 2, BARRIER.halfThick * 2).rotateX(-Math.PI / 2) : new THREE.RingGeometry(r, r + 0.06, 48).rotateX(-Math.PI / 2);
+        const ring = new THREE.Mesh(geo, ringLook); ring.position.set(x, 0.02, z); shown.add(ring);
+      }
+      if (G.opts.labels) { const s = label(`${BUILDINGS[c.type].name} ${FACTIONS[c.f].name} ${ERA_NAMES[c.era]} ${c.level}`); s.scale.multiplyScalar(step / 9); s.position.set(x, 0.4, z + step * 0.47); shown.add(s); }
+    }));
+    if (fit) Object.assign(G.cam, { x: 0, z: 0, y: 1.5, dist: Math.max(cols * step * 0.82, rows.length * step * 1.5) + 8 });
+    return G.draw();
+  },
+  /** 한 건물: 줄은 진영, 칸은 시대와 등급 */
+  type(type: BuildingType, factions: FactionId[] = FACTION_IDS): string { return G.grid(factions.map(f => stepsOf(type).map(([era, level]) => ({ type, f, era, level })))); },
+  /** 한 시대의 마을: 그 시대에 지을 수 있는 건물을 한 진영의 모습으로 모두 늘어놓는다. level이 없으면 그 시대의 최고 등급 */
+  town(f: FactionId, era: Era, level?: number, perRow = 6): string {
+    const list = TYPES.filter(t => BUILDINGS[t].era <= era).map((type): Cell => ({ type, f, era, level: Math.min(level ?? 9, topLevel(type, era)) })), rows: Cell[][] = [];
+    for (let i = 0; i < list.length; i += perRow) rows.push(list.slice(i, i + perRow));
+    return G.grid(rows);
+  },
+  /** 여러 건물을 한 진영, 한 등급으로: 줄은 건물, 칸은 시대 */
+  eras(types: BuildingType[], f: FactionId, level = 1): string { return G.grid(types.map(type => ERAS.filter(e => e >= BUILDINGS[type].era).map((era): Cell => ({ type, f, era, level: Math.min(level, topLevel(type, era)) })))); },
+  /** 여러 건물을 한 시대로: 줄은 건물, 칸은 진영 */
+  factions(types: BuildingType[], era: Era, level = 1): string { return G.grid(types.map(type => FACTION_IDS.map((f): Cell => ({ type, f, era, level: Math.min(level, topLevel(type, era)) })))); },
+  /** 삼각형 수(네 진영 평균): 건물마다 시대별로 등급 1/2/3 */
+  count(): Record<string, string> {
+    const out: Record<string, string> = {}, tris = (g: THREE.BufferGeometry | null) => (g ? g.getAttribute('position').count / 3 : 0);
+    for (const type of TYPES) out[type] = ERAS.map(era => (era < BUILDINGS[type].era ? '-' : Array.from({ length: topLevel(type, era) }, (_, i) => Math.round(FACTION_IDS.reduce((n, f) => { const m = buildingModel(type, f, era, i + 1); return n + tris(m.solid) + tris(m.glow); }, 0) / 4)).join('/'))).join('  ');
+    return out;
+  },
+  /** 한 장 그린다. 창이 가려져 있어도 부르면 그려진다. */
+  draw(): string {
+    const c = G.cam, at = new THREE.Vector3(c.x, c.y, c.z), n = G.night;
+    camera.position.set(at.x + Math.sin(c.yaw) * Math.cos(c.pitch) * c.dist, at.y + Math.sin(c.pitch) * c.dist, at.z + Math.cos(c.yaw) * Math.cos(c.pitch) * c.dist);
+    camera.lookAt(at);
+    const span = Math.max(30, c.dist * 0.75);
+    Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 400 }); sun.shadow.camera.updateProjectionMatrix();
+    sun.target.position.copy(at); sun.position.set(at.x + 76, at.y + 92, at.z + 44);
+    (scene.background as THREE.Color).set('#f3d9b8').lerp(new THREE.Color('#27375a'), n);
+    sun.color.set('#ffe2b8').lerp(new THREE.Color('#a9c4ff'), n); sun.intensity = 3.1 - 1.95 * n;
+    hemi.color.set('#dcecff').lerp(new THREE.Color('#8494b8'), n); hemi.groundColor.set('#8a7a52').lerp(new THREE.Color('#3d4450'), n); hemi.intensity = 1.35 - 0.2 * n;
+    renderer.toneMappingExposure = 1.02 + 0.1 * n;
+    renderer.render(scene, camera);
+    return `${G.cells.length}줄 ${Math.max(0, ...G.cells.map(r => r.length))}칸`;
+  },
+};
+Object.assign(window, { __gallery: G });
+
+function resize(): void {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  G.draw();
+}
+addEventListener('resize', resize);
+let drag: { x: number; y: number; pan: boolean } | null = null;
+canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0 || e.shiftKey }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerup', () => (drag = null));
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y, c = G.cam;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) { const k = c.dist * 0.0016; c.x -= (Math.cos(c.yaw) * dx + Math.sin(c.yaw) * dy) * k; c.z -= (-Math.sin(c.yaw) * dx + Math.cos(c.yaw) * dy) * k; }
+  else { c.yaw -= dx * 0.006; c.pitch = Math.min(1.5, Math.max(0.03, c.pitch + dy * 0.005)); }
+  G.draw();
+});
+canvas.addEventListener('wheel', e => { e.preventDefault(); G.cam.dist = Math.min(400, Math.max(3, G.cam.dist * Math.exp(e.deltaY * 0.001))); G.draw(); }, { passive: false });
+resize();
+G.type('hall');
