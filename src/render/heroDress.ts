@@ -34,14 +34,14 @@ const limbs: Part = (k, l, p) => {
   const long = l.era === 2 || cold; // 서리는 추운 땅 사람이라 처음부터 긴소매를 입는다
   for (const q of [-1, 1]) {
     const s = sideOf(q), arm = ARM(q), leg = LEG(q), ab = armBind(s), lb = legBind(s);
-    k.add(shell(arm, 0.875, 1.445, 12, 14), skin, ab).add(lid(arm, 1.445, 12, true, 0.012), skin, `upperArm${s}`);
-    k.add(shell(leg, 0.06, 0.99, 12, 16), skin, lb);
+    k.add(shell(arm, 0.875, 1.445, 10, 11), skin, ab).add(lid(arm, 1.445, 10, true, 0.012), skin, `upperArm${s}`);
+    k.add(shell(leg, 0.06, 0.99, 10, 12), skin, lb);
     if (l.era > 0 || cold) {
       const end = long ? 0.95 : 1.19;
-      k.add(shell(arm, end, 1.447, 12, long ? 12 : 6, { lift: 0.011 }), soft(sleeve, 0.45), ab).add(lid(arm, 1.447, 12, true, 0.014, 0.011), sleeve, `upperArm${s}`);
+      k.add(shell(arm, end, 1.447, 10, long ? 10 : 5, { lift: 0.011 }), soft(sleeve, 0.45), ab).add(lid(arm, 1.447, 10, true, 0.014, 0.011), sleeve, `upperArm${s}`);
       k.add(cord(arm, end, 0.011, 0.014, 12), l.era === 2 ? p.gold : p.accent, ab);
     } else k.add(cord(arm, 1.2, 0.009, 0.006, 12), p.strap, ab).add(cord(arm, 1.172, 0.006, 0.005, 12), p.accent2, ab); // 맨팔에 감은 끈
-    if (l.era === 2 || cold) k.add(shell(leg, 0.2, 0.99, 12, 12, { lift: 0.008 }), soft(l.era === 2 ? dark(p.linen, 0.25) : p.hide, 0.45), lb);
+    if (l.era === 2 || cold) k.add(shell(leg, 0.2, 0.99, 10, 9, { lift: 0.008 }), soft(l.era === 2 ? dark(p.linen, 0.25) : p.hide, 0.45), lb);
     else if (l.era === 0) for (const y of [0.3, 0.36, 0.42]) k.add(cord(leg, y, 0.007, 0.005, 10), p.strap, lb); // 종아리에 감은 끈
   }
 };
@@ -49,7 +49,7 @@ const limbs: Part = (k, l, p) => {
 /** 윗옷과 자락, 허리띠 */
 const clothes: Part = (k, l, p) => {
   const e = l.era, top = e === 0 ? p.hide : e === 1 ? p.linen : p.main, hem = HEM[e], trim = e === 2 ? p.gold : p.accent;
-  k.add(shell(BODY, 0.985, 1.478, 28, 12, { lift: 0.012 }), cloth(top, dark(top)), TORSO);
+  k.add(shell(BODY, 0.985, 1.478, 24, 10, { lift: 0.012 }), cloth(top, dark(top)), TORSO);
   k.add(lid(BODY, 1.478, 28, true, 0.012, 0.008), l.skin, 'chest');
   k.add(shell(SKIRT, hem, 0.99, 36, 8), cloth(p.main, p.deep), SB).add(shell(SKIRT, hem, 0.99, 36, 3, { flip: true, lift: -0.004 }), dark(p.deep, 0.3), SB);
   if (e === 0) { // 첫불: 깊이 판 목선, 한쪽 어깨에 걸친 털가죽, 해진 밑단
@@ -102,7 +102,10 @@ const shoes: Part = (k, l, p) => {
 
 /** 불씨를 지키는 사람의 붉은 목도리. 두 가닥이 등 뒤로 흩날린다. */
 const scarf: Part = (k, l, p) => {
-  k.add(sweep(loop(BODY, a => 1.468 - 0.014 * Math.cos(a), 0.03), () => [0.034, 0.024], 8, 28, radial), soft(p.scarf, 0.5), TORSO);
+  k.add(sweep(loop(BODY, a => 1.47 - 0.03 * Math.cos(a), 0.02), () => [0.04, 0.016], 6, 22, radial), soft(p.scarf, 0.5), TORSO);
+  const knot = BODY(0.42, 1.438, 0.03);
+  k.add(ball(0.024, knot.x, knot.y, knot.z, 1, 0.85, 0.8, 6), dark(p.scarf, 0.18), TORSO);
+  for (const q of [0, 1]) k.add(sweep([pt(knot), pt(BODY(0.4 + q * 0.16, 1.39 - q * 0.012, 0.03)), pt(BODY(0.36 + q * 0.24, 1.335 - q * 0.02, 0.026))], t => [0.02 - t * 0.007, 0.004], 4, 6, radial), soft(p.scarf, 0.35), TORSO);
   if (l.cloak > 1 || l.job === 'gatherer') return;
   for (const q of [-1, 1]) k.add(sweep([[q * 0.03, 1.47, -0.118], [q * 0.062, 1.38, -0.195], [q * 0.078, 1.24, -0.205], [q * 0.07, 1.08 + q * 0.03, -0.21]], t => [0.03 - t * 0.008, 0.004], 4, 12, new THREE.Vector3(0, 0, -1)), soft(p.scarf, 0.35), CAPE);
 };
@@ -139,7 +142,7 @@ const FACTION_GEAR: Record<FactionId, Part> = {
 };
 
 /** 머리에 장비를 쓰지 않았을 때 두르는 띠 */
-const headband = (k: SkinKit, color: string, w = 0.017) => k.add(strap(CROWN, 1.742, w, 0.005, 24), color, 'head');
+const headband = (k: SkinKit, color: string, w = 0.017) => k.add(strap(CROWN, 1.786, w, 0.005, 24), color, 'head');
 
 const JOB_GEAR: Record<Job, Part> = {
   /** 채집가: 등바구니와 허리 주머니, 깃을 꽂은 머리띠 */
@@ -151,7 +154,7 @@ const JOB_GEAR: Record<Job, Part> = {
     k.add(ball(0.052, 0.2, 0.925, 0.085, 0.8, 1.1, 0.75, 8), p.leather, 'pelvis').add(ball(0.02, 0.2, 0.962, 0.118, 1.6, 0.6, 0.5, 6), p.strap, 'pelvis');
     if (l.head) return;
     headband(k, p.accent2);
-    k.add(sweep([[-0.168, 1.745, -0.03], [-0.19, 1.83, -0.075], [-0.196, 1.91, -0.14]], t => [0.022 * Math.sin(Math.min(1, t * 1.3 + 0.12) * Math.PI) + 0.003, 0.003], 4, 8, new THREE.Vector3(-1, 0.2, 0)), shaded('#6fa35a', v => ease(v.y, 1.84, 1.91), '#f3f1e6'), 'head');
+    k.add(sweep([[-0.163, 1.786, -0.03], [-0.186, 1.87, -0.075], [-0.192, 1.95, -0.14]], t => [0.022 * Math.sin(Math.min(1, t * 1.3 + 0.12) * Math.PI) + 0.003, 0.003], 4, 8, new THREE.Vector3(-1, 0.2, 0)), shaded('#6fa35a', v => ease(v.y, 1.88, 1.95), '#f3f1e6'), 'head');
   },
   /** 건축가: 가슴까지 올라오는 가죽 앞치마와 질끈 맨 머릿수건 */
   builder(k, l, p) {
@@ -160,8 +163,8 @@ const JOB_GEAR: Record<Job, Part> = {
     k.add(shell(SKIRT, 0.76, 0.9, 5, 1, { a0: -0.34, a1: 0.34, lift: 0.021 }), dark(p.leather, 0.3), SB).add(sweep([[v.x - 0.06, 0.86, v.z + 0.004], [v.x - 0.065, 0.97, v.z + 0.02]], () => 0.011, 5, 2), p.wood, SB).add(sweep([[v.x + 0.05, 0.86, v.z + 0.004], [v.x + 0.06, 0.95, v.z + 0.02]], () => 0.008, 5, 2), p.metal2, SB, p.shiny);
     for (const q of [-1, 1]) k.add(sweep([pt(BODY(q * 0.5, 1.305, 0.022)), pt(BODY(q * 0.62, 1.4, 0.02)), pt(BODY(q * 1.05, 1.478, 0.016))], () => [0.012, 0.005], 5, 8, radial), p.strap, TORSO);
     if (l.head) return;
-    k.add(shell(CROWN, 1.722, 1.798, 20, 2, { lift: 0.005 }), soft(p.linen, 0.4), 'head');
-    for (const q of [-1, 1]) k.add(sweep([[q * 0.01, 1.76, -0.205], [q * 0.05, 1.735, -0.25], [q * 0.075, 1.66, -0.262]], t => [0.02 - t * 0.008, 0.004], 4, 6, new THREE.Vector3(0, 0, -1)), p.linen, 'head');
+    k.add(shell(CROWN, 1.768, 1.842, 20, 2, { lift: 0.005 }), soft(p.linen, 0.4), 'head');
+    for (const q of [-1, 1]) k.add(sweep([[q * 0.01, 1.8, -0.19], [q * 0.05, 1.775, -0.238], [q * 0.075, 1.7, -0.252]], t => [0.02 - t * 0.008, 0.004], 4, 6, new THREE.Vector3(0, 0, -1)), p.linen, 'head');
   },
   /** 장인: 허리 앞치마와 팔 토시, 손끝이 드러나는 작은 모자 */
   crafter(k, l, p) {
@@ -172,7 +175,7 @@ const JOB_GEAR: Record<Job, Part> = {
     }
     k.add(new THREE.CylinderGeometry(0.03, 0.03, 0.17, 8).rotateZ(Math.PI / 2).rotateY(-0.5).translate(-0.13, 0.955, 0.125), p.linen, 'pelvis').add(new THREE.TorusGeometry(0.031, 0.006, 4, 10).rotateY(Math.PI / 2 - 0.5).translate(-0.13, 0.955, 0.125), p.accent, 'pelvis');
     if (l.head) return;
-    k.add(shell(CROWN, 1.758, 1.908, 20, 5, { lift: 0.005 }), soft(p.main, 0.4), 'head').add(lid(CROWN, 1.908, 20, true, 0.01, 0.005), p.main, 'head').add(cord(CROWN, 1.76, 0.011, 0.008, 20), p.accent, 'head');
+    k.add(shell(CROWN, 1.772, 1.908, 20, 5, { lift: 0.005 }), soft(p.main, 0.4), 'head').add(lid(CROWN, 1.908, 20, true, 0.01, 0.005), p.main, 'head').add(cord(CROWN, 1.776, 0.011, 0.008, 20), p.accent, 'head');
   },
   /** 전사: 팔과 정강이 보호대, 어깨 덮개, 쇠를 댄 이마띠 */
   soldier(k, l, p) {
@@ -185,7 +188,7 @@ const JOB_GEAR: Record<Job, Part> = {
     k.add(ball(0.1, -0.276, 1.398, 0, 1, 0.52, 1.08, 10), p.metal, mantleBind, p.shiny).add(cord(ARM(-1), 1.3, 0.008, 0.02, 12), p.metal2, 'upperArmR', p.shiny);
     k.add(strap(BODY, 1.05, 0.03, 0.021 + (l.body ? 0.012 : 0)), dark(p.leather, 0.25), TORSO);
     if (l.head) return;
-    const v = CROWN(0, 1.75, 0.01);
+    const v = CROWN(0, 1.788, 0.01);
     headband(k, p.scarf, 0.02).add(facet(new THREE.CylinderGeometry(0.03, 0.03, 0.012, 6).rotateX(Math.PI / 2).translate(v.x, v.y, v.z)), p.metal, 'head', p.shiny);
   },
 };

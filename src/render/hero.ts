@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { swingPose } from '../sim/combat';
 import { BEAT } from '../sim/config';
-import { ITEMS } from '../sim/items';
+import { ITEMS, WEAPONS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
 import type { GameState, Job, ResourceKind, Slot, Unit } from '../sim/types';
 import { HAIRS, lookKey, SKINS, type Look } from './heroBody';
@@ -29,8 +30,7 @@ function sky(): THREE.DataTexture {
     const el = ((y + 0.5) / h - 0.5) * Math.PI, az = ((x + 0.5) / w - 0.5) * TAU, i = (y * w + x) * 4;
     dir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
     if (el > 0) c.copy(rim).lerp(top, Math.sin(el) ** 0.6); else c.copy(rim).lerp(ground, Math.min(1, -el * 4));
-    const glare = Math.max(0, dir.dot(sun));
-    const shine = glare ** 300 * 26 + glare ** 10 * 0.7;
+    const glare = Math.max(0, dir.dot(sun)), shine = glare ** 300 * 26 + glare ** 10 * 0.7;
     c.multiplyScalar(1.15); c.r += light.r * shine; c.g += light.g * shine; c.b += light.b * shine;
     data[i] = THREE.DataUtils.toHalfFloat(c.r); data[i + 1] = THREE.DataUtils.toHalfFloat(c.g); data[i + 2] = THREE.DataUtils.toHalfFloat(c.b); data[i + 3] = THREE.DataUtils.toHalfFloat(1);
   }
@@ -62,13 +62,13 @@ const STOW = {
   arm: new THREE.Matrix4().makeTranslation(0.075, -0.12, 0),
 };
 const JOB_TOOL: Record<Job, ToolKind | null> = { gatherer: 'axe', builder: 'hammer', crafter: 'hammer', soldier: null };
-const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold'];
+const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
 const zAxis = new THREE.Vector3(0, 0, 1), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 
 interface Hero {
   holder: THREE.Group; rig: Rig; body: THREE.SkinnedMesh; shade: THREE.SkinnedMesh; motion: Motion; key: string;
   tool: THREE.Mesh; arm: THREE.Mesh; shield: THREE.Mesh; load: THREE.Mesh; sack: THREE.Mesh; strings: THREE.Mesh[]; arrow: THREE.Mesh;
-  x: number; z: number; f: number; vf: number; vs: number; turn: number; time: number; beat: number; count: number; act: number; ready: number; working: boolean; hand: number; used: boolean;
+  x: number; z: number; f: number; vf: number; vs: number; turn: number; ready: number; used: boolean;
 }
 
 export class Heroes {
@@ -85,12 +85,15 @@ export class Heroes {
     holder.add(rig.root, body, shade);
     for (const m of [body, shade]) { m.bind(rig.skeleton, new THREE.Matrix4()); m.frustumCulled = false; }
     body.receiveShadow = true; shade.castShadow = true;
+    // 그림자를 그린 뒤 화면을 그릴 때는 아무것도 그리지 않는다
+    shade.onBeforeRender = (_r, _s, _c, geo) => { geo.setDrawRange(0, 0); };
+    shade.onAfterRender = (_r, _s, _c, geo) => { geo.setDrawRange(0, Infinity); };
     holder.scale.setScalar(1.02);
     const part = () => { const m = new THREE.Mesh(empty, MATS); m.castShadow = true; m.frustumCulled = false; m.matrixAutoUpdate = false; m.visible = false; return m; };
     const line = new THREE.CylinderGeometry(0.0028, 0.0028, 1, 4).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     const strings = [0, 1].map(() => new THREE.Mesh(line, STRING)), arrow = part();
-    arrow.matrixAutoUpdate = true; arrow.geometry = ARROW();
-    const h: Hero = { holder, rig, body, shade, motion: new Motion(u.id), key: '', tool: part(), arm: part(), shield: part(), load: part(), sack: part(), strings, arrow, x: u.pos.x, z: u.pos.z, f: u.facing, vf: 0, vs: 0, turn: 0, time: 0, beat: 0, count: 0, act: -1, ready: 0, working: false, hand: 0, used: true };
+    arrow.matrixAutoUpdate = true; arrow.geometry = arrowModel();
+    const h: Hero = { holder, rig, body, shade, motion: new Motion(u.id), key: '', tool: part(), arm: part(), shield: part(), load: part(), sack: part(), strings, arrow, x: u.pos.x, z: u.pos.z, f: u.facing, vf: 0, vs: 0, turn: 0, ready: 0, used: true };
     h.arm.add(...strings, arrow);
     rig.by.back.add(h.load, h.sack);
     h.sack.geometry = sackModel(); h.sack.matrix.makeTranslation(0, -0.2, -0.13);
@@ -98,8 +101,8 @@ export class Heroes {
     return h;
   }
 
-  /** 가까이 있는 주인공 한 사람을 그린다. s.phase는 내려치는 순간에 맞춰 고쳐 쓴다(소리가 여기에 맞춘다). */
-  show(state: GameState, u: Unit, s: { x: number; z: number; f: number; phase: number }, seen: boolean, dt: number): void {
+  /** 가까이 있는 주인공 한 사람을 그린다. s는 화면에 보이는 자리, now는 규칙 계산 사이까지 이은 시각이다. */
+  show(state: GameState, u: Unit, s: { x: number; z: number; f: number }, seen: boolean, dt: number, now: number): void {
     let h = this.list.get(u.id);
     if (!h) this.list.set(u.id, (h = this.make(u)));
     h.used = true; h.holder.visible = true; h.body.visible = seen;
@@ -114,46 +117,40 @@ export class Heroes {
     h.vf += (dx * sin + dz * cos - h.vf) * k; h.vs += (dx * cos - dz * sin - h.vs) * k;
     h.turn += (Math.atan2(Math.sin(s.f - h.f), Math.cos(s.f - h.f)) / step - h.turn) * k;
     h.x = s.x; h.z = s.z; h.f = s.f;
-    h.time = Math.abs(state.time - h.time) > 0.3 ? state.time : h.time + dt + (state.time - h.time - dt) * Math.min(1, dt * 6);
     const ride = u.vehicleId === null ? null : state.vehicles.find(v => v.id === u.vehicleId) ?? null;
     h.holder.position.set(s.x, heightAt(s.x, s.z), s.z);
     h.holder.rotation.y = s.f;
 
-    const act = u.act, down = u.activity === 'down', weapon = weaponOf(u), t = h.time, aiming = !!u.hero?.aiming || (weapon === 'bow' && u.draw > 0.02);
-    const working = !act && !down && (u.activity === 'gather' || u.activity === 'build'), striking = !!act && (act.kind === 'swing' || act.kind === 'skill'), craft = striking && act!.kind === 'skill' && u.job !== 'soldier';
-    const fight = !down && !craft && (striking || u.blocking || aiming || (u.foughtAt > 0 && state.time - u.foughtAt < 4 && !working));
+    const act = u.act, down = u.activity === 'down', weapon = weaponOf(u), shooter = weapon === 'bow' || weapon === 'gun', armed = !!u.gear.weapon;
+    const working = !act && !down && !ride && (u.activity === 'gather' || u.activity === 'build'), striking = !!act && (act.kind === 'swing' || act.kind === 'skill'), craft = striking && act!.kind === 'skill' && u.job !== 'soldier';
+    const aiming = shooter && armed && !act && !down && (!!u.hero?.aiming || u.draw > 0.02), reloading = weapon === 'gun' && armed && !act && !down && u.ammo > 0 && now < u.reloadAt;
+    const fight = !down && !craft && !ride && (striking || u.blocking || aiming || reloading || (now - u.foughtAt < 4 && !working));
     h.ready += ((fight ? 1 : 0) - h.ready) * Math.min(1, dt * 7);
-    // 일하는 박자는 규칙이 1초에 20번만 알려 주므로 사이를 부드럽게 잇는다
-    if (working) {
-      if (!h.working) { h.beat = u.beat; h.count = Math.floor((s.phase - Math.PI / 2) / TAU); }
-      const err = u.beat - h.beat - Math.round(u.beat - h.beat);
-      h.beat += dt / BEAT.every + err * Math.min(1, dt * 10);
-      if (h.beat >= 1) { h.beat -= 1; h.count++; }
-      h.beat = Math.max(0, h.beat);
-      s.phase = Math.PI / 2 + TAU * (h.count + h.beat);
-    }
-    h.working = working;
-    let wind = 0, follow = 0, mode = 'move';
+
+    // 동작의 진행. 휘두르기는 규칙이 맞았다고 세는 때와 같은 값을 읽는다.
+    let wind = 0, sweep = 0, follow = 0, after = 0, stroke: Drive['stroke'] = 'left', mode = 'move';
     if (act) {
-      const hit = act.hitAt - act.at;
-      if (striking) { wind = hit > 0 ? clamp((t - act.at) / hit, 0, 1) : 1; follow = t < act.hitAt ? 0 : clamp((t - act.hitAt) / Math.max(0.05, act.until - act.hitAt), 0.001, 1); }
-      else wind = clamp((t - act.at) / Math.max(0.05, act.until - act.at), 0, 1);
-      if (striking) { // 맞히는 순간에 박자가 넘어가게 한다
-        if (h.act !== act.at) { h.act = act.at; h.count = Math.floor((s.phase - Math.PI / 2) / TAU); }
-        s.phase = Math.PI / 2 + TAU * (h.count + (follow > 0 ? 1.02 : wind * 0.98));
-      }
+      const part = (from: number, to: number) => clamp((now - from) / Math.max(1e-3, to - from), 0, 1), pose = swingPose(u, now);
+      wind = act.hitAt > act.at ? part(act.at, act.hitAt) : 1; after = now < act.hitAt ? 0 : Math.max(0.001, part(act.hitAt, act.until));
+      if (pose && !(shooter && !act.club)) {
+        sweep = pose.phase === 'windup' ? 0 : pose.phase === 'active' ? Math.max(0.001, pose.p) : 1; follow = pose.phase === 'recover' ? pose.p : 0;
+        const spec = WEAPONS[weapon].strokes[act.step % WEAPONS[weapon].strokes.length];
+        stroke = spec.shape === 'arc' ? (spec.to >= spec.from ? 'left' : 'right') : spec.shape;
+      } else if (striking) { // 스킬은 맞는 때 바로 뒤의 짧은 동안 무기가 지나간다
+        const pass = Math.min(0.16, (act.until - act.hitAt) * 0.4);
+        sweep = now < act.hitAt ? 0 : Math.max(0.001, part(act.hitAt, act.hitAt + pass)); follow = part(act.hitAt + pass, act.until);
+      } else wind = part(act.at, act.until);
       mode = `${act.kind}:${act.at}`;
     }
-    const kindOfWork = u.activity === 'build' ? 'build' : u.carry && DIG.includes(u.carry.kind) ? 'mine' : u.carry?.kind === 'wood' || !u.carry ? 'chop' : 'reap';
+    const good = u.carry?.kind, kindOfWork = u.activity === 'build' ? 'build' : good && DIG.includes(good) ? 'mine' : good === 'wood' || !good ? 'chop' : 'reap';
     if (down) mode = 'down';
     else if (ride) mode = `ride:${ride.type}`;
-    else if (!act) mode = u.blocking ? 'block' : aiming ? 'aim' : working ? `work:${kindOfWork}` : 'move';
+    else if (!act) mode = u.blocking ? 'block' : aiming ? 'aim' : reloading ? 'reload' : working ? `work:${kindOfWork}` : 'move';
 
     // 손에 든 것과 메거나 찬 것
-    const by = h.rig.by, faction = look.faction, gear = u.gear;
-    const workTool: ToolKind | null = working ? (kindOfWork === 'build' ? 'hammer' : kindOfWork === 'mine' ? 'pick' : 'axe') : craft ? JOB_TOOL[u.job] : null, own = JOB_TOOL[u.job];
-    h.hand += ((workTool ? 1 : 0) - h.hand) * Math.min(1, dt * 12);
-    const toolKind = workTool ?? (own && gear[own as Slot] ? own : null), inHand = !!workTool && !down && act?.kind !== 'drink';
+    const by = h.rig.by, faction = look.faction, gear = u.gear, drinking = act?.kind === 'drink';
+    const workTool: ToolKind | null = working ? (kindOfWork === 'build' ? 'hammer' : kindOfWork === 'mine' ? 'pick' : kindOfWork === 'chop' || CUT.includes(good!) ? 'axe' : null) : craft ? JOB_TOOL[u.job] : null, own = JOB_TOOL[u.job];
+    const toolKind = workTool ?? (own && gear[own as Slot] ? own : null), inHand = !!workTool && !drinking;
     let support: number | null = null, held = false;
     if (toolKind) {
       const m = toolModel(toolKind, tierOf(u, toolKind as Slot), gear[toolKind as Slot]?.grade ?? 0, faction);
@@ -162,14 +159,14 @@ export class Heroes {
       if (inHand) { support = kindOfWork === 'reap' || toolKind === 'hammer' ? null : m.support; held = true; }
     }
     h.tool.visible = !!toolKind;
-    const armed = !!gear.weapon, drawn = fight && !inHand && act?.kind !== 'drink' && h.ready > 0.25, bow = weapon === 'bow';
-    if (armed || drawn) {
-      const m = toolModel(weapon, tierOf(u, 'weapon'), gear.weapon?.grade ?? 0, faction);
+    const drawn = armed && fight && !inHand && !drinking && h.ready > 0.25, bow = weapon === 'bow';
+    if (armed) {
+      const m = toolModel(weapon, tierOf(u, 'weapon'), gear.weapon!.grade, faction);
       h.arm.geometry = m.geo;
       place(h.arm, drawn ? (bow ? by.gripL : by.gripR) : weapon === 'blade' ? by.hangL : by.back, drawn ? null : weapon === 'blade' ? STOW.blade : bow ? STOW.bow : weapon === 'spear' || weapon === 'gun' ? STOW.long : STOW.heavy);
       if (drawn && !bow) { support = m.support; held = true; }
     }
-    h.arm.visible = armed || drawn;
+    h.arm.visible = armed;
     const shield = weapon === 'blade' && armed;
     if (shield) { h.shield.geometry = shieldModel(tierOf(u, 'weapon'), faction); place(h.shield, drawn ? by.foreArmL : by.back, drawn ? STOW.arm : STOW.shield); }
     h.shield.visible = shield;
@@ -178,13 +175,14 @@ export class Heroes {
     if (carried) { h.load.geometry = loadModel(carried.kind); h.load.matrix.makeScale(1, 0.55 + 0.45 * full, 1).setPosition(0, basket ? 0.085 : -0.13, basket ? -0.14 : -0.13); }
 
     const d: Drive = {
-      mode, fwd: h.vf, side: h.vs, turn: h.turn, wind, follow, beat: h.beat, weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null,
+      mode, fwd: h.vf, side: h.vs, turn: h.turn, wind, sweep, follow, after, stroke, club: !!act?.club, reload: reloading ? clamp(1 - (u.reloadAt - now) / WEAPONS.gun.reload!, 0, 1) : null,
+      beat: (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null,
       held, support, ready: h.ready * (inHand ? 0 : 1), load: full * (working ? 0.3 : 1), draw: u.draw, pitch: u.hero?.pitch ?? 0,
       dodge: act?.kind === 'dodge' ? [act.dir.x * sin + act.dir.z * cos, act.dir.x * cos - act.dir.z * sin] : [1, 0],
-      seat: ride ? (ride.type === 'horse' ? 0.62 : 0.001) : 0, hurt: clamp(1 - (state.time - u.hurtAt) / 0.35, 0, 1) * (u.hurtAt > 0 ? 1 : 0), dt,
+      seat: ride?.type === 'horse' ? 0.42 : 0, hurt: clamp(1 - (now - u.hurtAt) / 0.35, 0, 1), dt,
     };
     h.motion.update(h.rig, d);
-    this.string(h, bow && h.arm.visible, bow && drawn && (mode === 'aim' || (striking && follow === 0)));
+    this.string(h, bow && armed, bow && drawn && (mode === 'aim' || (striking && after === 0)));
   }
 
   /** 활시위와 화살. 당기는 동안에는 시위가 오른손까지 꺾인다. */
@@ -194,13 +192,14 @@ export class Heroes {
     h.arrow.visible = bow && pull;
     if (!bow) return;
     const nock = v1.set(0, BOW.tipY, 0);
-    if (pull) { h.arm.updateMatrixWorld(true); h.arm.worldToLocal(h.rig.by.gripR.getWorldPosition(nock)); }
+    // 화살은 늘 활의 한가운데를 지나 과녁을 본다. 오른손이 조금 비껴 있어도 시위는 그 선 위에서 꺾인다.
+    if (pull) { h.arm.updateMatrixWorld(true); h.arm.worldToLocal(h.rig.by.gripR.getWorldPosition(nock)); nock.set(0, Math.max(BOW.tipY, nock.y), 0); }
     for (const [m, q] of [[a, 1], [b, -1]] as const) {
       m.position.set(0, BOW.tipY, q * BOW.tipZ);
       const to = v2.copy(nock).sub(m.position), len = to.length();
       m.quaternion.setFromUnitVectors(zAxis, to.divideScalar(len || 1)); m.scale.set(1, 1, len);
     }
-    if (pull) { h.arrow.position.copy(nock); h.arrow.quaternion.setFromUnitVectors(zAxis, v2.set(0, -0.02, 0).sub(nock).normalize()); }
+    if (pull) { h.arrow.position.copy(nock); h.arrow.quaternion.setFromUnitVectors(zAxis, v2.set(0, -1, 0)); }
   }
 
   /** 이번에 그리지 않은 주인공은 숨기고, 사라진 주인공은 치운다. */
@@ -219,8 +218,7 @@ function place(m: THREE.Mesh, bone: THREE.Bone, at: THREE.Matrix4 | null): void 
 }
 
 let arrowGeo: THREE.BufferGeometry | null = null;
-function ARROW(): THREE.BufferGeometry {
-  if (arrowGeo) return arrowGeo;
-  const m = toolModel('spear', 1, 0, 'neoul').geo.clone(); // 창 모양을 줄여 화살로 쓴다
-  return (arrowGeo = m.scale(0.45, 0.45, 0.36).translate(0, 0, 0.26));
+/** 시위에 메긴 화살. 창 모양을 줄여 쓴다. */
+function arrowModel(): THREE.BufferGeometry {
+  return (arrowGeo ??= toolModel('spear', 1, 0, 'neoul').geo.clone().scale(0.45, 0.45, 0.36).translate(0, 0, 0.26));
 }

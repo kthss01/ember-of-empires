@@ -125,7 +125,7 @@ export class GameView {
     this.clock += dt;
     this.adapt(dt);
     this.terrain.update(state);
-    this.people.update(state, dt, this.camera, selected);
+    this.people.update(state, dt, this.camera, selected, ahead);
     this.updateBuildings(state);
     const s = this.people.shown.get(hero.id)!;
     const target = new THREE.Vector3(s.x, heightAt(s.x, s.z), s.z);

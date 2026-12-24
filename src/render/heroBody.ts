@@ -49,7 +49,7 @@ const onFace = (x: number, y: number, lift = 0): P3 => [x, y, faceZ(x, y) + lift
 
 /** 이마는 둥글고 턱으로 갈수록 좁아지는 머리 */
 function skull(): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(0.165, 40, 28).rotateY(Math.PI), p = g.getAttribute('position');
+  const g = new THREE.SphereGeometry(0.165, 32, 22).rotateY(Math.PI), p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i), z = p.getZ(i), t = Math.max(0, -y / 0.165), x = p.getX(i) * 0.95 * (1 - 0.2 * t ** 2), h = 1.7 + y * (y < 0 ? 1.15 : 1.1);
     p.setXYZ(i, x, h, z > 0 ? faceZ(x, h) : z * (1.06 - 0.22 * t));
@@ -94,7 +94,7 @@ export function face(k: SkinKit, look: Look): void {
   for (const q of [-1, 1]) {
     const s: Side = q > 0 ? 'L' : 'R', x = q * EYE.x;
     k.add(ball(0.034, q * 0.158, 1.695, -0.008, 0.38, 1.05, 0.72, 9), look.skin, 'head').add(ball(0.019, q * 0.167, 1.695, -0.003, 0.35, 1, 0.7, 7), rosy, 'head');
-    k.add(ball(EYE.r, x, EYE.y, EYE.z, EYE.wide / EYE.r, 1, 1, 18), shaded('#fbf8f1', p => ease(p.y, 1.706, 1.726) * 0.55, '#b3a199'), 'head');
+    k.add(ball(EYE.r, x, EYE.y, EYE.z, EYE.wide / EYE.r, 1, 1, 14), shaded('#fbf8f1', p => ease(p.y, 1.706, 1.726) * 0.55, '#b3a199'), 'head');
     const iris = new THREE.Color('#8a5a36'), rim = new THREE.Color('#2a1a13'), glow = new THREE.Color('#c08a52');
     k.add(eyeDisc(x, 0, 0.0165, 0.0008), (p, _n, out) => out.copy(iris).lerp(glow, ease(p.y, 1.704, 1.69) * 0.55).lerp(rim, Math.max(ease(Math.hypot(p.x - x, p.y - EYE.y), 0.011, 0.0165), ease(p.y, 1.704, 1.72) * 0.7)), `eye${s}`);
     k.add(eyeDisc(x, 0, 0.0082, 0.0016, 10), '#15100e', `eye${s}`);
@@ -120,7 +120,7 @@ export function hair(k: SkinKit, look: Look, tie: string): void {
     out.lerp(dark, ease(n.y, 0.25, -0.8) * 0.5 + (1 - streak) * 0.08);
   };
   // 두피에 붙는 덩어리. 이마 선은 가운데가 높고 귀 앞으로 내려온다.
-  const g = new THREE.SphereGeometry(0.178, 30, 20).rotateY(Math.PI), p = g.getAttribute('position');
+  const g = new THREE.SphereGeometry(0.178, 24, 16).rotateY(Math.PI), p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i), b = Math.abs(Math.atan2(x, z));
     const line = b < 1.15 ? THREE.MathUtils.lerp(0.092, 0.03, ease(b, 0.3, 1.1)) : THREE.MathUtils.lerp(0.03, -0.115, ease(b, 1.2, 1.85));
@@ -132,10 +132,10 @@ export function hair(k: SkinKit, look: Look, tie: string): void {
   // 한쪽으로 쓸어 넘긴 앞머리
   [-0.92, -0.58, -0.22, 0.14, 0.5, 0.86].forEach((az, i) => {
     const tip = onHead(az - 0.1, 0.3 + (i % 2) * 0.05 + Math.abs(az) * 0.05, 0.181);
-    k.add(sweep([onHead(az * 0.3 + 0.22, 1.12, 0.176), onHead(az * 0.75 + 0.1, 0.72, 0.192), tip], t => [0.036 * (1 - t) ** 0.7 + 0.004, 0.015 * (1 - t * 0.7)], 8, 10, outward), paint, 'head');
+    k.add(sweep([onHead(az * 0.3 + 0.22, 1.12, 0.176), onHead(az * 0.75 + 0.1, 0.72, 0.192), tip], t => [0.036 * (1 - t) ** 0.7 + 0.004, 0.015 * (1 - t * 0.7)], 6, 7, outward), paint, 'head');
   });
   for (const q of [-1, 1]) { // 귀 앞으로 내려오는 옆머리
-    k.add(sweep([onHead(q * 1.02, 0.5, 0.176), onHead(q * 1.0, 0.05, 0.186), onHead(q * 0.97, -0.3, 0.183), onHead(q * 0.9, -0.55, 0.176)], t => [0.021 * (1 - t * 0.75), 0.011 * (1 - t * 0.6)], 7, 12, outward), paint, 'head');
+    k.add(sweep([onHead(q * 1.02, 0.5, 0.176), onHead(q * 1.0, 0.05, 0.186), onHead(q * 0.97, -0.3, 0.183), onHead(q * 0.9, -0.55, 0.176)], t => [0.021 * (1 - t * 0.75), 0.011 * (1 - t * 0.6)], 6, 8, outward), paint, 'head');
   }
   // 뒤로 묶은 꼬리
   const tail = ramp('head', ['tail0', 1.635, 0.02], ['tail1', 1.53, 0.04]);

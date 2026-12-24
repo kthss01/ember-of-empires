@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import type { SkillId, WeaponKind } from '../sim/types';
 import { BONE_COUNT, BONE_INDEX, REST, type BoneName, type Rig, type Side } from './rig';
+import { POSES as K, type PoseDef } from './heroPoses';
 import { clamp, ease, lerp, TAU } from './sculpt';
 
 // 주인공의 몸짓. 뼈마다 [x, y, z] 각도를 정한 자세를 섞어 만든다.
 // 앞은 z+, 왼쪽은 x+. 팔다리는 x가 -면 앞으로 들리고, 무릎은 +, 팔꿈치는 -로 굽는다.
 // 오른팔은 z가 -면 옆으로 벌어지고 왼팔은 +면 벌어진다.
-type V3 = [number, number, number];
-export type PoseDef = Partial<Record<BoneName, V3>>;
 
 const N = BONE_COUNT * 3;
 /** 뼈 말고도 자세에 딸린 값: 몸 전체의 자리와 기울기, 왼손이 자루를 잡는 정도, 도구를 겨누는 정도 */
@@ -32,151 +31,17 @@ class Pose {
   }
 }
 
-/** 편하게 선 자세. 한쪽 다리에 무게를 싣는다. */
-const IDLE: PoseDef = {
-  pelvis: [0.02, -0.1, 0.025], spine: [0.02, 0.04, -0.02], chest: [-0.04, 0.06, -0.015], neck: [0.03, 0, 0],
-  upperArmL: [0.06, 0.1, 0.12], foreArmL: [-0.28, 0, 0], fingersL: [0, 0, -0.55],
-  upperArmR: [0.02, -0.1, -0.12], foreArmR: [-0.3, 0, 0], fingersR: [0, 0, 0.55],
-  thighL: [-0.04, 0.12, 0.05], shinL: [0.06, 0, 0], footL: [-0.02, 0, -0.03],
-  thighR: [0.06, -0.2, -0.07], shinR: [0.1, 0, 0], footR: [-0.16, 0, 0.04],
-  gripR: [0.35, 0, 0], gripL: [0.35, 0, 0],
-};
-/** 왼발을 내디뎌 버틴 자세. 일하거나 싸울 때 다리를 이렇게 둔다. */
-const BRACE: PoseDef = {
-  thighL: [-0.42, 0.1, 0.1], shinL: [0.5, 0, 0], footL: [-0.08, 0, 0],
-  thighR: [0.3, -0.35, -0.14], shinR: [0.35, 0, 0], footR: [-0.5, 0, 0],
-};
-const FIST: PoseDef = { fingersR: [0, 0, 1.5] };
 
 // ---------- 일 ----------
-const CHOP_UP: PoseDef = {
-  pelvis: [0, -0.25, 0], spine: [-0.05, -0.25, 0], chest: [-0.08, -0.3, 0.05], neck: [0, 0.3, 0], head: [0.05, 0.35, 0],
-  upperArmR: [-1.35, 0, -0.55], foreArmR: [-2, 0, 0], handR: [-0.3, 0, 0],
-};
-const CHOP_HIT: PoseDef = {
-  pelvis: [0.05, 0.3, 0], spine: [0.2, 0.25, 0], chest: [0.15, 0.3, -0.05], neck: [-0.15, -0.3, 0], head: [-0.1, -0.3, 0],
-  upperArmR: [-0.95, 0.5, 0.35], foreArmR: [-0.45, 0, 0], handR: [0.85, 0, 0],
-};
-const MINE_UP: PoseDef = {
-  pelvis: [-0.05, 0, 0], spine: [-0.22, 0, 0], chest: [-0.22, 0, 0], neck: [0.2, 0, 0], head: [0.15, 0, 0],
-  upperArmR: [-2.7, 0, -0.25], foreArmR: [-1.3, 0, 0], handR: [-0.4, 0, 0],
-};
-const MINE_HIT: PoseDef = {
-  pelvis: [0.25, 0, 0], spine: [0.45, 0, 0], chest: [0.35, 0, 0], neck: [-0.3, 0, 0], head: [-0.25, 0, 0],
-  upperArmR: [-0.85, 0.25, 0.2], foreArmR: [-0.3, 0, 0], handR: [0.95, 0, 0],
-  thighL: [-0.7, 0.1, 0.1], shinL: [0.85, 0, 0], footL: [-0.15, 0, 0], thighR: [0.1, -0.35, -0.14], shinR: [0.75, 0, 0], footR: [-0.6, 0, 0],
-};
-const REAP_KNEEL: PoseDef = {
-  pelvis: [0.2, 0, 0], spine: [0.3, 0, 0], chest: [0.2, 0, 0], neck: [-0.25, 0, 0], head: [-0.2, 0, 0],
-  thighL: [-1.25, 0.1, 0.12], shinL: [1.5, 0, 0], footL: [-0.25, 0, 0], thighR: [0.05, -0.2, -0.1], shinR: [1.55, 0, 0], footR: [0.3, 0, 0],
-  upperArmL: [-1, 0, 0.1], foreArmL: [-0.5, 0, 0], fingersL: [0, 0, -1.1],
-};
-const REAP_UP: PoseDef = { chest: [0.2, -0.3, 0], upperArmR: [-0.6, 0, -0.7], foreArmR: [-1.3, 0, 0], handR: [0, 0, 0] };
-const REAP_HIT: PoseDef = { chest: [0.25, 0.3, 0], upperArmR: [-1, 0.6, 0.45], foreArmR: [-0.4, 0, 0], handR: [0.6, 0, 0] };
-const NAIL_UP: PoseDef = {
-  spine: [0, -0.08, 0], chest: [-0.1, -0.15, 0], upperArmR: [-1.3, 0, -0.35], foreArmR: [-1.9, 0, 0], handR: [-0.35, 0, 0],
-  upperArmL: [-0.9, 0, 0.15], foreArmL: [-0.7, 0, 0], fingersL: [0, 0, -1.2], neck: [0.05, 0, 0],
-};
-const NAIL_HIT: PoseDef = {
-  spine: [0.1, 0.06, 0], chest: [0.15, 0.12, 0], upperArmR: [-1.1, 0, -0.05], foreArmR: [-0.55, 0, 0], handR: [0.75, 0, 0],
-  upperArmL: [-0.9, 0, 0.15], foreArmL: [-0.7, 0, 0], fingersL: [0, 0, -1.2], neck: [-0.1, 0, 0],
-};
 
 // ---------- 싸움 ----------
-/** 무기를 든 채 살피는 자세: 방패를 앞세우거나 긴 무기를 비껴 든다. */
-const GUARD_SHIELD: PoseDef = {
-  pelvis: [0.05, -0.3, 0], spine: [0.08, -0.05, 0], chest: [0.06, 0, 0], neck: [-0.05, 0.2, 0], head: [0, 0.12, 0],
-  upperArmL: [-0.6, -0.9, 0.25], foreArmL: [-1.5, 0, 0], upperArmR: [0.1, 0, -0.25], foreArmR: [-1.2, 0, 0], handR: [0.2, 0, 0],
-};
-const GUARD_LONG: PoseDef = {
-  pelvis: [0.05, -0.35, 0], spine: [0.08, -0.1, 0], chest: [0.06, -0.05, 0], neck: [-0.05, 0.25, 0], head: [0, 0.2, 0],
-  upperArmR: [-0.2, 0, -0.3], foreArmR: [-1.1, 0, 0], handR: [0.5, 0, 0],
-};
-const BLOCK_SHIELD: PoseDef = {
-  pelvis: [0.1, -0.35, 0], spine: [0.15, 0, 0], chest: [0.1, 0.05, 0], neck: [-0.1, 0.25, 0], head: [0.05, 0.1, 0],
-  upperArmL: [-1.25, -0.9, 0.2], foreArmL: [-1.35, 0, 0], upperArmR: [0.3, 0, -0.35], foreArmR: [-1.4, 0, 0], handR: [0, 0, 0],
-};
-const BLOCK_LONG: PoseDef = {
-  pelvis: [0.1, -0.2, 0], spine: [0.12, 0, 0], chest: [0.08, 0, 0],
-  upperArmR: [-1.25, 0.2, -0.45], foreArmR: [-0.9, 0, 0], handR: [0.3, 0.9, 0],
-};
 type Strike = [up: PoseDef, hit: PoseDef, through: PoseDef];
-/** 오른쪽에서 왼쪽으로 가로 베기 */
-const SLASH_R: Strike = [
-  { pelvis: [0, -0.2, 0], spine: [0, -0.2, 0], chest: [0, -0.4, 0], neck: [0, 0.35, 0], upperArmR: [-0.9, -0.4, -1], foreArmR: [-1.2, 0, 0], handR: [-0.2, 1.2, 0] },
-  { pelvis: [0, 0.15, 0], spine: [0.08, 0.1, 0], chest: [0.08, 0.2, 0], neck: [0, -0.2, 0], upperArmR: [-1.35, 0.3, 0.2], foreArmR: [-0.25, 0, 0], handR: [0.55, 1.2, 0] },
-  { pelvis: [0, 0.25, 0], spine: [0.08, 0.25, 0], chest: [0.08, 0.4, 0], neck: [0, -0.4, 0], upperArmR: [-1.2, 0.9, 0.75], foreArmR: [-0.6, 0, 0], handR: [0.5, 1.2, 0] },
-];
-/** 왼쪽에서 오른쪽으로 되받아 베기 */
-const SLASH_L: Strike = [
-  { pelvis: [0, 0.25, 0], spine: [0, 0.25, 0], chest: [0, 0.4, 0], neck: [0, -0.4, 0], upperArmR: [-1.2, 1, 0.8], foreArmR: [-1.5, 0, 0], handR: [0, -1.2, 0] },
-  { pelvis: [0, -0.1, 0], spine: [0.08, -0.05, 0], chest: [0.08, -0.1, 0], neck: [0, 0.15, 0], upperArmR: [-1.4, 0, -0.2], foreArmR: [-0.2, 0, 0], handR: [0.5, -1.2, 0] },
-  { pelvis: [0, -0.25, 0], spine: [0.05, -0.25, 0], chest: [0.05, -0.4, 0], neck: [0, 0.4, 0], upperArmR: [-1, -0.3, -1], foreArmR: [-0.4, 0, 0], handR: [0.4, -1.2, 0] },
-];
-/** 머리 위에서 내려치기 */
-const CLEAVE: Strike = [
-  { pelvis: [-0.05, 0, 0], spine: [-0.2, 0, 0], chest: [-0.2, -0.1, 0], neck: [0.2, 0, 0], upperArmR: [-2.6, 0, -0.3], foreArmR: [-1.2, 0, 0], handR: [-0.4, 0, 0] },
-  { pelvis: [0.15, 0, 0], spine: [0.3, 0, 0], chest: [0.25, 0.1, 0], neck: [-0.25, 0, 0], upperArmR: [-1.05, 0.15, 0.1], foreArmR: [-0.25, 0, 0], handR: [0.9, 0, 0] },
-  { pelvis: [0.2, 0, 0], spine: [0.4, 0, 0], chest: [0.3, 0.1, 0], neck: [-0.3, 0, 0], upperArmR: [-0.7, 0.15, 0.1], foreArmR: [-0.2, 0, 0], handR: [1, 0, 0] },
-];
-/** 창처럼 곧게 찌르기 */
-const THRUST: Strike = [
-  { pelvis: [0, -0.45, 0], spine: [0, -0.2, 0], chest: [0, -0.25, 0], neck: [0, 0.5, 0], head: [0, 0.3, 0], upperArmR: [0.5, 0, -0.5], foreArmR: [-1.7, 0, 0], handR: [0, 0, 0] },
-  { pelvis: [0.1, 0.1, 0], spine: [0.15, 0.1, 0], chest: [0.12, 0.15, 0], neck: [-0.1, -0.2, 0], head: [0, -0.1, 0], upperArmR: [-1.35, 0.2, 0], foreArmR: [-0.15, 0, 0], handR: [0, 0, 0], thighL: [-0.75, 0.1, 0.1], shinL: [0.8, 0, 0], footL: [-0.05, 0, 0], thighR: [0.45, -0.35, -0.14], shinR: [0.15, 0, 0], footR: [-0.45, 0, 0] },
-  { pelvis: [0.1, 0.05, 0], spine: [0.12, 0.05, 0], chest: [0.1, 0.1, 0], upperArmR: [-1.2, 0.2, 0], foreArmR: [-0.4, 0, 0], handR: [0, 0, 0] },
-];
-const SWINGS: Record<WeaponKind, Strike[]> = { blade: [SLASH_R, SLASH_L, CLEAVE], spear: [THRUST, THRUST, THRUST], cleaver: [SLASH_R, SLASH_L, CLEAVE], maul: [CLEAVE, SLASH_R], bow: [], gun: [] };
+const SLASH_R: Strike = [K.SLASH_R_UP, K.SLASH_R_HIT, K.SLASH_R_END];
+const SLASH_L: Strike = [K.SLASH_L_UP, K.SLASH_L_HIT, K.SLASH_L_END];
+const CLEAVE: Strike = [K.CLEAVE_UP, K.CLEAVE_HIT, K.CLEAVE_END];
+const THRUST: Strike = [K.THRUST_UP, K.THRUST_HIT, K.THRUST_END];
+const STROKES: Record<Drive['stroke'], Strike> = { left: SLASH_R, right: SLASH_L, thrust: THRUST, slam: CLEAVE };
 
-const BOW_ARM: PoseDef = {
-  pelvis: [0, -0.9, 0], spine: [0, -0.2, 0], chest: [0, -0.2, 0], neck: [0, 0.65, 0], head: [0, 0.6, 0],
-  upperArmL: [-1.57, 0, 1.5], foreArmL: [-0.05, 0, 0], fingersL: [0, 0, -1.5],
-  thighL: [-0.1, 0.5, 0.25], shinL: [0.12, 0, 0], footL: [0, 0, -0.2], thighR: [0.05, -0.5, -0.22], shinR: [0.1, 0, 0], footR: [-0.1, 0, 0.18],
-};
-const BOW_NOCK: PoseDef = { upperArmR: [0, 2, -1.45], foreArmR: [-0.35, 0, 0], fingersR: [0, 0, 1.2] };
-const BOW_DRAWN: PoseDef = { upperArmR: [0, 0.45, -1.5], foreArmR: [-2.3, 0, 0], fingersR: [0, 0, 1.2] };
-const GUN_AIM: PoseDef = {
-  pelvis: [0, -0.55, 0], spine: [0.05, -0.1, 0], chest: [0.05, -0.1, 0], neck: [0, 0.35, 0.1], head: [0, 0.35, 0.1],
-  upperArmR: [-0.75, 0.3, -0.75], foreArmR: [-1.75, 0, 0], handR: [0, 0, 0],
-  thighL: [-0.25, 0.3, 0.15], shinL: [0.3, 0, 0], footL: [-0.05, 0, 0], thighR: [0.15, -0.4, -0.18], shinR: [0.2, 0, 0], footR: [-0.35, 0, 0],
-};
-const SHOUT: PoseDef = {
-  pelvis: [-0.05, 0, 0], spine: [-0.15, 0, 0], chest: [-0.2, 0, 0], neck: [-0.15, 0, 0], head: [-0.2, 0, 0],
-  upperArmR: [-2.5, 0, -0.5], foreArmR: [-0.5, 0, 0], upperArmL: [-0.4, 0, 0.7], foreArmL: [-1, 0, 0], fingersL: [0, 0, -1.5],
-};
-const THROW_UP: PoseDef = { pelvis: [0, -0.35, 0], chest: [-0.1, -0.45, 0], neck: [0, 0.5, 0], upperArmR: [-1.6, -0.3, -1.1], foreArmR: [-1.7, 0, 0], upperArmL: [-1.2, 0, 0.3], foreArmL: [-0.3, 0, 0] };
-const THROW_OUT: PoseDef = { pelvis: [0.1, 0.3, 0], chest: [0.25, 0.4, 0], neck: [-0.1, -0.4, 0], upperArmR: [-1.5, 0.3, 0.1], foreArmR: [-0.2, 0, 0], handR: [0.4, 0, 0.5], upperArmL: [0.3, 0, 0.3], foreArmL: [-0.8, 0, 0] };
-const BASH: PoseDef = { pelvis: [0.1, -0.5, 0], spine: [0.2, -0.1, 0], chest: [0.15, 0, 0], neck: [-0.1, 0.4, 0], upperArmL: [-1.45, -0.8, 0.1], foreArmL: [-1, 0, 0], upperArmR: [0.4, 0, -0.4], foreArmR: [-1.2, 0, 0], thighL: [-0.8, 0.1, 0.1], shinL: [0.85, 0, 0], footL: [-0.05, 0, 0], thighR: [0.5, -0.35, -0.14], shinR: [0.15, 0, 0], footR: [-0.5, 0, 0] };
-const STAGGER: PoseDef = {
-  pelvis: [-0.15, 0.1, 0], spine: [-0.25, 0.1, 0], chest: [-0.2, 0.15, 0], neck: [-0.2, 0, 0.1], head: [-0.25, 0.1, 0.15],
-  upperArmL: [0.3, 0, 0.9], foreArmL: [-0.8, 0, 0], upperArmR: [0.2, 0, -0.8], foreArmR: [-0.9, 0, 0],
-  thighL: [-0.3, 0.1, 0.1], shinL: [0.55, 0, 0], footL: [-0.25, 0, 0], thighR: [0.45, -0.2, -0.1], shinR: [0.3, 0, 0], footR: [-0.6, 0, 0],
-};
-const DRINK: PoseDef = {
-  spine: [-0.1, 0, 0], chest: [-0.12, 0, 0], neck: [-0.2, 0, 0], head: [-0.3, 0, 0],
-  upperArmR: [-1.55, 0.7, 0.25], foreArmR: [-2.25, 0, 0], handR: [0, 0, -0.4], fingersR: [0, 0, 1.3], upperArmL: [0.1, 0, 0.25], foreArmL: [-0.5, 0, 0],
-};
-const TUCK: PoseDef = {
-  pelvis: [0.5, 0, 0], spine: [0.6, 0, 0], chest: [0.5, 0, 0], neck: [0.4, 0, 0], head: [0.3, 0, 0],
-  thighL: [-2, 0, 0.15], shinL: [2.2, 0, 0], thighR: [-1.9, 0, -0.15], shinR: [2.2, 0, 0],
-  upperArmL: [-1, 0, 0.3], foreArmL: [-1.9, 0, 0], upperArmR: [-1, 0, -0.3], foreArmR: [-1.9, 0, 0],
-};
-const HOP: PoseDef = {
-  pelvis: [0.15, 0, 0], spine: [0.2, 0, 0], thighL: [-0.9, 0, 0.3], shinL: [1.3, 0, 0], footL: [0.2, 0, 0], thighR: [-0.5, 0, -0.3], shinR: [1.2, 0, 0], footR: [0.3, 0, 0],
-  upperArmL: [-0.3, 0, 0.8], foreArmL: [-1, 0, 0], upperArmR: [-0.3, 0, -0.8], foreArmR: [-1, 0, 0],
-};
-const DOWN: PoseDef = {
-  spine: [-0.05, 0.1, 0], chest: [-0.05, 0.1, 0], neck: [0, 0.3, 0], head: [-0.1, 0.5, 0.1],
-  upperArmL: [0, 0, 1.15], foreArmL: [-0.5, 0, 0], upperArmR: [0.1, 0, -0.95], foreArmR: [-0.3, 0, 0],
-  thighL: [-0.2, 0.2, 0.22], shinL: [0.45, 0, 0], footL: [0.5, 0, 0], thighR: [0.02, -0.3, -0.25], shinR: [0.1, 0, 0], footR: [0.6, 0, 0],
-};
-const SEAT: PoseDef = {
-  pelvis: [-0.05, 0, 0], spine: [0.05, 0, 0], thighL: [-1.25, 0, 0.5], shinL: [1.3, 0, 0], footL: [-0.1, 0, 0], thighR: [-1.25, 0, -0.5], shinR: [1.3, 0, 0], footR: [-0.1, 0, 0],
-  upperArmL: [-0.55, 0, 0.15], foreArmL: [-1.15, 0, 0], fingersL: [0, 0, -1.4], upperArmR: [-0.55, 0, -0.15], foreArmR: [-1.15, 0, 0], fingersR: [0, 0, 1.4],
-};
-const PUSH: PoseDef = {
-  pelvis: [0.15, 0, 0], spine: [0.2, 0, 0], chest: [0.1, 0, 0], neck: [-0.25, 0, 0],
-  upperArmL: [-1.2, 0, 0.1], foreArmL: [-0.6, 0, 0], fingersL: [0, 0, -1.4], upperArmR: [-1.2, 0, -0.1], foreArmR: [-0.6, 0, 0], fingersR: [0, 0, 1.4],
-};
 
 /** 스킬마다 쓰는 몸짓의 갈래 */
 const SKILL_MOVE: Record<SkillId, 'lunge' | 'bash' | 'spin' | 'slam' | 'flurry' | 'shout' | 'throw' | 'shoot'> = {
@@ -191,8 +56,14 @@ export interface Drive {
   mode: string;
   /** 몸 기준으로 앞과 왼쪽으로 가는 빠르기(m/s), 도는 빠르기(rad/s) */
   fwd: number; side: number; turn: number;
-  /** 동작의 진행: 준비 0~1, 맞힌 뒤 0~1 */
-  wind: number; follow: number;
+  /** 동작의 진행(모두 0~1): 치켜드는 동안, 무기가 지나가는 동안, 거두는 동안. after는 맞는 때부터 끝까지 */
+  wind: number; sweep: number; follow: number; after: number;
+  /** 무기가 지나는 길. left는 오른쪽에서 왼쪽으로 벤다. */
+  stroke: 'left' | 'right' | 'thrust' | 'slam';
+  /** 활이나 총을 몽둥이처럼 휘두르는 중 */
+  club: boolean;
+  /** 총을 재는 진행 0~1. 재지 않으면 null */
+  reload: number | null;
   /** 일하는 박자 0~1. 1이 되는 순간 내려친다. */
   beat: number;
   weapon: WeaponKind; step: number; skill: SkillId | null;
@@ -215,11 +86,14 @@ class Spring {
 }
 
 const LID_OPEN = -0.92;
+/** 손아귀가 쥔 것을 앞으로 기울인 정도 */
+const GRIP = 0.35;
 const wrap = (a: number) => a - Math.floor(a / TAU) * TAU;
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), e1 = new THREE.Euler();
 
 export class Motion {
   /** 개발 중에 자세를 손으로 맞춰 보는 값 */
+  static poses: Record<string, PoseDef> = K;
   static debug: { pose?: PoseDef; drive?: Partial<Drive> } | null = null;
   private shown = new Pose();
   private from = new Pose();
@@ -264,7 +138,7 @@ export class Motion {
     for (let i = 1; i < BONE_COUNT; i++) rig.list[i].rotation.set(s[i * 3], s[i * 3 + 1], s[i * 3 + 2]);
     rig.root.position.set(s[X], s[Y], s[Z]);
     rig.root.rotation.set(s[PITCH], s[YAW], s[ROLL]);
-    rig.by.pelvis.position.y = REST.pelvis.y + (d.seat > 0 || kind === 'down' ? 0 : this.ground(s));
+    rig.by.pelvis.position.y = REST.pelvis.y + (d.seat > 0 || kind === 'down' || kind === 'dodge' ? 0 : this.ground(s));
     this.sway(rig, d, kind);
     this.face(rig, d, kind);
     rig.root.parent?.updateMatrixWorld(true);
@@ -278,8 +152,9 @@ export class Motion {
     const dirF = v > 0.05 ? d.fwd / v : 1, dirS = v > 0.05 ? d.side / v : 0, still = 1 - move;
     this.gait += d.dt * TAU * (0.95 + 0.115 * v) * move;
     const g = this.gait, lean = (lerp(0.04, 0.17, run) + 0.13 * sprint) * move * dirF + d.load * 0.1;
-    P.to(IDLE, still);
-    if (d.held) P.to(FIST, 1);
+    P.to(K.IDLE, still);
+    P.v[at('gripR')] = P.v[at('gripL')] = GRIP;
+    if (d.held) P.to(K.FIST, 1);
     // 숨쉬기와 무게 옮기기, 가끔 둘러보기
     const breath = Math.sin(t * 1.7), shift = Math.sin(t * 0.47), look = Math.sin(t * 0.23 + 1) * Math.sin(t * 0.37);
     P.add('chest', -0.018 * breath).add('shoulderL', 0, 0, 0.02 * breath).add('shoulderR', 0, 0, -0.02 * breath).add('upperArmL', 0, 0, 0.012 * breath).add('upperArmR', 0, 0, -0.012 * breath);
@@ -307,9 +182,9 @@ export class Motion {
     if (d.load > 0) P.add('spine', 0.04 * d.load).add('upperArmL', -0.25 * d.load, 0, 0).add('foreArmL', -0.9 * d.load).add('upperArmR', -0.25 * d.load * (d.held ? 0 : 1)).add('foreArmR', -0.9 * d.load * (d.held ? 0 : 1));
     // 무기를 들고 살필 때
     if (d.ready > 0) {
-      const long = d.weapon !== 'blade';
-      P.to(long ? GUARD_LONG : GUARD_SHIELD, d.ready * (1 - 0.6 * run * move)).to(BRACE, d.ready * still * 0.7);
-      if (long && d.weapon !== 'bow') P.v[HOLD] = d.ready;
+      const long = d.weapon !== 'blade', bow = d.weapon === 'bow';
+      P.to(bow ? K.GUARD_BOW : long ? K.GUARD_LONG : K.GUARD_SHIELD, d.ready * (1 - 0.6 * run * move)).to(K.BRACE, d.ready * still * 0.7);
+      if (long && !bow && d.support !== null) P.v[HOLD] = d.ready;
     }
   }
 
@@ -319,73 +194,76 @@ export class Motion {
     if (kind === 'work') {
       const what = d.mode.split(':')[1], b = d.beat, lift = b < 0.62 ? ease(b, 0.06, 0.62) : 1, drop = b < 0.78 ? 0 : ((b - 0.78) / 0.22) ** 2, t = lift * (1 - drop);
       this.effort = Math.max(drop, 1 - ease(b, 0, 0.12));
-      P.to(FIST).to(BRACE, still);
-      if (what === 'chop') { P.between(CHOP_HIT, CHOP_UP, t); P.v[HOLD] = 1; }
-      else if (what === 'mine') { P.between(MINE_HIT, MINE_UP, t); P.v[HOLD] = 1; }
-      else if (what === 'reap') P.to(REAP_KNEEL, still).between(REAP_HIT, REAP_UP, t);
-      else P.between(NAIL_HIT, NAIL_UP, t);
+      P.to(K.FIST).to(K.BRACE, still);
+      if (what === 'chop') { P.between(K.CHOP_HIT, K.CHOP_UP, t); P.v[HOLD] = 1; }
+      else if (what === 'mine') { P.between(K.MINE_HIT, K.MINE_UP, t); P.v[HOLD] = 1; }
+      else if (what === 'reap') P.to(K.REAP_KNEEL, still).between(K.REAP_HIT, K.REAP_UP, t);
+      else P.between(K.NAIL_HIT, K.NAIL_UP, t);
       // 내려친 순간 몸이 살짝 울린다
       const jolt = b < 0.14 ? Math.sin((b / 0.14) * Math.PI) : 0;
       P.add('chest', 0.05 * jolt).add('foreArmR', 0.12 * jolt).add('head', 0.04 * jolt);
     } else if (kind === 'swing' || kind === 'skill') {
-      const move = d.skill ? SKILL_MOVE[d.skill] : null;
-      P.to(FIST).to(BRACE, still);
-      if (d.weapon === 'bow' && (!move || move === 'shoot')) this.shoot(P, d, f > 0 ? 0 : ease(w, 0, 0.85), f);
-      else if (d.weapon === 'gun' && !move) this.fire(P, d, f);
+      const move = d.skill ? SKILL_MOVE[d.skill] : null, g = d.after, shooter = (d.weapon === 'bow' || d.weapon === 'gun') && !d.club;
+      P.to(K.FIST).to(K.BRACE, still);
+      if (shooter && (!move || move === 'shoot')) { if (d.weapon === 'gun') this.fire(P, d, g); else this.shoot(P, d, g > 0 ? 1 : ease(w, 0, 0.85), g); }
       else if (move === 'spin') { // 크게 한 바퀴 돌며 휘두른다
-        const turn = ease(w, 0.35, 1) * 0.55 + ease(f, 0, 0.7) * 0.45;
-        this.strike(P, SLASH_R, Math.min(1, w * 1.3), f, d);
-        P.v[YAW] = turn * TAU; P.to(BRACE, 0.6);
+        this.strike(P, SLASH_R, w, d.sweep, f, d);
+        P.v[YAW] = (ease(w, 0.5, 1) * 0.2 + d.sweep * 0.65 + ease(f, 0, 0.5) * 0.15) * TAU; P.to(K.BRACE, 0.6);
       } else if (move === 'slam') { // 뛰어올라 내려찍는다
-        this.strike(P, CLEAVE, w, f, d);
-        P.v[Y] += (d.skill === 'leap' ? 0.9 : 0.25) * Math.sin(Math.PI * ease(w, 0.1, 1)) * (f > 0 ? 0 : 1);
-        P.to(MINE_HIT, ease(w, 0.85, 1) * (1 - ease(f, 0.4, 1)) * 0.8);
-      } else if (move === 'flurry') { const n = w < 1 ? 0 : Math.min(3, Math.floor(f * 4)), u = w < 1 ? w : (f * 4) % 1; this.strike(P, n % 2 ? SLASH_L : SLASH_R, w < 1 ? w : 0.7 + u * 0.3, w < 1 ? 0 : u * 0.5, d); }
-      else if (move === 'bash') { P.to(BASH, ease(w, 0.3, 1) * (1 - ease(f, 0.3, 1))); P.v[Z] += 0.25 * ease(w, 0.5, 1) * (1 - ease(f, 0.3, 1)); }
-      else if (move === 'shout') { const up = ease(w, 0, 0.8) * (1 - ease(f, 0.5, 1)); P.to(SHOUT, up); this.effort = up; }
-      else if (move === 'throw') { P.between(THROW_UP, THROW_OUT, f > 0 ? 1 : ease(w, 0.7, 1) ** 2, ease(w, 0, 0.5) * (1 - ease(f, 0.4, 1))); this.effort = ease(w, 0.7, 1) * (1 - f); }
+        this.strike(P, CLEAVE, w, d.sweep, f, d);
+        P.v[Y] += (d.skill === 'leap' ? 0.9 : 0.25) * Math.sin(Math.PI * ease(w, 0.1, 1)) * (g > 0 ? 0 : 1);
+        P.to(K.MINE_HIT, d.sweep * (1 - ease(f, 0.4, 1)) * 0.8);
+      } else if (move === 'flurry') { // 좌우로 잇달아 벤다
+        const n = Math.min(3, Math.floor(g * 4)), u = g * 4 - n;
+        if (g <= 0) this.strike(P, SLASH_R, w, 0, 0, d); else this.strike(P, n % 2 ? SLASH_L : SLASH_R, 1, ease(u, 0.25, 0.8), n === 3 ? ease(u, 0.8, 1) : 0, d);
+      } else if (move === 'bash') { const on = ease(w, 0.3, 1) * (1 - ease(g, 0.35, 1)); P.to(K.BASH, on); P.v[Z] += 0.25 * ease(w, 0.5, 1) * (1 - ease(g, 0.35, 1)); this.effort = on; }
+      else if (move === 'shout') { const up = ease(w, 0, 0.8) * (1 - ease(g, 0.5, 1)); P.to(K.SHOUT, up); this.effort = up; }
+      else if (move === 'throw') { P.between(K.THROW_UP, K.THROW_OUT, g > 0 ? 1 : ease(w, 0.7, 1) ** 2, ease(w, 0, 0.5) * (1 - ease(g, 0.4, 1))); this.effort = ease(w, 0.7, 1) * (1 - g); }
       else {
-        const set = SWINGS[d.weapon], strike = move === 'lunge' ? THRUST : set[Math.min(d.step, set.length - 1)] ?? SLASH_R;
-        this.strike(P, strike, w, f, d);
-        if (move === 'lunge' || strike === THRUST) { P.v[AIM] = ease(w, 0.5, 0.9) * (1 - ease(f, 0.5, 1)); P.v[Z] += 0.18 * ease(w, 0.7, 1) * (1 - ease(f, 0.2, 1)); }
+        const thrust = move === 'lunge' || d.stroke === 'thrust';
+        this.strike(P, thrust ? THRUST : STROKES[d.stroke], w, d.sweep, f, d);
+        if (thrust) { P.v[AIM] = ease(w, 0.6, 1) * (1 - ease(f, 0.3, 0.9)); P.v[Z] += 0.16 * d.sweep * (1 - ease(f, 0.2, 1)); }
       }
     } else if (kind === 'block') {
       const long = d.weapon !== 'blade';
-      P.to(FIST).to(long ? BLOCK_LONG : BLOCK_SHIELD, 1).to(BRACE, still);
+      P.to(K.FIST).to(long ? K.BLOCK_LONG : K.BLOCK_SHIELD, 1).to(K.BRACE, still);
       if (long) P.v[HOLD] = 1;
     } else if (kind === 'aim') {
       if (d.weapon === 'gun') this.fire(P, d, 1); else this.shoot(P, d, d.draw, 0);
+    } else if (kind === 'reload') { // 총을 세워 들고 꽂을대로 다진다
+      const r = d.reload ?? 0, ram = Math.sin(r * TAU * 5) * ease(r, 0.25, 0.4) * (1 - ease(r, 0.8, 0.9));
+      P.to(K.FIST).to(K.RELOAD).add('upperArmL', 0.22 * ram).add('foreArmL', 0.5 * ram).add('head', 0.06 * ram);
     } else if (kind === 'dodge') {
       const [df, ds] = d.dodge, t = w, air = Math.sin(Math.PI * t);
       if (Math.abs(df) > 0.6) { // 앞이나 뒤로 몸을 말아 구른다
         const turn = Math.sign(df) * TAU * ease(t, 0.05, 0.95), h = 0.45 * ease(t, 0, 0.2) * (1 - ease(t, 0.8, 1));
-        P.to(TUCK, ease(t, 0, 0.25) * (1 - ease(t, 0.75, 1)));
+        P.to(K.TUCK, ease(t, 0, 0.25) * (1 - ease(t, 0.75, 1)));
         P.v[PITCH] = turn; P.v[Y] += h - h * Math.cos(turn); P.v[Z] += -h * Math.sin(turn);
-      } else { P.to(HOP, air); P.v[ROLL] += -Math.sign(ds) * 0.45 * air; P.v[Y] += 0.12 * air; }
+      } else { P.to(K.HOP, air); P.v[ROLL] += -Math.sign(ds) * 0.45 * air; P.v[Y] += 0.12 * air; }
     } else if (kind === 'stagger') {
       const hit = Math.sin(Math.PI * Math.min(1, w * 1.15)) ** 0.6;
-      P.to(STAGGER, hit); P.v[Z] -= 0.12 * hit; this.effort = hit;
-    } else if (kind === 'drink') P.to(DRINK, ease(w, 0, 0.3) * (1 - ease(w, 0.75, 1)));
-    else if (kind === 'down') { P.to(DOWN); P.v[PITCH] = -Math.PI / 2; P.v[Y] = 0.17; }
+      P.to(K.STAGGER, hit); P.v[Z] -= 0.12 * hit; this.effort = hit;
+    } else if (kind === 'drink') P.to(K.DRINK, ease(w, 0, 0.3) * (1 - ease(w, 0.75, 1)));
+    else if (kind === 'down') { P.to(K.DOWN); P.v[PITCH] = -Math.PI / 2; P.v[Y] = 0.17; }
     else if (kind === 'ride') {
-      if (d.mode === 'ride:horse') { P.to(SEAT); P.add('spine', 0.04 * Math.sin(this.clock * 9) * ease(Math.abs(d.fwd), 1, 6)); }
-      else P.to(PUSH, 0.9);
-      P.v[Y] = d.seat;
+      if (d.seat > 0) { P.to(K.SEAT); P.add('spine', 0.04 * Math.sin(this.clock * 9) * ease(Math.abs(d.fwd), 1, 6)); P.v[Y] = d.seat; }
+      else P.to(K.PUSH, 0.9);
     }
   }
 
-  /** 준비 자세로 당겼다가 맞히고, 지나쳐 흘린 뒤 돌아온다. */
-  private strike(P: Pose, [up, hit, through]: Strike, w: number, f: number, d: Drive): void {
-    if (f <= 0) P.to(up, ease(w, 0, 0.6)).between(up, hit, ((w - 0.7) / 0.3) ** 2, w > 0.7 ? 1 : 0);
-    else P.between(hit, through, ease(f, 0, 0.35), 1 - ease(f, 0.4, 1));
-    this.effort = f > 0 ? 1 - ease(f, 0, 0.5) : ease(w, 0.6, 1);
+  /** 치켜들었다가(w) 무기가 길을 지나고(s) 거둔다(f). 무기가 지나는 때는 규칙이 맞았다고 세는 때와 같다. */
+  private strike(P: Pose, [up, hit, through]: Strike, w: number, s: number, f: number, d: Drive): void {
+    if (s <= 0) P.to(up, ease(w, 0, 0.8));
+    else if (s < 0.5) P.between(up, hit, s * 2);
+    else P.between(hit, through, s * 2 - 1, 1 - ease(f, 0.25, 1));
+    this.effort = s > 0 ? 1 - ease(f, 0, 0.6) : ease(w, 0.5, 1);
     if (d.support !== null) P.v[HOLD] = 1;
   }
 
-  /** 활: 몸을 옆으로 돌려 왼팔을 뻗고 오른손으로 시위를 당긴다. */
+  /** 활: 화살을 메긴 자세에서 몸을 옆으로 돌리며 시위를 당긴다. 놓은 뒤에는 잠깐 그대로 있다가 푼다. */
   private shoot(P: Pose, d: Drive, draw: number, after: number): void {
-    const on = 1 - ease(after, 0.5, 1);
-    P.to(BOW_ARM, on).add('upperArmL', 0, 0, d.pitch * on).between(BOW_NOCK, BOW_DRAWN, after > 0 ? 1 - ease(after, 0, 0.12) * 0.25 : draw, on);
+    const on = 1 - ease(after, 0.5, 1), pull = after > 0 ? 1 - ease(after, 0, 0.1) * 0.15 : draw;
+    P.between(K.BOW_NOCK, K.BOW_DRAWN, pull, on).add('upperArmL', 0, 0, d.pitch * on * pull);
     P.v[AIM] = on;
     this.effort = draw * 0.6 * on;
   }
@@ -393,7 +271,7 @@ export class Motion {
   /** 총: 어깨에 붙여 겨눈다. 쏜 직후에는 뒤로 밀린다. */
   private fire(P: Pose, d: Drive, after: number): void {
     const kick = after < 0.25 ? Math.sin((after / 0.25) * Math.PI) : 0;
-    P.to(GUN_AIM, 1).add('chest', -0.1 * kick).add('upperArmR', 0.12 * kick).add('head', -0.05 * kick).add('spine', -d.pitch * 0.4).add('chest', -d.pitch * 0.4);
+    P.to(K.GUN_AIM, 1).add('chest', -0.1 * kick).add('upperArmR', 0.12 * kick).add('head', -0.05 * kick).add('spine', -d.pitch * 0.4).add('chest', -d.pitch * 0.4);
     P.v[AIM] = 1; P.v[HOLD] = 1; P.v[Z] -= 0.04 * kick;
   }
 
