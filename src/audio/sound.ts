@@ -1,7 +1,10 @@
 import { burst, note, playSfx, tone, type Sfx } from './synth';
 
 /** 한꺼번에 많이 나는 소리는 이 간격(초)보다 자주 울리지 않는다. */
-const GAP: Partial<Record<Sfx, number>> = { wood: 0.09, stone: 0.09, ore: 0.09, leaf: 0.12, flesh: 0.12, hammer: 0.09, step: 0.16, clank: 0.06, land: 0.07, refined: 0.5, attacked: 6, raid: 8, collapse: 0.2, coin: 0.12, insight: 0.6 };
+const GAP: Partial<Record<Sfx, number>> = { wood: 0.09, stone: 0.09, ore: 0.09, leaf: 0.12, flesh: 0.12, hammer: 0.09, step: 0.16, clank: 0.06, land: 0.07, refined: 0.5, attacked: 6, raid: 8, collapse: 0.2, coin: 0.12, insight: 0.6,
+  slam: 0.12, growl: 0.35, bite: 0.08, yelp: 0.15, grunt: 0.3, charge: 0.4, squeal: 0.25, bleat: 0.5, patter: 0.3, hoof: 0.12, gallop: 0.12, neigh: 1.2, wheel: 0.18, heavyWheel: 0.3, rod: 0.1, crank: 0.05 };
+/** 좁은 대역만 써서 작게 들리는 소리를 키워 다른 소리와 맞춘다. */
+const BOOST: Partial<Record<Sfx, number>> = { step: 2, patter: 4, draw: 3, land: 2.4, taut: 1.6, powder: 1.9, rod: 2.2, cock: 1.6, squeal: 1.9, neigh: 2.6, wheel: 2, heavyWheel: 1.9, haul: 2.6, crank: 3.2 };
 /** 잔잔한 화음의 바탕음 순서를 고를 후보 (음계의 칸) */
 const ROOTS = [0, -2, 1, -1, 3];
 
@@ -76,16 +79,17 @@ export class Sound {
     this.heat = heat;
   }
 
-  play(name: Sfx, gain = 1, pan = 0): void {
+  /** wait는 이만큼 뒤에 울린다 (초). */
+  play(name: Sfx, gain = 1, pan = 0, wait = 0): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || this.level.sfx <= 0) return;
     const t = ctx.currentTime;
-    if (t - (this.last.get(name) ?? -99) < (GAP[name] ?? 0.03)) return;
+    if (!wait && t - (this.last.get(name) ?? -99) < (GAP[name] ?? 0.03)) return;
     this.last.set(name, t);
     const g = ctx.createGain(), side = ctx.createStereoPanner();
-    g.gain.value = gain; side.pan.value = Math.max(-0.8, Math.min(0.8, pan));
+    g.gain.value = gain * (BOOST[name] ?? 1); side.pan.value = Math.max(-0.8, Math.min(0.8, pan));
     g.connect(side).connect(this.sfx);
-    playSfx(ctx, g, name, t + 0.005);
+    playSfx(ctx, g, name, t + 0.005 + wait);
     setTimeout(() => side.disconnect(), 4000);
   }
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { clearDistance, EYE, hitBlock, toAim, type Block } from '../render/camera';
-import { step } from '../sim/step';
+import { ramView } from '../render/engineAim';
+import { applyCommand, step } from '../sim/step';
 import { dist } from '../sim/util';
+import { makeVehicle } from '../sim/vehicle';
 import { game, hero } from '../../tests/helpers';
 import { Guide } from './guide';
 import { setUpPractice } from './practice';
@@ -55,5 +57,47 @@ describe('신호 읽기', () => {
     s.civs[0].era = 1; s.events.push({ id: s.nextId++, time: s.time, civId: 0, kind: 'raid', text: '야만인', at: { x: 1, z: 1 } } as (typeof s.events)[number]);
     const kinds = w.update(s, me).map(x => x.kind); expect(kinds).toContain('era'); expect(kinds).toContain('raid');
     expect(w.update(s, me).filter(x => x.kind === 'era' || x.kind === 'raid')).toEqual([]);
+  });
+  /** 0.05초씩 나아가며 신호를 모은다. */
+  const run = (s: ReturnType<typeof game>, w: Watcher, seconds: number) => { const out: ReturnType<Watcher['update']> = []; for (let i = 0; i < seconds * 20; i++) { step(s, 0.05); out.push(...w.update(s, hero(s))); } return out; };
+  const duel = () => { const s = game(); s.mode = 'duel'; setUpPractice(s); const w = new Watcher(s, 0); w.update(s, hero(s)); s.units[1].bot = null as never; return { s, w, me: hero(s) }; };
+  const input = { dir: { x: 0, z: 0 }, aim: { x: 0, z: -1 }, sprint: false, work: false, attack: false, block: false, aiming: false, pitch: 0 };
+
+  it('무기 소리는 동작을 시작할 때가 아니라 무기가 지나갈 때 난다', () => {
+    const { s, w, me } = duel();
+    applyCommand(s, { type: 'heroInput', unitId: me.id, input: { ...input, attack: true } });
+    step(s, 0.05); expect(w.update(s, me).some(x => x.kind === 'blow')).toBe(false); expect(me.act?.kind).toBe('swing');
+    const hitAt = me.act!.hitAt; let at = 0;
+    for (let i = 0; i < 10 && !at; i++) { step(s, 0.05); if (w.update(s, me).some(x => x.kind === 'blow')) at = s.time; }
+    expect(Math.abs(at - hitAt)).toBeLessThan(0.07);
+  });
+  it('총을 재는 동안 화약, 꽂을대, 격발쇠 소리가 차례로 난다', () => {
+    const { s, w, me } = duel(), i = me.bag.findIndex(g => g.item === 'gun3');
+    [me.bag[i], me.gear.weapon] = [me.gear.weapon!, me.bag[i]]; me.ammo = 5;
+    step(s, 0.05); w.update(s, me);
+    applyCommand(s, { type: 'heroInput', unitId: me.id, input: { ...input, attack: true } }); step(s, 0.05); w.update(s, me); expect(me.ammo).toBe(4);
+    applyCommand(s, { type: 'heroInput', unitId: me.id, input });
+    expect(run(s, w, 4.7).flatMap(x => (x.kind === 'load' ? [x.part] : []))).toEqual(['powder', 'rod', 'rod', 'rod', 'rod', 'cock']);
+  });
+  it('말은 달리면 발굽 소리가, 충차는 당기고 부딪치는 소리가 난다', () => {
+    const { s, w, me } = duel(), horse = makeVehicle(s, 0, 'horse', { ...me.pos });
+    expect(applyCommand(s, { type: 'ride', unitId: me.id })).toBeNull(); expect(w.update(s, me)).toContainEqual({ kind: 'mount', vehicle: 'horse' });
+    applyCommand(s, { type: 'heroInput', unitId: me.id, input: { ...input, dir: { x: 1, z: 0 }, sprint: true } });
+    const steps = run(s, w, 3).flatMap(x => (x.kind === 'gait' ? [x] : [])); expect(steps.length).toBeGreaterThan(3); expect(steps.every(x => x.vehicle === 'horse' && x.mine)).toBe(true);
+    s.vehicles = s.vehicles.filter(v => v !== horse); me.vehicleId = null; expect(w.update(s, me).some(x => x.kind === 'wreck')).toBe(true);
+    makeVehicle(s, 0, 'ram', { ...me.pos }); applyCommand(s, { type: 'ride', unitId: me.id });
+    applyCommand(s, { type: 'heroInput', unitId: me.id, input }); run(s, w, 0.1);
+    applyCommand(s, { type: 'heroInput', unitId: me.id, input: { ...input, attack: true } });
+    expect(run(s, w, 0.3)).toContainEqual(expect.objectContaining({ kind: 'engine', part: 'haul', mine: true }));
+  });
+});
+
+describe('충차', () => {
+  it('앞의 건물을 가리키고, 닿는지와 부숴도 되는지를 함께 알린다', () => {
+    const s = game(), hall = s.buildings.find(b => b.civId === 1 && b.type === 'hall')!, r = 3.2, v = makeVehicle(s, 0, 'ram', { x: hall.pos.x, z: hall.pos.z + 14 }, Math.PI);
+    const far = ramView(s, v); expect(far?.building.id).toBe(hall.id); expect(far?.ready).toBe(false); expect(far?.legal).toBe(false);
+    s.siege.phase = 'active'; expect(ramView(s, v)?.legal).toBe(true);
+    for (let d = 14; d > r && !ramView(s, v)!.ready; d -= 0.5) v.pos.z = hall.pos.z + d; expect(ramView(s, v)!.ready).toBe(true);
+    v.facing = 0; expect(ramView(s, v)).toBeNull();
   });
 });
