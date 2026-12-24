@@ -31,6 +31,7 @@ const state: GameState = createGame({ seed: 7, civs: ORDER.map(factionId => ({ f
 state.units.length = 0; state.buildings.length = 0; state.nodes.length = 0;
 const HOME = { x: 0, z: 0 };
 const shown = new Map<number, { x: number; z: number; f: number }>();
+const failed = new Set<number>();
 
 const S = {
   state, heroes, scene, camera, renderer, Motion, units: [] as Unit[], time: 0,
@@ -40,7 +41,7 @@ const S = {
   cam: { yaw: 0.5, pitch: 0.12, dist: 4.2, x: 0, y: 1, z: 0 },
   /** 프레임마다 유닛의 상태를 바꾸는 함수 */
   tick: null as null | ((time: number, dt: number) => void),
-  clear(): void { state.units.length = 0; S.units = []; shown.clear(); state.civs.forEach((c, i) => (c.factionId = ORDER[i])); },
+  clear(): void { state.units.length = 0; S.units = []; shown.clear(); failed.clear(); state.civs.forEach((c, i) => (c.factionId = ORDER[i])); },
   /** 사람을 하나 세운다. gear는 아이템 이름들. */
   spawn(civ: number, x: number, z: number, o: { job?: Job; era?: Era; gear?: ItemId[]; grade?: number; facing?: number } = {}): Unit {
     const u = makeUnit(state, civ, 'hero', { x: HOME.x + x, z: HOME.z + z });
@@ -228,7 +229,8 @@ function update(dt: number): void {
       let s = shown.get(u.id);
       if (!s) shown.set(u.id, (s = { x: u.pos.x, z: u.pos.z, f: u.facing }));
       s.x = u.pos.x; s.z = u.pos.z; s.f = u.facing;
-      heroes.show(state, u, s, true, dt, S.time);
+      // 한 문명의 차림이 고쳐지는 중이라 오류가 나도 다른 사람은 그대로 보이게 한다.
+      try { heroes.show(state, u, s, true, dt, S.time); } catch (e) { if (!failed.has(u.id)) { failed.add(u.id); console.error(`사람 ${u.id}(${state.civs[u.civId].factionId})을 그리지 못했다`, e); } }
     }
     heroes.sweep(alive);
   }
