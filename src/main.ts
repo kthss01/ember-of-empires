@@ -14,12 +14,15 @@ import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
 import { placementProblem, snapBarrier } from './sim/territory';
-import type { Building, BuildingType, Command, Cost, Difficulty, FactionId, GameState, Mode, Order, ResourceKind, SkillId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
+import type { Building, BuildingType, Command, Cost, GameState, Order, ResourceKind, SkillId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
 import { clamp, dist } from './sim/util';
 import { mountNear } from './sim/vehicle';
 import { nodeNear, nodeProblem } from './sim/work';
 import { createGame } from './sim/world';
+import { Chronicle } from './ui/chronicle';
 import { groupPlans, planAt, SquadReader, type Plan } from './ui/command';
+import { Demo } from './ui/demo';
+import { endScreen } from './ui/end-screen';
 import { claimKey, claimView, type ClaimView } from './ui/flow';
 import { Guide } from './ui/guide';
 import { Hud, type Prompt, type Target } from './ui/hud';
@@ -27,6 +30,7 @@ import { canTurn, Overlay, type Reticle } from './ui/overlay';
 import { setUpPractice } from './ui/practice';
 import { dayView, dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
+import { StartScreen, veilFor, type StartChoice } from './ui/start-screen';
 import { dayNews, eraNews, HORSE_RUN, siegeNews, Watcher, type Signal } from './ui/watch';
 import { Windows, type WinId } from './ui/windows';
 
@@ -37,10 +41,16 @@ const overlay = new Overlay(view);
 const sound = new Sound();
 const guide = new Guide();
 let settings = loadSettings();
-let state: GameState = createGame({ seed: 20261224, civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'moru', heroes: 0 }] });
-let heroId = state.units.find(u => u.hero && !u.bot)!.id;
+/** 시작 화면 뒤에 서 있는 판. 놀이를 시작하면 새 판으로 바뀐다. */
+const demo = new Demo();
+let state: GameState = demo.state;
+let heroId = demo.hero.id;
+let chronicle = new Chronicle(), setup: StartChoice | null = null, epilogue = 0;
 let watcher = new Watcher(state, 0), squadReader = new SquadReader();
-let running = false, ended = false, paused = false, map = false;
+let running = false, ended = false, paused = false, map = false, optionsOpen = false;
+/** 새 판을 막으로 덮어 둔 동안. 시간이 흐르지 않는다. */
+let curtain = false;
+const raise = (): void => { curtain = false; };
 let selected = new Set<number>();
 let placing: BuildingType | null = null, turn = 0;
 /** 가리킨 곳에서 실행될 명령. 지도와 3D 화면이 함께 쓴다. */
@@ -154,7 +164,8 @@ function toggleMap(open: boolean): void {
   regrip();
 }
 function togglePause(open: boolean): void {
-  if (!running || ended) return;
+  if (!running) { optionsOpen = open; hud.options(open); if (!open) opening.focus(); return; }
+  if (ended) return;
   paused = open; keys.clear(); if (open) windows.close();
   regrip();
 }
@@ -171,16 +182,21 @@ function applySettings(): void {
   rig.shakeScale = settings.shake;
   hud.showSettings(settings);
 }
-function restart(factionId: FactionId, difficulty: Difficulty, mode: Mode): void {
-  state = createGame({ difficulty, mode, seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId, heroes: 1 }, { factionId: factionId === 'moru' ? 'seori' : 'moru', heroes: 0 }] });
+function restart(choice: StartChoice): void {
+  const { faction, rival, difficulty, mode } = (setup = choice);
+  state = createGame({ difficulty, mode, seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId: faction, heroes: 1 }, { factionId: rival, heroes: 0 }] });
   if (mode === 'duel') setUpPractice(state);
   const h = state.units.find(u => u.hero && !u.bot)!;
-  heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0;
+  heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0; stallUntil = 0; planned = 0; goalsDoneUntil = 0;
+  placing = null; map = paused = ended = tapped = autoWork = false; plans = []; look = null; chronicle = new Chronicle();
   watcher = new Watcher(state, h.civId); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state);
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
   const at = mode === 'duel' ? state.units.find(u => u.civId !== h.civId)!.pos : state.buildings.find(b => b.civId === h.civId && b.type === 'hall')!.pos;
   rig.yaw = Math.atan2(h.pos.x - at.x, h.pos.z - at.z) + (mode === 'duel' ? 0 : 0.5); rig.pitch = 0.24;
-  keys.clear(); running = true;
+  keys.clear(); running = curtain = true; rig.stage = null; rig.mode = 'none';
+  // 터전을 높은 곳에서 한 번 보여 준 뒤 몸으로 내려온다. 무엇이든 누르면 바로 내려온다.
+  if (mode === 'match' && !calm()) rig.show({ at, aim: 2, yaw: rig.yaw + 0.9, distance: 46, height: 24, go: 0, hold: 1.5, back: 2.4, spin: -0.12 });
+  hud.open();
   regrip();
 }
 
@@ -191,8 +207,8 @@ const hud = new Hud(uiRoot, {
   hoverMap: (at, x, y) => { mapPoint = at && { at, x, y }; planned = 0; },
   toggleWindow, toggleMap, togglePause, change,
   restartGuide: () => { guide.restart(state, hero().civId); change({ guide: true }); },
-  skill: useSkill, drink, eat, swap, start: restart,
-}, settings);
+  skill: useSkill, drink, eat, swap,
+});
 uiRoot.prepend(overlay.root); uiRoot.append(windows.root, overlay.chip);
 
 // ---------- 몸 쓰기 ----------
@@ -287,6 +303,7 @@ const pointer: Pointer = new Pointer(canvas, {
     if (canTurn(placing)) turn += Math.sign(delta) * TURN; else if (rig.mode === 'none') rig.zoom(delta * 0.001);
   },
   press: button => {
+    rig.cut();
     if (!handsOn()) return;
     const h = hero();
     if (placing) { if (button === 0) confirmPlace(); else if (button === 2) placing = null; pointer.clear(); return; }
@@ -299,7 +316,9 @@ const pointer: Pointer = new Pointer(canvas, {
 });
 
 const keys: Keys = new Keys((code, e) => {
+  if (optionsOpen && (code === 'Escape' || code === 'KeyP')) return togglePause(false);
   if (!running || ended) return;
+  rig.cut();
   if (code === 'KeyR' && placing) { if (canTurn(placing)) turn += e.shiftKey ? -TURN : TURN; return; }
   if (code === 'Tab' && !windows.open && !map && !paused) { e.preventDefault(); if (!e.repeat) openWindow('bag'); return; }
   if (windows.open && !paused) {
@@ -547,9 +566,13 @@ function claimAt(civId: number, at: Vec2 | null): ClaimView | null {
   return claimSeen.view;
 }
 
+/** 끝난 뒤 뒤에 비치는 자리 */
+let ending: (() => void) | null = null;
+/** 화면이 크게 움직이는 것을 싫어하는 사람 */
+const calm = (): boolean => settings.shake === 0 || matchMedia('(prefers-reduced-motion: reduce)').matches;
 let last = performance.now(), debt = 0, lag = 0;
 function frame(now: number): void {
-  const dt = Math.min(0.1, (now - last) / 1000), live = running && !ended && !paused;
+  const dt = Math.min(0.1, (now - last) / 1000), live = running && !ended && !paused && !curtain;
   last = now;
   let h = hero();
   if (live) {
@@ -563,14 +586,17 @@ function frame(now: number): void {
       if (guide.finished) goalsDoneUntil = now + 9000;
     }
     if (goalsDoneUntil && now > goalsDoneUntil) change({ guide: false });
-  } else if (!running) rig.yaw += dt * 0.05;
+    chronicle.sample(state);
+    hud.arriving(rig.showing);
+  } else if (!running) { demo.tick(dt); rig.stage = demo.stage(now / 1000, innerWidth / innerHeight < 1.5); }
+  else if (ended && !calm()) epilogue += dt;
   sound.mood(live ? heat(h) : 0, state.mode === 'match' && dayView(state.time).part === 'night');
 
   const at = placing && placeSpot(), rot = canTurn(placing) ? turn : 0, problem = placing && at ? placementProblem(state, h.civId, placing, at, rot) : null;
   updatePlans(now, live);
   view.setGhost(placing, state, h.civId, at ?? undefined, !problem, rot);
   // 멈칫은 규칙을 멈추지 않고 보이는 것만 잠깐 늦춘다.
-  const stalled = now < stallUntil, drawn = paused ? 0 : stalled ? dt * 0.08 : dt;
+  const stalled = now < stallUntil, drawn = paused || curtain ? 0 : stalled ? dt * 0.08 : dt;
   // 몸과 무기는 규칙의 시각을 읽어 움직이므로 보이는 시각도 함께 늦췄다가 천천히 따라잡는다.
   if (!paused) lag = stalled ? Math.min(0.1, lag + dt * 0.92) : Math.max(0, lag - dt * 0.6);
   view.render(state, h, drawn, new Set(picked().map(s => s.id)), live ? debt - lag : 0);
@@ -593,11 +619,24 @@ function frame(now: number): void {
     windows.close(); ended = true; map = false; placing = null; plans = [];
     pointer.release();
     sound.play(state.winner === h.civId ? 'era' : 'heroDown');
-    hud.showEnd(state, h.civId, () => location.reload());
+    chronicle.sample(state, true); hud.close(); epilogue = 0;
+    // 이긴 쪽의 터를 천천히 돌아보며 끝난다.
+    const home = state.buildings.find(b => b.civId === state.winner && b.type === 'hall')?.pos ?? h.pos, yaw = rig.yaw;
+    ending = () => { rig.stage = { at: home, aim: 4, yaw: yaw + 0.4 + epilogue * 0.05, distance: 34, height: 13, fov: 46, shift: 0.18 }; };
+    const last = endScreen(state, h.civId, chronicle, { home: () => location.reload(), again: () => {
+      const veil = veilFor(setup!.faction, '새 땅으로 떠납니다'); uiRoot.append(veil);
+      setTimeout(() => { last.remove(); ending = null; restart(setup!); setTimeout(() => { veil.classList.add('lift'); raise(); setTimeout(() => veil.remove(), 900); }, 700); }, 450);
+    } });
+    uiRoot.append(last);
   }
+  if (ended) ending?.();
   requestAnimationFrame(frame);
 }
-hud.showStart(); applySettings();
+const opening = new StartScreen({
+  show: (step, faction, era) => { demo.step = step; demo.dress(faction, era); },
+  spin: px => demo.spin(px * 0.011), tick: () => sound.play('select'), settings: () => togglePause(true), start: restart, raise,
+}, hud.guideCheck());
+uiRoot.append(opening.root); applySettings(); opening.focus();
 requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {

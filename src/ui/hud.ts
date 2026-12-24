@@ -1,13 +1,12 @@
 import './style.css';
-import { titleHtml } from './title';
-import { BUILDINGS, DAY, DIFFICULTY_NAMES, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL, TERRITORY_WIN, TRAITS } from '../sim/config';
+import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL, TERRITORY_WIN } from '../sim/config';
 import { eraProblem, studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
 import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, skillsFor, VEHICLES, WEAPONS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
 import { techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { landGains, tileShare } from '../sim/territory';
-import type { Building, BuildingType, Civ, Cost, Difficulty, FactionId, GameState, Good, Mode, Unit, Vec2 } from '../sim/types';
+import type { Building, BuildingType, Civ, Cost, GameState, Good, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
 import { cultureRate } from '../sim/victory';
 import type { SquadView } from './command';
@@ -41,7 +40,6 @@ export interface HudActions {
   drink(): void;
   eat(): void;
   swap(): void;
-  start(faction: FactionId, difficulty: Difficulty, mode: Mode): void;
 }
 
 /** 화면 가운데가 가리키는 것 */
@@ -120,7 +118,7 @@ export class Hud {
   private gainRows = new Map<Good, { node: HTMLElement; amount: number; until: number }>();
   private over = false;
 
-  constructor(private root: HTMLElement, private act: HudActions, private settings: Settings) {
+  constructor(private root: HTMLElement, act: HudActions) {
     this.game.hidden = true;
     this.tip.setAttribute('role', 'status'); this.log.setAttribute('role', 'log');
     this.banner.setAttribute('role', 'status'); this.banner.hidden = true;
@@ -158,7 +156,7 @@ export class Hud {
     root.append(this.game, this.map.root, this.pause.root);
   }
 
-  showSettings(s: Settings): void { this.settings = s; this.pause.show(s); }
+  showSettings(s: Settings): void { this.pause.show(s); }
   notify(text: string, bad = true): void { this.toast = { text, bad, until: performance.now() + 2600 }; this.drawn = 0; }
   /** 큰 소식. 시대와 공방전 소식이 겹치면 차례로 보여 준다. */
   announce(news: { title: string; text: string }): void { if (this.news.length < 4) this.news.push(news); }
@@ -392,36 +390,21 @@ export class Hud {
 
   // ---------- 시작과 끝 ----------
 
-  showStart(): void {
-    const s = el('div', 'sheet first'), card = el('div', 'card start');
-    let pick: FactionId = 'neoul', level: Difficulty = 'easy', mode: Mode = 'match';
-    const choices = <T extends string>(name: string, list: [T, string][], get: () => T, put: (v: T) => void, cls: string, paint?: (id: T, b: HTMLButtonElement) => void) => {
-      const box = el('div', cls), all = new Map<T, HTMLButtonElement>(), mark = () => all.forEach((b, id) => b.setAttribute('aria-pressed', String(id === get())));
-      box.setAttribute('role', 'group'); box.setAttribute('aria-label', name);
-      for (const [id, html] of list) { const b = button(html, () => { put(id); mark(); }); paint?.(id, b); all.set(id, b); box.append(b); }
-      mark();
-      return box;
-    };
-    const intro = el('div', 'intro', `${titleHtml()}<p>작은 불씨 하나로 시작해 60분 동안 문명을 키웁니다. 직접 캐고, 만들고, 짓고, 싸우세요.</p>`);
-    const factions = choices('진영', (Object.keys(FACTIONS) as FactionId[]).map(id => [id, `<b>${FACTIONS[id].name}</b><small>${FACTIONS[id].motto}</small><span><em>${TRAITS[id].name}</em> ${TRAITS[id].desc}</span>`]), () => pick, v => { pick = v; }, 'factions', (id, b) => b.style.setProperty('--c', FACTIONS[id].color));
-    const modes = choices<Mode>('놀이', [['match', `${uiIcon('auto')}<b>문명 한 판</b><small>60분. 네 가지 승리</small>`], ['duel', `${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`]], () => mode, v => { mode = v; card.classList.toggle('practice', v === 'duel'); }, 'modes');
-    const levels = choices('상대의 세기', (Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]).map(([id, n]) => [id, `상대 ${n}`]), () => level, v => { level = v; }, 'levels');
-    const go = button('시작하기', () => { s.remove(); this.game.hidden = false; this.act.start(pick, level, mode); }, 'go');
-    const foot = el('div', 'row'); foot.append(this.pause.check('guide', '처음이에요. 하나씩 알려 주세요'), go);
-    card.append(intro, modes, el('h3', '', '진영'), factions, levels, foot, el('p', 'dim', '이름과 진영은 임시안입니다.'));
-    s.append(card); this.root.append(s);
-    this.showSettings(this.settings);
-    go.focus({ preventScroll: true });
+  /** 새 판을 연다. 앞 판에서 보던 것을 모두 지운다. */
+  open(): void {
+    this.over = this.game.inert = false; this.game.hidden = false; this.wide = false;
+    this.last.clear(); this.jumps.clear(); this.changed = []; this.flow = { at: -Infinity, key: '', rate: {} }; this.siegeSeen = { key: '', from: 0 };
+    this.news = []; this.bannerUntil = 0; this.banner.hidden = true; this.toast.until = 0; this.orderPings = [];
+    for (const r of this.gainRows.values()) r.node.remove();
+    this.gainRows.clear(); this.drawn = 0;
   }
-
-  showEnd(state: GameState, civId: number, again: () => void): void {
-    const won = state.winner === civId, s = el('div', 'sheet'), c = state.civs[civId], u = state.units.find(x => x.civId === civId && x.hero);
-    const facts: [string, string][] = [['걸린 시간', clock(state.time)], ['우리 땅', `${Math.round(tileShare(state, civId) * 100)}%`], ['캔 자원', `${Math.round(c.deeds.mined)}`], ['지은 건물', `${c.deeds.built}`], ['만든 장비', `${c.deeds.crafted}`], ['쓰러뜨린 적', `${c.deeds.kills}`], ['몰아낸 야영지', `${c.deeds.camps}`], ['배운 기술', `${c.techs.length}`], ['쓰러진 횟수', `${u?.deaths ?? 0}`]];
-    const card = el('div', 'card end', `<h1>${won ? '승리' : '패배'}</h1><p>${FACTIONS[state.civs[state.winner!].factionId].name}: ${state.winReason}.</p><dl class="stats">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`);
-    const b = button('다시 하기', again, 'go');
-    card.append(b); card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', won ? '승리' : '패배');
-    s.append(card); this.over = this.game.inert = true; this.root.append(s); b.focus();
-  }
+  close(): void { this.over = this.game.inert = true; this.game.hidden = true; }
+  /** 자리를 보여 주는 동안 화면 표시를 숨긴다. */
+  arriving(on: boolean): void { this.game.classList.toggle('arriving', on); }
+  /** 시작 화면에서 여는 설정 */
+  options(open: boolean): void { this.pause.name(open ? '설정과 조작' : '잠시 멈춤', open ? '닫기' : '계속하기'); this.pause.reveal(open, this.game, true); }
+  /** 시작 화면에도 놓는 '처음이에요' 칸 */
+  guideCheck(): HTMLElement { return this.pause.check('guide', '처음이에요. 하나씩 알려 주세요'); }
 }
 
 /** 봉화대를 놓으면 얻는 것. 아직 캘 줄 모르는 자원은 흐리게 적는다. */
