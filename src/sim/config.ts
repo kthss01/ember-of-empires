@@ -75,11 +75,11 @@ export const TRAITS: Record<FactionId, Trait> = {
   seori: {
     name: '틀과 글', desc: '재료를 나눠 맡겨 빨리 가공하고, 장비를 만들수록 용병이 강해지고, 깨달음의 이득이 큽니다',
     perks: [
-      { name: '나눠 맡기', desc: '벼림터에 재료를 두 가지 이상 맡기면 가공이 60% 빨라집니다' },
-      { name: '나라 병기고', desc: '장비를 5개 만들 때마다 용병의 체력과 피해가 5% 커집니다. 20%까지. 좋은 등급도 더 잘 나옵니다' },
+      { name: '나눠 맡기', desc: '벼림터에 재료를 두 가지 이상 맡기면 가공이 40% 빨라집니다' },
+      { name: '나라 병기고', desc: '장비를 5개 만들 때마다 용병의 체력과 피해가 4% 커집니다. 16%까지. 좋은 등급도 더 잘 나옵니다' },
       { name: '적어 두는 나라', desc: '돌터부터 깨달은 기술을 절반 값에 배우고, 깨달을 때마다 지식 15를 받습니다' },
     ],
-    craft: 0.25, division: 0.6, arsenal: { every: 5, gain: 0.05, max: 0.2 }, records: { off: 0.5, knowledge: 15, era: 1 },
+    craft: 0.25, division: 0.4, arsenal: { every: 5, gain: 0.04, max: 0.16 }, records: { off: 0.5, knowledge: 15, era: 1 },
   },
   neoul: {
     name: '조공과 기세', desc: '몰아낸 야영지에서 자원이 들어오고, 적을 쓰러뜨리면 힘이 솟고, 짐을 많이 듭니다',

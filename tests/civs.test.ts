@@ -123,8 +123,8 @@ describe('중국', () => {
   });
   it('장비를 만들수록 용병이 튼튼하고 세지며 끝이 있다', () => {
     const { s, at } = land(CHINA), c = s.civs[0], m = merc(s, at), hp = maxHpOf(s, m), hit = damageOf(s, m);
-    c.deeds.crafted = 4; expect(arsenalOf(c)).toBe(0); c.deeds.crafted = 10; expect(maxHpOf(s, m)).toBe(Math.round(hp * 1.1)); expect(damageOf(s, m)).toBeCloseTo(hit * 1.1);
-    c.deeds.crafted = 500; expect(arsenalOf(c)).toBeCloseTo(0.2); run(s, 1.1); expect(m.maxHp).toBe(Math.round(hp * 1.2));
+    c.deeds.crafted = 4; expect(arsenalOf(c)).toBe(0); c.deeds.crafted = 10; expect(maxHpOf(s, m)).toBe(Math.round(hp * 1.08)); expect(damageOf(s, m)).toBeCloseTo(hit * 1.08);
+    c.deeds.crafted = 500; expect(arsenalOf(c)).toBeCloseTo(0.16); run(s, 1.1); expect(m.maxHp).toBe(Math.round(hp * 1.16));
   });
   it('돌터부터 깨달으면 지식을 받고 절반 값에 배운다. 첫불에는 다른 문명과 같다', () => {
     const { s } = land(CHINA), c = s.civs[0]; c.insights = ['knap']; expect(techCost(c, 'knap')).toBe(Math.round(TECHS.knap.cost * 0.6));
