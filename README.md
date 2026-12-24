@@ -12,6 +12,7 @@
 | [02. 구현 가능성](docs/02-feasibility.md) | 3D 모델, 웹 렌더링, 멀티 서버의 가능 범위와 위험 |
 | [03. 새 게임 방향](docs/03-game-direction.md) | 큰 방향, 결정 기록, 결정할 주제 |
 | [04. 시스템별 세부 분석](docs/04-system-detail.md) | 시스템 10개의 원작 규칙, 문제, 개선 선택지 |
+| [05. 문명 편성과 NPC 명령](docs/05-teams-and-npc.md) | 유저 편성, NPC 직업, 명령 구조 |
 
 ## 현재 상태
 
