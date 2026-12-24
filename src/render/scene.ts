@@ -1,16 +1,14 @@
 import * as THREE from 'three';
-import { BARRIER, BUILDINGS, FACTIONS, WORLD } from '../sim/config';
-import { costEntries } from '../sim/goods';
+import { WORLD } from '../sim/config';
 import { landOf } from '../sim/land';
-import { isBarrier } from '../sim/shape';
-import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
+import type { BuildingType, GameState, Unit, Vec2 } from '../sim/types';
 import { buildingModel } from './architecture';
 import { Beasts } from './beasts';
+import { Buildings, roofOf } from './buildings';
 import { Rig } from './camera';
 import { Daylight } from './daylight';
 import { EngineAim } from './engineAim';
 import { Effects } from './effects';
-import { merge, paint } from './kit';
 import { Grass } from './grass';
 import { mountains } from './mountains';
 import { People } from './people';
@@ -22,30 +20,17 @@ import { Vehicles } from './vehicles';
 
 const SKY = '#f3d9b8';
 
-function modelHeight(g: THREE.BufferGeometry): number {
-  if (!g.boundingBox) g.computeBoundingBox();
-  return g.boundingBox!.max.y;
-}
-
-/** 아직 모델이 없는 건물은 벼림터 모습으로 대신한다. 모델이 모두 갖춰지면 지워도 된다. */
-const missing = new Set<BuildingType>();
-const modelFor: typeof buildingModel = (type, ...rest) => {
-  if (!missing.has(type)) try { return buildingModel(type, ...rest); } catch { missing.add(type); }
-  return buildingModel('workshop', ...rest);
-};
-
 export class GameView {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 640);
   readonly people = new People();
   readonly effects = new Effects();
-  readonly rig = new Rig((b, state) => modelHeight(modelFor(b.type, state.civs[b.civId].factionId, state.civs[b.civId].era).solid));
+  readonly rig = new Rig(roofOf);
   private scene = new THREE.Scene();
   private terrain = new Terrain();
   private sun = new THREE.DirectionalLight('#ffe2b8', 3.1);
   private solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
-  private buildings = new Map<number, { root: THREE.Group; body: THREE.Mesh; glow: THREE.Mesh; era: Era; frame: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh }>();
-  private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private buildings = new Buildings(this.solid);
   private hemi = new THREE.HemisphereLight('#dcecff', '#8a7a52', 1.35);
   private beasts = new Beasts(this.solid);
   private engineAim = new EngineAim();
@@ -71,10 +56,11 @@ export class GameView {
     this.renderer.shadowMap.enabled = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
+    this.renderer.localClippingEnabled = true; // 짓는 중인 건물을 높이로 잘라 보여 준다(buildings.ts).
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 105, 560);
     this.day = new Daylight(this.scene, this.sun, this.hemi, this.renderer);
-    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.engineAim.group, this.town.group);
+    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.engineAim.group, this.town.group, this.buildings.group);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
@@ -94,8 +80,7 @@ export class GameView {
   /** 새 판을 열면 땅에 맞춰 놓은 것을 모두 다시 놓는다. */
   private settle(state: GameState): void {
     if (!this.terrain.use(landOf(state))) return;
-    for (const v of this.buildings.values()) { this.scene.remove(v.root); v.frame.geometry.dispose(); }
-    this.buildings.clear(); this.ready = false;
+    this.buildings.reset(); this.ready = false;
     this.scene.remove(this.sites.group); this.sites = new Sites(this.solid); this.scene.add(this.sites.group);
     this.grass.use();
   }
@@ -132,7 +117,7 @@ export class GameView {
   setGhost(type: BuildingType | null, state?: GameState, civId = 0, at?: Vec2, ok = true, rot = 0): void {
     this.ghost.visible = !!type;
     if (!type || !state || !at) return;
-    this.ghost.geometry = modelFor(type, state.civs[civId].factionId, state.civs[civId].era).solid;
+    this.ghost.geometry = buildingModel(type, state.civs[civId].factionId, state.civs[civId].era).solid;
     (this.ghost.material as THREE.MeshBasicMaterial).color.set(ok ? '#b9f28c' : '#ff7a5c');
     this.ghost.position.set(at.x, heightAt(at.x, at.z) + 0.05, at.z);
     this.ghost.rotation.y = rot;
@@ -147,7 +132,7 @@ export class GameView {
     this.people.update(state, dt, this.camera, selected, ahead);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
     this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
-    this.updateBuildings(state);
+    this.buildings.update(state, this.camera);
     const s = this.people.shown.get(hero.id)!;
     const target = new THREE.Vector3(s.x, heightAt(s.x, s.z), s.z);
     this.look.lerp(target, this.ready ? 1 - Math.exp(-dt * 20) : 1);
@@ -174,54 +159,5 @@ export class GameView {
     this.ratio = Math.max(0.7, this.ratio * 0.85);
     this.renderer.setPixelRatio(this.ratio);
     this.resize();
-  }
-
-  private updateBuildings(state: GameState): void {
-    const live = new Set<number>();
-    for (const b of state.buildings) {
-      live.add(b.id);
-      let v = this.buildings.get(b.id);
-      if (!v) {
-        const r = BUILDINGS[b.type].radius, root = new THREE.Group();
-        const era = state.civs[b.civId].era, model = modelFor(b.type, state.civs[b.civId].factionId, era);
-        const body = new THREE.Mesh(model.solid, this.solid), glow = new THREE.Mesh(model.glow ?? new THREE.BufferGeometry(), this.glow);
-        body.castShadow = body.receiveShadow = true;
-        const post = (x: number, z: number) => paint(new THREE.CylinderGeometry(0.07, 0.09, 3, 5).translate(x, 1.5, z), '#a67c4e');
-        const rail = (w: number, d: number, x: number, y: number, z: number) => paint(new THREE.BoxGeometry(w, 0.1, d).translate(x, y, z), '#c49a65');
-        const line = isBarrier(b.type), e = line ? BARRIER.halfLength - 0.05 : r * 0.8, q = line ? 0.7 : e; // 성벽은 길고 얇게 두른다.
-        const frame = new THREE.Mesh(merge([post(e, q), post(-e, q), post(e, -q), post(-e, -q), rail(e * 2, 0.1, 0, 1.4, q), rail(e * 2, 0.1, 0, 1.4, -q), rail(0.1, q * 2, e, 2.4, 0), rail(0.1, q * 2, -e, 2.4, 0), rail(e * 2, q * 2, 0, 0.05, 0)]), this.solid);
-        frame.castShadow = true;
-        const bar = new THREE.Group();
-        const back = new THREE.Mesh(new THREE.PlaneGeometry(3.12, 0.32), new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true }));
-        const fill = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.2).translate(1.5, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true }));
-        fill.position.set(-1.5, 0, 0.01); back.renderOrder = 5; fill.renderOrder = 6;
-        bar.add(back, fill); bar.position.y = b.type === 'wall' ? 3.4 : modelHeight(model.solid) + 0.6;
-        root.position.set(b.pos.x, heightAt(b.pos.x, b.pos.z), b.pos.z);
-        root.add(body, glow, frame, bar);
-        body.rotation.y = glow.rotation.y = frame.rotation.y = b.rot;
-        this.scene.add(root);
-        this.buildings.set(b.id, (v = { root, body, glow, era, frame, bar, fill }));
-      }
-      const done = b.progress >= 1, era = state.civs[b.civId].era;
-      if (v.era !== era) { // 시대가 오르면 건물도 새 모습이 된다.
-        const model = modelFor(b.type, state.civs[b.civId].factionId, era);
-        v.era = era; v.body.geometry = model.solid; v.glow.geometry = model.glow ?? new THREE.BufferGeometry();
-        v.bar.position.y = modelHeight(model.solid) + 0.6;
-      }
-      v.glow.visible = done;
-      v.frame.visible = !done;
-      v.body.visible = b.progress > 0.02;
-      v.body.scale.y = done ? 1 : Math.max(0.05, b.progress);
-      v.bar.visible = !done || b.hp < b.maxHp * 0.98;
-      if (v.bar.visible) {
-        v.bar.quaternion.copy(this.camera.quaternion);
-        const total = costEntries(BUILDINGS[b.type].cost).reduce((n, [, v]) => n + v, 0), got = costEntries(b.delivered).reduce((n, [, v]) => n + v, 0);
-        v.fill.scale.x = Math.max(0.01, done ? b.hp / b.maxHp : (total ? got / total : 1) * 0.5 + b.progress * 0.5);
-        (v.fill.material as THREE.MeshBasicMaterial).color.set(done ? FACTIONS[state.civs[b.civId].factionId].color : '#ffc860');
-      }
-    }
-    for (const [id, v] of this.buildings) if (!live.has(id)) {
-      this.scene.remove(v.root); v.frame.geometry.dispose(); this.buildings.delete(id);
-    }
   }
 }
