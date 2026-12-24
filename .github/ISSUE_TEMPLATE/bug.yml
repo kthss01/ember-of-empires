@@ -1,0 +1,40 @@
+name: 고장 알리기
+description: 이상하게 움직이거나 멈출 때
+title: "[고장] "
+labels: ["고장"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 무슨 일이 있었나요?
+      description: 기대한 것과 실제로 일어난 것을 적어 주세요. 화면을 찍은 그림이 있으면 끌어다 놓으세요.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 어떻게 하면 다시 일어나나요?
+      placeholder: |
+        1. 너울로 문명 한 판을 시작한다
+        2. 벼림터를 짓는다
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 어느 쪽인가요?
+      options: [잘 모르겠음, 전투, 살림, "야만인, 용병, 상대", "화면, 조작, 소리", 모델, 맵]
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 브라우저와 컴퓨터
+      placeholder: 크롬, 윈도우 11 노트북
+  - type: textarea
+    id: log
+    attributes:
+      label: 오류 글 (있으면)
+      description: 브라우저에서 F12를 눌러 Console에 나온 빨간 글을 붙여 주세요. 개인 정보는 지워 주세요.
+      render: text
