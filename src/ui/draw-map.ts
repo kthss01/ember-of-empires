@@ -1,6 +1,9 @@
 import { drawTerritory } from '../render/terrain';
-import { BUILDINGS, FACTIONS, GRID, WORLD } from '../sim/config';
+import { BUILDINGS, FACTIONS, GRID, WILD, WORLD } from '../sim/config';
+import { isBeast } from '../sim/items';
+import { knows } from '../sim/techs';
 import type { GameState, ResourceKind, Unit, Vec2 } from '../sim/types';
+import { dist } from '../sim/util';
 import { orderSpot } from './command';
 
 export const RES_COLOR: Record<ResourceKind, string> = { wood: '#c08a52', stone: '#b9c0c2', food: '#ee7391', meat: '#c8604f', hide: '#a9825c', herb: '#8cc56e', fiber: '#d8cc8a', copper: '#d88a4e', iron: '#8b95a3', gem: '#9be4f5', gold: '#f2c14e' };
@@ -43,10 +46,26 @@ export function drawMap(g: CanvasRenderingContext2D, state: GameState, v: MapVie
     g.restore(); g.globalAlpha = 1;
     if (spec.claim) { g.fillStyle = '#ffb347'; dot(b.pos, w * 0.5); g.fill(); }
   }
+  // 야영지와 옛터는 '발자국 읽기'를 배우기 전에는 가까이 가야 보인다.
+  const track = knows(state.civs[mine], 'track'), known = (at: Vec2) => track || dist(at, v.hero.pos) < 38;
+  g.lineWidth = 2.2 * k;
+  for (const c of state.camps) if (known(c.pos)) {
+    const x = p(c.pos.x), y = p(c.pos.z), r = (6 + c.level) * k;
+    g.globalAlpha = c.cleared ? 0.4 : 1; g.fillStyle = '#e8835c'; g.strokeStyle = '#2a1510';
+    g.beginPath(); g.moveTo(x - r, y + r * 0.8); g.lineTo(x, y - r); g.lineTo(x + r, y + r * 0.8); g.closePath(); g.fill(); g.stroke(); g.globalAlpha = 1;
+  }
+  g.strokeStyle = '#9be4f5';
+  for (const q of state.relics) if (q.found === null && known(q.pos)) { const x = p(q.pos.x), y = p(q.pos.z), r = 5 * k; g.strokeRect(x - r, y - r, r * 2, r * 2); g.strokeRect(x - r * 0.4, y - r * 0.4, r * 0.8, r * 0.8); }
+  g.strokeStyle = '#ffb347';
+  for (const q of state.ruins) if (q.byCiv === mine && q.until > state.time) { const r = 8 * k; g.setLineDash([4 * k, 3 * k]); dot(q.pos, r); g.stroke(); g.setLineDash([]); }
+  for (const q of state.vehicles) { const x = p(q.pos.x), y = p(q.pos.z), r = 3.4 * k; g.fillStyle = FACTIONS[state.civs[q.civId].factionId].color; g.strokeStyle = '#182628'; g.lineWidth = 1.4 * k; g.beginPath(); g.rect(x - r * 1.4, y - r * 0.7, r * 2.8, r * 1.4); g.fill(); g.stroke(); }
   for (const u of state.units) {
     if (u.id === v.hero.id || u.activity === 'down') continue;
+    const wild = state.civs[u.civId].wild;
+    if (wild && dist(u.pos, v.hero.pos) > 40) continue; // 멀리 있는 야만인과 짐승은 모른다.
+    if (isBeast(u.kind)) { g.fillStyle = u.kind === 'deer' ? '#cbb27c' : '#a8674a'; dot(u.pos, 2.2 * k); g.fill(); continue; }
     const chosen = u.squadId !== null && v.chosen.has(u.squadId), r = (mini ? 3 : 5) * k;
-    g.fillStyle = chosen ? '#fff4d2' : FACTIONS[state.civs[u.civId].factionId].color;
+    g.fillStyle = chosen ? '#fff4d2' : wild ? WILD.color : FACTIONS[state.civs[u.civId].factionId].color;
     // 우리 편은 동그라미, 상대는 흰 테두리 마름모로 그려 색을 몰라도 구분된다.
     if (u.civId === mine) { g.strokeStyle = '#182628'; dot(u.pos, r); } else { g.strokeStyle = '#ffffff'; diamond(u.pos, r * 1.35); }
     g.lineWidth = 1.4 * k; g.fill(); g.stroke();

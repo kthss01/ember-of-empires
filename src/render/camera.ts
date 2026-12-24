@@ -1,0 +1,185 @@
+import * as THREE from 'three';
+import { BARRIER, BODY, BUILDINGS } from '../sim/config';
+import { isBarrier, toLocal } from '../sim/shape';
+import type { Building, GameState, Unit, Vec2 } from '../sim/types';
+import { clamp, length } from '../sim/util';
+import { heightAt } from './terrain';
+
+/** 겨누는 정도. 활과 총은 당겨 보고, 근접 무기는 조금만 다가간다. */
+export type AimMode = 'none' | 'guard' | 'bow' | 'gun';
+interface Pose { fov: number; distance: number; side: number; up: number }
+const POSES: Record<Exclude<AimMode, 'none'>, Pose> = {
+  guard: { fov: 52, distance: 5, side: 0.55, up: 1.75 },
+  bow: { fov: 40, distance: 2.9, side: 0.78, up: 1.72 },
+  gun: { fov: 32, distance: 2.5, side: 0.7, up: 1.7 },
+};
+const FREE = { fov: 56, side: 0.5, up: 1.8 };
+export const ZOOM = { min: 3.5, max: 26, base: 7.5 };
+const SKIN = 0.3;
+
+export interface P3 { x: number; y: number; z: number }
+/** 카메라와 시선을 막는 것. 벽은 half를 가진 상자, 나머지는 원기둥이다. */
+export interface Block { id: number; pos: Vec2; top: number; radius: number; rot: number | null }
+
+/** 시작점에서 dir로 뻗은 선이 처음 닿는 거리. 시작점이 이미 안쪽이면 막지 않는 것으로 본다. */
+export function hitBlock(o: P3, d: P3, b: Block, grow = 0): number {
+  let near = -Infinity, far = Infinity;
+  if (b.rot === null) {
+    const x = o.x - b.pos.x, z = o.z - b.pos.z, r = b.radius + grow, A = d.x * d.x + d.z * d.z, B = x * d.x + z * d.z, C = x * x + z * z - r * r;
+    if (A < 1e-9) { if (C > 0) return Infinity; }
+    else {
+      const D = B * B - A * C;
+      if (D <= 0) return Infinity;
+      const q = Math.sqrt(D);
+      near = (-B - q) / A; far = (-B + q) / A;
+    }
+  } else {
+    const p = toLocal(b.pos, b.rot, o), q = toLocal(b.pos, b.rot, { x: o.x + d.x, z: o.z + d.z });
+    for (const [s, v, half] of [[p.a, q.a - p.a, BARRIER.halfLength + grow], [p.c, q.c - p.c, BARRIER.halfThick + grow]]) {
+      if (Math.abs(v) < 1e-9) { if (Math.abs(s) > half) return Infinity; continue; }
+      const t1 = (-half - s) / v, t2 = (half - s) / v;
+      near = Math.max(near, Math.min(t1, t2)); far = Math.min(far, Math.max(t1, t2));
+    }
+  }
+  // 지붕보다 위로 지나가면 막지 않는다. 위에서 내려오며 지붕에 닿는 경우도 함께 본다.
+  if (d.y < 0) near = Math.max(near, (b.top - o.y) / d.y); else if (d.y > 0) far = Math.min(far, (b.top - o.y) / d.y); else if (o.y > b.top) return Infinity;
+  return near >= 0 && near < far ? near : Infinity;
+}
+
+/** 몸에서 카메라까지 막힘 없이 물러설 수 있는 거리 */
+export function clearDistance(o: P3, d: P3, max: number, blocks: Block[], ground: (x: number, z: number) => number): number {
+  let free = max;
+  for (const b of blocks) free = Math.min(free, hitBlock(o, d, b, SKIN) - 0.05);
+  for (let t = 0.4; t < free; t += 0.4) if (o.y + d.y * t < ground(o.x + d.x * t, o.z + d.z * t) + SKIN) { free = t - 0.4; break; }
+  return Math.max(0.6, free);
+}
+
+export interface Look {
+  /** 규칙에 넘길 방향과 위아래 각도 */
+  dir: Vec2; pitch: number;
+  at: P3; distance: number;
+  unitId: number | null; buildingId: number | null;
+}
+/** 쏘는 눈높이. 전투 규칙의 EYE(shots.ts)와 같아야 십자선대로 날아간다. */
+export const EYE = 1.45;
+
+/** 몸이 선 곳에서 시선이 닿은 곳을 향하는 방향. 규칙의 높이는 땅에서 잰 것이라 언덕의 높이를 뺀다. */
+export function toAim(from: Vec2, at: P3, ground: (x: number, z: number) => number, airborne: boolean): { dir: Vec2; pitch: number } {
+  const dx = at.x - from.x, dz = at.z - from.z, d = length(dx, dz) || 1e-4;
+  const base = airborne ? ground(from.x, from.z) : ground(at.x, at.z);
+  return { dir: { x: dx / d, z: dz / d }, pitch: Math.atan2(at.y - base - EYE, d) };
+}
+
+const roofs = new Map<string, number>();
+/** 건물 모델의 높이. 모델을 읽는 함수를 장면이 넣어 준다. */
+export type RoofOf = (b: Building, state: GameState) => number;
+
+export class Rig {
+  yaw = Math.PI * 0.75;
+  /** 내려다보는 각도. 올려다보면 음수 */
+  pitch = 0.3;
+  distance = ZOOM.base;
+  mode: AimMode = 'none';
+  sprint = false;
+  /** 흔들림의 세기. 0이면 끈다. */
+  shakeScale = 1;
+  /** 화면 가운데에서 벗어난 조준점 (화면 비율 -1~1) */
+  sway = { x: 0, y: 0 };
+  private pose: Pose = { ...FREE, distance: ZOOM.base };
+  private reach: number = ZOOM.base;
+  private trauma = 0;
+  private kick = 0;
+  private clock = 0;
+  private pivot = new THREE.Vector3();
+  private forward = new THREE.Vector3();
+  private blocks: Block[] = [];
+  private quiet = new THREE.Quaternion();
+  private e = new THREE.Euler(0, 0, 0, 'YXZ');
+  private v = new THREE.Vector3();
+
+  constructor(private roofOf: RoofOf) {}
+
+  /** 0~1. 겹치면 커지고 저절로 잦아든다. */
+  shake(power: number): void { this.trauma = Math.min(1, this.trauma + power); }
+  /** 총의 반동처럼 시선을 튕겨 올린다. */
+  recoil(angle: number): void { this.kick += angle * this.shakeScale; }
+  turn(dx: number, dy: number): void {
+    const slow = this.pose.fov / FREE.fov; // 당겨 볼수록 천천히 돈다.
+    this.yaw -= dx * slow; this.pitch += dy * slow;
+  }
+  zoom(delta: number): void { this.distance = clamp(this.distance * Math.exp(delta), ZOOM.min, ZOOM.max); }
+
+  /** 화면 기준 입력을 땅 위의 방향으로 바꾼다. */
+  toWorld(right: number, forward: number): Vec2 {
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    return { x: -s * forward + c * right, z: -c * forward - s * right };
+  }
+
+  update(camera: THREE.PerspectiveCamera, feet: THREE.Vector3, dt: number, state: GameState): void {
+    this.clock += dt;
+    const aim = this.mode !== 'none', low = this.mode === 'bow' || this.mode === 'gun' ? -0.75 : -0.45;
+    this.pitch = clamp(this.pitch, low, 1.3);
+    const want: Pose = aim ? POSES[this.mode as Exclude<AimMode, 'none'>] : { ...FREE, fov: FREE.fov + (this.sprint ? 5 : 0), distance: this.distance };
+    const goal = this.mode === 'guard' ? { ...want, distance: Math.min(this.distance, want.distance + 1.5) } : want, k = 1 - Math.exp(-dt * (aim ? 13 : 8));
+    for (const key of ['fov', 'distance', 'side', 'up'] as const) this.pose[key] += (goal[key] - this.pose[key]) * k;
+
+    this.gather(state, feet);
+    this.kick *= Math.exp(-dt * 9);
+    this.trauma = Math.max(0, this.trauma - dt * 1.9);
+    this.quiet.setFromEuler(this.e.set(-this.pitch + this.kick, this.yaw, 0));
+    this.forward.set(0, 0, -1).applyQuaternion(this.quiet);
+    // 어깨 옆으로 비켜 서되, 옆에 벽이 있으면 몸 쪽으로 붙는다.
+    this.pivot.set(feet.x, feet.y + this.pose.up, feet.z);
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw), side = Math.min(this.pose.side, clearDistance(this.pivot, { x: rx, y: 0, z: rz }, this.pose.side + 0.4, this.blocks, heightAt) - 0.2);
+    this.pivot.x += rx * side; this.pivot.z += rz * side;
+    const back = { x: -this.forward.x, y: -this.forward.y, z: -this.forward.z }, free = clearDistance(this.pivot, back, this.pose.distance, this.blocks, heightAt);
+    // 막히면 바로 다가오고, 트이면 천천히 물러난다.
+    this.reach = free < this.reach ? free : this.reach + (free - this.reach) * (1 - Math.exp(-dt * 5));
+    camera.position.copy(this.pivot).addScaledVector(this.forward, -this.reach);
+    camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + SKIN);
+
+    const s = this.trauma * this.trauma * this.shakeScale, t = this.clock * 31;
+    this.e.set(-this.pitch + this.kick + s * 0.045 * Math.sin(t * 1.13), this.yaw + s * 0.045 * Math.sin(t * 0.87 + 2), s * 0.05 * Math.sin(t * 0.71 + 4));
+    camera.quaternion.setFromEuler(this.e);
+    if (Math.abs(camera.fov - this.pose.fov) > 0.02) { camera.fov = this.pose.fov; camera.updateProjectionMatrix(); }
+    camera.updateMatrixWorld();
+  }
+
+  /** 시야 가까이 있는 건물만 추린다. */
+  private gather(state: GameState, at: P3): void {
+    this.blocks.length = 0;
+    for (const b of state.buildings) {
+      if (b.progress < 0.3 || length(b.pos.x - at.x, b.pos.z - at.z) > 70) continue;
+      const line = isBarrier(b.type), era = state.civs[b.civId].era, key = `${b.type}${era}${state.civs[b.civId].factionId}${b.level}`;
+      let h = roofs.get(key);
+      if (h === undefined) roofs.set(key, (h = this.roofOf(b, state)));
+      // 지붕은 위로 갈수록 좁아지므로 조금 낮게 본다. 그러지 않으면 카메라가 괜히 튄다.
+      this.blocks.push({ id: b.id, pos: b.pos, top: heightAt(b.pos.x, b.pos.z) + h * 0.86 * Math.min(1, b.progress), radius: BUILDINGS[b.type].radius * 0.92, rot: line ? b.rot : null });
+    }
+  }
+
+  /** 화면의 한 점(-1~1)이 가리키는 곳. shown은 화면에 보이는 사람의 위치 */
+  look(camera: THREE.PerspectiveCamera, hero: Unit, state: GameState, shown: Map<number, { x: number; z: number }>, sx: number, sy: number, range = 70): Look {
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), o = camera.position;
+    const d = this.v.set(sx * tan * camera.aspect, sy * tan, -1).normalize().applyQuaternion(this.quiet);
+    const mine = shown.get(hero.id) ?? hero.pos;
+    // 카메라와 몸 사이에 있는 것은 겨누지 않는다.
+    const start = Math.max(0, (mine.x - o.x) * d.x + (mine.z - o.z) * d.z - 0.2);
+    let t = range + start, unitId: number | null = null, buildingId: number | null = null, air = true;
+    for (let s = start + 0.5, step = 0.5; s < t; s += step) {
+      const gap = o.y + d.y * s - heightAt(o.x + d.x * s, o.z + d.z * s);
+      if (gap <= 0) { t = s; air = false; break; }
+      step = Math.max(0.3, Math.min(3, gap * 0.6));
+    }
+    for (const b of this.blocks) { const h = hitBlock(o, d, b); if (h > start && h < t) { t = h; buildingId = b.id; air = false; } }
+    for (const u of state.units) {
+      if (u.id === hero.id || u.activity === 'down') continue;
+      const p = shown.get(u.id) ?? u.pos, base = heightAt(p.x, p.z);
+      if (o.y + d.y * t > base + 40) continue;
+      const h = hitBlock(o, d, { id: u.id, pos: p, top: base + BODY.height, radius: BODY.radius + 0.12, rot: null });
+      if (h > start && h < t && o.y + d.y * h > base - 0.1) { t = h; unitId = u.id; buildingId = null; air = false; }
+    }
+    const at = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
+    return { ...toAim(hero.pos, at, heightAt, air), at, distance: length(at.x - hero.pos.x, at.z - hero.pos.z), unitId, buildingId };
+  }
+}
