@@ -6,6 +6,7 @@
     {"name":"game-art","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5175","--strictPort"],"port":5175},
     {"name":"game-ui","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5176","--strictPort"],"port":5176},
     {"name":"game-combat","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5177","--strictPort"],"port":5177},
-    {"name":"game-npc","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5178","--strictPort"],"port":5178}
+    {"name":"game-npc","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5178","--strictPort"],"port":5178},
+    {"name":"game-sound","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5185","--strictPort"],"port":5185}
   ]
 }

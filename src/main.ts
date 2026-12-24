@@ -1,5 +1,6 @@
+import { armOf, buildSound, Ears, FAIR, finale, floorAt, type Ground, guardMatter, heatOf, hitMatter, sceneOf, surround, swingOf, type Weather } from './audio/sense';
+import type { Sfx } from './audio/sfx';
 import { Sound } from './audio/sound';
-import type { Sfx } from './audio/synth';
 import { Keys } from './input/keyboard';
 import { Pointer } from './input/pointer';
 import type { AimMode, Look } from './render/camera';
@@ -9,7 +10,7 @@ import { buildNear } from './sim/build';
 import { BUILDINGS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
 import { GRADES, SKILL_LEVEL, VEHICLES, WEAPONS } from './sim/items';
-import { atWar, mayBreak, mayHurt } from './sim/law';
+import { mayBreak, mayHurt } from './sim/law';
 import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
@@ -24,7 +25,7 @@ import { Guide } from './ui/guide';
 import { Hud, type Prompt, type Target } from './ui/hud';
 import { canTurn, Overlay, type Reticle } from './ui/overlay';
 import { setUpPractice } from './ui/practice';
-import { dayView, dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read';
+import { dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
 import { dayNews, eraNews, HORSE_RUN, siegeNews, Watcher, type Signal } from './ui/watch';
 import { Windows, type WinId } from './ui/windows';
@@ -165,7 +166,7 @@ function change(patch: Partial<Settings>): void {
   saveSettings(settings); applySettings();
 }
 function applySettings(): void {
-  sound.volume(settings.sound, settings.sfx, settings.music);
+  sound.volume(settings.sound, settings.sfx, settings.music, settings.nature);
   view.setShadows(settings.shadows);
   rig.shakeScale = settings.shake;
   hud.showSettings(settings);
@@ -174,6 +175,7 @@ function restart(factionId: FactionId, difficulty: Difficulty, mode: Mode): void
   state = createGame({ difficulty, mode, seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId, heroes: 1 }, { factionId: factionId === 'moru' ? 'seori' : 'moru', heroes: 0 }] });
   if (mode === 'duel') setUpPractice(state);
   const h = state.units.find(u => u.hero && !u.bot)!;
+  sound.civ(factionId); ears = new Ears(); hearAt = 0; ending = null;
   heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0;
   watcher = new Watcher(state, h.civId); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state);
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
@@ -342,95 +344,101 @@ const pointAt = (): Vec2 | null => (pointer.steering || !pointer.inside ? view.g
 
 // ---------- 소식과 소리 ----------
 
+/** 땅의 종류와 날씨를 소리에 알려 주는 곳. 맵과 날씨가 합쳐지면 이 두 줄만 바꾼다. 방법은 docs/10-sound.md */
+const groundOf = (_at: Vec2): Ground => 'field';
+const weatherNow = (): Weather => FAIR;
+let ears = new Ears(), hearAt = 0, ending: 'final' | 'doom' | null = null;
+
 const DIG: Record<ResourceKind, [Sfx, string]> = {
-  wood: ['wood', '#d8b07a'], stone: ['stone', '#c3c0b6'], copper: ['ore', '#e0945a'], iron: ['ore', '#b9bcc4'], gold: ['ore', '#ffd76a'], gem: ['gem', '#a6e6ff'],
-  food: ['leaf', '#8fbf5a'], fiber: ['leaf', '#b9cf7a'], herb: ['leaf', '#79c78a'], meat: ['flesh', '#c96a55'], hide: ['flesh', '#b98a5e'],
+  wood: ['dig.wood', '#d8b07a'], stone: ['dig.stone', '#c3c0b6'], copper: ['dig.ore', '#e0945a'], iron: ['dig.ore', '#b9bcc4'], gold: ['dig.ore', '#ffd76a'], gem: ['dig.gem', '#a6e6ff'],
+  food: ['dig.leaf', '#8fbf5a'], fiber: ['dig.leaf', '#b9cf7a'], herb: ['dig.leaf', '#79c78a'], meat: ['dig.flesh', '#c96a55'], hide: ['dig.flesh', '#b98a5e'],
 };
-const SWING: Partial<Record<WeaponKind, Sfx>> = { blade: 'blade', spear: 'spear', cleaver: 'cleaver', maul: 'maul' };
-const IMPACT: Record<WeaponKind, Sfx> = { blade: 'cut', spear: 'stab', cleaver: 'chop', maul: 'crush', bow: 'thunk', gun: 'thunk' };
 const SKILL_SOUND: Record<SkillId, Sfx> = {
-  dash: 'rush', bash: 'slam', whirl: 'spin', pierce: 'rush', sweep: 'spin', leap: 'slam', fan: 'loose', backstep: 'dodge', longshot: 'draw', cleave: 'cleaver', hook: 'throw', frenzy: 'shout', smash: 'slam', quake: 'slam', roar: 'shout',
-  steady: 'draw', butt: 'crush', volley: 'reload', heavy: 'maul', wind: 'gust', harvest: 'craft', hammering: 'craft', mend: 'heal', brace: 'craft', flask: 'throw', quick: 'craft', whet: 'clank',
+  dash: 'rush', bash: 'swing.maul', whirl: 'spin', pierce: 'rush', sweep: 'spin', leap: 'swing.maul', fan: 'throw', backstep: 'dodge', longshot: 'draw', cleave: 'swing.cleaver', hook: 'throw', frenzy: 'swing.cleaver', smash: 'swing.maul', quake: 'swing.maul', roar: 'shout',
+  steady: 'draw', butt: 'swing.club', volley: 'cock', heavy: 'swing.maul', wind: 'gust', harvest: 'refined', hammering: 'refined', mend: 'heal', brace: 'build.frame', flask: 'throw', quick: 'refined', whet: 'whet',
 };
 /** 동작을 시작할 때 나는 소리. 나머지 스킬은 무기가 지나갈 때(blow) 소리가 난다. */
 const EARLY = new Set<SkillId>(['longshot', 'steady', 'roar', 'backstep', 'frenzy']);
-/** 땅에 떨어질 때 따로 소리가 나는 스킬. 휘두를 때는 바람 소리만 낸다. */
-const FALLING = new Set<SkillId>(['leap', 'smash', 'quake']);
 const BEAST_SOUND: Record<Extract<Signal, { kind: 'beast' }>['beast'], Record<Extract<Signal, { kind: 'beast' }>['mood'], Sfx>> = {
-  wolf: { alert: 'growl', charge: 'growl', bite: 'bite', hurt: 'yelp', dead: 'yelp', flee: 'yelp' },
-  boar: { alert: 'grunt', charge: 'charge', bite: 'grunt', hurt: 'squeal', dead: 'squeal', flee: 'squeal' },
-  deer: { alert: 'bleat', charge: 'patter', bite: 'bleat', hurt: 'bleat', dead: 'bleat', flee: 'patter' },
+  wolf: { alert: 'wolf.growl', charge: 'wolf.growl', bite: 'wolf.bite', hurt: 'wolf.yelp', dead: 'wolf.yelp', flee: 'wolf.yelp' },
+  boar: { alert: 'boar.grunt', charge: 'boar.charge', bite: 'boar.grunt', hurt: 'boar.squeal', dead: 'boar.squeal', flee: 'boar.squeal' },
+  deer: { alert: 'deer.call', charge: 'deer.patter', bite: 'deer.call', hurt: 'deer.call', dead: 'deer.call', flee: 'deer.patter' },
 };
 const SHOT_SOUND = { arrow: 'loose', bullet: 'gun', stone: 'throw', flask: 'throw', boulder: 'heave' } as const;
 
 function react(s: Signal, h: Unit): void {
-  const place = (at: Vec2): [number, number] => {
-    const right = rig.toWorld(1, 0), dx = at.x - h.pos.x, dz = at.z - h.pos.z, far = Math.hypot(dx, dz);
-    return [far < 1 ? 0.9 : 0.75 * clamp(1 - far / 32, 0, 1) ** 1.5, (dx * right.x + dz * right.z) / 16];
-  };
-  const play = (name: Sfx, at: Vec2, k = 1) => { const [gain, pan] = place(at); if (gain * k > 0.01) sound.play(name, gain * k, pan); };
+  /** 내 것은 가운데에서 또렷하게, 남의 것은 그 자리에서 */
+  const play = (name: Sfx, at: Vec2, k = 1, rate = 1): void => { if (dist(at, h.pos) < 0.6) sound.play(name, k * 0.9, { rate }); else sound.at(name, at, k, { rate }); };
+  const loud = (name: Sfx, at: Vec2, k = 1): void => { sound.at(name, at, k, { reach: 85 }); };
   const front = (d: number): Vec2 => ({ x: h.pos.x + Math.sin(h.facing) * d, z: h.pos.z + Math.cos(h.facing) * d });
   switch (s.kind) {
     case 'strike': play(DIG[s.good][0], s.at, s.mine ? 1 : 0.6); if (s.mine) view.effects.chips(front(1.3), DIG[s.good][1], 7); return;
-    case 'hammer': play('hammer', s.at, s.mine ? 1 : 0.6); if (s.mine) view.effects.chips(front(1.3), '#e6c48e', 5); return;
+    case 'hammer': play(buildSound(state, s.at), s.at, s.mine ? 1 : 0.6); if (s.mine) view.effects.chips(front(1.3), '#e6c48e', 5); return;
     case 'act':
-      if (s.act === 'skill' && s.skill && EARLY.has(s.skill)) play(SKILL_SOUND[s.skill], s.at);
+      if (s.act === 'skill' && s.skill && EARLY.has(s.skill)) play(s.skill === 'frenzy' ? 'shout' : SKILL_SOUND[s.skill], s.at);
+      else if (s.act === 'swing' && !ranged(s.weapon)) play(`raise.${swingOf(s.weapon, false)}`, s.at, s.mine ? 0.9 : 0.6);
       else if (s.act === 'dodge') play('dodge', s.at); else if (s.act === 'stagger') play('stagger', s.at);
       return;
     case 'blow':
-      if (!s.skill) { play(s.club ? 'cleaver' : SWING[s.weapon] ?? 'spear', s.at, s.mine ? 0.9 : 0.7); if (s.club && s.mine && s.weapon === 'gun') play('empty', s.at, 0.8); }
-      else if (s.skill === 'frenzy') for (let i = 0; i < 4; i++) { const [gain, pan] = place(s.at); sound.play('cleaver', gain * 0.9, pan, i * 0.23); }
-      else if (FALLING.has(s.skill)) play('maul', s.at);
-      else if (!EARLY.has(s.skill)) { play(SKILL_SOUND[s.skill], s.at); if (s.mine && /slam|crush/.test(SKILL_SOUND[s.skill])) rig.shake(0.3); }
+      if (!s.skill) { play(`swing.${swingOf(s.weapon, s.club)}`, s.at, s.mine ? 0.9 : 0.75); if (s.club && s.mine && s.weapon === 'gun') play('empty', s.at, 0.8); }
+      else if (s.skill === 'frenzy') for (let i = 0; i < 4; i++) sound.at('swing.cleaver', s.at, 0.9, { wait: i * 0.23, rate: 1 + i * 0.04 });
+      else if (!EARLY.has(s.skill)) { play(SKILL_SOUND[s.skill], s.at); if (s.mine && /bash|butt/.test(s.skill)) rig.shake(0.3); }
       return;
-    case 'slam': play('slam', s.at, clamp(0.6 + s.radius * 0.12, 0.6, 1)); rig.shake(s.mine ? 0.32 : clamp(0.5 - dist(s.at, h.pos) / 24, 0, 0.45)); return;
+    case 'slam': sound.at('slam', s.at, clamp(0.6 + s.radius * 0.12, 0.6, 1), { reach: 50 }); rig.shake(s.mine ? 0.32 : clamp(0.5 - dist(s.at, h.pos) / 24, 0, 0.45)); return;
     case 'beast': return play(BEAST_SOUND[s.beast][s.mood], s.at, s.mood === 'flee' ? 0.6 : 0.9);
     case 'gait': {
-      if (!s.vehicle) return sound.play('step', 0.5);
-      const loud = s.mine ? 0.55 : 0.75;
-      return play(s.vehicle === 'horse' ? (s.speed > HORSE_RUN ? 'gallop' : 'hoof') : s.vehicle === 'cart' ? 'wheel' : 'heavyWheel', s.at, loud);
+      const floor = floorAt(state, s.at, groundOf), fast = h.hero?.sprint && h.stamina > 1;
+      if (!s.vehicle) { sound.play(`step.${floor}`, fast ? 1 : 0.75, { rate: fast ? 1.05 : 1 }); return; }
+      return play(s.vehicle === 'horse' ? `${s.speed > HORSE_RUN ? 'gallop' : 'hoof'}.${floor}` : s.vehicle === 'cart' ? 'wheel' : 'heavyWheel', s.at, s.mine ? 0.7 : 0.9);
     }
     case 'engine': return play(s.part === 'ready' ? 'latch' : s.part, s.at, s.part === 'ready' ? 0.45 : 0.9);
-    case 'wreck': if (s.vehicle === 'horse') play('neigh', s.at); play(s.vehicle === 'horse' ? 'kill' : 'collapse', s.at); if (s.vehicle !== 'horse') view.effects.dust(s.at, 1.4, false); return;
-    case 'load': return play(s.part, s.at, s.mine ? 0.75 : 0.55);
+    case 'wreck': if (s.vehicle === 'horse') { play('neigh', s.at); play('kill', s.at); } else { loud('collapse', s.at, 0.8); view.effects.dust(s.at, 1.4, false); } return;
+    case 'load': return play(s.part, s.at, s.mine ? 0.9 : 0.6);
     case 'hit': return feelHit(s, h, play);
-    case 'shot':
-      play(SHOT_SOUND[s.shot], s.at, s.mine ? 1 : 0.8);
+    case 'shot': {
+      const k = clamp((s.speed / WEAPONS.bow.speed! - 0.5) * 2, 0, 1); // 활은 시위를 많이 당겼을수록 손에 크게 튀고 높이 운다.
+      if (s.shot === 'bullet') { if (s.mine) sound.play('gun'); else sound.at('gun', s.at, 1, { reach: 90 }); }
+      else if (s.shot === 'boulder') loud('heave', s.at);
+      else play(SHOT_SOUND[s.shot], s.at, s.shot === 'arrow' ? (s.mine ? 0.6 + 0.4 * k : 0.8) : s.mine ? 1 : 0.8, s.shot === 'arrow' ? 0.88 + 0.16 * k : 1);
+      if (s.mine && s.shot === 'arrow') sound.draw(false);
       if (s.mine && s.shot === 'bullet') { rig.recoil(0.05); rig.shake(0.38); rig.punch(3.2); }
-      // 활은 시위를 많이 당겼을수록 손에 크게 튄다.
-      else if (s.mine && s.shot === 'arrow') { const k = clamp((s.speed / WEAPONS.bow.speed! - 0.5) * 2, 0, 1); rig.recoil(0.004 + 0.011 * k); rig.shake(0.08 + 0.12 * k); rig.punch(0.6 + 1.4 * k); }
+      else if (s.mine && s.shot === 'arrow') { rig.recoil(0.004 + 0.011 * k); rig.shake(0.08 + 0.12 * k); rig.punch(0.6 + 1.4 * k); }
       return;
+    }
     case 'land':
-      if (s.shot === 'boulder') sound.play('boom', clamp(1.05 - dist(s.at, h.pos) / 85, 0.15, 1), place(s.at)[1]);
-      else play(s.splash > 0 ? (s.shot === 'flask' ? 'fire' : 'boom') : 'land', s.at);
+      if (s.shot === 'boulder') loud('boom', s.at);
+      else if (s.splash > 0) sound.at(s.shot === 'flask' ? 'fire' : 'boom', s.at, 1, { reach: 50 });
+      else play(s.shot === 'stone' ? 'land.stone' : 'land.arrow', s.at);
       if (s.splash > 0 && s.shot !== 'flask') rig.shake(clamp(0.6 - dist(s.at, h.pos) / 40, 0, 0.5)); return;
-    case 'draw': return sound.play('draw', 0.7);
-    case 'gain': hud.gain(s.good, s.amount); return sound.play(s.stored ? 'stored' : 'refined', 0.7);
-    case 'beat': return sound.play('beat', 0.5 + s.rhythm * 0.1);
+    case 'draw': return sound.draw(true);
+    case 'gain': hud.gain(s.good, s.amount); sound.play(s.stored ? 'stored' : 'refined', 0.8); return;
+    case 'beat': sound.play('beat', 0.6 + s.rhythm * 0.1, { rate: 1 + s.rhythm * 0.06 }); return;
     case 'complete': case 'collapse':
       view.effects.dust(s.at, s.radius, s.kind === 'complete');
-      if (s.kind === 'collapse') rig.shake(clamp(0.7 - dist(s.at, h.pos) / 40, 0, 0.6));
-      return sound.play(s.kind, clamp(1.1 - dist(s.at, h.pos) / 90, 0.35, 1), place(s.at)[1]);
+      if (s.kind === 'collapse') rig.shake(clamp(0.7 - dist(s.at, h.pos) / 40, 0, 0.6)); else sound.cue('complete');
+      return loud(s.kind, s.at);
     case 'stage': view.effects.dust(s.at, 1.6, true); return play('stage', s.at);
-    case 'attacked': return sound.play('attacked', clamp(1.1 - dist(s.at, h.pos) / 90, 0.35, 1), place(s.at)[1]);
-    case 'raid': hud.announce({ title: '야만인이 옵니다', text: s.text }); return sound.play('raid');
-    case 'made': hud.notify(`${GRADES[s.grade].name} ${josa(s.name, '을를')} 만들었습니다`, false); return sound.play((['made0', 'made1', 'made2', 'made3'] as const)[s.grade]);
-    case 'equip': case 'refined': case 'brew': case 'cook': case 'eat': case 'coin': case 'heroUp': case 'tech': case 'unmount': return sound.play(s.kind);
-    case 'heroDown': rig.shake(0.8); autoWork = false; tapped = false; return sound.play('heroDown');
-    case 'insight': hud.notify('깨달음을 얻었습니다. 기술 하나를 더 싸게 배울 수 있습니다', false); return sound.play('insight');
-    case 'mount': return sound.play(s.vehicle === 'horse' ? 'neigh' : 'mount', s.vehicle === 'horse' ? 0.6 : 1);
-    case 'taut': return sound.play('taut', 0.6);
+    case 'attacked': sound.play('attacked', 0.9); return;
+    case 'raid': hud.announce({ title: '야만인이 옵니다', text: s.text }); return sound.cue('raid');
+    case 'made': hud.notify(`${GRADES[s.grade].name} ${josa(s.name, '을를')} 만들었습니다`, false); sound.play('anvil'); if (s.grade) sound.cue((['made1', 'made2', 'made3'] as const)[s.grade - 1]); return;
+    case 'equip': case 'refined': case 'brew': case 'cook': case 'eat': case 'coin': case 'unmount': sound.play(s.kind); return;
+    case 'tech': case 'heroUp': return sound.cue(s.kind);
+    case 'heroDown': rig.shake(0.8); autoWork = false; tapped = false; sound.play('fall'); return sound.cue('heroDown');
+    case 'insight': hud.notify('깨달음을 얻었습니다. 기술 하나를 더 싸게 배울 수 있습니다', false); return sound.cue('insight');
+    case 'mount': sound.play('mount'); if (s.vehicle === 'horse') sound.play('snort', 0.9, { wait: 0.35 }); return;
+    case 'taut': sound.play('taut'); return;
     case 'level': {
       const opened = s.job === h.job && (SKILL_LEVEL as readonly number[]).includes(s.level);
       hud.announce({ title: `${JOBS[s.job].name} ${s.level}단계`, text: opened ? '새 스킬이 열렸습니다' : '솜씨가 늘어 일이 빨라집니다' });
-      return sound.play('level');
+      return sound.cue('level');
     }
     case 'day':
       if (state.mode === 'duel') return;
       if (s.part !== 'dawn') hud.notify(dayNews[s.part], false);
-      return sound.play(s.part === 'day' ? 'dawn' : s.part === 'dawn' ? 'heal' : s.part);
-    case 'era': hud.announce(eraNews(s.era)); return sound.play('era');
-    case 'siege': hud.announce(siegeNews[s.phase]); return sound.play(s.phase === 'warning' ? 'warning' : s.phase === 'active' ? 'siege' : 'peace');
+      if (s.part !== 'dawn') sound.cue(s.part === 'day' ? 'dawn' : s.part);
+      return;
+    case 'era': hud.announce(eraNews(s.era)); return sound.cue('era');
+    case 'siege': hud.announce(siegeNews[s.phase]); return sound.cue(s.phase === 'warning' ? 'warning' : s.phase === 'active' ? 'siege' : 'peace');
   }
 }
 /** 맞고 때리는 손맛: 소리, 화면 흔들림, 짧은 멈칫, 십자선 표시 */
@@ -438,13 +446,14 @@ function feelHit(s: Extract<Signal, { kind: 'hit' }>, h: Unit, play: (n: Sfx, at
   const k = s.hit.kind;
   if (k === 'heal') return play('heal', s.at, s.taken ? 1 : 0.4);
   if (k === 'dodge') return play('dodge', s.at, 0.6);
-  if (k === 'block' || k === 'parry' || k === 'break') play(k, s.at);
+  const arm = armOf(state, s.hit, s.weapon, s.club || !!s.engine);
+  if (k === 'block') play(`block.${arm}.${guardMatter(state, s.hit)}`, s.at);
+  else if (k === 'parry' || k === 'break') play(k, s.at);
   else {
     // 충차는 통나무로, 짐승은 이빨로, 개머리판은 둔하게 때린다. 말에 치인 것도 둔한 소리다.
-    if (s.engine === 'ram') { play('ram', s.at); if (s.dealt) { rig.shake(0.5); rig.punch(1.6); } }
-    else play(s.beast ? 'chop' : s.club || s.engine ? 'crush' : s.weapon ? IMPACT[s.weapon] : k === 'building' ? 'crush' : 'thunk', s.at);
-    if (s.hard && !s.engine && !s.beast) play('clank', s.at, 0.6);
-    if (k === 'crit') play('crit', s.at); else if (k === 'kill') play('kill', s.at);
+    if (s.engine === 'ram') { sound.at('ram', s.at, 1, { reach: 70 }); if (s.dealt) { rig.shake(0.5); rig.punch(1.6); } }
+    else play(`hit.${arm}.${hitMatter(state, s.hit)}`, s.at);
+    if (k === 'crit') play('crit', s.at, 0.8); else if (k === 'kill') play('kill', s.at);
   }
   if (s.dealt && k !== 'building') {
     if (k !== 'block' && k !== 'parry') overlay.confirm(k === 'kill' || k === 'crit' ? k : 'hit');
@@ -456,15 +465,22 @@ function feelHit(s: Extract<Signal, { kind: 'hit' }>, h: Unit, play: (n: Sfx, at
     const power = clamp(s.hit.amount / h.maxHp, 0, 1);
     if (k === 'parry') { rig.shake(0.35); if (settings.stall) stallUntil = performance.now() + 110; }
     else if (k === 'block') rig.shake(0.18);
-    else { rig.shake(0.25 + power * 1.6); play('hurt', h.pos); if (s.from) overlay.hurt(s.from, power * 2); }
+    else { rig.shake(0.25 + power * 1.6); sound.hurt(power); if (s.from) overlay.hurt(s.from, power * 2); }
   }
 }
-/** 싸움의 열기 0~1. 배경 음악이 따라간다. */
-function heat(h: Unit): number {
-  const t = state.time;
-  if (t - Math.max(h.foughtAt, h.hurtAt) < 5) return 1;
-  if (state.units.some(u => u.civId !== h.civId && u.activity !== 'down' && t - u.foughtAt < 4 && dist(u.pos, h.pos) < 26)) return 0.75;
-  return atWar(state) && state.mode === 'match' ? 0.6 : state.alarms.some(a => a.civId === h.civId && a.until > t) ? 0.5 : 0;
+/** 둘레를 듣고 음악이 따를 상황을 고른다. 훑는 일은 1초에 네 번만 한다. */
+let drawing = false;
+function hear(h: Unit, now: number): void {
+  const right = rig.toWorld(1, 0);
+  sound.listen(h.pos, right);
+  if (h.draw > 0) drawing = true; else if (drawing) { drawing = false; sound.draw(false); } // 쏘지 않고 그만둬도 시위 소리를 끊는다.
+  for (const n of ears.listen(state, h, groundOf)) sound.at(n.name, n.at, n.gain, { rate: n.rate, reach: n.name === 'wolf.howl' ? 100 : undefined });
+  if (now < hearAt) return;
+  hearAt = now + 250;
+  const heat = heatOf(state, h);
+  if (Math.floor(now / 1000) !== Math.floor((now - 250) / 1000)) ending = finale(state, h.civId);
+  sound.mood(sceneOf(state, h, heat, ending));
+  sound.nature(surround(state, h.pos, { right }, groundOf, weatherNow(), heat >= 0.75 ? 1 : 0));
 }
 
 // ---------- 매 화면 ----------
@@ -546,12 +562,13 @@ function frame(now: number): void {
     for (const s of watcher.update(state, h)) react(s, h);
     const reached = state.mode === 'match' ? guide.update(state, h) : null;
     if (reached && settings.guide) {
-      sound.play('goal'); hud.notify(`${reached} 완료`, false);
+      sound.cue('goal'); hud.notify(`${reached} 완료`, false);
       if (guide.finished) goalsDoneUntil = now + 9000;
     }
     if (goalsDoneUntil && now > goalsDoneUntil) change({ guide: false });
+    hear(h, now);
   } else if (!running) rig.yaw += dt * 0.05;
-  sound.mood(live ? heat(h) : 0, state.mode === 'match' && dayView(state.time).part === 'night');
+  else if (paused) sound.mood({ mode: 'calm', heat: 0, era: state.civs[h.civId].era });
 
   const at = placing && placeSpot(), rot = canTurn(placing) ? turn : 0, problem = placing && at ? placementProblem(state, h.civId, placing, at, rot) : null;
   updatePlans(now, live);
@@ -579,7 +596,7 @@ function frame(now: number): void {
   if (state.winner !== null && !ended) {
     windows.close(); ended = true; map = false; placing = null; plans = [];
     pointer.release();
-    sound.play(state.winner === h.civId ? 'era' : 'heroDown');
+    sound.mood(sceneOf(state, h, 0, null));
     hud.showEnd(state, h.civId, () => location.reload());
   }
   requestAnimationFrame(frame);
@@ -589,6 +606,7 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
   Object.assign(window, { __game: {
+    sound,
     get state() { return state; }, get look() { return look; }, view, send, pointer,
     /** 화면 확인용으로 시간을 빨리 돌린다. */
     advance(seconds: number) { for (let i = 0; i < seconds / TICK; i++) step(state, TICK); },

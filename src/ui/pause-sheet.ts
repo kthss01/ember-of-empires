@@ -25,7 +25,7 @@ export class PauseSheet extends Sheet {
     head.append(button('<kbd>P</kbd> 계속하기', () => act.togglePause(false), 'go'));
     set.append(el('h3', '', '조작'), this.range('sens', '마우스 감도'), this.range('aimSens', '겨눌 때 감도'), this.check('lock', '마우스를 화면에 붙잡기'), this.check('invert', '위아래 뒤집기'), this.check('assist', '근접 공격이 앞의 적을 향하게'), this.check('autoWork', '한 번 눌러 계속 일하기'),
       el('h3', '', '화면'), this.range('shake', '화면 흔들림'), this.check('stall', '맞는 순간 멈칫'), this.check('shadows', '그림자'), this.check('guide', '처음 안내'),
-      el('h3', '', '소리'), this.check('sound', '소리 켜기'), this.range('sfx', '효과음'), this.range('music', '배경음'),
+      el('h3', '', '소리'), this.check('sound', '소리 켜기'), this.range('music', '음악'), this.range('sfx', '효과음'), this.range('nature', '자연 소리'),
       button('안내 처음부터 다시 보기', () => { act.restartGuide(); act.togglePause(false); }));
     body.append(set, keys); box.append(head, body);
   }
