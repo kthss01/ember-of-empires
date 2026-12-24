@@ -18,6 +18,7 @@ import { People } from './people';
 import { Resources } from './resources';
 import { Sites } from './sites';
 import { heightAt, Terrain } from './terrain';
+import { Town } from './town';
 import { Vehicles } from './vehicles';
 
 const SKY = '#f3d9b8';
@@ -51,6 +52,7 @@ export class GameView {
   private engineAim = new EngineAim();
   private vehicles = new Vehicles(this.solid);
   private sites = new Sites(this.solid);
+  private town = new Town(this.solid);
   private day: Daylight;
   private grass = new Grass();
   private ambience = new Ambience();
@@ -74,7 +76,7 @@ export class GameView {
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 105, 560);
     this.day = new Daylight(this.scene, this.sun, this.hemi, this.renderer);
-    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.engineAim.group);
+    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.engineAim.group, this.town.group);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
@@ -142,7 +144,7 @@ export class GameView {
     this.adapt(dt);
     this.settle(state);
     this.terrain.update(state, this.look);
-    this.people.update(state, dt, this.camera, selected);
+    this.people.update(state, dt, this.camera, selected, ahead);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
     this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
     this.updateBuildings(state);
@@ -159,6 +161,7 @@ export class GameView {
     this.day.update(state, state.time + ahead, this.clock, this.look);
     this.ambience.update(state, hero, this.people.shown, this.look, this.clock, dt, rich);
     this.sites.update(state, this.clock, this.day.night);
+    this.town.update(state, this.look, this.camera, this.clock, this.day.night);
     const left = this.markerUntil - this.clock;
     this.marker.visible = left > 0;
     if (left > 0) { this.marker.scale.setScalar(0.7 + left * 0.5); (this.marker.material as THREE.MeshBasicMaterial).opacity = Math.min(1, left * 1.6); }

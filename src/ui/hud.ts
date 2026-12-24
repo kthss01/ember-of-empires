@@ -1,4 +1,5 @@
 import './style.css';
+import { titleHtml } from './title';
 import { BUILDINGS, DAY, DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, HERO, JOBS, MATCH_SECONDS, SURVIVAL, TERRITORY_WIN, TRAITS } from '../sim/config';
 import { eraProblem } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
@@ -356,7 +357,7 @@ export class Hud {
       mark();
       return box;
     };
-    const intro = el('div', 'intro', '<h1>첫불</h1><p>작은 불씨 하나로 시작해 60분 동안 문명을 키웁니다. 직접 캐고, 만들고, 짓고, 싸우세요.</p>');
+    const intro = el('div', 'intro', `${titleHtml()}<p>작은 불씨 하나로 시작해 60분 동안 문명을 키웁니다. 직접 캐고, 만들고, 짓고, 싸우세요.</p>`);
     const factions = choices('진영', (Object.keys(FACTIONS) as FactionId[]).map(id => [id, `<b>${FACTIONS[id].name}</b><small>${FACTIONS[id].motto}</small><span><em>${TRAITS[id].name}</em> ${TRAITS[id].desc}</span>`]), () => pick, v => { pick = v; }, 'factions', (id, b) => b.style.setProperty('--c', FACTIONS[id].color));
     const modes = choices<Mode>('놀이', [['match', `${uiIcon('auto')}<b>문명 한 판</b><small>60분. 네 가지 승리</small>`], ['duel', `${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`]], () => mode, v => { mode = v; card.classList.toggle('practice', v === 'duel'); }, 'modes');
     const levels = choices('상대의 세기', (Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]).map(([id, n]) => [id, `상대 ${n}`]), () => level, v => { level = v; }, 'levels');
