@@ -1,7 +1,9 @@
 import { GRID, TILE, WORLD } from './config';
 import type { GameState, Vec2 } from './types';
 
-export const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Math.hypot은 느리고 브라우저마다 끝자리가 다를 수 있어 쓰지 않는다. */
+export const length = (x: number, z: number): number => Math.sqrt(x * x + z * z);
+export const dist = (a: Vec2, b: Vec2): number => length(a.x - b.x, a.z - b.z);
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** 상태에 저장되는 난수. 같은 씨앗과 명령이면 항상 같은 결과가 나온다. */
