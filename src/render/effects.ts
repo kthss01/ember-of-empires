@@ -4,6 +4,7 @@ import { weaponOf } from '../sim/stats';
 import type { Danger, GameState, Hit, Shot, SkillId, Unit, Vec2 } from '../sim/types';
 import { length } from '../sim/util';
 import { merge, paint } from './kit';
+import { isBeast } from './beasts';
 import { heightAt } from './terrain';
 
 // 전투 효과. 종류마다 그리기 호출 하나로 끝내고, 투명한 면은 작게만 쓴다(내장 그래픽 배려).
@@ -255,7 +256,7 @@ export class Effects {
       // 무기 궤적은 실제로 맞는 순간에 가운데를 지나도록 조금 먼저 띄운다.
       if (this.acts.get(u.id) !== a.at && state.time >= a.hitAt - 0.07) {
         this.acts.set(u.id, a.at);
-        if (a.kind === 'swing') this.showSwing(u, p, facing);
+        if (a.kind === 'swing' && !isBeast(u.kind)) this.showSwing(u, p, facing);
         else if (a.kind === 'skill' && a.skill) this.showSkill(a.skill, u, p, facing);
         else if (a.kind === 'dodge') this.burst(p.x, 0.15, p.z, 6, { color: '#cbb98f', shape: SMOKE, speed: 1, size: 0.42, grow: 0.8, life: 0.55, alpha: 0.4 });
         else if (a.kind === 'stagger') this.burst(p.x, 2, p.z, 5, { color: '#ffe6a0', shape: SPARK, speed: 1, size: 0.12, life: 0.7, fall: 0, spread: 0.3 });

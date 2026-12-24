@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FACTIONS, WILD } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
+import { isBeast } from './beasts';
 import { paint } from './kit';
 import { PERSON } from './person';
 import { DETAIL } from './personDetail';
@@ -188,15 +189,16 @@ export class People {
     const color = state.civs[u.civId].wild ? WILD.color : FACTIONS[state.civs[u.civId].factionId].color;
     this.ball.center.set(s.x, y + 1, s.z);
     const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id);
-    this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);
+    const beast = isBeast(u.kind); // 짐승은 beasts.ts가 그린다. 여기서는 체력만 보여 준다.
+    if (!beast) this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);
     if (!seen) return; // 화면 밖에 있으면 그림자만 남긴다
-    if (near) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
+    if (near && !beast) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
       this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);
     }
     if (u.hp < u.maxHp && !down) {
       const r = Math.max(0.02, u.hp / u.maxHp);
-      this.m.compose(this.v.set(s.x, y + 2.35 * size, s.z), camera.quaternion, this.one);
+      this.m.compose(this.v.set(s.x, y + (beast ? 1.75 : 2.35 * size), s.z), camera.quaternion, this.one);
       this.put('hpBack', this.m);
       this.m.multiply(new THREE.Matrix4().makeTranslation(-0.45, 0, 0.01)).multiply(new THREE.Matrix4().makeScale(r, 1, 1));
       this.put('hpFill', this.m, u.civId === 0 ? '#8fd160' : '#ec6a4c');

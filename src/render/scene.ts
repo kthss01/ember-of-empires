@@ -4,6 +4,7 @@ import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
 import { buildingModel } from './architecture';
+import { Beasts } from './beasts';
 import { Rig } from './camera';
 import { Daylight } from './daylight';
 import { Effects } from './effects';
@@ -44,6 +45,7 @@ export class GameView {
   private buildings = new Map<number, { root: THREE.Group; body: THREE.Mesh; glow: THREE.Mesh; era: Era; frame: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh }>();
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
   private hemi = new THREE.HemisphereLight('#dcecff', '#8a7a52', 1.35);
+  private beasts = new Beasts(this.solid);
   private vehicles = new Vehicles(this.solid);
   private sites = new Sites(this.solid);
   private day: Daylight;
@@ -68,7 +70,7 @@ export class GameView {
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 85, 390);
     this.day = new Daylight(this.scene, this.sun, this.hemi, this.renderer);
-    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.sites.group);
+    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
@@ -134,6 +136,7 @@ export class GameView {
     this.adapt(dt);
     this.terrain.update(state);
     this.people.update(state, dt, this.camera, selected);
+    this.beasts.update(state, this.people.shown, dt, state.time + ahead);
     this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
     this.updateBuildings(state);
     const s = this.people.shown.get(hero.id)!;
