@@ -21,7 +21,7 @@ const KEYS: Key[] = [
   { at: 0.5, sky: '#e9dfc2', top: '#689fc8', sun: '#ffdc9c', power: 3.4, up: '#e2e4f0', down: '#8c7850', fill: 1.24, expose: 1.02, stars: 0 },
   { at: DAY.dusk - 0.03, sky: '#f9c37c', top: '#7c92bd', sun: '#ffb25c', power: 3.4, up: '#dcd2ea', down: '#8a6c48', fill: 1.08, expose: 1.02, stars: 0 },
   // 해 질 녘: 불타는 지평선에서 보랏빛 어스름으로
-  { at: DAY.dusk + 0.03, sky: '#f07c45', top: '#5c5290', sun: '#ff8a50', power: 2.8, up: '#b39cc8', down: '#6d5444', fill: 1.05, expose: 1.04, stars: 0.06 },
+  { at: DAY.dusk + 0.03, sky: '#f07c45', top: '#5c5290', sun: '#ff8a50', power: 2.8, up: '#b39cc8', down: '#75604f', fill: 1.28, expose: 1.04, stars: 0.06 },
   { at: DAY.night, sky: '#80587f', top: '#2b2f62', sun: '#c79bb4', power: 1.4, up: '#959ac0', down: '#504e58', fill: 1.5, expose: 1.08, stars: 0.45 },
   // 밤: 푸른 달빛
   { at: DAY.night + 0.045, sky: '#2c3e66', top: '#0f1937', sun: '#a9c4ff', power: 1.25, up: '#8494b8', down: '#3d4450', fill: 1.15, expose: 1.12, stars: 1 },
