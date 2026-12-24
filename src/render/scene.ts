@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { BUILDINGS, FACTIONS } from '../sim/config';
-import type { BuildingType, Era, GameState, ResourceKind, Unit, Vec2 } from '../sim/types';
+import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
 import { clamp } from '../sim/util';
 import { buildingModel } from './architecture';
 import { merge, paint } from './kit';
 import { Grass } from './grass';
 import { mountains } from './mountains';
-import { nodeGeometries, pebbles } from './nature';
+import { pebbles } from './nature';
 import { People } from './people';
+import { Resources } from './resources';
 import { heightAt, Terrain } from './terrain';
 
 const SKY = '#f3d9b8';
@@ -31,7 +32,7 @@ export class GameView {
   private buildings = new Map<number, { root: THREE.Group; body: THREE.Mesh; glow: THREE.Mesh; era: Era; frame: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh }>();
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
   private grass = new Grass();
-  private nodes: { kind: ResourceKind; meshes: THREE.InstancedMesh[] }[] = [];
+  private resources = new Resources(this.solid);
   private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
   private marker: THREE.Mesh;
   private markerUntil = 0;
@@ -55,15 +56,6 @@ export class GameView {
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     Object.assign(this.sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 150 });
     this.scene.add(this.sun, this.sun.target, this.terrain.group, this.people.group);
-    for (const kind of ['wood', 'stone', 'food'] as const) {
-      const meshes = nodeGeometries(kind).map(g => {
-        const m = new THREE.InstancedMesh(g, this.solid, 200);
-        m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0;
-        this.scene.add(m);
-        return m;
-      });
-      this.nodes.push({ kind, meshes });
-    }
     const stones = new THREE.InstancedMesh(pebbles(), this.solid, 150), at = new THREE.Matrix4();
     const rnd = (n: number) => { const v = Math.sin(n * 127.1 + 1246.8) * 43758.5453; return v - Math.floor(v); };
     for (let i = 0; i < 150; i++) {
@@ -71,7 +63,7 @@ export class GameView {
       stones.setMatrixAt(i, at.makeRotationY(i).scale(new THREE.Vector3().setScalar(0.75 + rnd(i + 600) * 0.6)).setPosition(x, heightAt(x, z) - 0.02, z));
     }
     stones.receiveShadow = true;
-    this.scene.add(this.grass.group, stones, mountains());
+    this.scene.add(this.resources.group, this.grass.group, stones, mountains());
     this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
@@ -117,7 +109,6 @@ export class GameView {
     this.adapt(dt);
     this.terrain.update(state);
     this.people.update(state, dt, this.camera, selected);
-    this.updateNodes(state);
     this.updateBuildings(state);
     const s = this.people.shown.get(hero.id)!;
     const target = new THREE.Vector3(s.x, heightAt(s.x, s.z) + 1.7, s.z);
@@ -128,6 +119,7 @@ export class GameView {
     this.camera.position.set(this.look.x + Math.sin(this.yaw) * flat, this.look.y + Math.sin(this.pitch) * this.distance, this.look.z + Math.cos(this.yaw) * flat);
     this.camera.position.y = Math.max(this.camera.position.y, heightAt(this.camera.position.x, this.camera.position.z) + 0.6);
     this.camera.lookAt(this.look);
+    this.resources.update(state, this.look, this.clock);
     this.grass.update(state, this.look, this.clock);
     this.sun.target.position.copy(this.look);
     this.sun.position.set(this.look.x + 38, this.look.y + 46, this.look.z + 22);
@@ -145,22 +137,6 @@ export class GameView {
     this.ratio = Math.max(0.7, this.ratio * 0.85);
     this.renderer.setPixelRatio(this.ratio);
     this.resize();
-  }
-
-  private updateNodes(state: GameState): void {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();
-    for (const { kind, meshes } of this.nodes) {
-      const n = meshes.map(() => 0);
-      for (const node of state.nodes) {
-        if (node.kind !== kind) continue;
-        const v = node.id % meshes.length;
-        if (n[v] >= 200) continue;
-        const s = (0.85 + ((node.id * 37) % 50) / 130) * (0.45 + 0.55 * (node.amount / node.max));
-        m.compose(p.set(node.pos.x, heightAt(node.pos.x, node.pos.z) - 0.05, node.pos.z), q.setFromAxisAngle(up, node.id * 1.7), sc.setScalar(s));
-        meshes[v].setMatrixAt(n[v]++, m);
-      }
-      meshes.forEach((mesh, i) => { mesh.count = n[i]; mesh.instanceMatrix.needsUpdate = true; });
-    }
   }
 
   private updateBuildings(state: GameState): void {
