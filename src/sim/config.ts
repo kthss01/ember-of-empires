@@ -65,6 +65,9 @@ export const SIEGE = {
   scar: { share: 0.55, max: 0.7 },
 };
 
+/** 봉화대가 하나 무너지면 남은 봉화대에 불이 올라, 그 공방전 동안 하나마다 이만큼 배로 더 단단해진다. 한 번에 쓸어 가지 못하고 어디를 칠지 골라야 한다. */
+export const BEACON = { rouse: 1.5 };
+
 /** 성벽과 성문의 충돌 모양 (길이, 두께의 절반) */
 export const BARRIER = { halfLength: 1.75, halfThick: 0.55 };
 /** 공격 소식: radius 안에서는 한 번만 알리고, quiet초 동안 잠잠하면 다시 알린다. */

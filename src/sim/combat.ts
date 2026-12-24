@@ -1,4 +1,4 @@
-import { ALARM, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
+import { ALARM, BEACON, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
 import { FINISH, isBeast, NPCS, VEHICLES, WEAPONS, type Stroke } from './items';
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
@@ -134,10 +134,13 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
   if (isBeast(foe.kind)) state.nodes.push({ id: state.nextId++, kind: 'meat', pos: { ...foe.pos }, amount: foe.kind === 'boar' ? 14 : 9, max: 14 });
   if (foe.hero && !foe.bot) pushEvent(state, '쓰러졌습니다. 곧 화톳마루에서 일어납니다.', foe.civId, foe.pos);
 }
+/** 봉화대가 지금 몇 배로 단단한가. 화면도 이것으로 불이 오른 정도를 그린다. */
+export const rousedOf = (state: GameState, b: Building): number => (b.type === 'outpost' && b.progress >= 1 ? 1 + (state.siege.lost?.[b.civId] ?? 0) * BEACON.rouse : 1);
 /** 건물이 다치는 유일한 길 */
 export function hurtBuilding(state: GameState, b: Building, damage: number, civId: number, by: Unit | null = null, at: Vec2 = b.pos): void {
   if (!mayBreak(state, civId, b.civId) || (state.civs[civId].wild && b.type === 'hall')) return;
   alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
+  damage /= rousedOf(state, b);
   const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * (state.civs[civId].techs.includes('siegecraft') ? 1.5 : 1);
   b.hp -= dealt; b.hurtBy = civId; b.hurtAt = state.time;
   if (b.type === 'hall') {
@@ -485,6 +488,8 @@ export function clearFallen(state: GameState): void {
       for (const x of state.buildings) if (x.civId === b.civId) x.hp = 0;
       for (const u of state.units) if (u.civId === b.civId && u.activity !== 'down') { u.hp = 0; u.activity = 'down'; u.act = null; u.reviveAt = state.time; }
     } else if (b.type === 'outpost' && b.progress >= 1 && by && !by.wild) {
+      const lost = (state.siege.lost ??= {}); lost[b.civId] = (lost[b.civId] ?? 0) + 1;
+      if (lost[b.civId] === 1) pushEvent(state, '봉화대 하나가 무너져 남은 봉화대에 불이 올랐습니다. 이번 공방전 동안 더 단단합니다.', b.civId, b.pos);
       state.ruins.push({ id: state.nextId++, pos: { ...b.pos }, civId: b.civId, byCiv: by.id, until: state.time + RUIN.seconds });
       pushEvent(state, '봉화대를 무너뜨렸습니다. 그 자리에 우리 봉화대를 세울 수 있습니다.', by.id, b.pos);
     }
