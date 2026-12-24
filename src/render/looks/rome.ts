@@ -3,6 +3,8 @@ import { hairPaint, onFace, onHead, outward, scalp, type Look, type Pal } from '
 import { ARM, BODY, cloth, dark, fur, loop, pt, radial, SB, sideOf, SKIRT, soft } from '../heroForm';
 import { armBind, blend, CAPE, METAL, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
 import { ball, band, CELLS, ease, facet, lerp, lid, surface, sweep, TAU, type Cell } from '../sculpt';
+import { shoes } from './romeGear';
+import { job } from './romeJobs';
 import { around, inlay, MEANDER, mount, rough, sheet, STRIPES, weigh, type At } from './romeKit';
 import type { CivLook, Part } from './types';
 
@@ -22,15 +24,12 @@ const hair: Part = (k, l) => {
   const paint = hairPaint(l);
   scalp(k, paint);
   if (l.era === 0) {
-    const helm = l.head > 1, top = helm ? 1.7 : l.head ? 1.765 : 1.83, s = MANE(helm);
+    const helm = l.head > 1, top = helm ? 1.7 : l.head ? 1.765 : 1.795, s = MANE(helm); // 맨머리에도 직업의 머리띠가 있어 그 아래에서 시작한다
     // 아래로 갈수록 머리의 움직임을 늦게 따라온다
     const sway: Bind = v => { const t = ease(v.y, 1.63, 1.5) * (0.3 + 0.7 * ease(v.z, 0.06, -0.12)); return [['head', 1 - t], ['tail0', t]]; };
     k.add(sheet(s, 14, 4, (u, v) => { const a = lerp(1.12, TAU - 1.12, u); return [a, lerp(1.47 + 0.02 * Math.sin(a * 7) + 0.02 * Math.sin(a) ** 2, top, v), 0]; }), paint, sway);
-    if (!helm) for (const q of [-1, 1]) { // 가르마에서 귀 앞으로 흘러내린 가닥
-      const path = l.head ? [onHead(q * 0.98, 0.2, 0.184), onHead(q * 1.04, -0.32, 0.187), onHead(q * 0.98, -0.9, 0.178)]
-        : [onHead(q * 0.1, 1.15, 0.179), onHead(q * 0.6, 0.66, 0.192), onHead(q * 0.98, 0.12, 0.19), onHead(q * 1.04, -0.42, 0.187), onHead(q * 0.98, -0.92, 0.178)];
-      k.add(sweep(path, t => [0.03 * (1 - t * 0.6), 0.012 * (1 - t * 0.5)], 6, l.head ? 6 : 10, outward), paint, 'head');
-    }
+    if (!helm) for (const q of [-1, 1]) // 귀 앞으로 흘러내린 가닥
+      k.add(sweep([onHead(q * 0.98, 0.2, 0.184), onHead(q * 1.04, -0.32, 0.187), onHead(q * 0.98, -0.9, 0.178)], t => [0.03 * (1 - t * 0.6), 0.012 * (1 - t * 0.5)], 6, 6, outward), paint, 'head');
     // 턱을 따라 난 짧은 수염과 콧수염
     const beard = blend(l.hair, l.skin, 0.18);
     k.add(sweep([[-0.1, 1.615], [-0.078, 1.565], [-0.04, 1.535], [0, 1.526], [0.04, 1.535], [0.078, 1.565], [0.1, 1.615]].map(([x, y]) => onFace(x, y, 0.003)), t => [0.014 + 0.012 * Math.sin(t * Math.PI), 0.007], 6, 12, outward), beard, 'head');
@@ -137,7 +136,8 @@ function tunic(k: SkinKit, l: Look, p: Pal): void {
   if (late) {
     k.add(band(BODY, 0.991, 1.027, 16, PLATES, ['#000000', p.accent], 0.0235), null, TORSO, METAL);
     mount(k, BODY, 0, 1.009, 0.026, () => k.add(facet(new THREE.BoxGeometry(0.046, 0.052, 0.012)), p.gold, 'pelvis', METAL));
-    k.add(band(SKIRT, 0.765, 0.988, 4, APRON, [p.hide], 0.014, -0.2, 0.2), null, SB).add(band(SKIRT, 0.765, 0.988, 4, STUDS, ['#000000', p.accent], 0.018, -0.2, 0.2), null, SB, METAL);
+    // 앞치마를 두르는 건축가와 장인은 가죽 줄이 가려지므로 만들지 않는다
+    if (l.job === 'soldier' || l.job === 'gatherer') k.add(band(SKIRT, 0.765, 0.988, 4, APRON, [p.hide], 0.014, -0.2, 0.2), null, SB).add(band(SKIRT, 0.765, 0.988, 4, STUDS, ['#000000', p.accent], 0.018, -0.2, 0.2), null, SB, METAL);
     // 붉은 목수건: 목에 두르고 앞에서 매듭지어 끝을 짧게 내린다
     k.add(sweep(loop(BODY, a => 1.468 - 0.022 * Math.cos(a), 0.018, 18), () => [0.034, 0.015], 6, 18, radial), soft(p.scarf, 0.5), TORSO);
     const knot = BODY(0, 1.44, 0.036);
@@ -170,5 +170,5 @@ export const rome: CivLook = {
   hairs: ['#33241d', '#5a3a26', '#211c1e', '#7b4f2e'],
   hem: [0.6, 0.58, 0.57],
   cell: era => (era === 2 ? MEANDER : STRIPES),
-  hair, sleeves, clothes,
+  hair, sleeves, clothes, shoes, job,
 };

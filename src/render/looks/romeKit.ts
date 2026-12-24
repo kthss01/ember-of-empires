@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Bind, Paint, SkinKit, Weights } from '../rig';
-import { ease, TAU, type Cell, type Surface } from '../sculpt';
+import { ease, surface, TAU, type Cell, type P3, type Surface } from '../sculpt';
 
 // 로마 차림을 만들 때 함께 쓰는 작은 도구. 공통 도구(sculpt.ts, heroForm.ts)에 없는 것만 둔다.
 
@@ -57,6 +57,57 @@ export function inlay(s: Surface, cols: number, at: At, cell: Cell, colors: stri
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return g;
 }
+
+/** 점들의 줄을 차례로 이어 만든 면. 줄마다 점의 수가 같아야 한다. */
+export function grid(rows: THREE.Vector3[][]): THREE.BufferGeometry {
+  const n = rows[0].length, pos: number[] = [], idx: number[] = [];
+  for (const row of rows) for (const p of row) pos.push(p.x, p.y, p.z);
+  for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i + 1 < n; i++) {
+    const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 점들을 이은 납작한 끈. wide는 끈의 너비 방향이고 그 길이가 너비의 절반이다. 두께가 없어 조각이 적다. */
+export function tape(path: THREE.Vector3[], wide: THREE.Vector3 | ((p: THREE.Vector3, i: number) => THREE.Vector3)): THREE.BufferGeometry {
+  return grid(path.map((p, i) => { const w = typeof wide === 'function' ? wide(p, i) : wide; return [p.clone().sub(w), p.clone().add(w)]; }));
+}
+
+/** 길을 따라 부드럽게 놓은 납작한 끈. half는 너비의 절반, out은 끈의 겉이 보는 쪽이다. */
+export function lace(path: P3[], half: number, steps: number, out: THREE.Vector3 | ((p: THREE.Vector3) => THREE.Vector3)): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(path.map(p => new THREE.Vector3(...p))), pts: THREE.Vector3[] = [], wide: THREE.Vector3[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const c = curve.getPoint(i / steps);
+    pts.push(c);
+    wide.push(new THREE.Vector3().crossVectors(curve.getTangent(i / steps), typeof out === 'function' ? out(c) : out).normalize().multiplyScalar(half));
+  }
+  return tape(pts, (_p, i) => wide[i]);
+}
+
+/** 작은 네모 점들. 징이나 못 머리처럼 면에 박힌 것에 쓴다. at은 가운데, u와 v는 네모의 두 방향(길이가 크기의 절반)이다. */
+export function dots(at: THREE.Vector3[], u: THREE.Vector3, v: THREE.Vector3): THREE.BufferGeometry {
+  const pos: number[] = [], idx: number[] = [];
+  at.forEach((c, i) => {
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) pos.push(c.x + u.x * a + v.x * b, c.y + u.y * a + v.y * b, c.z + u.z * a + v.z * b);
+    idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * 자락의 주름 마루를 이은 매끈한 겉면. 주름진 자락 위에 덧입는 앞치마와 갑옷 자락을 놓는다.
+ * 단면은 공통 SKIRT와 같은 값이다(SKIRT의 단면이 바뀌면 여기도 맞춘다).
+ */
+export const KILT = surface([[0.5, 0.345, 0.236], [0.6, 0.326, 0.222], [0.66, 0.315, 0.214], [0.76, 0.285, 0.195], [0.87, 0.245, 0.168], [0.97, 0.207, 0.143], [1, 0.2, 0.138]], (_a, y) => 1 + Math.max(0, 0.97 - y) * 0.205);
 
 /** 방향에 따라 값이 바뀌는 선. 매듭 [각도, 값]을 부드럽게 잇고 한 바퀴 뒤에 처음으로 돌아온다. 첫 매듭의 각도는 0이어야 한다. */
 export function around(knots: [number, number][]): (a: number) => number {
