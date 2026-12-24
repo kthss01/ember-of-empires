@@ -104,11 +104,13 @@ export const cloak: Part = (k, l, p) => {
     return [a, lerp(ys[i], ys[i + 1], v * rows - i), out];
   };
   const tie = (color: string) => { const a = SHAWL(0, 1.45, out + 0.004); k.add(ball(0.02, a.x, a.y, a.z, 1.4, 0.9, 0.7, 6), color, 'chest'); };
+  /** 팔을 높이 들면 어깨 위의 천이 당겨지면서 그 아래로 팔 위쪽이 비친다. 팔 위쪽에 같은 천을 한 겹 씌워서 살이 드러나지 않게 한다. */
+  const caps = (color: string) => { for (const q of [-1, 1]) { const arm = ARM(q); k.add(patch(arm, 8, 2, (u, v) => [u * TAU, lerp(1.31, 1.447, v), 0.006 - 0.003 * v]), color, `upperArm${sideOf(q)}`).add(lid(arm, 1.447, 8, true, 0.012, 0.003), color, `upperArm${sideOf(q)}`); } };
   if (l.cloak === 1) { // 염소 가죽: 얼룩진 털가죽을 어깨에 두르고 앞다리 가죽을 가슴에서 묶었다
     const at = wrap(a => 1.2 + 0.03 * Math.sin(a * 3 + 0.6) - 0.05 * ease(Math.abs(Math.PI - a), 1.2, 0.2), 0.24);
     k.add(patch(SHAWL, 22, 3, at), shaded('#e6dcc6', v => ease(Math.sin(v.x * 21 + v.y * 13) * Math.sin(v.z * 17 - v.y * 23), 0.1, 0.45), '#5e4433'), shawlBind);
     k.add(fringe(SHAWL, 22, u => at(u, 0), 0.03), '#4b382c', shawlBind);
-    tie('#5e4433');
+    tie('#5e4433'); caps('#e6dcc6');
     for (const q of [-1, 1]) { const a = SHAWL(q * 0.2, 1.44, out + 0.006); k.add(sweep([pt(a), [a.x + q * 0.012, a.y - 0.06, a.z + 0.012], [a.x + q * 0.02, a.y - 0.12, a.z + 0.004]], t => [0.016 - 0.008 * t, 0.004], 4, 4, new THREE.Vector3(0, 0, 1)), '#d9cdb4', 'chest'); }
     return;
   }
@@ -117,7 +119,7 @@ export const cloak: Part = (k, l, p) => {
     k.add(patch(SHAWL, 24, 3, at), shaded(lin, (v, n) => ease(n.y, 0.3, -0.8) * 0.3 + (0.5 + 0.5 * Math.sin(Math.atan2(v.x, v.z) * 12)) * ease(v.y, 1.44, 1.25) * 0.25, dark(lin, 0.4)), shawlBind);
     k.add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.222 + v * 0.02, out + 0.003]), p.accent, shawlBind).add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.254 + v * 0.008, out + 0.003]), p.main, shawlBind);
     k.add(fringe(SHAWL, 24, u => at(u, 0), 0.042), dark(lin, 0.25), shawlBind);
-    tie(p.main);
+    tie(p.main); caps(lin);
     return;
   }
   // 긴 아마포 덧옷: 등 뒤로 종아리까지 내려온다. 푸른 줄을 두르고 등에 문양을 놓았다
@@ -131,5 +133,5 @@ export const cloak: Part = (k, l, p) => {
   }
   const at = wrap(() => 1.3, 0.3, 2);
   k.add(patch(SHAWL, 24, 2, at), soft(robe, 0.35), shawlBind).add(patch(SHAWL, 24, 1, (u, v) => [at(u, 0)[0], 1.3 + v * 0.022, out + 0.003]), SASH, shawlBind);
-  tie(p.main);
+  tie(p.main); caps(robe);
 };
