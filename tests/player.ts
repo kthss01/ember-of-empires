@@ -124,7 +124,7 @@ export class Player {
     return b;
   }
   upgrade(type: BuildingType): boolean {
-    const b = this.s.buildings.filter(x => x.civId === this.civ.id && x.type === type && x.progress >= 1).sort((a, c) => a.level - c.level)[0];
+    const b = this.s.buildings.filter(x => x.civId === this.civ.id && x.type === type && x.progress >= 1).sort((a, c) => (type === 'outpost' ? c.level - a.level : a.level - c.level) || dist(a.pos, this.u.pos) - dist(c.pos, this.u.pos)).find(x => x.level < 3);
     if (!b || !this.ensure(upgradeCost(type, b.level + 1)) || applyCommand(this.s, { type: 'upgrade', civId: this.civ.id, buildingId: b.id })) return false;
     this.visit(b);
     while (!this.over && b.upgrade !== null) this.tick({ work: true });
