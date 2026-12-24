@@ -7,7 +7,7 @@ import { pitch, type Beat, type Style, type Tone, type Tune } from './styles';
 
 /** doom은 상대가 승리를 눈앞에 뒀을 때 */
 export type Mode = 'title' | 'calm' | 'night' | 'warning' | 'fight' | 'siege' | 'final' | 'doom' | 'win' | 'lose';
-export interface Scene { mode: Mode; /** 싸움의 열기 0~1 */ heat: number; era: 0 | 1 | 2 }
+export interface Scene { mode: Mode; /** 싸움의 열기 0~1 */ heat: number; /** 0부터. 시대가 더 늘어도 그대로 두터워진다. */ era: number }
 /** at과 len은 초. 북은 midi가 0이다. */
 export interface Note { inst: Inst; midi: number; at: number; len: number; gain: number }
 export interface Bar { notes: Note[]; seconds: number; /** 한 박의 초. 급히 바뀔 때 이 자리에서 끊는다. */ beat: number; part: string }
@@ -66,17 +66,19 @@ export class Composer {
   }
   private calm(scene: Scene): Part {
     const s = this.style, night = scene.mode === 'night', title = scene.mode === 'title', era = title ? 1 : scene.era, pace = night ? s.pace.night : s.pace.calm, sec = pace * s.steps;
-    const road = this.any(s.roads), base: Part = { name: '', mode: scene.mode, bars: 8, pace, road, hum: night ? 0.42 : 0.3, low: era ? 0.3 : 0.18 };
+    const road = this.any(s.roads), base: Part = { name: '', mode: scene.mode, bars: 8, pace, road, hum: night ? 0.42 : 0.3, low: era ? 0.3 : 0.18,
+      // 셋째 시대부터는 뿔이 바탕음을 길게 받쳐 소리가 두터워진다.
+      ...(era >= 2 && !night && !title && { call: road.map((d, i) => (i % 2 ? [] : [[0, d, s.steps * 1.6] as const])), callGain: Math.min(0.24, 0.06 + era * 0.05) }) };
     // 음악이 늘 흐르면 금세 지겹다. 두세 묶음 뒤에는 자연 소리만 남기고 쉰다.
     if (this.run >= (night ? 1 : 2) && this.chance(this.run >= 3 ? 1 : 0.55)) {
       this.run = 0;
       if (this.chance(0.4)) this.shift = this.shift ? 0 : this.any([5, -2, 3]);
-      return { ...base, name: '쉼', bars: Math.max(2, Math.round((night ? 14 + this.r() * 26 : title ? 4 : 9 + this.r() * 22) / sec)), hum: 0, low: 0 };
+      return { ...base, name: '쉼', bars: Math.max(2, Math.round((night ? 14 + this.r() * 26 : title ? 4 : 9 + this.r() * 22) / sec)), hum: 0, low: 0, call: undefined };
     }
     this.run++;
     const theme = Math.floor(this.r() * s.themes.length), lead = era || !this.chance(0.3) ? this.any(s.lead) : s.lead[0], other = this.any(s.second.filter(x => x !== lead).concat(s.lead.filter(x => x !== lead)));
     const kinds: Record<string, () => Part> = {
-      주제: () => ({ ...base, tune: this.vary(s.themes[theme], 0.12 + this.bars / 900), lead, leadGain: 0.46, figure: this.any(s.figures), pluck: this.any(s.pluck), pluckGain: 0.2, beats: era ? [this.any(s.soft)] : undefined, beatGain: 0.3 + era * 0.08, echo: era === 2 && this.chance(0.5) ? other : undefined }),
+      주제: () => ({ ...base, tune: this.vary(s.themes[theme], 0.12 + this.bars / 900), lead, leadGain: 0.46, figure: this.any(s.figures), pluck: this.any(s.pluck), pluckGain: 0.2, beats: era ? [this.any(s.soft)] : undefined, beatGain: Math.min(0.6, 0.3 + era * 0.08), echo: era >= 2 && this.chance(0.5) ? other : undefined }),
       홀로: () => ({ ...base, tune: this.vary(s.themes[theme], 0.4), lead: other === 'horn' ? lead : other, leadGain: 0.44, low: 0, hum: 0.36 }),
       토막: () => { const half = this.chance(0.5) ? 0 : 4; return { ...base, bars: 4, tune: this.vary(s.themes[theme].slice(half, half + 4), 0.3), lead, leadGain: 0.42, echo: other, figure: this.chance(0.5) ? this.any(s.figures) : undefined, pluck: s.pluck[0], pluckGain: 0.16 }; },
       펼침: () => ({ ...base, tune: this.develop(), lead, leadGain: 0.44, figure: this.any(s.figures), pluck: this.any(s.pluck), pluckGain: 0.2, beats: era ? [this.any(s.soft)] : undefined, beatGain: 0.28 }),
@@ -94,7 +96,7 @@ export class Composer {
     return {
       name: bare ? '북' : siege ? '공방 난전' : '싸움', mode: scene.mode, bars: bare ? 2 : 4, pace: s.pace.fight * (siege ? 1.03 : 1), road: this.any(s.roads), fill: true,
       beats: [this.any(s.war), this.any(s.war)], beatGain: 0.95, riff: bare ? undefined : this.any(s.riffs), riffGain: 0.55,
-      figure: !bare && n % 2 ? this.any(s.figures) : undefined, pluck: this.any(s.pluck), pluckGain: 0.2,
+      figure: !bare && (n % 2 || scene.era >= 3) ? this.any(s.figures) : undefined, pluck: this.any(s.pluck), pluckGain: 0.2,
       // 셋에 한 번은 가락 없이 북과 낮은 줄만 달린다.
       ...(!bare && n % 3 !== 1 && { tune: tune.slice(at, at + 4), lead: this.any(s.lead), leadGain: 0.42 }),
       ...(siege && n % 4 === 0 && { call: this.cry(), callGain: 0.4 }),
@@ -195,10 +197,10 @@ function stretch(t: Tune, steps: number): Tune { return t.flatMap(bar => [0, 1].
 
 // ---------- 짧은 신호 가락 ----------
 
-export const CUES = ['goal', 'made1', 'made2', 'made3', 'tech', 'insight', 'level', 'era', 'complete', 'heroDown', 'heroUp', 'dusk', 'night', 'dawn', 'peace', 'warning', 'siege', 'raid'] as const;
+export const CUES = ['goal', 'made1', 'made2', 'made3', 'tech', 'insight', 'level', 'era', 'complete', 'heroDown', 'heroUp', 'dusk', 'night', 'dawn', 'peace', 'warning', 'siege', 'raid', 'eraFar', 'wonder', 'wonderFar'] as const;
 export type Cue = (typeof CUES)[number];
 /** 문명의 음계와 악기로 연주하는 짧은 신호. 같은 일은 어느 문명에서도 같은 꼴이라 뜻을 알아듣기 쉽다. */
-export function cue(s: Style, name: Cue): Note[] {
+export function cue(s: Style, name: Cue, era = 1): Note[] {
   const out: Note[] = [], n = s.scale.length, f = s.fifth, t = s.third, P = s.pluck[0], L = s.lead[0], up = s.height.pluck + (s.height.pluck ? 0 : 12);
   const play = (inst: Inst, d: number, at: number, len: number, gain: number, lift = up): void => { out.push({ inst, midi: isDrum(inst) ? 0 : pitch(s, d, lift), at, len: Math.min(len, reach(inst)), gain }); };
   const run = (ds: number[], every: number, gain: number, inst: Inst = P, at = 0): void => ds.forEach((d, i) => play(inst, d, at + i * every, 1.4, gain));
@@ -213,7 +215,24 @@ export function cue(s: Style, name: Cue): Note[] {
     case 'level': run([0, f, n, n + t], 0.08, 0.6); play('skin', 0, 0, 0.5, 0.5); play('skin', 0, 0.24, 0.5, 0.7); break;
     case 'era': // 새 시대: 주제의 첫 두 마디를 뿔과 줄이 함께
       s.themes[0].slice(0, 2).forEach((bar, b) => bar.forEach(([at, d, len]) => { const w = (b * s.steps + at) * s.pace.siege; play(L, d, w, len * s.pace.siege, 0.5, s.height.lead); play(P, d, w, 1.6, 0.4); }));
-      call(0, 0, 1.9, 0.5); call(f, 2, 1.6, 0.45); for (const at of [0, 1, 2, 3]) play('great', 0, at * s.steps * s.pace.siege * 0.5, 1, 0.7); play('cymbal', 0, 0, 2, 0.5); break;
+      call(0, 0, 1.9, 0.5); call(f, 2, 1.6, 0.45); for (const at of [0, 1, 2, 3]) play('great', 0, at * s.steps * s.pace.siege * 0.5, 1, 0.7); play('cymbal', 0, 0, 2, 0.5);
+      // 시대가 갈수록 성부가 는다: 둘째 악기, 뿔의 화음, 달리는 북
+      if (era >= 2) s.themes[0].slice(0, 2).forEach((bar, b) => bar.forEach(([at, d, len]) => play(s.second[0], d, (b * s.steps + at) * s.pace.siege, len * s.pace.siege, 0.3, s.height.lead - 12)));
+      if (era >= 3) { call(f, 0, 1.9, 0.35); call(n, 2, 1.8, 0.4); }
+      if (era >= 4) for (let k = 0; k < 8; k++) play('skin', 0, (k * s.steps * s.pace.siege) / 4, 0.5, 0.3 + k * 0.04);
+      break;
+    case 'eraFar': play('bell', n, 0, 2, 0.4); play('bell', f, 0.45, 2.4, 0.3); break;
+    case 'wonder': { // 완공 연출에 맞춘다: 1.5초까지 북이 몰아치고, 4초까지 빛을 따라 오르고, 4초에 터진다.
+      for (let k = 0; k < 10; k++) play('great', 0, k * 0.15, 1, 0.25 + k * 0.07);
+      call(0, 1.5, 1.2, 0.5); call(f, 2.7, 1.2, 0.6);
+      for (let k = 0; k < 14; k++) play(P, k % 2 ? f + n * Math.floor(k / 7) : t * (k % 3) + n * Math.floor(k / 7), 1.5 + k * 0.175, 1.4, 0.3 + k * 0.02);
+      play('great', 0, 4, 1.4, 1.1); play('cymbal', 0, 4, 2.2, 0.7); call(0, 4, 2.6, 0.7); call(f, 4, 2.6, 0.55); call(n, 4, 2.6, 0.6);
+      s.themes[0].slice(0, 4).forEach((bar, b) => { bar.forEach(([at, d, len]) => { const w = 4.1 + (b * s.steps + at) * s.pace.siege; play(L, d, w, len * s.pace.siege, 0.5, s.height.lead); play(P, d, w, 1.6, 0.35); }); play('great', 0, 4.1 + b * s.steps * s.pace.siege, 1.2, 0.7); });
+      play('bell', n, 4, 2.6, 0.5); break;
+    }
+    case 'wonderFar': // 남의 완공: 낮은 뿔과 느린 북. 으뜸음에 닿지 않고 떠 있는 채 끝난다.
+      [0, 1.1, 2.2].forEach((at, i) => play('great', 0, at, 1.4, 0.55 - i * 0.08));
+      s.themes[0][0].forEach(([at, d, len]) => call(d, 0.2 + at * s.pace.night, len * s.pace.night, 0.4)); call(f, 0.3 + s.steps * s.pace.night, 2.4, 0.35); break;
     case 'complete': run([0, f, n], 0.13, 0.55); play('great', 0, 0, 1, 0.45); break;
     case 'heroDown': [f, t, 0].forEach((d, i) => play(L, d, i * 0.42, i === 2 ? 1.6 : 0.42, 0.5, s.height.lead - 12)); play('great', 0, 0, 1, 0.7); play('great', 0, 0.84, 1, 0.5); break;
     case 'heroUp': run([0, f, n], 0.14, 0.5); play('skin', 0, 0.28, 0.5, 0.5); break;
@@ -234,8 +253,8 @@ export function cue(s: Style, name: Cue): Note[] {
 export function needs(s: Style): { notes: [Pitched, number][]; drums: Drum[] } {
   const seen = new Map<Pitched, Map<number, number>>(), drums = new Set<Drum>();
   const take = (n: Note): void => { if (isDrum(n.inst)) { drums.add(n.inst); return; } const m = seen.get(n.inst) ?? new Map<number, number>(), k = slotOf(n.inst, n.midi); m.set(k, (m.get(k) ?? 0) + 1); seen.set(n.inst, m); };
-  for (const c of CUES) cue(s, c).forEach(take);
+  for (const c of CUES) cue(s, c, 9).forEach(take);
   const modes: [Mode, number][] = s.name === '불씨' ? [['title', 60]] : [['calm', 220], ['night', 60], ['fight', 60], ['siege', 60], ['warning', 8], ['final', 24], ['doom', 16], ['win', 8], ['lose', 4]];
-  for (const era of [0, 2] as const) for (const [mode, bars] of modes) { const c = new Composer(s, 11 + era); for (let i = 0; i < bars; i++) c.bar({ mode, heat: 1, era }).notes.forEach(take); }
+  for (const era of [0, 2, 4]) for (const [mode, bars] of modes) { const c = new Composer(s, 11 + era); for (let i = 0; i < bars; i++) c.bar({ mode, heat: 1, era }).notes.forEach(take); }
   return { notes: [...seen].flatMap(([inst, m]) => [...m.keys()].sort((a, b) => a - b).map(k => [inst, k] as [Pitched, number])), drums: [...drums] };
 }

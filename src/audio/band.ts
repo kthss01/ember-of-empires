@@ -48,8 +48,8 @@ export class Band {
     if (this.long.length > 12) this.long = this.long.filter(v => v.end > now);
   }
   /** 짧은 신호 가락. 끝나는 때까지의 초를 돌려준다. */
-  cue(name: Cue, gain = 1, wait = 0): number {
-    const at = this.ctx.currentTime + 0.02 + wait, notes = cue(STYLES[this.tribe], name);
+  cue(name: Cue, gain = 1, wait = 0, era = this.scene.era): number {
+    const at = this.ctx.currentTime + 0.02 + wait, notes = cue(STYLES[this.tribe], name, era);
     let end = 0;
     for (const n of notes) { this.note({ ...n, gain: n.gain * gain }, at + n.at, this.cues); end = Math.max(end, n.at + Math.min(n.len, 2)); }
     return end;

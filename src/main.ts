@@ -1,4 +1,4 @@
-import { armOf, buildSound, Ears, FAIR, finale, floorAt, type Ground, GROUNDS, guardMatter, heatOf, hitMatter, sceneOf, surround, swingOf, type Weather } from './audio/sense';
+import { armOf, buildSound, Ears, FAIR, finale, floorAt, type Ground, GROUNDS, guardMatter, heatOf, hitMatter, sceneOf, Herald, isGrand, stageSound, surround, swingOf, type Weather } from './audio/sense';
 import type { Sfx } from './audio/sfx';
 import { Sound } from './audio/sound';
 import { Keys } from './input/keyboard';
@@ -176,7 +176,7 @@ function restart(factionId: FactionId, difficulty: Difficulty, mode: Mode): void
   state = createGame({ difficulty, mode, seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId, heroes: 1 }, { factionId: factionId === 'moru' ? 'seori' : 'moru', heroes: 0 }] });
   if (mode === 'duel') setUpPractice(state);
   const h = state.units.find(u => u.hero && !u.bot)!;
-  sound.civ(factionId); ears = new Ears(); hearAt = 0; ending = null;
+  sound.civ(factionId); ears = new Ears(); herald = new Herald(); hearAt = 0; ending = null;
   heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0;
   watcher = new Watcher(state, h.civId); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state);
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
@@ -348,7 +348,7 @@ const pointAt = (): Vec2 | null => (pointer.steering || !pointer.inside ? view.g
 /** 땅의 종류와 날씨를 소리에 알려 주는 곳. 날씨가 합쳐지면 아래 줄만 바꾼다. 방법은 docs/19-sound.md */
 const groundOf = (at: Vec2): Ground => GROUNDS[groundAt(landOf(state), at)];
 const weatherNow = (): Weather => FAIR;
-let ears = new Ears(), hearAt = 0, ending: 'final' | 'doom' | null = null;
+let ears = new Ears(), herald = new Herald(), hearAt = 0, ending: 'final' | 'doom' | null = null;
 
 const DIG: Record<ResourceKind, [Sfx, string]> = {
   wood: ['dig.wood', '#d8b07a'], stone: ['dig.stone', '#c3c0b6'], copper: ['dig.ore', '#e0945a'], iron: ['dig.ore', '#b9bcc4'], gold: ['dig.ore', '#ffd76a'], gem: ['dig.gem', '#a6e6ff'],
@@ -416,9 +416,9 @@ function react(s: Signal, h: Unit): void {
     case 'beat': sound.play('beat', 0.6 + s.rhythm * 0.1, { rate: 1 + s.rhythm * 0.06 }); return;
     case 'complete': case 'collapse':
       view.effects.dust(s.at, s.radius, s.kind === 'complete');
-      if (s.kind === 'collapse') rig.shake(clamp(0.7 - dist(s.at, h.pos) / 40, 0, 0.6)); else sound.cue('complete');
+      if (s.kind === 'collapse') rig.shake(clamp(0.7 - dist(s.at, h.pos) / 40, 0, 0.6)); else if (!state.buildings.some(b => isGrand(b) && dist(b.pos, s.at) < 0.5)) sound.cue('complete');
       return loud(s.kind, s.at);
-    case 'stage': view.effects.dust(s.at, 1.6, true); return play('stage', s.at);
+    case 'stage': view.effects.dust(s.at, 1.6, true); return play(stageSound(s.stage), s.at);
     case 'attacked': sound.play('attacked', 0.9); return;
     case 'raid': hud.announce({ title: '야만인이 옵니다', text: s.text }); return sound.cue('raid');
     case 'made': hud.notify(`${GRADES[s.grade].name} ${josa(s.name, '을를')} 만들었습니다`, false); sound.play('anvil'); if (s.grade) sound.cue((['made1', 'made2', 'made3'] as const)[s.grade - 1]); return;
@@ -438,7 +438,7 @@ function react(s: Signal, h: Unit): void {
       if (s.part !== 'dawn') hud.notify(dayNews[s.part], false);
       if (s.part !== 'dawn') sound.cue(s.part === 'day' ? 'dawn' : s.part);
       return;
-    case 'era': hud.announce(eraNews(s.era)); return sound.cue('era');
+    case 'era': hud.announce(eraNews(s.era)); return sound.cue('era', 1, s.era);
     case 'siege': hud.announce(siegeNews[s.phase]); return sound.cue(s.phase === 'warning' ? 'warning' : s.phase === 'active' ? 'siege' : 'peace');
   }
 }
@@ -479,6 +479,7 @@ function hear(h: Unit, now: number): void {
   if (now < hearAt) return;
   hearAt = now + 250;
   const heat = heatOf(state, h);
+  for (const n of herald.news(state, h.civId)) sound.cue(n);
   if (Math.floor(now / 1000) !== Math.floor((now - 250) / 1000)) ending = finale(state, h.civId);
   sound.mood(sceneOf(state, h, heat, ending));
   sound.nature(surround(state, h.pos, { right }, groundOf, weatherNow(), heat >= 0.75 ? 1 : 0));

@@ -15,7 +15,7 @@ import './page.css';
 // 소리와 음악을 골라 들어 보는 확인 화면. `npm run dev` 뒤 /sound.html 로 연다. 완성된 게임의 빌드에는 들어가지 않는다.
 const app = document.querySelector<HTMLElement>('#app')!, bank = new Bank();
 const MODES: Record<Mode, string> = { title: '시작 화면', calm: '평화로운 낮', night: '밤', fight: '싸움', warning: '공방전 예고', siege: '공방전', final: '승리 직전', doom: '상대의 승리 직전', win: '이겼을 때', lose: '졌을 때' };
-const CUE_NAMES: Record<Cue, string> = { goal: '할 일 완료', made1: '고급 장비', made2: '희귀 장비', made3: '최고급 장비', tech: '기술', insight: '깨달음', level: '숙련 단계', era: '새 시대', complete: '건물 완성', heroDown: '쓰러짐', heroUp: '일어남', dusk: '해 질 녘', night: '밤이 됨', dawn: '날이 밝음', peace: '공방전 끝', warning: '공방전 예고 뿔', siege: '공방전 시작 뿔', raid: '야만인 습격' };
+const CUE_NAMES: Record<Cue, string> = { goal: '할 일 완료', made1: '고급 장비', made2: '희귀 장비', made3: '최고급 장비', tech: '기술', insight: '깨달음', level: '숙련 단계', era: '새 시대', complete: '건물 완성', heroDown: '쓰러짐', heroUp: '일어남', dusk: '해 질 녘', night: '밤이 됨', dawn: '날이 밝음', peace: '공방전 끝', warning: '공방전 예고 뿔', siege: '공방전 시작 뿔', raid: '야만인 습격', eraFar: '남의 새 시대', wonder: '우리 불가사의 완공', wonderFar: '남의 불가사의 완공' };
 const AIR: [keyof Surround, string][] = [['wind', '바람'], ['leaves', '나뭇잎'], ['wood', '숲(새, 부엉이)'], ['river', '강'], ['ford', '여울'], ['sea', '바다'], ['fire', '모닥불'], ['rain', '비'], ['storm', '천둥'], ['night', '밤'], ['dawn', '새벽'], ['rock', '바위와 언덕'], ['shore', '바닷가'], ['home', '마을'], ['hush', '곁에서 싸움']];
 const level = { sfx: 0.7, nature: 0.6, music: 0.45 }, spot = { far: 0, turn: 0 };
 let tribe: Tribe = 'moru', scene: Scene = { mode: 'calm', heat: 0, era: 1 }, air: Surround = { ...STILL }, fighters = 0;
@@ -48,7 +48,7 @@ const volumes = section('크기'); volumes.append(slider('음악', level.music, 
 
 const music = section('음악', '상황을 바꾸면 게임에서처럼 다음 박이나 다음 마디에서 이어집니다. 낮과 밤에는 일부러 쉬는 때가 있습니다.');
 music.append(choices((Object.keys(STYLES) as Tribe[]).map(id => [id, STYLES[id].name]), () => tribe, v => { tribe = v; bank.want(v); live?.band.use(v); }), choices(Object.entries(MODES) as [Mode, string][], () => scene.mode, v => { scene = { ...scene, mode: v }; open().music = true; live!.band.set(scene); }),
-  choices([['0', '첫불'], ['1', '돌터'], ['2', '큰길']], () => String(scene.era), v => { scene = { ...scene, era: Number(v) as 0 | 1 | 2 }; live?.band.set(scene); }), slider('싸움의 열기', scene.heat, v => { scene = { ...scene, heat: v }; live?.band.set(scene); }));
+  choices([['0', '첫불'], ['1', '돌터'], ['2', '큰길'], ['3', '넷째'], ['4', '다섯째']], () => String(scene.era), v => { scene = { ...scene, era: Number(v) }; live?.band.set(scene); }), slider('싸움의 열기', scene.heat, v => { scene = { ...scene, heat: v }; live?.band.set(scene); }));
 const now = el('p', '', 'state'), row = el('div', '', 'row');
 row.append(button('틀기', () => { const l = open(); l.music = true; l.band.set(scene); }, 'go'), button('멈추기', () => { if (live) live.music = false; }), button('지금 고른 음악 60초를 WAV로 받기', () => void render(bank, { tribe, seconds: 60, scene, volume: [0, 0, 0.9], seed: (Math.random() * 1e6) | 0 }).then(r => save([r.left, r.right], r.rate, `${STYLES[tribe].name}-${MODES[scene.mode]}`))));
 music.append(row, now);

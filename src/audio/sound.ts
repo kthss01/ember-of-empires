@@ -9,7 +9,7 @@ import type { Sfx } from './sfx';
 /** 이만큼 멀어지면 들리지 않는다 (m). 큰 소리는 부를 때 reach로 늘린다. */
 const HEAR = 34;
 /** 놓치면 안 되는 신호. 나는 동안 다른 갈래를 이만큼 낮춘다. */
-const URGENT: Partial<Record<Cue, number>> = { warning: 0.35, siege: 0.3, raid: 0.35, heroDown: 0.4, era: 0.45 };
+const URGENT: Partial<Record<Cue, number>> = { warning: 0.35, siege: 0.3, raid: 0.35, heroDown: 0.4, era: 0.2, wonder: 0.12, wonderFar: 0.4 };
 
 /** 어느 쪽에서 얼마나 들리는가. 등 뒤와 먼 곳은 먹먹하다. */
 export function placed(at: Vec2, me: Vec2, right: Vec2, reach = HEAR): { gain: number; pan: number; dull: number } {
@@ -76,9 +76,9 @@ export class Sound {
     return this.mixer.play(name, { ...o, gain: gain * p.gain, pan: p.pan, dull: p.dull });
   }
   /** 문명의 악기로 내는 짧은 신호 */
-  cue(name: Cue, gain = 1): void {
+  cue(name: Cue, gain = 1, era?: number): void {
     if (!this.live) return;
-    const long = this.band.cue(name, gain), low = URGENT[name];
+    const long = this.band.cue(name, gain, 0, era), low = URGENT[name];
     this.mixer.duck(low ?? 0.6, Math.max(0.4, long * 0.8), undefined, low ? undefined : ['music']);
   }
   /** 내가 맞은 소리. 둘레의 싸움 소리를 눌러 또렷이 들리게 한다. */

@@ -1,5 +1,5 @@
 import { dayPart } from '../sim/clock';
-import { DAY, MATCH_SECONDS, WORLD } from '../sim/config';
+import { BUILDINGS, DAY, MATCH_SECONDS, STAGES, WORLD } from '../sim/config';
 import { ITEMS, WEAPONS } from '../sim/items';
 import { atWar } from '../sim/law';
 import { gap } from '../sim/shape';
@@ -76,7 +76,27 @@ export function buildSound(state: GameState, at: Vec2): Sfx {
   for (const b of state.buildings) if (b.progress < 1 || b.upgrade !== null || b.hp < b.maxHp) { const d = gap(b, at); if (d < best) { best = d; near = b; } }
   if (!near) return 'build.frame';
   const p = near.progress < 1 ? near.progress : near.upgrade ?? 0.9;
-  return p < 0.2 ? 'build.earth' : p < 0.5 ? 'build.frame' : p < 0.8 ? (buildingMatter(state, near) === 'stone' ? 'build.wall' : 'build.frame') : 'build.roof';
+  if (p >= 0.93) return 'build.finish';
+  const step = STAGES.findIndex(s => p < s.upto);
+  return step === 0 ? 'build.earth' : step === 1 ? 'build.frame' : step === 2 ? (buildingMatter(state, near) === 'wood' ? 'build.plank' : BUILDINGS[near.type].cost.brick ? 'build.brick' : 'build.wall') : 'build.roof';
+}
+/** 단계 하나를 끝냈을 때 (1 터, 2 뼈대, 3 벽) */
+export const stageSound = (stage: number): Sfx => (stage <= 1 ? 'stage.ground' : stage === 2 ? 'stage' : 'stage.wall');
+
+/** 완공을 크게 알리는 건물. 새 불가사의가 생기면 여기에 더한다. */
+const GRAND = new Set<Building['type']>(['wonder']);
+export const isGrand = (b: Building): boolean => GRAND.has(b.type);
+/** 남의 시대와 모두의 불가사의처럼 온 세상에 알릴 일을 상태에서 찾는다. */
+export class Herald {
+  private eras: number[] | null = null;
+  private built = new Set<number>();
+  news(state: GameState, me: number): ('eraFar' | 'wonder' | 'wonderFar')[] {
+    const out: ('eraFar' | 'wonder' | 'wonderFar')[] = [], first = !this.eras, was = this.eras ?? [];
+    for (const c of state.civs) if (!first && c.id !== me && !c.wild && c.era > (was[c.id] ?? 0)) out.push('eraFar');
+    this.eras = []; for (const c of state.civs) this.eras[c.id] = c.era;
+    for (const b of state.buildings) if (isGrand(b) && b.progress >= 1 && !this.built.has(b.id)) { this.built.add(b.id); if (!first) out.push(b.civId === me ? 'wonder' : 'wonderFar'); }
+    return out;
+  }
 }
 
 // ---------- 둘레의 자연 ----------

@@ -48,6 +48,15 @@ describe('음악', () => {
     const rate = (t: Tribe, mode: Mode): number => { const b = play(t, { mode, heat: 1, era: 2 }, 40); return b.reduce((a, x) => a + x.notes.length, 0) / b.reduce((a, x) => a + x.seconds, 0); };
     for (const t of tribes) expect(rate(t, 'fight'), t).toBeGreaterThan(rate(t, 'calm') * 2);
   });
+  it('시대가 갈수록 음악과 새 시대의 신호가 두터워지고, 남의 불가사의는 다르게 들린다', () => {
+    const thick = (t: Tribe, era: number): number => { const b = play(t, { mode: 'calm', heat: 0, era }, 200); return b.reduce((a, x) => a + x.notes.length, 0); };
+    for (const t of tribes.filter(x => x !== 'ember')) {
+      expect(thick(t, 4), t).toBeGreaterThan(thick(t, 0));
+      const n = [1, 2, 3, 4].map(e => cue(STYLES[t], 'era', e).length);
+      for (let i = 1; i < 4; i++) expect(n[i], t).toBeGreaterThan(n[i - 1]);
+      expect(cue(STYLES[t], 'wonder').length).toBeGreaterThan(cue(STYLES[t], 'wonderFar').length * 2);
+    }
+  });
   it('문명마다 신호의 음이 다르고 모든 신호가 있다', () => {
     const seen = new Set(tribes.map(t => cue(STYLES[t], 'era').map(n => `${n.inst}${n.midi}`).join()));
     expect(seen.size).toBe(tribes.length);

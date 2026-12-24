@@ -15,7 +15,7 @@ export type Work = (typeof WORKS)[number];
 
 type Plain =
   | 'dig.wood' | 'dig.stone' | 'dig.ore' | 'dig.gem' | 'dig.leaf' | 'dig.flesh'
-  | 'build.earth' | 'build.frame' | 'build.wall' | 'build.roof' | 'stage' | 'complete' | 'collapse' | 'place'
+  | 'build.earth' | 'build.frame' | 'build.wall' | 'build.roof' | 'build.plank' | 'build.brick' | 'build.finish' | 'stage.ground' | 'stage.wall' | 'stage' | 'complete' | 'collapse' | 'place'
   | 'parry' | 'break' | 'crit' | 'kill' | 'hurt' | 'dodge' | 'stagger' | 'fall'
   | 'draw' | 'taut' | 'loose' | 'whiz' | 'gun' | 'powder' | 'rod' | 'cock' | 'empty' | 'throw' | 'land.arrow' | 'land.stone' | 'fire' | 'boom'
   | 'rush' | 'spin' | 'slam' | 'shout' | 'gust' | 'whet'
@@ -157,6 +157,11 @@ put('짓기', 'build.earth', -19, 0.5, (out, r) => { hiss(out, r, { len: 0.1, f:
 put('짓기', 'build.frame', -17, 0.4, (out, r) => { ring(out, [[205, 1, 0.12], [421, 0.9, 0.08], [866, 0.5, 0.05]], { tune: between(r, 0.9, 1.1), gain: 1 }); click(out, r, 0, 2300, 0.8); }, { gap: 0.09, takes: 4 });
 put('짓기', 'build.wall', -18, 0.5, (out, r) => { BODY.stone(out, r, 0.3, 0.78); thump(out, 0.005, 88, 0.12, 0.8); hiss(out, r, { t: 0.1, len: 0.2, f: 1900, to: 1200, q: 0.7, gain: 0.2, attack: 0.08, shape: 'hump' }); }, { gap: 0.09, takes: 4 });
 put('짓기', 'build.roof', -18, 0.35, (out, r) => { for (const [d, k] of [[0, 1], [0.1, 0.6]]) { ring(out, [[640, 1, 0.05], [1190, 0.7, 0.035], [2050, 0.4, 0.02]], { t: d, tune: between(r, 0.95, 1.08), gain: 0.8 * k }); click(out, r, d, 3600, 0.5 * k); } }, { gap: 0.09, takes: 4 });
+put('짓기', 'build.plank', -18, 0.45, (out, r) => { ring(out, [[318, 1, 0.09], [655, 0.8, 0.06], [1240, 0.4, 0.04]], { tune: between(r, 0.92, 1.08), gain: 1 }); click(out, r, 0, 3100, 0.7); click(out, r, 0.13, 2600, 0.25); }, { gap: 0.09, takes: 4 });
+put('짓기', 'build.brick', -19, 0.55, (out, r) => { ring(out, [[1240, 1, 0.05], [1980, 0.6, 0.03]], { tune: between(r, 0.93, 1.07), gain: 0.7 }); thump(out, 0.004, 120, 0.08, 0.6); hiss(out, r, { t: 0.14, len: 0.26, f: 2600, to: 3900, q: 1.1, gain: 0.35, attack: 0.1, shape: 'hump' }); }, { gap: 0.09, takes: 4 }); // 벽돌을 놓고 흙손으로 긁는다.
+put('짓기', 'build.finish', -22, 0.5, (out, r) => { for (const d of [0, 0.09, 0.17]) ring(out, [[1500, 1, 0.03], [2650, 0.5, 0.02]], { t: d, tune: between(r, 0.95, 1.06), gain: 0.6 }); hiss(out, r, { t: 0.2, len: 0.24, f: 3400, to: 5200, q: 0.9, gain: 0.35, attack: 0.09, shape: 'hump' }); }, { gap: 0.09, takes: 4 });
+put('짓기', 'stage.ground', -17, 0.8, (out, r) => { for (const d of [0, 0.2, 0.4]) { thump(out, d, 60, 0.18, 1); hiss(out, r, { t: d, len: 0.1, f: 800, to: 300, kind: 'low', gain: 0.5 }); } }, { takes: 2, rank: 5 });
+put('짓기', 'stage.wall', -17, 0.9, (out, r) => { BODY.stone(out, r, 0.8, 0.6); thump(out, 0, 64, 0.26, 1.1); scatter(r, 9, 0.12, 0.5, (t, k) => click(out, r, t, between(r, 900, 2400), 0.3 * (1 - k), 0.02)); }, { takes: 2, rank: 5 });
 put('짓기', 'stage', -17, 0.7, (out, r) => { for (const d of [0, 0.14, 0.36]) { ring(out, [[188, 1, 0.14], [377, 0.7, 0.09]], { t: d, tune: between(r, 0.95, 1.1), gain: 0.9 }); click(out, r, d, 1900, 0.6); } creak(out, r, 0.16, 0.24, 260, 0.2); }, { takes: 2, rank: 5 });
 put('짓기', 'complete', -15, 1.1, (out, r) => { thump(out, 0, 52, 0.4, 1.2); hiss(out, r, { len: 0.5, f: 700, to: 200, kind: 'low', gain: 0.5 }); for (const d of [0.02, 0.2]) ring(out, [[151, 1, 0.22], [302, 0.6, 0.13]], { t: d, gain: 0.7 }); scatter(r, 14, 0.1, 0.6, (t, k) => click(out, r, t, between(r, 1200, 3400), 0.18 * (1 - k))); }, { takes: 1, rank: 6 });
 put('짓기', 'collapse', -11, 2.4, (out, r) => {

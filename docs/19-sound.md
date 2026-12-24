@@ -35,27 +35,27 @@
 - 급한 상황(싸움, 예고, 공방전, 승패)은 다음 박에서, 나머지는 다음 마디에서 음악이 바뀐다. 평화와 밤에는 일부러 쉬는 때가 있다.
 - 설정에서 음악, 효과음, 자연 소리를 따로 조절한다.
 
-## 맵과 날씨를 합칠 때 바꿀 줄
+## 시대, 불가사의, 짓기
 
-`src/main.ts`의 두 줄이다.
+- 음악은 우리 문명의 시대를 따른다. `Scene.era`는 숫자라 시대가 늘어도 고칠 것이 없다. 셋째부터 뿔이 받치고, 넷째부터 싸움에 뜯는 줄이 늘 들어온다. 증기와 전자음 같은 새 악기는 **아직 없다**.
+- 시대를 열 때의 신호는 시대가 갈수록 성부가 는다. 남이 열면 짧은 종소리만 난다.
+- 불가사의 완공은 완공 연출의 때(1.5초, 4초)에 맞췄다. 남의 완공은 낮은 뿔과 느린 북이다. `sense.ts`의 `Herald`가 상태에서 찾아 울리므로, 화면 세션을 합칠 때 `main.ts`의 `wonder`와 남의 `era`에서 소리를 부르는 줄은 지운다. 새 불가사의는 `GRAND`에 더한다.
+- 짓는 소리: 흙, 뼈대, 벽(나무, 돌, 벽돌), 지붕, 마무리. 단계가 끝날 때의 소리도 터, 뼈대, 벽이 다르다.
+- 바퀴와 엔진 소리를 빠르기에 따라 바꾸는 함수는 **아직 만들지 않았다**. 몸의 갈래와 빠르기는 `docs/14-vehicles.md` 4절에 있다.
+
+위의 새 소리는 타입과 테스트만 지났고, 섞은 크기와 게임 화면에서는 아직 재지 않았다. 아래 잰 값은 그 전의 것이다.
+
+## 날씨를 합칠 때 바꿀 줄
+
+땅은 이미 맵에 이었다. 배경 세션의 `src/render/weather.ts`가 합쳐지면 `src/main.ts`의 `weatherNow`를 바꾼다.
 
 ```ts
-const groundOf = (_at: Vec2): Ground => 'field';
-const weatherNow = (): Weather => FAIR;
-```
-
-를 아래로 바꾼다. `GROUNDS`의 차례는 `src/sim/land.ts`의 `G` 번호와 같아야 한다.
-
-```ts
-import { fromSky, GROUNDS } from './audio/sense'; // 이미 있는 import에 더한다
-import { groundAt, landOf } from './sim/land';
+import { fromSky } from './audio/sense'; // 이미 있는 import에 더한다
 import { weatherOf } from './render/weather';
-
-const groundOf = (at: Vec2): Ground => GROUNDS[groundAt(landOf(state), at)];
 const weatherNow = (): Weather => fromSky(weatherOf(state));
 ```
 
-맵만 먼저 합치면 `groundOf`만 바꾸면 된다. 그전까지는 어디서나 풀밭과 맑은 날씨로 들리고, 강, 여울, 바다, 비, 천둥은 게임에서 나지 않는다.
+그전까지 비와 천둥은 게임에서 나지 않는다.
 
 ## 잰 값
 
