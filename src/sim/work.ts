@@ -1,15 +1,17 @@
 import { BEAT, HERO } from './config';
 import { GOOD_NAMES, NODES } from './goods';
 import { gatherProblem } from './law';
-import type { Lookup } from './lookup';
+import { lookup, type Lookup } from './lookup';
 import { face } from './move';
 import { note } from './combat';
-import { buildNear, workOn } from './build';
+import { buildNear, buildProblem, workOn } from './build';
+import { forge, forgeNear } from './craft';
 import { gap } from './shape';
 import { carryMax, gatherRate, toolTier, train } from './stats';
 import { knows, TECHS } from './techs';
 import type { GameState, ResourceNode, Unit } from './types';
-import { nearest, random } from './util';
+import { dist, nearest, random } from './util';
+import { starNear, starProblem, tendStars } from './victory';
 
 /** 이 자원을 캘 수 없는 이유 */
 export function nodeProblem(state: GameState, u: Unit, n: ResourceNode): string | null {
@@ -18,7 +20,10 @@ export function nodeProblem(state: GameState, u: Unit, n: ResourceNode): string 
   if (toolTier(u, spec.by) < spec.tool) return `더 좋은 ${spec.by === 'axe' ? '도끼' : '곡괭이'}가 있어야 합니다`;
   return gatherProblem(state, u.civId, n.pos);
 }
-export const nodeNear = (state: GameState, u: Unit): ResourceNode | null => nearest(state.nodes, u.pos, 3.2, n => n.amount > 0);
+const REACH = 3.2;
+/** 일하기를 누르면 캘 자원. 지금 캘 수 있는 것을 먼저 고르고, 없으면 가장 가까운 것을 돌려준다. */
+export const nodeNear = (state: GameState, u: Unit): ResourceNode | null =>
+  nearest(state.nodes, u.pos, REACH, n => n.amount > 0 && (!u.carry || u.carry.kind === n.kind) && !nodeProblem(state, u, n)) ?? nearest(state.nodes, u.pos, REACH, n => n.amount > 0);
 
 export function deposit(state: GameState, L: Lookup, u: Unit): void {
   if (!u.carry || !L.stores[u.civId].some(b => gap(b, u.pos) < HERO.near)) return;
@@ -26,37 +31,82 @@ export function deposit(state: GameState, L: Lookup, u: Unit): void {
   note(state, { at: u.pos, kind: 'gain', amount: Math.round(u.carry.amount), by: u.id, to: u.id, good: u.carry.kind });
   u.carry = null;
 }
-/** 일하기를 누르고 있는 동안. 짓는 곳이 가까우면 짓고, 아니면 캔다. */
+/** 자원에서 amount만큼 캔다. home이면 들지 않고 바로 곳간으로 보낸다. 실제로 캔 양을 돌려준다. */
+export function takeFrom(state: GameState, u: Unit, node: ResourceNode, amount: number, home = false): number {
+  if (nodeProblem(state, u, node) || (!home && u.carry && u.carry.kind !== node.kind)) return 0;
+  const have = u.carry?.amount ?? 0, n = Math.min(node.amount, amount, home ? Infinity : carryMax(state, u) - have), civ = state.civs[u.civId];
+  if (!(n > 0)) return 0;
+  node.amount -= n;
+  if (home) civ.stock[node.kind] += n; else u.carry = { kind: node.kind, amount: have + n };
+  civ.deeds.mined += n;
+  train(u, 'gatherer', n * 0.22);
+  return n;
+}
+
+/** 일하기를 누르고 있는 동안. 짓기, 캐기, 별 읽기, 가공 돕기 차례로 가까운 일을 한다. */
 export function heroWork(state: GameState, L: Lookup, u: Unit, dt: number): void {
   const site = buildNear(L, u);
   if (site) { face(u, site.pos); u.activity = 'build'; u.workedAt = state.time; workOn(state, u, site, dt); beat(u, dt); return; }
   const node = nodeNear(state, u);
-  if (!node || nodeProblem(state, u, node)) return;
-  if (u.carry && u.carry.kind !== node.kind) return;
-  const have = u.carry?.amount ?? 0, n = Math.min(node.amount, gatherRate(state, u, node.kind) * (1 + u.rhythm * BEAT.bonus) * dt, carryMax(state, u) - have);
-  if (n <= 0) return;
-  node.amount -= n; u.carry = { kind: node.kind, amount: have + n };
-  state.civs[u.civId].deeds.mined += n;
-  train(u, 'gatherer', n * 0.22);
-  face(u, node.pos); u.activity = 'gather'; u.workedAt = state.time;
-  const extra = NODES[node.kind].extra;
-  if (beat(u, dt) && extra && random(state) < extra.chance) {
-    state.civs[u.civId].stock[extra.good] += extra.amount;
-    note(state, { at: node.pos, kind: 'gain', amount: extra.amount, by: u.id, to: u.id, good: extra.good });
+  if (node) {
+    const n = takeFrom(state, u, node, gatherRate(state, u, node.kind) * (1 + u.rhythm * BEAT.bonus) * dt);
+    if (n <= 0) return;
+    face(u, node.pos); u.activity = 'gather'; u.workedAt = state.time;
+    const hit = u.struck;
+    if (beat(u, dt)) bonus(state, u, node, hit);
+    return;
   }
+  const star = starNear(L, u), bench = star ? null : forgeNear(L, u);
+  if (star ? !tendStars(state, u, star, dt) : !bench) return;
+  if (bench) forge(state, u, bench, dt);
+  face(u, (star ?? bench)!.pos); u.activity = 'build'; u.workedAt = state.time; beat(u, dt);
 }
-/** 내려치는 박자. 한 바퀴 돌면 true. 제때 누르면 beatHit가 rhythm을 올린다. */
+/** 자원마다 곁들여 나오는 것. 박자를 맞혔고 가락이 이어질수록 잘 나온다. */
+function bonus(state: GameState, u: Unit, node: ResourceNode, hit: boolean): void {
+  const extra = NODES[node.kind].extra;
+  if (!extra || random(state) >= extra.chance * (hit ? 1.3 + u.rhythm * 0.15 : 1)) return;
+  state.civs[u.civId].stock[extra.good] += extra.amount;
+  note(state, { at: node.pos, kind: 'gain', amount: extra.amount, by: u.id, to: u.id, good: extra.good });
+}
+/** 내려치는 박자. 한 바퀴 돌면 true. 제때 누르면 beatHit가 rhythm을 올리고, 오래 누르지 않으면 가락이 풀린다. */
 function beat(u: Unit, dt: number): boolean {
+  const before = u.beat;
   u.beat += dt / BEAT.every;
+  if (before < 0.4 && u.beat >= 0.4) { // 지난 박자의 판정이 끝났다.
+    u.idleBeats = u.struck ? 0 : u.idleBeats + 1; u.struck = false;
+    if (u.idleBeats > BEAT.rest) { u.rhythm = Math.max(0, u.rhythm - 1); u.idleBeats = BEAT.rest; }
+  }
   if (u.beat < 1) return false;
   u.beat -= 1;
   return true;
 }
+/** 박자에 맞춰 눌렀을 때. 맞으면 그 자리에서 조금 더 일하고 가락이 이어진다. 아무 때나 누르면 가락이 끊긴다. */
 export function beatHit(state: GameState, u: Unit): string | null {
   if (u.activity !== 'gather' && u.activity !== 'build') return null;
-  if (u.beat >= BEAT.from) { u.rhythm = Math.min(BEAT.max, u.rhythm + 1); note(state, { at: u.pos, kind: 'beat', amount: u.rhythm, by: u.id, to: u.id }); }
-  else u.rhythm = 0;
+  if (u.beat < BEAT.from && u.beat > BEAT.late) { u.rhythm = 0; return null; }
+  if (u.struck) return null;
+  u.struck = true; u.idleBeats = 0; u.rhythm = Math.min(BEAT.max, u.rhythm + 1);
+  note(state, { at: u.pos, kind: 'beat', amount: u.rhythm, by: u.id, to: u.id });
+  const extra = BEAT.every * BEAT.burst, site = buildNear(lookup(state), u), node = site || u.activity !== 'gather' ? null : nodeNear(state, u);
+  if (site) workOn(state, u, site, extra);
+  else if (node) takeFrom(state, u, node, gatherRate(state, u, node.kind) * extra);
   return null;
+}
+
+/** 여기서 일하기를 눌러도 일이 되지 않는 이유. 할 수 있으면 null. 화면의 도움말에 쓴다. */
+export function workProblem(state: GameState, L: Lookup, u: Unit): string | null {
+  const site = buildNear(L, u);
+  if (site) return buildProblem(state, site);
+  const node = nodeNear(state, u);
+  if (node) {
+    const problem = nodeProblem(state, u, node);
+    if (problem) return problem;
+    if (u.carry && u.carry.kind !== node.kind) return `들고 있는 ${GOOD_NAMES[u.carry.kind]}부터 곳간에 맡기세요`;
+    return u.carry && u.carry.amount >= carryMax(state, u) - 1e-6 ? '손이 가득 찼습니다. 곳간이나 화톳마루에 맡기세요' : null;
+  }
+  const star = starNear(L, u);
+  if (star) return starProblem(state, u.civId);
+  return forgeNear(L, u) ? null : '가까이에 할 일이 없습니다';
 }
 /** 바닥난 자원을 치우고, 때가 되면 같은 자리에 다시 자라게 한다. 사냥으로 생긴 고기는 다시 자라지 않는다. */
 export function stepNodes(state: GameState): void {
@@ -68,7 +118,7 @@ export function stepNodes(state: GameState): void {
   const wait: typeof state.regrowth = [];
   for (const r of state.regrowth) {
     if (r.at > state.time) wait.push(r);
-    else if (state.buildings.some(b => gap(b, r.pos) < 1)) wait.push({ ...r, at: state.time + 60 });
+    else if (state.buildings.some(b => gap(b, r.pos) < 1) || state.units.some(u => dist(u.pos, r.pos) < 1)) wait.push({ ...r, at: state.time + 20 });
     else state.nodes.push({ id: state.nextId++, kind: r.kind, pos: r.pos, amount: r.max, max: r.max });
   }
   state.regrowth = wait;
