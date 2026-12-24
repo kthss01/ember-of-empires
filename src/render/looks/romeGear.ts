@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { dark, LEG, sideOf, soft, UP } from '../heroForm';
-import { blend, legBind, METAL, type Bind, type Paint } from '../rig';
-import { ease, facet, lerp, sweep, TAU, type P3 } from '../sculpt';
-import { dots, grid, sheet, tape } from './romeKit';
+import type { Look } from '../heroBody';
+import { ARM, BODY, BONE, dark, fur, HELM, LEG, pt, radial, SB, sideOf, soft, UP } from '../heroForm';
+import { blend, CAPE, legBind, METAL, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
+import { ball, band, clamp, ease, facet, lerp, lid, surface, sweep, TAU, type Cell, type P3, type Surface } from '../sculpt';
+import { around, dots, dye, grid, KILT, lace, mount, rough, sheet, stamp, tape, tiles, weigh, type At } from './romeKit';
 import type { Part } from './types';
 
 // 로마의 장비: 신, 머리 장비, 몸 장비, 겉옷. 등급(1~3)에 따라 모양이 바뀐다.
@@ -70,4 +71,218 @@ export const shoes: Part = (k, l, p) => {
       k.add(dots([-0.035, 0.035, 0.105].flatMap(z => [-0.02, 0.02].map(dx => new THREE.Vector3(x + dx, -0.002, z))), new THREE.Vector3(0.006, 0, 0), new THREE.Vector3(0, 0, 0.006)), '#aab4bb', fb, METAL);
     }
   }
+};
+
+// ---------- 함께 쓰는 색과 작은 도구 ----------
+
+const BRONZE = '#c98a48', BRONZE_DEEP = '#8a5a2c', BRONZE_LIGHT = '#e0b06a', IRON = '#b9c3ca', IRON_DEEP = '#69737c', BRASS = '#d9ab4a', RED = '#a8282c';
+/** 앞에서 뒤로 돌아간 각 (0이 앞, π가 뒤) */
+const turn = (a: number) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+/** 어깨를 덮은 것이 팔을 따라 들리는 몫. 어깨 천과 어깨 갑옷이 함께 써서 같이 움직인다. */
+const armShare = (v: THREE.Vector3) => ease(Math.abs(v.x), 0.16, 0.3) * (0.3 + 0.5 * ease(v.y, 1.45, 1.3));
+
+// ---------- 머리 장비 ----------
+
+/** 양털 모자가 놓이는 자리. 머리카락 위로 넉넉히 띄우고 위쪽을 종처럼 솟게 했다. */
+const CAP = surface([[1.72, 0.194, 0.206, -0.0145], [1.76, 0.188, 0.2, -0.0145], [1.81, 0.173, 0.184, -0.0145], [1.86, 0.148, 0.158, -0.0145], [1.905, 0.114, 0.122, -0.0145], [1.945, 0.074, 0.079, -0.0145], [1.972, 0.036, 0.039, -0.0145]]);
+
+/** 머리 장비: 종 모양의 양털 모자, 깃 셋을 꽂은 청동 그릇 투구, 말총 볏을 세운 쇠 투구 */
+export const hat: Part = (k, l, p) => {
+  if (l.head === 1) { // 챙이 없는 두꺼운 양털 모자. 이마 쪽이 조금 높다
+    const felt = '#d9cdb4', rim = (a: number) => 1.757 + 0.021 * Math.cos(a), wool = rough(soft(felt, 0.35), 0.1);
+    k.add(sheet(CAP, 20, 6, (u, v) => { const a = u * TAU; return [a, v ? lerp(rim(a) + 0.014, 1.972, (v * 6 - 1) / 5) : rim(a), v ? 0 : 0.009]; }, true), wool, 'head').add(lid(CAP, 1.972, 20, true, 0.012), wool, 'head'); // 맨 아랫줄은 종의 입처럼 벌어진다
+    k.add(sheet(CAP, 20, 1, (u, v) => { const a = -u * TAU; return [a, rim(a) + 0.004 * v, 0.009 - 0.03 * v]; }, true), dark(felt, 0.3), 'head'); // 안으로 접힌 가장자리
+    return;
+  }
+  const iron = l.head === 3, metal = iron ? IRON : BRONZE, plate = shaded(metal, (v, n) => ease(v.y, 1.9, 1.66) * 0.35 + ease(n.y, 0.1, -0.8) * 0.35, iron ? IRON_DEEP : BRONZE_DEEP);
+  // 테두리의 높이: 청동 투구는 앞이 조금 높은 그릇이고, 쇠 투구는 귀 뒤에서 목덜미까지 깊게 내려온다
+  const rim = (a: number) => (iron ? lerp(1.756 + 0.008 * Math.cos(a), 1.652, ease(turn(a), 1.74, 2.1)) : 1.748 + 0.016 * Math.cos(a));
+  k.add(sheet(HELM, 22, 6, (u, v) => { const a = u * TAU, y = lerp(rim(a), 1.915, v); return [a, y, iron ? 0.004 * ease(y, 1.74, 1.66) : 0]; }, true), plate, 'head', METAL);
+  k.add(lid(HELM, 1.915, 22, true, 0.012), metal, 'head', METAL);
+  // 볼 가리개: 위에서 아래로 [높이(0이면 테두리 바로 밑), 앞쪽 각, 뒤쪽 각, 띄움]. 눈과 입 쪽은 파이고 턱으로 갈수록 얼굴에 붙는다
+  const cheeks: [number, number, number, number][] = iron
+    ? [[0, 0.92, 1.5, -0.002], [1.7, 0.8, 1.5, -0.012], [1.65, 0.6, 1.46, -0.027], [1.6, 0.62, 1.36, -0.042], [1.555, 0.85, 1.2, -0.056]]
+    : [[0, 0.98, 1.5, -0.002], [1.7, 0.8, 1.5, -0.012], [1.65, 0.8, 1.42, -0.027], [1.6, 0.95, 1.28, -0.04]];
+  for (const q of [-1, 1]) k.add(grid(cheeks.map(([y, af, ab, lift]) => (q > 0 ? [ab, (af + ab) / 2, af] : [af, (af + ab) / 2, ab]).map(a => HELM(q * a, y || rim(q * a) + 0.004, lift)))), shaded(metal, (v, n) => ease(v.y, 1.72, 1.56) * 0.22 + ease(n.y, 0.1, -0.8) * 0.2, iron ? IRON_DEEP : BRONZE_DEEP), 'head', METAL);
+  // 턱끈
+  const [sx, sy] = iron ? [0.108, 1.562] : [0.127, 1.602];
+  k.add(tape([[sx, sy, 0.064], [0.075, 1.55, 0.092], [0, 1.543, 0.107], [-0.075, 1.55, 0.092], [-sx, sy, 0.064]].map(([x, y, z]) => new THREE.Vector3(x, y, z)), new THREE.Vector3(0, 0.006, 0)), p.strap, 'head');
+  if (!iron) {
+    k.add(sheet(HELM, 22, 1, (u, v) => { const a = u * TAU; return [a, rim(a) + 0.02 * v, 0.005]; }, true), BRONZE_LIGHT, 'head', METAL); // 두툼한 테두리
+    k.add(sheet(HELM, 8, 2, (u, v) => { const a = lerp(TAU - 1.95, 1.95, u), w = Math.sin(u * Math.PI) ** 0.5; return [a, rim(a) - 0.03 * v, 0.005 + 0.032 * v * v * w]; }), plate, 'head', METAL); // 짧은 목 가리개
+    k.add(ball(0.02, 0, 1.936, -0.0145, 1, 0.85, 1, 6), BRONZE_LIGHT, 'head', METAL); // 꼭대기의 작은 혹
+    // 혹에 꽂은 곧은 깃 셋(높이 0.28). 가운데는 붉고 양쪽은 검다
+    for (const i of [-1, 0, 1]) k.add(sweep([[i * 0.012, 1.93, -0.0145], [i * 0.05, 2.07, -0.022], [i * 0.086, 2.21, -0.034]], t => [0.005 + 0.02 * Math.sin((0.12 + 0.88 * t) * Math.PI) ** 0.7, 0.0035], 4, 5, new THREE.Vector3(0, 0, 1)), i ? shaded('#2b2624', v => ease(v.y, 2.2, 2) * 0.4, '#56504c') : shaded(RED, v => ease(v.y, 2.15, 1.95) * 0.35), 'head');
+    return;
+  }
+  // 이마의 놋쇠 띠: 앞으로 조금 내민 차양
+  const peak = (a: number) => 0.018 * Math.cos((a / 1.3) * (Math.PI / 2)) ** 0.5;
+  k.add(sheet(HELM, 8, 1, (u, v) => { const a = lerp(1.3, -1.3, u); return [a, 1.786, 0.002 + peak(a) * v]; }), BRASS, 'head', METAL);
+  k.add(sheet(HELM, 8, 1, (u, v) => { const a = lerp(1.3, -1.3, u); return [a, 1.786 - 0.02 * v, 0.002 + peak(a)]; }), dark(BRASS, 0.15), 'head', METAL);
+  // 뒤로 0.08 뻗은 넓은 목 가리개
+  k.add(sheet(HELM, 10, 2, (u, v) => { const a = lerp(Math.PI + 1.1, Math.PI - 1.1, u), w = Math.sin(u * Math.PI) ** 0.9; return [a, rim(a) - 0.024 * v * w, 0.004 + 0.08 * v * w]; }), plate, 'head', METAL);
+  // 앞뒤로 선 붉은 말총 볏(높이 0.10). 양 끝은 낮아지며 투구에 붙는다
+  const crest = Array.from({ length: 10 }, (_, i) => {
+    const s = i / 9, th = lerp(-0.85, 1.4, s), h = 0.1 * Math.sin(s * Math.PI) ** 0.35, c = Math.cos(th), sn = Math.sin(th), y = 1.72 + 0.198 * c, z = -0.0145 - 0.191 * sn;
+    return [[-0.018, 0], [-0.028, h], [0.028, h], [0.018, 0]].map(([x, up]) => new THREE.Vector3(x, y + up * c, z - up * sn));
+  });
+  k.add(grid(crest), shaded(RED, v => ease(Math.hypot(v.y - 1.72, v.z + 0.0145), 0.3, 0.2) * 0.55, '#4d1416'), 'head');
+};
+
+// ---------- 몸 장비 ----------
+
+/** 가슴(앞)이나 등(back)에서 옆으로 x만큼 떨어진 몸 겉면의 점 */
+const onChest = (x: number, y: number, lift: number, back = false): THREE.Vector3 => {
+  const a = Math.asin(clamp(x / BODY(Math.PI / 2, y, lift).x, -1, 1));
+  return BODY(back ? Math.PI - a : a, y, lift);
+};
+/** 어깨 갑옷은 가슴을 따르되 팔 쪽은 팔을 따라 들린다. */
+const guardBind: Bind = v => { const s = armShare(v); return [['chest', 1 - s], [v.x > 0 ? 'upperArmL' : 'upperArmR', s]]; };
+/** 가죽 자락 한 가닥: 가운데를 한 번 꺾어 자락의 곡선을 따르고 끝은 뾰족하다 */
+const TAB: Cell = [[0, 0.1, 0.12, 0.9, 0.12, 0.9, 0.56, 0.1, 0.56], [0, 0.1, 0.56, 0.9, 0.56, 0.9, 1, 0.1, 1], [1, 0.5, 0, 0.9, 0.12, 0.1, 0.12]];
+
+/** 몸 장비: 버들로 엮은 네모 가슴판, 네모 청동 가슴판과 등판에 가죽 자락, 가로 쇠띠를 겹친 판갑옷 */
+export const armor: Part = (k, l, p) => {
+  const t = l.body;
+  if (t < 3) {
+    const X = 0.12, Y0 = 1.15, Y1 = 1.39, L = 0.027;
+    /** 네모판(너비와 높이 0.24)의 격자 점. 등판은 바깥에서 볼 때 같은 방향이 되도록 좌우를 뒤집는다. */
+    const board = (cols: number, rows: number, back: boolean, lift: (u: number, v: number) => number) =>
+      Array.from({ length: rows + 1 }, (_, j) => Array.from({ length: cols + 1 }, (_, i) => onChest((back ? -1 : 1) * lerp(-X, X, i / cols), lerp(Y0, Y1, j / rows), lift(i / cols, j / rows), back)));
+    /** 판의 가장자리를 두른 테 */
+    const frame = (back: boolean, lift: number, w: number, paint: Paint, mat: number) => {
+      const s = back ? -1 : 1, line = [0, 0.25, 0.5, 0.75, 1];
+      for (const y of [Y0 + w, Y1 - w]) k.add(tape(line.map(u => onChest(s * lerp(-X, X, u), y, lift, back)), new THREE.Vector3(0, -w, 0)), paint, TORSO, mat);
+      for (const x of [-X + w, X - w]) k.add(tape(line.map(u => onChest(x, lerp(Y0, Y1, u), lift, back)), new THREE.Vector3(s * w, 0, 0)), paint, TORSO, mat);
+    };
+    // 가죽끈 넷: 어깨끈 둘은 목 가까이에서 어깨를 넘고, 옆구리끈 둘은 겨드랑이 밑을 돈다. 엮은 판은 등 가운데의 고리로, 청동판은 등판으로 이어진다
+    const hide = soft(t === 1 ? p.strap : dark(p.leather, 0.1), 0.35), top = l.era === 0 ? 1.492 : 1.476, up = (v: THREE.Vector3) => new THREE.Vector3(0, Math.max(0, v.y - 1.43) * 4, v.z);
+    for (const q of [-1, 1]) {
+      const end: P3[] = t === 1 ? [pt(onChest(q * 0.06, 1.35, 0.022, true)), pt(onChest(0, 1.275, 0.022, true))] : [pt(onChest(q * 0.085, Y1 - 0.01, L + 0.006, true))];
+      k.add(lace([pt(onChest(q * 0.085, Y1 - 0.01, L + 0.006)), pt(onChest(q * 0.1, 1.437, 0.026)), [q * 0.106, top + 0.002, 0.076], [q * 0.108, top, 0], [q * 0.106, top + 0.002, -0.072], pt(onChest(q * 0.1, 1.437, 0.026, true)), ...end], 0.012, 14, up), hide, TORSO);
+      const side: [number, number][] = t === 1 ? [[0.52, 1.2], [1, 1.2], [1.57, 1.212], [2.2, 1.24], [2.75, 1.265], [Math.PI, 1.275]] : [[0.52, 1.22], [1.05, 1.22], [1.57, 1.22], [2.1, 1.22], [Math.PI - 0.52, 1.22]];
+      k.add(lace(side.map(([a, y]) => pt(BODY(q * a, y, 0.023))), 0.011, 10, radial), hide, TORSO);
+    }
+    if (t === 1) { // 버들가지를 엮은 판과 굵은 가지로 두른 테
+      k.add(tiles(board(6, 12, false, () => L), (i, j) => ((i + j) % 2 ? '#b89a62' : '#8f7446')), null, TORSO);
+      frame(false, L + 0.005, 0.009, '#6f5a36', 0);
+      if (l.job !== 'gatherer') mount(k, BODY, Math.PI, 1.275, 0.027, () => k.add(new THREE.TorusGeometry(0.02, 0.0065, 4, 8), dark(p.strap, 0.35), 'chest'));
+      return;
+    }
+    // 가운데가 도톰한 청동판 둘. 테를 두르고 가운데에 둥근 돋을새김을 놓았다. 비늘 무늬는 쓰지 않는다
+    const bronze = shaded(BRONZE, (v, n) => ease(n.y, 0.1, -0.8) * 0.35 + ease(v.y, 1.33, 1.16) * 0.2, BRONZE_DEEP);
+    for (const back of [false, true]) {
+      k.add(grid(board(4, 4, back, (u, v) => L + 0.009 * (1 - (2 * u - 1) ** 2) * (1 - (2 * v - 1) ** 2))), bronze, TORSO, METAL);
+      frame(back, L + 0.007, 0.011, BRONZE_LIGHT, METAL);
+      mount(k, BODY, back ? Math.PI : 0, (Y0 + Y1) / 2, L + 0.012, () => k.add(new THREE.CircleGeometry(0.036, 10), BRONZE_LIGHT, 'chest', METAL));
+    }
+    // 허리 아래로 드리운 가죽 자락 두 겹
+    k.add(band(KILT, 0.752, 0.992, 24, TAB, [p.leather, dark(p.leather, 0.3)], 0.005), null, SB);
+    k.add(band(KILT, 0.872, 0.992, 24, TAB, [blend(p.leather, p.hide, 0.45), dark(p.leather, 0.15)], 0.009, TAU / 48, TAU + TAU / 48), null, SB);
+    return;
+  }
+  // 가로 쇠띠 여섯: 위의 띠가 아래 띠를 덮는다. 띠 하나의 높이는 0.055
+  const L = 0.022, steel = (tone: string, y0: number, y1: number) => shaded(tone, (v, n) => ease(v.y, y0, y1) * 0.4 + ease(n.y, 0.1, -0.8) * 0.3, IRON_DEEP);
+  for (let i = 0; i < 6; i++) {
+    const y0 = 1.036 + i * 0.055, h = i < 5 ? 0.063 : 0.055;
+    k.add(sheet(BODY, 28, 1, (u, v) => [u * TAU, y0 + h * v, L + 0.009 * (1 - v)], true), steel(i % 2 ? '#aeb8bf' : '#c3ccd3', y0 + 0.015, y0 + h), TORSO, METAL);
+  }
+  // 가슴과 등의 윗판
+  const neck = (a: number) => 1.448 + 0.026 * Math.cos(a) ** 2, upper = steel('#c3ccd3', 1.5, 1.3);
+  for (const c of [0, Math.PI]) k.add(sheet(BODY, 6, 2, (u, v) => { const a = c + lerp(-0.88, 0.88, u); return [a, lerp(1.36, neck(a), v), L + 0.008]; }), upper, TORSO, METAL);
+  for (const q of [-1, 1]) {
+    const hidden = q > 0 && l.cloak > 0; // 겉옷이 덮는 왼어깨는 겉옷 밑으로 비치는 맨 아래 띠만 만든다
+    // 그 아래로 위팔을 앞뒤로 감싼 띠 셋
+    const arm = ARM(q), mid = (q * Math.PI) / 2;
+    [1.345, 1.292, 1.24].forEach((y0, i) => {
+      if (!hidden || i === 2) k.add(sheet(arm, 7, 1, (u, v) => [mid + lerp(-1.92, 1.92, u), y0 + 0.065 * v, lerp(0.03, i ? 0.021 : 0.012, v)]), steel(i % 2 ? '#c3ccd3' : '#aeb8bf', y0 + 0.015, y0 + 0.065), guardBind, METAL);
+    });
+    if (hidden) continue;
+    // 어깨 위를 앞뒤로 휘어 덮은 넓은 띠: 옆으로 가며 [x, 솟은 높이, 앞뒤 너비]
+    const cap = Array.from({ length: 7 }, (_, j) => {
+      const th = q * lerp(1.4, -1.4, j / 6);
+      return [[0.165, 0.108, 0.148], [0.215, 0.1, 0.125], [0.265, 0.104, 0.108], [0.32, 0.075, 0.1], [0.362, 0.03, 0.09]].map(([x, ry, rz]) => new THREE.Vector3(q * x, 1.37 + ry * Math.cos(th), rz * Math.sin(th) + 0.004));
+    });
+    k.add(grid(cap), upper, guardBind, METAL);
+    // 놋쇠 경첩 여덟: 어깨 띠의 앞뒤에 하나씩, 윗판과 어깨 띠가 만나는 곳에 하나씩
+    for (const f of [-1, 1]) {
+      const n = new THREE.Vector3(0, 0.54, f * 0.84), c = new THREE.Vector3(q * 0.24, 1.37 + 0.102 * Math.cos(1), f * 0.117 * Math.sin(1) + 0.004).addScaledVector(n, 0.005);
+      k.add(dots([c], new THREE.Vector3(0.013, 0, 0), new THREE.Vector3(0, n.z, -n.y).multiplyScalar(0.018)), BRASS, guardBind, METAL);
+      if (f > 0 || !l.cloak) mount(k, BODY, f > 0 ? q * 0.6 : Math.PI - q * 0.6, 1.405, L + 0.0125, () => k.add(new THREE.PlaneGeometry(0.024, 0.034), BRASS, 'chest', METAL)); // 등 쪽 경첩은 겉옷에 덮이면 만들지 않는다
+    }
+  }
+};
+
+// ---------- 어깨에 걸치는 천과 겉옷 ----------
+
+/** 왼어깨와 등을 덮고 오른어깨에서 여미는 외투가 놓이는 자리. 왼팔을 감싸도록 왼쪽으로 치우쳐 있다. */
+export const SHAWL = surface([[1.05, 0.275, 0.215, 0, 0.045], [1.2, 0.3, 0.215, 0, 0.045], [1.3, 0.31, 0.21, 0, 0.045], [1.4, 0.305, 0.19, 0, 0.045], [1.45, 0.255, 0.165, 0, 0.072], [1.49, 0.13, 0.105, 0, 0]]);
+/** 어깨에 걸친 천의 격자 줄: 아래 끝, 가운데, 둥근 어깨를 넘는 높이(1.452), 목. 줄이 고르면 어깨가 천을 뚫고 나온다. raise가 있으면(판갑옷 위) 목 둘레를 그만큼 올리고 가운데 줄을 어깨 가까이 둔다. */
+export const drape = (low: (a: number) => number, lift: number, a0 = 0, a1 = TAU, raise = 0): At => (u, v) => {
+  const a = lerp(a0, a1, u), j = Math.round(v * 3), y = low(a), top = Math.max(1.452, y), mid = lerp(y, top, 0.5);
+  return [a, j > 2 ? 1.487 + raise : j > 1 ? top : j ? (raise ? Math.max(mid, Math.min(top, 1.39)) : mid) : y, lift];
+};
+/** 외투는 왼팔을 덮은 곳은 왼팔을, 등 쪽은 망토 뼈를, 나머지는 가슴을 따라 움직인다. 팔 뒤와 팔꿈치 아래로 늘어진 자락은 팔을 따르지 않는다. */
+export const shawlBind: Bind = v => {
+  const left = (v.x > 0 ? armShare(v) : 0) * ease(v.z, -0.19, -0.1) * ease(v.y, 0.98, 1.1), rest = 1 - left;
+  const back = ease(v.z, -0.04, -0.15) * ease(v.y, 1.42, 1.3), right = ease(-v.x, 0.2, 0.31) * 0.45;
+  return [['upperArmL', left], ['upperArmR', rest * (1 - back) * right], ['chest', rest * (1 - back) * (1 - right)], ...weigh(CAPE, v, rest * back)];
+};
+/** 짧은 외투의 아래 끝: 오른어깨의 고리에서 가슴을 비껴 내려가 왼팔과 등을 덮는다. 오른팔 쪽은 목 가까이의 좁은 띠만 남는다. */
+export const SHORT = around([[0, 1.33], [0.9, 1.215], [1.6, 1.2], [2.3, 1.11], [3.14, 1.08], [3.75, 1.1], [4.05, 1.2], [4.35, 1.44], [5.2, 1.44], [5.5, 1.4]]);
+/** 몸 장비 위로 어깨 천을 띄우는 값: [띄움, 목 둘레를 더 올리는 높이] */
+const over = (l: Look): [number, number] => (l.body === 3 ? [0.034, 0.015] : l.body ? [0.022, 0] : [0.016, 0]);
+/** 어깨에 두른 천 한 장. 오른어깨에서 여민다. */
+export function shawl(k: SkinKit, l: Look, s: Surface, cols: number, paint: Paint, low: (a: number) => number): void {
+  const [lift, raise] = over(l);
+  // 판갑옷 위에서는 오른어깨의 좁은 띠가 어깨판 밑으로 파고들지 않게 목 가까이로 걷어 올린다
+  const edge = l.body === 3 ? (a: number) => lerp(low(a), Math.max(low(a), 1.482), ease(a, 4.2, 4.4) * ease(a, 5.45, 5.25)) : low;
+  k.add(sheet(s, cols, 3, drape(edge, lift, 0, TAU, raise), true), paint, shawlBind);
+}
+/** 오른어깨의 여밈 자리에 장식을 놓는다. */
+export function pin(k: SkinKit, l: Look, s: Surface, make: () => void): void {
+  const [lift, raise] = over(l);
+  mount(k, s, 5.5, 1.425 + raise, lift + 0.008, make, 0.7);
+}
+/** 둥근 고리에 바늘을 지른 여밈 장식 */
+export const ringPin = (k: SkinKit, color: string, mat: number): SkinKit => k.add(new THREE.TorusGeometry(0.024, 0.0065, 4, 10), color, 'chest', mat).add(facet(new THREE.BoxGeometry(0.07, 0.008, 0.008)), color, 'chest', mat);
+
+const COLS = 32, STEP = TAU / COLS;
+/** 등 가운데의 문양 자리. 여기서는 주름을 편다. */
+const calm = (a: number, y: number) => ease(Math.PI - turn(a), 0.62, 0.44) * ease(y, 0.78, 0.86) * ease(y, 1.24, 1.16);
+/** 겉옷이 놓이는 자리: 어깨는 SHAWL과 같고 아래로는 등 뒤로 퍼져 내려간다. 등 자락에는 격자 한 칸 걸러 마루와 골이 지는 세로 주름이 있다. */
+const WRAP = surface([[0.4, 0.44, 0.37, 0, 0], [0.55, 0.41, 0.345, 0, 0], [0.8, 0.365, 0.305, 0, 0.01], [1.05, 0.325, 0.26, 0, 0.03], [1.2, 0.31, 0.225, 0, 0.045], [1.3, 0.31, 0.21, 0, 0.045], [1.4, 0.305, 0.19, 0, 0.045], [1.45, 0.255, 0.165, 0, 0.072], [1.49, 0.13, 0.105, 0, 0]],
+  (a, y) => 1 + Math.max(0, 1.28 - y) * 0.07 * Math.cos((a - Math.PI) * (COLS / 2)) * (1 - calm(a, y)));
+/** 양털 가죽의 아래 끝: 어깨와 등 위쪽만 덮는다. */
+const HIDE = around([[0, 1.36], [0.9, 1.25], [1.6, 1.22], [2.3, 1.2], [3.14, 1.19], [3.75, 1.21], [4.05, 1.27], [4.35, 1.44], [5.2, 1.44], [5.5, 1.41]]);
+
+/** 겉옷: 양털이 달린 가죽, 오른어깨에서 고리로 여민 네모난 모직 외투, 금빛 가장자리의 긴 붉은 외투. 바구니를 진 채집가는 등 자락을 바구니 위로 걷어 올린다. */
+export const cloak: Part = (k, l, p) => {
+  const t = l.cloak, [lift] = over(l), basket = l.job === 'gatherer';
+  const tuck = (low: (a: number) => number) => (basket ? (a: number) => lerp(low(a), Math.max(low(a), 1.4), ease(turn(a), 1.9, 2.4)) : low);
+  if (t === 1) { // 털을 밖으로 한 양 가죽. 끝이 들쭉날쭉하고 가장자리로 가죽 안쪽이 비친다. 뼈 비녀로 여민다
+    const low = tuck(a => HIDE(a) + 0.03 * (Math.abs(Math.round(a / STEP)) % 2) * ease(a, 0.2, 0.6) * ease(a, 4.3, 4));
+    shawl(k, l, WRAP, COLS, fur('#e6dcc6'), low);
+    k.add(sheet(WRAP, 24, 1, (u, v) => { const a = lerp(-3 * STEP, 21 * STEP, u); return [a, low(a) - 0.02 + 0.03 * v, lift - 0.005]; }), soft(p.hide, 0.4), shawlBind);
+    pin(k, l, WRAP, () => k.add(facet(new THREE.CylinderGeometry(0.0075, 0.0075, 0.062, 5).rotateZ(1.1)), BONE, 'chest'));
+    return;
+  }
+  const long = t === 3, color = long ? RED : '#8a4a3a', deep = dark(color, 0.5), trim = soft(p.gold, 0.35), low = tuck(SHORT);
+  shawl(k, l, WRAP, COLS, soft(color, 0.5), low);
+  if (long) pin(k, l, WRAP, () => k.add(facet(new THREE.CylinderGeometry(0.027, 0.031, 0.01, 8).rotateX(Math.PI / 2)), p.gold, 'chest', METAL));
+  else pin(k, l, WRAP, () => ringPin(k, BRONZE, METAL));
+  if (long) k.add(sheet(WRAP, 15, 1, (u, v) => { const a = lerp(28 * STEP, 43 * STEP, u); return [a, low(a) + 0.03 * v, lift + 0.004]; }), trim, shawlBind); // 앞자락의 금빛 가장자리
+  if (basket) return;
+  // 등 뒤로 늘어진 자락. 네모난 천이라 두 귀가 가운데보다 조금 더 내려온다. 끝의 높이는 모직 외투 0.72, 긴 외투 0.40
+  const i0 = 11, i1 = 21, H = long ? 0.42 : 0.74, R = long ? 9 : 6, edge = long ? 0.04 : 0.032;
+  const hem = (a: number) => H - 0.04 * ((a - Math.PI) / (i1 * STEP - Math.PI)) ** 4;
+  const rowY = (a: number, j: number) => (j ? lerp(hem(a) + edge, low(a), (j - 1) / R) : hem(a));
+  const fall = (as: number[], j0: number, j1: number) => sheet(WRAP, as.length - 1, j1 - j0, (u, v) => { const a = as[Math.round(u * (as.length - 1))]; return [a, rowY(a, j0 + Math.round(v * (j1 - j0))), lift]; });
+  const A = Array.from({ length: i1 - i0 + 1 }, (_, i) => (i0 + i) * STEP), B = long ? [A[0] + 0.05, ...A.slice(1, -1), A[A.length - 1] - 0.05] : A;
+  // 주름의 골은 어둡게 칠한다
+  k.add(dye(fall(B, 1, R + 1), B.length, (i, j) => { const a = B[i], y = rowY(a, 1 + j); return blend(color, deep, 0.7 * (0.5 - 0.5 * Math.cos((a - Math.PI) * (COLS / 2))) * Math.min(1, (low(a) - y) / 0.35) * (1 - calm(a, y))); }), null, shawlBind);
+  k.add(fall(B, 0, 1), long ? trim : soft(blend(color, '#e6dac0', 0.5), 0.3), shawlBind); // 끝단: 긴 외투는 금빛, 모직 외투는 밝은 털실로 짠 줄
+  if (!long) return;
+  for (const as of [[A[0], B[0]], [B[B.length - 1], A[A.length - 1]]]) k.add(fall(as, 0, R + 1), trim, shawlBind);
+  k.add(stamp(l.faction, (x, y) => WRAP(Math.PI + x * 0.3, 0.99 + y * 0.125, lift + 0.007), 0.3), p.gold, shawlBind); // 등의 문양
 };

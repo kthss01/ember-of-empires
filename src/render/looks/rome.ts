@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { hairPaint, onFace, onHead, outward, scalp, type Look, type Pal } from '../heroBody';
 import { ARM, BODY, cloth, dark, fur, loop, pt, radial, SB, sideOf, SKIRT, soft } from '../heroForm';
-import { armBind, blend, CAPE, METAL, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
+import { armBind, blend, METAL, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
 import { ball, band, CELLS, ease, facet, lerp, lid, surface, sweep, TAU, type Cell } from '../sculpt';
-import { shoes } from './romeGear';
+import { armor, cloak, drape, hat, pin, ringPin, shawl, SHAWL, shawlBind, SHORT, shoes } from './romeGear';
 import { job } from './romeJobs';
-import { around, inlay, MEANDER, mount, rough, sheet, STRIPES, weigh, type At } from './romeKit';
+import { inlay, MEANDER, mount, rough, sheet, STRIPES, type At } from './romeKit';
 import type { CivLook, Part } from './types';
 
 // 로마 (안쪽 아이디 `moru`). 모습의 기준은 문명 설계 글의 "3. 로마"이다.
@@ -76,20 +76,6 @@ function skirt(k: SkinKit, hem: (a: number) => number, base: Paint, inside: stri
   return row(h0, h1);
 }
 
-/** 왼어깨와 등을 덮고 오른어깨에서 여미는 외투가 놓이는 자리. 왼팔을 감싸도록 왼쪽으로 치우쳐 있다. */
-const SHAWL = surface([[1.05, 0.275, 0.215, 0, 0.045], [1.2, 0.3, 0.215, 0, 0.045], [1.3, 0.31, 0.21, 0, 0.045], [1.4, 0.305, 0.19, 0, 0.045], [1.45, 0.255, 0.165, 0, 0.072], [1.49, 0.13, 0.105, 0, 0]]);
-/** 어깨에 걸친 천의 격자 줄: 아래 끝, 가운데, 둥근 어깨를 넘는 높이(1.452), 목. 줄이 고르면 어깨가 천을 뚫고 나온다. */
-const drape = (low: (a: number) => number, lift: number, a0 = 0, a1 = TAU): At => (u, v) => {
-  const a = lerp(a0, a1, u), j = Math.round(v * 3), y = low(a);
-  return [a, j > 2 ? 1.487 : lerp(y, Math.max(1.452, y), j / 2), lift];
-};
-/** 외투는 왼팔을 덮은 곳은 왼팔을, 등 쪽은 망토 뼈를, 나머지는 가슴을 따라 움직인다. */
-const shawlBind: Bind = v => {
-  const left = ease(v.x, 0.16, 0.3) * (0.3 + 0.5 * ease(v.y, 1.45, 1.3)), rest = 1 - left;
-  const back = ease(v.z, -0.04, -0.15) * ease(v.y, 1.42, 1.3), right = ease(-v.x, 0.2, 0.31) * 0.45;
-  return [['upperArmL', left], ['upperArmR', rest * (1 - back) * right], ['chest', rest * (1 - back) * (1 - right)], ...weigh(CAPE, v, rest * back)];
-};
-
 /** 첫불: 한쪽 어깨를 드러낸 거친 양털 통옷. 왼어깨에 양털 가죽을 걸치고 허리는 꼰 털실 두 줄로 묶는다. */
 function fleeceWrap(k: SkinKit, l: Look, p: Pal): void {
   const wool = rough(cloth(p.linen, dark(p.linen, 0.35))), top = (a: number) => Math.min(1.478, 1.4 + 0.088 * Math.sin(a));
@@ -98,9 +84,9 @@ function fleeceWrap(k: SkinKit, l: Look, p: Pal): void {
   k.add(lid(BODY, 1.478, 16, true, 0.012, 0.004), l.skin, 'chest');
   k.add(sheet(BODY, 24, 6, (u, v) => { const a = u * TAU; return [a, lerp(0.985, top(a), v), 0.013]; }, true), wool, TORSO);
   k.add(sweep(Array.from({ length: 15 }, (_, i) => { const a = 2.05 + (i / 14) * (TAU - 0.96); return pt(BODY(a, top(a), 0.016)); }), () => 0.008, 4, 16), dark(p.linen, 0.22), TORSO); // 접어 감친 가장자리
-  // 왼어깨에 걸친 양털 가죽. 끝이 들쭉날쭉하다
+  // 왼어깨에 걸친 양털 가죽. 끝이 들쭉날쭉하다. 몸 장비나 겉옷을 걸치면 벗는다
   const ragged = (a: number) => { const u = (a - 0.15) / 2.85; return lerp(1.27, 1.19, u) + 0.05 * Math.sin(u * Math.PI) + (Math.round(u * 9) % 2) * 0.03; };
-  k.add(sheet(SHAWL, 9, 3, drape(ragged, 0.024, 0.15, 3)), fur(blend(p.accent, '#fff6e6', 0.45)), shawlBind);
+  if (!l.body && !l.cloak) k.add(sheet(SHAWL, 9, 3, drape(ragged, 0.024, 0.15, 3)), fur(blend(p.accent, '#fff6e6', 0.45)), shawlBind);
   // 자락: 끝단 위에 물들인 두 줄, 해진 끝
   const hem = () => 0.625, zone = skirt(k, hem, wool, dark(p.linen, 0.6), 0.02, 0.09);
   k.add(inlay(SKIRT, 36, zone, STRIPES, ['#000000', p.main]), null, SB).add(band(SKIRT, 0.58, 0.625, 36, CELLS.teeth, [dark(p.linen, 0.15)], 0), null, SB);
@@ -120,7 +106,8 @@ const PLATES: Cell = [[1, 0.1, 0, 0.9, 0, 0.9, 1, 0.1, 1]];
 /** 돌터와 큰길: 네모난 천 두 장을 꿰맨 튜니카. 목둘레는 옆으로 긴 트임이고 허리띠 위로 천을 부풀려 접는다. */
 function tunic(k: SkinKit, l: Look, p: Pal): void {
   const late = l.era === 2, color = late ? p.main : p.linen, deep = late ? p.deep : dark(color, 0.32), body = cloth(color, deep);
-  const neck = (a: number) => 1.452 + 0.026 * Math.cos(a) ** 2, puff = late ? 0.022 : 0.009;
+  // 허리띠 위로 부풀린 천은 판갑옷을 입으면 눌린다
+  const neck = (a: number) => 1.452 + 0.026 * Math.cos(a) ** 2, puff = l.body === 3 ? 0.003 : late ? 0.022 : 0.009;
   const YS = [1.03, 1.05, 1.085, 1.14, 1.21, 1.29, 1.37], OUT = [0.25, 1, 0.85, 0.3, 0, 0, 0];
   k.add(sheet(BODY, 24, 7, (u, v) => { const a = u * TAU, j = Math.round(v * 7); return j < 7 ? [a, YS[j], 0.012 + puff * OUT[j]] : [a, neck(a), 0.012]; }, true), body, TORSO);
   k.add(lid(BODY, 1.45, 14, true, 0.02, 0.004), l.skin, 'chest');
@@ -136,25 +123,20 @@ function tunic(k: SkinKit, l: Look, p: Pal): void {
   if (late) {
     k.add(band(BODY, 0.991, 1.027, 16, PLATES, ['#000000', p.accent], 0.0235), null, TORSO, METAL);
     mount(k, BODY, 0, 1.009, 0.026, () => k.add(facet(new THREE.BoxGeometry(0.046, 0.052, 0.012)), p.gold, 'pelvis', METAL));
-    // 앞치마를 두르는 건축가와 장인은 가죽 줄이 가려지므로 만들지 않는다
-    if (l.job === 'soldier' || l.job === 'gatherer') k.add(band(SKIRT, 0.765, 0.988, 4, APRON, [p.hide], 0.014, -0.2, 0.2), null, SB).add(band(SKIRT, 0.765, 0.988, 4, STUDS, ['#000000', p.accent], 0.018, -0.2, 0.2), null, SB, METAL);
+    // 앞치마를 두르는 건축가와 장인은 가죽 줄이 가려지므로 만들지 않는다. 청동 가슴판에 딸린 가죽 자락을 두를 때도 뺀다
+    if ((l.job === 'soldier' || l.job === 'gatherer') && l.body !== 2) k.add(band(SKIRT, 0.765, 0.988, 4, APRON, [p.hide], 0.014, -0.2, 0.2), null, SB).add(band(SKIRT, 0.765, 0.988, 4, STUDS, ['#000000', p.accent], 0.018, -0.2, 0.2), null, SB, METAL);
     // 붉은 목수건: 목에 두르고 앞에서 매듭지어 끝을 짧게 내린다
     k.add(sweep(loop(BODY, a => 1.468 - 0.022 * Math.cos(a), 0.018, 18), () => [0.034, 0.015], 6, 18, radial), soft(p.scarf, 0.5), TORSO);
     const knot = BODY(0, 1.44, 0.036);
     k.add(ball(0.026, knot.x, knot.y, knot.z, 1.15, 0.8, 0.7, 6), dark(p.scarf, 0.18), 'chest');
-    for (const q of [-1, 1]) k.add(sweep([pt(knot), pt(BODY(q * 0.14, 1.405, 0.03)), pt(BODY(q * 0.2, 1.36, 0.022))], t => [0.02 - t * 0.008, 0.005], 4, 4, radial), soft(p.scarf, 0.4), TORSO);
+    if (l.body < 3) for (const q of [-1, 1]) k.add(sweep([pt(knot), pt(BODY(q * 0.14, 1.405, 0.03)), pt(BODY(q * 0.2, 1.36, 0.022))], t => [0.02 - t * 0.008, 0.005], 4, 4, radial), soft(p.scarf, 0.4), TORSO); // 판갑옷을 입으면 두 끝은 갑옷 속으로 들어간다
   } else {
     for (const a of [-0.3, 0, 0.3]) mount(k, BODY, a, 1.009, 0.024, () => k.add(facet(new THREE.BoxGeometry(0.04, 0.04, 0.01)), p.accent, 'pelvis', METAL));
-    if (!l.cloak && l.job !== 'gatherer') shawl(k, p, soft(p.main, 0.5), SHORT);
+    if (!l.cloak && !l.body && l.job !== 'gatherer') { // 오른어깨에서 둥근 고리로 여민 짧은 외투. 몸 장비나 겉옷을 입으면 벗는다
+      shawl(k, l, SHAWL, 24, soft(p.main, 0.5), SHORT);
+      pin(k, l, SHAWL, () => ringPin(k, p.metal2, p.shiny));
+    }
   }
-}
-
-/** 짧은 외투의 아래 끝: 오른어깨의 고리에서 가슴을 비껴 내려가 왼팔과 등을 덮는다. 오른팔 쪽은 목 가까이의 좁은 띠만 남는다. */
-const SHORT = around([[0, 1.33], [0.9, 1.215], [1.6, 1.2], [2.3, 1.11], [3.14, 1.08], [3.75, 1.1], [4.05, 1.2], [4.35, 1.44], [5.2, 1.44], [5.5, 1.4]]);
-/** 오른어깨에서 둥근 고리로 여민 외투의 어깨 부분 */
-function shawl(k: SkinKit, p: Pal, paint: Paint, low: (a: number) => number): void {
-  k.add(sheet(SHAWL, 24, 3, drape(low, 0.016), true), paint, shawlBind);
-  mount(k, SHAWL, 5.5, 1.425, 0.024, () => k.add(new THREE.TorusGeometry(0.024, 0.0065, 4, 10), p.metal2, 'chest', p.shiny).add(facet(new THREE.BoxGeometry(0.07, 0.008, 0.008)), p.metal2, 'chest', p.shiny), 0.7);
 }
 
 const clothes: Part = (k, l, p) => { if (l.era === 0) fleeceWrap(k, l, p); else tunic(k, l, p); };
@@ -170,5 +152,5 @@ export const rome: CivLook = {
   hairs: ['#33241d', '#5a3a26', '#211c1e', '#7b4f2e'],
   hem: [0.6, 0.58, 0.57],
   cell: era => (era === 2 ? MEANDER : STRIPES),
-  hair, sleeves, clothes, shoes, job,
+  hair, sleeves, clothes, shoes, job, hat, armor, cloak,
 };

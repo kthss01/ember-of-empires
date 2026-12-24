@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { FactionId } from '../../sim/types';
+import { emblem } from '../emblem';
 import type { Bind, Paint, SkinKit, Weights } from '../rig';
 import { ease, surface, TAU, type Cell, type P3, type Surface } from '../sculpt';
 
@@ -73,6 +75,28 @@ export function grid(rows: THREE.Vector3[][]): THREE.BufferGeometry {
   return g;
 }
 
+/** 점들의 줄을 이은 면을 칸마다 다른 색으로 칠한다. 버들처럼 엮은 것에 쓴다. */
+export function tiles(rows: THREE.Vector3[][], color: (i: number, j: number) => string): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], c = new THREE.Color();
+  for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i + 1 < rows[j].length; i++) {
+    c.set(color(i, j));
+    for (const p of [rows[j][i], rows[j][i + 1], rows[j + 1][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]]) { pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** sheet로 만든 격자의 꼭짓점마다 색을 입힌다. n은 한 줄의 꼭짓점 수이고, 색은 (가로, 세로) 차례로 묻는다. */
+export function dye(g: THREE.BufferGeometry, n: number, color: (i: number, j: number) => string): THREE.BufferGeometry {
+  const count = g.getAttribute('position').count, col = new Float32Array(count * 3), c = new THREE.Color();
+  for (let v = 0; v < count; v++) c.set(color(v % n, Math.floor(v / n))).toArray(col, v * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 /** 점들을 이은 납작한 끈. wide는 끈의 너비 방향이고 그 길이가 너비의 절반이다. 두께가 없어 조각이 적다. */
 export function tape(path: THREE.Vector3[], wide: THREE.Vector3 | ((p: THREE.Vector3, i: number) => THREE.Vector3)): THREE.BufferGeometry {
   return grid(path.map((p, i) => { const w = typeof wide === 'function' ? wide(p, i) : wide; return [p.clone().sub(w), p.clone().add(w)]; }));
@@ -108,6 +132,28 @@ export function dots(at: THREE.Vector3[], u: THREE.Vector3, v: THREE.Vector3): T
  * 단면은 공통 SKIRT와 같은 값이다(SKIRT의 단면이 바뀌면 여기도 맞춘다).
  */
 export const KILT = surface([[0.5, 0.345, 0.236], [0.6, 0.326, 0.222], [0.66, 0.315, 0.214], [0.76, 0.285, 0.195], [0.87, 0.245, 0.168], [0.97, 0.207, 0.143], [1, 0.2, 0.138]], (_a, y) => 1 + Math.max(0, 0.97 - y) * 0.205);
+
+/**
+ * 공통 문양을 굽은 면에 찍는다. 긴 조각은 잘게 갈라 면을 따라 휘게 한다(가르지 않으면 조각의 가운데가 면 속에 묻힌다).
+ * at은 문양 좌표(-1~1, 오른쪽이 x+, 위가 y+)를 놓일 자리로 바꾼다. max는 가르지 않는 가장 긴 변이다.
+ */
+export function stamp(f: FactionId, at: (x: number, y: number) => THREE.Vector3, max = 0.45): THREE.BufferGeometry {
+  type V = [number, number];
+  const flat = emblem(f, (x, y) => new THREE.Vector3(x, y, 0)).getAttribute('position'), pos: number[] = [];
+  const far = (a: V, b: V) => Math.hypot(a[0] - b[0], a[1] - b[1]), half = (a: V, b: V): V => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const put = (a: V, b: V, c: V): void => {
+    const ab = far(a, b), bc = far(b, c), ca = far(c, a), m = Math.max(ab, bc, ca);
+    if (m <= max) for (const p of [a, b, c]) pos.push(...at(p[0], p[1]).toArray());
+    else if (m === ab) { const h = half(a, b); put(a, h, c); put(h, b, c); }
+    else if (m === bc) { const h = half(b, c); put(a, b, h); put(a, h, c); }
+    else { const h = half(c, a); put(a, b, h); put(h, b, c); }
+  };
+  for (let i = 0; i < flat.count; i += 3) put([flat.getX(i), flat.getY(i)], [flat.getX(i + 1), flat.getY(i + 1)], [flat.getX(i + 2), flat.getY(i + 2)]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 /** 방향에 따라 값이 바뀌는 선. 매듭 [각도, 값]을 부드럽게 잇고 한 바퀴 뒤에 처음으로 돌아온다. 첫 매듭의 각도는 0이어야 한다. */
 export function around(knots: [number, number][]): (a: number) => number {
