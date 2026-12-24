@@ -95,6 +95,7 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
     damage *= k;
   }
   damage *= (1 - guardOf(foe)) * (state.time < foe.tough.until ? 1 - foe.tough.power : 1);
+  if (foe.hero && !blow.shot && result !== 'block') flinch(state, foe);
   if (d > 0.05) { foe.push.x -= (dx / d) * push; foe.push.z -= (dz / d) * push; }
   foe.hp -= damage; foe.hurtAt = state.time;
   if (by) {
@@ -113,6 +114,11 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
     if (foe.poise >= poiseOf(foe)) stagger(state, foe, COMBAT.stagger.hit + 0.08 * Math.min(4, power));
   }
   return result;
+}
+/** 가까이서 맞으면 활시위가 풀리고 총을 재던 손이 늦어진다. 붙은 쪽이 멀리서 쏘는 쪽을 몰아붙일 수 있다. */
+function flinch(state: GameState, u: Unit): void {
+  u.draw = Math.max(0, u.draw - COMBAT.flinch.draw);
+  if (weaponOf(u) === 'gun' && state.time < u.reloadAt) u.reloadAt = Math.min(state.time + WEAPONS.gun.reload!, u.reloadAt + COMBAT.flinch.reload);
 }
 function fell(state: GameState, foe: Unit, blow: Blow): void {
   foe.hp = 0; foe.activity = 'down'; foe.act = null; foe.blocking = false; foe.carry = null; foe.nav = null; foe.target = null; foe.deaths++;
@@ -226,9 +232,9 @@ export function shotPose(u: Unit, time: number): ShotPose | null {
   const reload = WEAPONS.gun.reload! - WEAPONS.gun.recoil!, loaded = (at: number) => clamp(1 - (u.reloadAt - at) / reload, 0, 1);
   if (a) {
     if (a.club || (a.kind !== 'swing' && a.kind !== 'skill')) return null;
-    if (w === 'gun') return a.skill === 'volley' && time < a.hitAt && u.ammo > 0 ? load(loaded(a.at) + (1 - loaded(a.at)) * part(a.at, a.hitAt)) : a.kind === 'swing' ? { phase: 'recoil', p: part(a.hitAt, a.until), power: 1 } : null;
+    if (w === 'gun') return a.skill === 'volley' && u.ammo > 0 ? (time < a.hitAt - TINY ? load(loaded(a.at) + (1 - loaded(a.at)) * part(a.at, a.hitAt)) : { phase: 'ready', p: 1, power: 1 }) : a.kind === 'swing' ? { phase: 'recoil', p: part(a.hitAt, a.until), power: 1 } : null;
     if (a.skill && a.skill !== 'fan' && a.skill !== 'backstep' && a.skill !== 'longshot') return null;
-    return time < a.hitAt ? { phase: 'draw', p: part(a.at, a.hitAt), power: part(a.at, a.hitAt) } : { phase: 'loose', p: part(a.hitAt, a.until), power: a.draw ?? 1 };
+    return time < a.hitAt - TINY ? { phase: 'draw', p: part(a.at, a.hitAt), power: part(a.at, a.hitAt) } : { phase: 'loose', p: part(a.hitAt, a.until), power: a.draw ?? 1 };
   }
   if (w === 'bow') return u.draw > 0 ? { phase: u.draw < 1 ? 'draw' : 'hold', p: u.draw, power: u.draw } : null;
   if (!u.gear.weapon || u.ammo <= 0) return null;
