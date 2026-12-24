@@ -1,4 +1,4 @@
-import { armOf, buildSound, Ears, FAIR, finale, floorAt, type Ground, guardMatter, heatOf, hitMatter, sceneOf, surround, swingOf, type Weather } from './audio/sense';
+import { armOf, buildSound, Ears, FAIR, finale, floorAt, type Ground, GROUNDS, guardMatter, heatOf, hitMatter, sceneOf, surround, swingOf, type Weather } from './audio/sense';
 import type { Sfx } from './audio/sfx';
 import { Sound } from './audio/sound';
 import { Keys } from './input/keyboard';
@@ -11,6 +11,7 @@ import { BUILDINGS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
 import { GRADES, SKILL_LEVEL, VEHICLES, WEAPONS } from './sim/items';
 import { mayBreak, mayHurt } from './sim/law';
+import { groundAt, landOf } from './sim/land';
 import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
@@ -344,8 +345,8 @@ const pointAt = (): Vec2 | null => (pointer.steering || !pointer.inside ? view.g
 
 // ---------- 소식과 소리 ----------
 
-/** 땅의 종류와 날씨를 소리에 알려 주는 곳. 맵과 날씨가 합쳐지면 이 두 줄만 바꾼다. 방법은 docs/10-sound.md */
-const groundOf = (_at: Vec2): Ground => 'field';
+/** 땅의 종류와 날씨를 소리에 알려 주는 곳. 날씨가 합쳐지면 아래 줄만 바꾼다. 방법은 docs/19-sound.md */
+const groundOf = (at: Vec2): Ground => GROUNDS[groundAt(landOf(state), at)];
 const weatherNow = (): Weather => FAIR;
 let ears = new Ears(), hearAt = 0, ending: 'final' | 'doom' | null = null;
 

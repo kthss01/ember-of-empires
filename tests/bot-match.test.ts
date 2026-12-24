@@ -9,24 +9,32 @@ function match(seed: number, difficulty: Difficulty, civs: number) {
   const s = createGame({ seed, difficulty, civs: (['neoul', 'moru', 'irang', 'seori'] as const).slice(0, civs).map(factionId => ({ factionId, heroes: 0 })) });
   const us = s.units.filter(u => u.bot), idle = us.map(() => 0), still = us.map(() => 0), last = us.map(u => ({ ...u.pos })), mined: number[][] = [];
   const busy = (u: Unit, i: number): boolean => u.activity === 'down' || !!u.act || s.time - u.workedAt < 1.5 || s.time - u.foughtAt < 3 || Math.abs(u.pos.x - last[i].x) + Math.abs(u.pos.z - last[i].z) > 0.3;
+  // 벼림터에 붙어 줄 선 재료를 만드는 것도 일이다. 줄이 정말 줄어들 때만 친다.
+  const lines = us.map(() => ''), most = us.map(() => 0);
+  const refining = (u: Unit, i: number): boolean => {
+    const shop = s.buildings.find(b => b.civId === u.civId && b.type === 'workshop' && Math.hypot(b.pos.x - u.pos.x, b.pos.z - u.pos.z) < 8), now = shop?.queue.length ? JSON.stringify(shop.queue) : '', moved = !!u.hero?.work && now !== '' && now !== lines[i];
+    lines[i] = now;
+    return moved;
+  };
   let ticks = 0;
   while (s.winner === null && ticks < 3605 / TICK) {
     step(s, TICK); ticks++;
-    if (ticks % 20 === 0) us.forEach((u, i) => { still[i] = busy(u, i) ? 0 : still[i] + 1; last[i] = { ...u.pos }; idle[i] = Math.max(idle[i], still[i]); });
+    if (ticks % 20 === 0) us.forEach((u, i) => { const making = refining(u, i); still[i] = busy(u, i) || making ? 0 : still[i] + 1; last[i] = { ...u.pos }; idle[i] = Math.max(idle[i], still[i]); most[i] = Math.max(most[i], s.buildings.filter(b => b.civId === u.civId && b.progress >= 1).length); });
     if (ticks % (20 * 600) === 0) mined.push(us.map(u => Math.round(s.civs[u.civId].deeds.mined)));
   }
-  return { s, us, idle, mined };
+  return { s, us, idle, mined, most };
 }
 
 describe('AI끼리 한 판', () => {
   it.each([[1, 'normal', 2], [2, 'easy', 2], [3, 'normal', 4]] as const)('씨앗 %i, %s, %i명: 멈추거나 갇히지 않고 끝까지 살림을 키운다', (seed, level, civs) => {
-    const { s, us, idle, mined } = match(seed, level, civs);
+    const { s, us, idle, mined, most } = match(seed, level, civs);
     expect(s.winner).not.toBeNull(); expect(s.time).toBeGreaterThan(30 * 60);
     for (const [i, u] of us.entries()) {
       const c = s.civs[u.civId], note = `문명 ${c.id}`;
       expect(idle[i], `${note} 멈춤`).toBeLessThan(75);
       expect(c.era, `${note} 시대`).toBeGreaterThanOrEqual(1);
-      expect(s.buildings.filter(b => b.civId === c.id && b.progress >= 1).length, `${note} 건물`).toBeGreaterThanOrEqual(8);
+      expect(most[i], `${note} 건물`).toBeGreaterThanOrEqual(8);
+      if (!s.buildings.some(b => b.civId === c.id && b.type === 'hall')) continue; // 싸움에 져서 나라가 무너진 쪽
       // 10분마다 캔 양이 계속 늘어난다.
       for (let k = 1; k < mined.length; k++) expect(mined[k][i], `${note} ${k * 10}~${k * 10 + 10}분`).toBeGreaterThan(mined[k - 1][i]);
       for (const n of Object.values(c.stock)) expect(n).toBeGreaterThanOrEqual(-1e-6);

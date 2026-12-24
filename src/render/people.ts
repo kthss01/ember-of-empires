@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FACTIONS, WILD } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
 import { isBeast } from './beasts';
+import { Heroes } from './hero';
 import { paint } from './kit';
 import { PERSON } from './person';
 import { DETAIL } from './personDetail';
@@ -11,6 +12,8 @@ import { heightAt } from './terrain';
 const CAP = 256;
 /** 카메라 가까이 있는 사람만 세밀하게 그린다. */
 const NEAR = 17, NEAR_MAX = 22, NEAR_CAP = NEAR_MAX * 2;
+/** 뼈대 모델로 그리는 주인공의 수. 넘치면 가벼운 모델로 그린다. */
+const RIG_MAX = 6;
 /** 그림자만 드리우는 단순한 부품의 이름 앞에 붙인다. */
 const SHADE = 's:';
 const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
@@ -25,6 +28,8 @@ export class People {
   readonly group = new THREE.Group();
   /** 화면에 보이는 위치. 규칙 계산 사이를 부드럽게 잇는다. */
   readonly shown = new Map<number, { x: number; z: number; f: number; phase: number }>();
+  /** 가까이 있는 주인공은 뼈대가 있는 모델로 따로 그린다. */
+  readonly heroes = new Heroes();
   private parts = new Map<string, THREE.InstancedMesh>();
   private counts = new Map<string, number>();
   private root = new THREE.Matrix4();
@@ -35,9 +40,12 @@ export class People {
   private one = new THREE.Vector3(1, 1, 1);
   private c = new THREE.Color();
   private near = new Set<number>();
+  private rigs = new Set<number>();
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere(new THREE.Vector3(), 2.6);
   private clock = 0;
+  private dt = 0;
+  private now = 0;
   private upper = new THREE.Matrix4();
   private a = new THREE.Matrix4();
   private b = new THREE.Matrix4();
@@ -57,6 +65,7 @@ export class People {
     this.add('ring', new THREE.RingGeometry(0.5, 0.64, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, opacity: 0.9, depthWrite: false }), false);
     this.add('hpBack', new THREE.PlaneGeometry(0.96, 0.13), new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true }), false, 5);
     this.add('hpFill', new THREE.PlaneGeometry(0.9, 0.08).translate(0.45, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true }), false, 6);
+    this.group.add(this.heroes.group);
   }
 
   private add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean, order = 0, cap = CAP): void {
@@ -80,9 +89,10 @@ export class People {
     this.put(name, this.m, color);
   }
 
-  update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>): void {
+  /** ahead는 마지막 규칙 계산 뒤로 흐른 초. 동작을 규칙 계산 사이에도 매끄럽게 잇는다. */
+  update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>, ahead = 0): void {
     this.counts.clear();
-    this.clock += dt;
+    this.clock += dt; this.dt = dt; this.now = state.time + ahead;
     this.chooseNear(state, camera);
     this.frustum.setFromProjectionMatrix(this.a.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const k = 1 - Math.exp(-dt * 16), alive = new Set<number>();
@@ -94,9 +104,10 @@ export class People {
       s.x += (u.pos.x - s.x) * k; s.z += (u.pos.z - s.z) * k;
       s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
-      this.person(state, u, s, camera, selected);
+      if (Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 170) this.person(state, u, s, camera, selected);
     }
     for (const id of this.shown.keys()) if (!alive.has(id)) this.shown.delete(id);
+    this.heroes.sweep(alive);
     for (const [name, mesh] of this.parts) {
       mesh.count = this.counts.get(name) ?? 0;
       mesh.instanceMatrix.needsUpdate = true;
@@ -105,14 +116,16 @@ export class People {
   }
 
   private chooseNear(state: GameState, camera: THREE.Camera): void {
-    const c = camera.position, list: [number, number][] = [];
+    const c = camera.position, list: [number, number][] = [], heroes: [number, number][] = [];
     for (const u of state.units) {
       const d = Math.hypot(u.pos.x - c.x, heightAt(u.pos.x, u.pos.z) + 1 - c.y, u.pos.z - c.z);
+      if (u.kind === 'hero' && d < NEAR * 2) heroes.push([d, u.id]);
       // 이미 세밀한 사람은 조금 더 멀어져야 바뀐다. 경계에서 깜박이지 않게 한다.
       if (u.hero ? d < NEAR * 2 : d < NEAR + (this.near.has(u.id) ? 1.5 : 0)) list.push([u.hero ? -1 : d, u.id]);
     }
     list.sort((p, q) => p[0] - q[0]);
     this.near = new Set(list.slice(0, NEAR_MAX).map(p => p[1]));
+    this.rigs = new Set(heroes.sort((p, q) => p[0] - q[0]).slice(0, RIG_MAX).map(p => p[1]));
   }
 
   /** 부모 관절에 이어진 다음 관절의 위치 */
@@ -189,10 +202,11 @@ export class People {
     const color = state.civs[u.civId].wild ? WILD.color : FACTIONS[state.civs[u.civId].factionId].color;
     this.ball.center.set(s.x, y + 1, s.z);
     const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id);
-    const beast = isBeast(u.kind); // 짐승은 beasts.ts가 그린다. 여기서는 체력만 보여 준다.
-    if (!beast) this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);
+    const rigged = near && this.rigs.has(u.id), beast = isBeast(u.kind); // 짐승은 beasts.ts가 그린다. 여기서는 체력만 보여 준다.
+    if (rigged) this.heroes.show(state, u, s, seen, this.dt, this.now);
+    else if (!beast) this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);
     if (!seen) return; // 화면 밖에 있으면 그림자만 남긴다
-    if (near && !beast) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
+    if (near && !rigged && !beast) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
       this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);
     }

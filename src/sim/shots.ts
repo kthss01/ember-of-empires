@@ -1,6 +1,7 @@
 import { BARRIER, BODY, BUILDINGS, HERO, WORLD } from './config';
 import { hurtBuilding, hurtUnit, nearestFoe, paceOf } from './combat';
 import { VEHICLES, WEAPONS } from './items';
+import { isCliff } from './land';
 import { mayHurt, mayWreck } from './law';
 import { nearBuildings, type Lookup } from './lookup';
 import { gap, isBarrier, toLocal } from './shape';
@@ -74,6 +75,8 @@ function dip(y0: number, y1: number, t0: number, t1: number, h: number): number 
 }
 export type Contact = { t: number; at: Vec2; y: number } & ({ unit: Unit } | { vehicle: Vehicle } | { building: Building } | { node: ResourceNode } | { ground: true });
 /** 다음 dt초 동안 가장 먼저 부딪히는 것. 상태를 바꾸지 않는다. */
+/** 이보다 낮게 나는 것은 벼랑에 부딪힌다(m). */
+const CRAG = 6;
 function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | null {
   const dx = s.dir.x * s.speed * dt, dz = s.dir.z * s.speed * dt, y1 = s.y + s.vy * dt - (G / 2) * dt * dt;
   let t = 2, unit: Unit | null = null, vehicle: Vehicle | null = null, node: ResourceNode | null = null;
@@ -103,6 +106,7 @@ function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | nu
   const ground = y1 <= 0 ? clamp(s.y / Math.max(1e-6, s.y - y1), 0, 1) : 2;
   if (wall && wall.t < t && wall.t < ground) return { ...point(wall.t), building: wall.b };
   if (t <= 1 && t < ground) return node ? { ...point(t), node } : unit ? { ...point(t), unit } : { ...point(t), vehicle: vehicle! };
+  if (y1 < CRAG && !L.land.flat && isCliff(L.land, { x: s.pos.x + dx, z: s.pos.z + dz })) return { ...point(Math.min(1, ground)), ground: true };
   return ground <= 1 ? { ...point(ground), ground: true } : null;
 }
 function fly(s: Shot, dt: number): void {

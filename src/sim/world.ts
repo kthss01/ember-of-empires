@@ -1,18 +1,20 @@
-import { GRID, HERO, noStock, WORLD } from './config';
+import { GRID, HERO, noStock } from './config';
 import { BUILDINGS } from './config';
 import { buildingHp } from './era';
 import { NODES } from './goods';
+import { HOME, landOf } from './land';
 import { firstSiege } from './siege';
 import { maxHpOf } from './stats';
 import { recomputeTerritory } from './territory';
 import { fillBeasts, fillCamp } from './wild';
 import type { Building, BuildingType, Civ, Difficulty, FactionId, GameState, Mode, ResourceKind, Unit, UnitKind, Vec2 } from './types';
-import { dist, pushEvent, random } from './util';
+import { pushEvent } from './util';
 
 export interface CivSetup { factionId: FactionId; /** 사람이 조종하는 캐릭터 수. 0이면 AI가 하나를 조종한다. */ heroes: number }
 export interface GameSetup { seed: number; civs: CivSetup[]; difficulty?: Difficulty; mode?: Mode }
 
-export const STARTS: Vec2[] = [{ x: -48, z: 48 }, { x: 48, z: -48 }, { x: -48, z: -48 }, { x: 48, z: 48 }];
+/** 시작 자리. 두 명이면 마주 보는 모서리에서 시작한다. */
+export const STARTS: Vec2[] = [{ x: -HOME, z: HOME }, { x: HOME, z: -HOME }, { x: -HOME, z: -HOME }, { x: HOME, z: HOME }];
 
 export function makeUnit(state: GameState, civId: number, kind: UnitKind, pos: Vec2, name = ''): Unit {
   const hero = kind === 'hero';
@@ -43,33 +45,14 @@ function makeCiv(id: number, factionId: FactionId, wild: boolean): Civ {
     culture: 0, observation: 0, starStage: 0, hold: 0, landHold: 0, told: [], policy: 'labour', policyAt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, prices: {},
   };
 }
-/** 야영지와 옛터의 자리. 지도 한가운데를 두고 마주 보게 놓아 두 문명에게 공평하다. */
-const CAMP_SPOTS: { level: number; at: Vec2; raidAt: number }[] = [
-  { level: 3, at: { x: 0, z: 0 }, raidAt: 900 },
-  { level: 2, at: { x: 36, z: 15 }, raidAt: 600 }, { level: 2, at: { x: -36, z: -15 }, raidAt: 600 },
-  { level: 1, at: { x: -62, z: 4 }, raidAt: 330 }, { level: 1, at: { x: 62, z: -4 }, raidAt: 330 },
-  { level: 1, at: { x: 4, z: 62 }, raidAt: 450 }, { level: 1, at: { x: -4, z: -62 }, raidAt: 450 },
-];
-const RELIC_SPOTS: Vec2[] = [{ x: -40, z: 11 }, { x: 40, z: -11 }, { x: -4, z: 44 }, { x: 4, z: -44 }, { x: -70, z: -16 }, { x: 70, z: 16 }, { x: -16, z: 19 }, { x: 16, z: -19 }];
-
-function addPatch(state: GameState, kind: ResourceKind, center: Vec2, count: number, spread: number): void {
-  const limit = WORLD / 2 - 4, amount = NODES[kind].amount;
-  for (let i = 0, tries = 0; i < count && tries < count * 12; tries++) {
-    const a = random(state) * Math.PI * 2, r = Math.sqrt(random(state)) * spread, pos = { x: center.x + Math.cos(a) * r, z: center.z + Math.sin(a) * r };
-    if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit || state.nodes.some(n => dist(n.pos, pos) < 2.1) || state.buildings.some(b => dist(b.pos, pos) < 9)
-      || state.camps.some(c => dist(c.pos, pos) < 5) || state.relics.some(r => dist(r.pos, pos) < 4)) continue;
-    state.nodes.push({ id: state.nextId++, kind, pos, amount, max: amount });
-    i++;
-  }
-}
-
 export function createGame(setup: GameSetup): GameState {
   if (setup.civs.length < 2 || setup.civs.length > STARTS.length) throw new Error('문명은 2~4개여야 합니다');
   const state: GameState = {
     time: 0, rng: setup.seed | 0, nextId: 1, mode: setup.mode ?? 'match', civs: [], units: [], squads: [], buildings: [], vehicles: [], nodes: [],
     tiles: new Array(GRID * GRID).fill(-1), tileVersion: 0, events: [], siege: firstSiege(), difficulty: setup.difficulty ?? 'easy',
-    ruins: [], alarms: [], regrowth: [], camps: [], relics: [], shots: [], hits: [], dangers: [], winner: null, winReason: '',
+    ruins: [], alarms: [], regrowth: [], camps: [], relics: [], shots: [], hits: [], dangers: [], winner: null, winReason: '', landSeed: setup.seed | 0,
   };
+  const land = landOf(state);
   setup.civs.forEach((c, id) => {
     const home = STARTS[id];
     state.civs.push(makeCiv(id, c.factionId, false));
@@ -79,22 +62,17 @@ export function createGame(setup: GameSetup): GameState {
       if (!c.heroes) u.bot = { thinkAt: 1, planAt: 0, goal: '', targetId: null, at: null, restUntil: 0, seenAct: 0, dodgeAt: 0 };
     }
   });
-  for (const c of CAMP_SPOTS) state.camps.push({ id: state.nextId++, pos: { ...c.at }, level: c.level, cleared: false, respawnAt: 0, raidAt: c.raidAt, strength: 0, foughtBy: null, raid: null });
-  for (const at of RELIC_SPOTS) state.relics.push({ id: state.nextId++, pos: { ...at }, found: null, progress: 0 });
-  // 시작 지점마다 같은 양의 기본 자원을 두고, 귀한 자원은 두 문명 사이의 빈 땅에 둔다.
-  for (const civ of state.civs) {
-    const h = STARTS[civ.id], ix = -Math.sign(h.x), iz = -Math.sign(h.z);
-    addPatch(state, 'wood', { x: h.x + ix * 22, z: h.z - iz * 8 }, 14, 11);
-    addPatch(state, 'food', { x: h.x - ix * 10, z: h.z + iz * 20 }, 7, 7);
-    addPatch(state, 'stone', { x: h.x + ix * 18, z: h.z + iz * 22 }, 7, 6);
-    addPatch(state, 'fiber', { x: h.x - ix * 4, z: h.z - iz * 16 }, 5, 6);
-    addPatch(state, 'herb', { x: h.x + ix * 30, z: h.z + iz * 6 }, 3, 5);
+  // 자원, 야영지, 옛터는 맵이 정한 자리에 놓는다. 네 자리가 똑같다.
+  const camp = (level: number, at: Vec2, raidAt: number) => state.camps.push({ id: state.nextId++, pos: { ...at }, level, cleared: false, respawnAt: 0, raidAt, strength: 0, foughtBy: null, raid: null });
+  const node = (kind: ResourceKind, at: Vec2) => { const amount = NODES[kind].amount; state.nodes.push({ id: state.nextId++, kind, pos: { ...at }, amount, max: amount }); };
+  for (const c of land.camps) camp(c.level, c.at, c.raidAt);
+  for (const at of land.relics) state.relics.push({ id: state.nextId++, pos: { ...at }, found: null, progress: 0 });
+  for (const n of land.nodes) node(n.kind, n.at);
+  // 아무도 시작하지 않은 자리는 소굴이 지키는 빈 터다. 금이 더 있어 가장 좋은 두 번째 터전이 된다.
+  for (const at of STARTS.slice(setup.civs.length)) {
+    camp(2, at, 700);
+    for (const [x, z] of [[9, 3], [-4, 9]]) node('gold', { x: at.x + x * Math.sign(at.x), z: at.z + z * Math.sign(at.z) });
   }
-  addPatch(state, 'copper', { x: -22, z: 4 }, 4, 6); addPatch(state, 'copper', { x: 22, z: -4 }, 4, 6);
-  addPatch(state, 'iron', { x: 0, z: 0 }, 6, 9); addPatch(state, 'gold', { x: -6, z: -14 }, 2, 4); addPatch(state, 'gold', { x: 6, z: 14 }, 2, 4);
-  addPatch(state, 'gem', { x: 30, z: 24 }, 2, 6); addPatch(state, 'gem', { x: -30, z: -24 }, 2, 6);
-  addPatch(state, 'wood', { x: -14, z: -30 }, 16, 13); addPatch(state, 'wood', { x: 14, z: 30 }, 16, 13);
-  addPatch(state, 'food', { x: 34, z: 8 }, 6, 8); addPatch(state, 'food', { x: -34, z: -8 }, 6, 8);
   // 야만인은 맨 끝 번호의 문명이다. 움직임은 wild.ts가 맡는다.
   state.civs.push(makeCiv(state.civs.length, 'moru', true));
   for (const c of state.camps) fillCamp(state, c);

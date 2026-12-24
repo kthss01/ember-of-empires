@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MERC } from '../src/sim/config';
+import { MERC, TICK } from '../src/sim/config';
 import { NPCS } from '../src/sim/items';
 import { hireProblem, mercCount, mercLimit, upkeepOf } from '../src/sim/merc';
 import { makeNpc } from '../src/sim/npc';
 import { applyCommand, step } from '../src/sim/step';
 import type { GameState, Order, Unit, UnitKind, Vec2 } from '../src/sim/types';
 import { dist } from '../src/sim/util';
-import { arena, done, hall, hero, input, rich, run, startSiege } from './helpers';
+import { makeVehicle } from '../src/sim/vehicle';
+import { arena, done, hall, hero, input, rich, rivalHero, run, startSiege } from './helpers';
 
 /** 수련터 곁에 선 부자 문명 */
 function camp(era: 0 | 1 | 2 = 2): { s: GameState; me: Unit; at: Vec2 } {
@@ -94,6 +95,21 @@ describe('명령', () => {
     const of = (k: UnitKind) => mercs(s).filter(u => u.kind === k).map(ahead);
     expect(Math.min(...of('bulwark'))).toBeGreaterThan(Math.max(...of('pikeman'))); expect(Math.min(...of('pikeman'))).toBeGreaterThan(Math.max(...of('archer')));
     const all = mercs(s); for (const a of all) for (const b of all) if (a !== b) expect(dist(a.pos, b.pos)).toBeGreaterThan(0.7);
+  });
+  it('지키기 중에도 쳐들어온 상대 용병에게 맞서 싸운다', () => {
+    const { s, me } = camp(); hire(s, me, 'bulwark', 2); startSiege(s); const mine = mercs(s), at = { ...mine[0].pos };
+    order(s, { type: 'guard', at });
+    const q = { id: s.nextId++, civId: 1, name: '적', kind: 'pikeman' as UnitKind, order: { type: 'attack', at } as Order }; s.squads.push(q);
+    const foes = [0, 1].map(i => { const u = makeNpc(s, 1, 'pikeman', { x: at.x + 7, z: at.z + i * 2 }); u.squadId = q.id; return u; });
+    run(s, 8); expect(foes.some(u => u.hp < u.maxHp || u.activity === 'down')).toBe(true); expect(mine.some(u => u.foughtAt > s.time - 8)).toBe(true);
+  });
+  it('창잡이는 달려드는 말 앞에서 창을 버틴다', () => {
+    const { s, me } = camp(); hire(s, me, 'pikeman'); startSiege(s); const p = mercs(s)[0], foe = rivalHero(s); p.pos = { x: 0, z: 0 }; me.pos = { x: -30, z: 0 };
+    order(s, { type: 'guard', at: { x: 0, z: 0 } }); foe.pos = { x: 22, z: 1.5 };
+    const v = makeVehicle(s, 1, 'horse', { x: 22, z: 0 }, -Math.PI / 2), hp = v.hp; expect(applyCommand(s, { type: 'ride', unitId: foe.id })).toBeNull();
+    let held = false;
+    for (let i = 0; i < 80; i++) { applyCommand(s, { type: 'heroInput', unitId: foe.id, input: input({ dir: { x: p.pos.x - v.pos.x, z: p.pos.z - v.pos.z }, sprint: true }) }); step(s, TICK); held ||= p.blocking; }
+    expect(held).toBe(true); expect(v.hp).toBeLessThan(hp);
   });
   it('활잡이는 다가오는 적에게서 물러나며 쏜다', () => {
     const { s, me } = camp(); hire(s, me, 'archer'); me.pos = { x: 70, z: 70 };

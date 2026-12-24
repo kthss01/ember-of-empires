@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BARRIER, BUILDINGS, FACTIONS, WORLD } from '../sim/config';
 import { costEntries } from '../sim/goods';
+import { landOf } from '../sim/land';
 import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
 import { buildingModel } from './architecture';
@@ -12,11 +13,11 @@ import { Effects } from './effects';
 import { merge, paint } from './kit';
 import { Grass } from './grass';
 import { mountains } from './mountains';
-import { pebbles } from './nature';
 import { People } from './people';
 import { Resources } from './resources';
 import { Sites } from './sites';
 import { heightAt, Terrain } from './terrain';
+import { Town } from './town';
 import { Vehicles } from './vehicles';
 
 const SKY = '#f3d9b8';
@@ -35,7 +36,7 @@ const modelFor: typeof buildingModel = (type, ...rest) => {
 
 export class GameView {
   readonly renderer: THREE.WebGLRenderer;
-  readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 460);
+  readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 640);
   readonly people = new People();
   readonly effects = new Effects();
   readonly rig = new Rig((b, state) => modelHeight(modelFor(b.type, state.civs[b.civId].factionId, state.civs[b.civId].era).solid));
@@ -50,8 +51,9 @@ export class GameView {
   private engineAim = new EngineAim();
   private vehicles = new Vehicles(this.solid);
   private sites = new Sites(this.solid);
+  private town = new Town(this.solid);
   private day: Daylight;
-  private grass = new Grass();
+  private grass = new Grass(this.solid);
   private resources = new Resources(this.solid);
   private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
   private marker: THREE.Mesh;
@@ -70,28 +72,30 @@ export class GameView {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.scene.background = new THREE.Color(SKY);
-    this.scene.fog = new THREE.Fog(SKY, 85, 390);
+    this.scene.fog = new THREE.Fog(SKY, 105, 560);
     this.day = new Daylight(this.scene, this.sun, this.hemi, this.renderer);
-    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.engineAim.group);
+    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.engineAim.group, this.town.group);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     Object.assign(this.sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 150 });
     this.scene.add(this.sun, this.sun.target, this.terrain.group, this.people.group);
-    const stones = new THREE.InstancedMesh(pebbles(), this.solid, 150), at = new THREE.Matrix4();
-    const rnd = (n: number) => { const v = Math.sin(n * 127.1 + 1246.8) * 43758.5453; return v - Math.floor(v); };
-    for (let i = 0; i < 150; i++) {
-      const c = Math.floor(i / 6), x = (rnd(c + 900) - 0.5) * 154 + (rnd(i) - 0.5) * 5, z = (rnd(c + 1900) - 0.5) * 154 + (rnd(i + 300) - 0.5) * 5;
-      stones.setMatrixAt(i, at.makeRotationY(i).scale(new THREE.Vector3().setScalar(0.75 + rnd(i + 600) * 0.6)).setPosition(x, heightAt(x, z) - 0.02, z));
-    }
-    stones.receiveShadow = true;
-    this.scene.add(this.resources.group, this.grass.group, stones, mountains());
+    this.scene.add(this.resources.group, this.grass.group, mountains());
     this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
     this.scene.add(this.ghost, this.marker, this.effects.group);
     addEventListener('resize', () => this.resize());
     this.resize();
+  }
+
+  /** 새 판을 열면 땅에 맞춰 놓은 것을 모두 다시 놓는다. */
+  private settle(state: GameState): void {
+    if (!this.terrain.use(landOf(state))) return;
+    for (const v of this.buildings.values()) { this.scene.remove(v.root); v.frame.geometry.dispose(); }
+    this.buildings.clear(); this.ready = false;
+    this.scene.remove(this.sites.group); this.sites = new Sites(this.solid); this.scene.add(this.sites.group);
+    this.grass.use();
   }
 
   resize(): void {
@@ -136,9 +140,10 @@ export class GameView {
   render(state: GameState, hero: Unit, dt: number, selected: Set<number>, ahead = 0): void {
     this.clock += dt;
     this.adapt(dt);
-    this.terrain.update(state);
-    this.people.update(state, dt, this.camera, selected);
-    this.beasts.update(state, this.people.shown, dt, state.time + ahead);
+    this.settle(state);
+    this.terrain.update(state, this.look, this.clock);
+    this.people.update(state, dt, this.camera, selected, ahead);
+    this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
     this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
     this.updateBuildings(state);
     const s = this.people.shown.get(hero.id)!;
@@ -152,6 +157,7 @@ export class GameView {
     this.grass.update(state, this.look, this.clock);
     this.day.update(state.time + ahead, this.look, this.camera);
     this.sites.update(state, this.clock, this.day.night);
+    this.town.update(state, this.look, this.camera, this.clock, this.day.night);
     const left = this.markerUntil - this.clock;
     this.marker.visible = left > 0;
     if (left > 0) { this.marker.scale.setScalar(0.7 + left * 0.5); (this.marker.material as THREE.MeshBasicMaterial).opacity = Math.min(1, left * 1.6); }
