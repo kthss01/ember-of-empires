@@ -46,6 +46,8 @@ export const SIEGE = {
 
 /** 성벽과 성문의 충돌 모양 (길이, 두께의 절반) */
 export const BARRIER = { halfLength: 1.75, halfThick: 0.55 };
+/** 공격 소식: radius 안에서는 한 번만 알리고, quiet초 동안 잠잠하면 다시 알린다. */
+export const ALARM = { radius: 30, quiet: 15 };
 export const RUIN = { seconds: 240, radius: 5 };
 export const REGROW: Record<ResourceKind, number> = { wood: 600, stone: 720, food: 420 };
 

@@ -1,4 +1,4 @@
-import { BUILDINGS, ERAS, FACTIONS, MAX_NPC_PER_CIV, RUIN, UNIT } from './config';
+import { ALARM, BUILDINGS, ERAS, FACTIONS, MAX_NPC_PER_CIV, RUIN, UNIT } from './config';
 import type { Lookup } from './lookup';
 import { blocker, face, goTo, goToBuilding } from './move';
 import { gap, isBarrier } from './shape';
@@ -31,7 +31,19 @@ function nearestEnemyBuilding(state: GameState, L: Lookup, civId: number, from: 
   return best;
 }
 
-function hitUnit(state: GameState, foe: Unit, damage: number, from: Vec2): void {
+/** 공격받기 시작했다고 한 번 알린다. 계속 맞는 동안에는 되풀이하지 않는다. */
+function alarm(state: GameState, civId: number, at: Vec2, text: string): void {
+  const until = state.time + ALARM.quiet, known = state.alarms.find(a => a.civId === civId && a.until > state.time && dist(a.at, at) < ALARM.radius);
+  if (known) { known.until = until; return; }
+  state.alarms = state.alarms.filter(a => a.until > state.time);
+  state.alarms.push({ civId, at: { ...at }, until });
+  pushEvent(state, text, civId, at, 'attacked');
+}
+
+function hitUnit(state: GameState, L: Lookup, foe: Unit, damage: number, from: Vec2): void {
+  // 공격하러 간 병사가 맞는 것은 당연하므로 알리지 않는다.
+  if (foe.job !== 'soldier' || L.squads.get(foe.squadId!)?.order.type !== 'attack')
+    alarm(state, foe.civId, foe.pos, foe.hero ? '공격받고 있습니다' : foe.job === 'soldier' ? '병사들이 공격받고 있습니다' : '시민이 공격받고 있습니다');
   foe.hp -= damage;
   if (foe.hp > 0) return;
   foe.hp = 0; foe.activity = 'down'; foe.carry = null; foe.nav = null; foe.target = null;
@@ -42,7 +54,7 @@ function hitUnit(state: GameState, foe: Unit, damage: number, from: Vec2): void 
 function hitBuilding(state: GameState, L: Lookup, b: Building, damage: number, by: number): void {
   if (!canHurtBuildings(state)) return;
   const tools = L.buildings[by].some(x => x.type === 'workshop' && x.progress >= 1) ? UNIT.siegeToolBonus : 1;
-  if (state.time - b.hurtAt > 20) pushEvent(state, `${BUILDINGS[b.type].name}이(가) 공격받고 있습니다`, b.civId, b.pos);
+  alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
   b.hp -= damage * UNIT.buildingDamageScale * tools;
   b.hurtBy = by; b.hurtAt = state.time;
 }
@@ -54,7 +66,7 @@ export function heroAttack(state: GameState, L: Lookup, u: Unit): void {
   if (u.cooldown > 0) return;
   u.cooldown = UNIT.heroCooldown;
   const foe = nearestEnemy(state, L, u.civId, u.pos, 2.8);
-  if (foe) { face(u, foe.pos); hitUnit(state, foe, UNIT.heroDamage, u.pos); return; }
+  if (foe) { face(u, foe.pos); hitUnit(state, L, foe, UNIT.heroDamage, u.pos); return; }
   const b = nearestEnemyBuilding(state, L, u.civId, u.pos, 2.8, true);
   if (b) { face(u, b.pos); hitBuilding(state, L, b, UNIT.heroDamage, u.civId); }
 }
@@ -102,7 +114,7 @@ export function engage(state: GameState, L: Lookup, u: Unit, dt: number, range: 
   if (!foe) { u.thinkAt = state.time + 0.25; return false; }
   if (dist(foe.pos, u.pos) > 1.7) { march(state, L, u, dt, () => goTo(state, L, u, foe.pos, 1.7, dt)); return true; }
   face(u, foe.pos); u.activity = 'fight';
-  if (u.cooldown <= 0) { u.cooldown = UNIT.soldierCooldown; hitUnit(state, foe, soldierDamage(state, u), u.pos); }
+  if (u.cooldown <= 0) { u.cooldown = UNIT.soldierCooldown; hitUnit(state, L, foe, soldierDamage(state, u), u.pos); }
   return true;
 }
 
@@ -130,7 +142,7 @@ export function stepBuilding(state: GameState, L: Lookup, b: Building, dt: numbe
   if (b.cooldown > 0) return;
   if (b.type === 'tower' || b.type === 'hall') {
     const tower = b.type === 'tower', foe = nearestEnemy(state, L, b.civId, b.pos, tower ? UNIT.towerRange : UNIT.hallRange);
-    if (foe) { b.cooldown = 1.2; hitUnit(state, foe, (tower ? UNIT.towerDamage : UNIT.hallDamage) * ERAS[state.civs[b.civId].era].soldierDamage, b.pos); }
+    if (foe) { b.cooldown = 1.2; hitUnit(state, L, foe, (tower ? UNIT.towerDamage : UNIT.hallDamage) * ERAS[state.civs[b.civId].era].soldierDamage, b.pos); }
     else b.cooldown = 0.25;
     return;
   }

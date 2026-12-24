@@ -98,6 +98,25 @@ describe('성벽과 성문', () => {
     expect(findPath(s, { x: 0, z: 0 }, { x: 20, z: 5 }, 1, { civId: 0, breach: false })).toEqual([]);
   });
 
+  it('성벽과 성문을 명령으로 끝이 맞닿게 이어 놓으면 틈이 없다', () => {
+    const s = arena(), h = hall(s).pos, rot = 0.4, d = along(rot), across = { x: Math.sin(rot), z: Math.cos(rot) };
+    rich(s);
+    const mid = { x: h.x - across.x * 13, z: h.z - across.z * 13 };
+    for (const [i, building] of (['wall', 'gate', 'wall', 'wall'] as const).entries()) {
+      const k = (i - 1.5) * 3.5;
+      expect(applyCommand(s, { type: 'place', civId: 0, building, rot, at: { x: mid.x + d.x * k, z: mid.z + d.z * k } })).toBeNull();
+    }
+    for (const b of s.buildings) b.progress = 1;
+    const foe = makeUnit(s, 1, null, 'gatherer', mid, true); // 상대 문명의 영웅
+    for (const k of [-3.5, 0, 3.5]) { // 이음매마다 뚫고 나가 본다.
+      foe.hp = foe.maxHp = 1e6;
+      foe.pos = { x: mid.x + d.x * k - across.x * 4, z: mid.z + d.z * k - across.z * 4 };
+      applyCommand(s, { type: 'heroInput', unitId: foe.id, input: input({ dir: across }) });
+      run(s, 2);
+      expect((foe.pos.x - mid.x) * across.x + (foe.pos.z - mid.z) * across.z).toBeLessThan(-0.9);
+    }
+  });
+
   it('성벽은 끝을 맞대거나 모서리로 이을 수 있고 겹칠 수는 없다', () => {
     const s = arena(), h = hall(s).pos, at = { x: h.x + 12, z: h.z };
     rich(s); recomputeTerritory(s);

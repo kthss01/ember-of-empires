@@ -96,7 +96,12 @@ export interface Civ {
   aiThinkAt: number;
 }
 
-export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2 }
+/** 화면이 글을 읽지 않고도 소리와 표시를 고를 수 있게 붙이는 종류. 그 밖의 소식에는 없다. */
+export type EventKind = 'attacked' | 'siege' | 'era';
+export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2; kind?: EventKind }
+
+/** 이미 알린 공격. 이 근처가 until까지 조용해야 다시 알린다. */
+export interface Alarm { civId: number; at: Vec2; until: number }
 
 export interface GameState {
   time: number;
@@ -114,6 +119,7 @@ export interface GameState {
   siege: Siege;
   difficulty: Difficulty;
   ruins: Ruin[];
+  alarms: Alarm[];
   regrowth: Regrowth[];
   winner: number | null;
   winReason: string;

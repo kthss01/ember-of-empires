@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MATCH_SECONDS, SIEGE } from '../src/sim/config';
+import { ALARM, MATCH_SECONDS, SIEGE } from '../src/sim/config';
 import { applyCommand } from '../src/sim/step';
 import { placementProblem, recomputeTerritory, tileShare } from '../src/sim/territory';
 import { tileIndex } from '../src/sim/util';
@@ -65,6 +65,47 @@ describe('공방전', () => {
     const q = attack(s, 0, { x: 20, z: 0 });
     s.siege.until = s.time + 1; run(s, 2);
     expect(q.order.type).toBe('auto');
+  });
+});
+
+describe('공격 소식', () => {
+  const news = (s: ReturnType<typeof arena>, civId: number) => s.events.filter(e => e.kind === 'attacked' && e.civId === civId);
+
+  it('건물이 맞기 시작할 때 한 번 알리고, 잠잠했다가 다시 맞으면 또 알린다', () => {
+    const s = arena(), h = hero(s), swing = (attack: boolean) => applyCommand(s, { type: 'heroInput', unitId: h.id, input: input({ attack }) });
+    done(s, 1, 'storehouse', { x: 0, z: 0 });
+    h.pos = { x: 0, z: 3.6 };
+    swing(true); run(s, 3);
+    expect(news(s, 1)).toHaveLength(0); // 평화 때는 다치지 않으니 알리지 않는다.
+    startSiege(s); run(s, ALARM.quiet + 5);
+    expect(news(s, 1)).toMatchObject([{ at: { x: 0, z: 0 }, text: '공격받고 있습니다: 곳간' }]);
+    expect(news(s, 0)).toHaveLength(0);
+    swing(false); run(s, ALARM.quiet + 1);
+    swing(true); run(s, 2);
+    expect(news(s, 1)).toHaveLength(2);
+  });
+
+  it('멀리 떨어진 곳이 맞으면 따로 알린다', () => {
+    const s = arena(); startSiege(s);
+    done(s, 1, 'house', { x: -20, z: 0 }); done(s, 1, 'house', { x: 20, z: 0 });
+    const h = hero(s);
+    applyCommand(s, { type: 'heroInput', unitId: h.id, input: input({ attack: true }) });
+    for (const x of [-20, 20]) { h.pos = { x, z: 3.4 }; run(s, 1); }
+    expect(news(s, 1)).toHaveLength(2);
+  });
+
+  it('시민이 맞으면 알리고, 공격하러 간 병사가 맞는 것은 알리지 않는다', () => {
+    const s = arena(); startSiege(s);
+    const q = s.squads.find(x => x.civId === 0 && x.job === 'builder')!;
+    applyCommand(s, { type: 'squadOrder', civId: 0, squadId: q.id, order: { type: 'guard', at: { x: 0, z: 0 } } });
+    makeUnit(s, 0, q.id, 'builder', { x: 0, z: 0 });
+    soldiers(s, 1, 2, { x: 0, z: 2 }); attack(s, 1, { x: 0, z: 0 });
+    run(s, 3);
+    expect(news(s, 0).map(e => e.text)).toEqual(['시민이 공격받고 있습니다']);
+    soldiers(s, 0, 4, { x: 1, z: 1 }); attack(s, 0, { x: 0, z: 2 });
+    run(s, 3);
+    expect(news(s, 0)).toHaveLength(1);
+    expect(news(s, 1)).toHaveLength(0);
   });
 });
 

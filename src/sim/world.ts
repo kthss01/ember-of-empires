@@ -50,7 +50,7 @@ export function createGame(setup: GameSetup): GameState {
   const state: GameState = {
     time: 0, rng: setup.seed | 0, nextId: 1, civs: [], units: [], squads: [], buildings: [], nodes: [],
     tiles: new Array(GRID * GRID).fill(-1), tileVersion: 0, events: [], siege: firstSiege(),
-    difficulty: setup.difficulty ?? 'easy', ruins: [], regrowth: [], winner: null, winReason: '',
+    difficulty: setup.difficulty ?? 'easy', ruins: [], alarms: [], regrowth: [], winner: null, winReason: '',
   };
   setup.civs.forEach((c, id) => {
     const home = STARTS[id];
