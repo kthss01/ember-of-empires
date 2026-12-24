@@ -24,7 +24,7 @@ const table = {
 const wear = (slot: 'head' | 'body' | 'feet', names: string[], hp: number[], guard: number[], speed: number[], costs: Cost[]): Partial<Record<ItemId, ItemSpec>> =>
   Object.fromEntries(([1, 2, 3] as Tier[]).map(t => [`${slot}${t}`, { name: names[t], slot, tier: t, hp: hp[t], guard: guard[t], speed: speed[t], tech: TECH[t], cost: costs[t], desc: [`체력 +${hp[t]}`, guard[t] ? `피해 ${Math.round(guard[t] * 100)}% 감소` : '', speed[t] ? `이동 +${Math.round(speed[t] * 100)}%` : ''].filter(Boolean).join(', ') }]));
 const tool = (slot: 'axe' | 'pick' | 'hammer', noun: string, use: string): Partial<Record<ItemId, ItemSpec>> =>
-  Object.fromEntries(([1, 2, 3] as Tier[]).map(t => { const work = [0, 0.25, 0.55, 0.9][t]; return [`${slot}${t}`, { name: AGE[t] + noun, slot, tier: t, work, tech: TECH[t], cost: [{}, { wood: 8, stone: 10 }, { bronze: 4, plank: 3 }, { steel: 5, plank: 4 }][t], desc: `${use} +${Math.round(work * 100)}%` }]; }));
+  Object.fromEntries(([1, 2, 3] as Tier[]).map(t => { const work = [0, 0.25, 0.6, 1.1][t]; return [`${slot}${t}`, { name: AGE[t] + noun, slot, tier: t, work, tech: TECH[t], cost: [{}, { wood: 8, stone: 10 }, { bronze: 4, plank: 3 }, { steel: 4, plank: 4 }][t], desc: `${use} +${Math.round(work * 100)}%` }]; }));
 const cloaks: Partial<Record<ItemId, ItemSpec>> = {
   cloak1: { name: '털가죽 덧옷', slot: 'cloak', tier: 1, warm: 0.5, cost: { hide: 8, fiber: 6 }, desc: '추위를 절반 막음' },
   cloak2: { name: '누빈 겉옷', slot: 'cloak', tier: 2, warm: 0.75, hp: 8, tech: 'cord', cost: { cloth: 6, leather: 3 }, desc: '추위를 대부분 막음, 체력 +8' },
@@ -37,7 +37,7 @@ export const ITEMS = {
   ...cloaks,
   ...wear('head', ['', '엮은 모자', '청동 투구', '강철 투구'], [0, 10, 24, 44], [0, 0.03, 0.06, 0.09], [0, 0, 0, 0], [{}, { fiber: 14 }, { bronze: 4, cloth: 2 }, { steel: 5, cloth: 3 }]),
   ...wear('body', ['', '엮은 갑옷', '청동 비늘옷', '강철판옷'], [0, 20, 48, 88], [0, 0.08, 0.15, 0.22], [0, 0, 0, 0], [{}, { fiber: 26, wood: 8 }, { bronze: 8, cloth: 6 }, { steel: 11, cloth: 8 }]),
-  ...wear('feet', ['', '짚신', '가죽 덧신', '징 박은 신'], [0, 5, 12, 22], [0, 0, 0.02, 0.04], [0, 0.04, 0.07, 0.1], [{}, { fiber: 12 }, { cloth: 5, bronze: 1 }, { cloth: 6, steel: 2 }]),
+  ...wear('feet', ['', '짚신', '가죽 덧신', '징 박은 신'], [0, 5, 12, 22], [0, 0, 0.02, 0.04], [0, 0.04, 0.07, 0.1], [{}, { fiber: 12 }, { leather: 3, cloth: 2, bronze: 1 }, { leather: 4, cloth: 3, steel: 2 }]),
   ...tool('axe', '도끼', '나무, 식량, 섬유 캐기'), ...tool('pick', '곡괭이', '돌과 광석 캐기'), ...tool('hammer', '망치', '짓고 고치기'),
   fang: { name: '이리 송곳니', slot: 'charm', tier: 1, cost: { gem: 2, fiber: 10 }, desc: '피해 +6%, 뒤에서 때리면 더 아픔' },
   shell: { name: '물결 조개', slot: 'charm', tier: 1, cost: { gem: 2, stone: 20 }, desc: '기력이 30% 빨리 참' },
@@ -63,10 +63,10 @@ export const AMMO = { cost: { powder: 2, bronze: 1 } as Cost, count: 10, max: 40
 export interface DishSpec { name: string; desc: string; cost: Cost; era: Era; fed: number; seconds: number; heal?: number; warm?: number; work?: number; damage?: number; stamina?: number; regen?: number }
 export const DISHES: Record<DishId, DishSpec> = {
   roast: { name: '꼬치구이', desc: '체력을 조금씩 채우고 피해 +8%', cost: { meat: 4 }, era: 0, fed: 35, seconds: 180, damage: 0.08, regen: 1 },
-  stew: { name: '들나물죽', desc: '몸이 따뜻해지고 일하는 속도 +12%', cost: { food: 10, herb: 2 }, era: 0, fed: 40, seconds: 210, work: 0.12, warm: 0.5 },
-  bread: { name: '화덕빵', desc: '배가 든든하고 기력이 20% 빨리 참', cost: { food: 16, wood: 2 }, era: 1, fed: 60, seconds: 240, stamina: 0.2 },
-  tea: { name: '약초차', desc: '바로 체력 30%를 채우고 회복이 빨라짐', cost: { herb: 5 }, era: 1, fed: 5, seconds: 150, heal: 0.3, regen: 2 },
-  feast: { name: '잔칫상', desc: '피해, 일, 기력이 모두 12% 좋아짐', cost: { meat: 8, food: 16, herb: 4 }, era: 2, fed: 100, seconds: 360, damage: 0.12, work: 0.12, stamina: 0.12, regen: 1 },
+  stew: { name: '들나물죽', desc: '몸이 따뜻해지고 일하는 속도 +12%', cost: { food: 14, herb: 2 }, era: 0, fed: 40, seconds: 210, work: 0.12, warm: 0.5 },
+  bread: { name: '화덕빵', desc: '배가 아주 든든하고 기력이 20% 빨리 참', cost: { food: 22, wood: 3 }, era: 1, fed: 70, seconds: 300, stamina: 0.2 },
+  tea: { name: '약초차', desc: '바로 체력 30%를 채우고, 하룻밤 추위를 잊음', cost: { herb: 5 }, era: 1, fed: 5, seconds: 180, heal: 0.3, regen: 2, warm: 1 },
+  feast: { name: '잔칫상', desc: '피해, 일, 기력이 모두 12% 좋아짐', cost: { meat: 8, food: 26, herb: 4 }, era: 2, fed: 100, seconds: 360, damage: 0.12, work: 0.12, stamina: 0.12, regen: 1 },
 };
 /** 벼리기는 세 번까지. 한 번에 8%씩 좋아진다. */
 export const TEMPER = { max: 3, power: 0.08 };

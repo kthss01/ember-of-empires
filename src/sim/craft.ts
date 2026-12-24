@@ -8,7 +8,7 @@ import { gap } from './shape';
 import { forgeHelp, level, levelPower, maxHpOf, refineRate, thrift, train } from './stats';
 import { cookCommand } from './survival';
 import { knows, TECHS } from './techs';
-import { canAfford, goldRate } from './territory';
+import { canAfford, goldRate, landYield } from './territory';
 import { settle, tradeCommand } from './trade';
 import type { Building, BuildingType, Command, Cost, Era, GameState, Gear, Good, Grade, ItemId, Material, Unit } from './types';
 import { nearest, pushEvent, random } from './util';
@@ -196,10 +196,11 @@ export function craftCommand(state: GameState, u: Unit, cmd: Command): string | 
 
 // ---------- 저절로 들어오는 것 ----------
 
-/** 채굴장 둘레에서 지금 캘 자원. 귀한 광석부터 고른다. */
+/** 채굴장 둘레에서 지금 캘 자원. 창고에 모자란 것부터 고른다. 별돌과 금은 나오는 양만큼 적게 있어도 넉넉한 것으로 친다. */
 function oreFor(state: GameState, b: Building) {
   const civ = state.civs[b.civId];
-  for (const kind of PRODUCE.mine.kinds) {
+  const kinds = [...PRODUCE.mine.kinds].sort((a, b) => civ.stock[a] / oreYield(a) - civ.stock[b] / oreYield(b));
+  for (const kind of kinds) {
     if ((kind === 'copper' && !knows(civ, 'mining')) || (kind === 'iron' && !knows(civ, 'ironwork'))) continue;
     const n = nearest(state.nodes, b.pos, PRODUCE.mine.range, x => x.kind === kind && x.amount > 0 && !gatherProblem(state, b.civId, x.pos));
     if (n) return n;
@@ -212,6 +213,7 @@ const oreYield = (g: Good): number => (g === 'gem' ? 0.06 : g === 'gold' ? 0.5 :
 export function stepCraft(state: GameState, L: Lookup): void {
   for (const c of state.civs) if (!c.wild && L.halls[c.id]) {
     c.stock.gold += goldRate(state, c.id) / 60;
+    for (const [g, n] of costEntries(landYield(state, c.id))) c.stock[g] += n / 60;
     for (const b of L.buildings[c.id]) if (b.progress >= 1) {
       if (b.type === 'workshop') hastenRefine(state, b, refineRate(state, b));
       else if (b.type === 'farm') for (const [g, n] of costEntries(PRODUCE.farm)) c.stock[g] += (n * levelPower(b)) / 60;

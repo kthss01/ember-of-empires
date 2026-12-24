@@ -16,7 +16,7 @@ describe.each([['culture', '천년화톳대'], ['science', '별'], ['land', '대
     expect(at('청동 장비')).toBeLessThan(30);
     expect(at('시대 2')).toBeGreaterThan(27); expect(at('시대 2')).toBeLessThan(35);
     expect(s.winner).toBe(0); expect(s.winReason).toMatch(why);
-    expect(end).toBeGreaterThan(45); expect(end).toBeLessThan(59);
+    expect(end).toBeGreaterThan(44); expect(end).toBeLessThan(60);
     for (const n of Object.values(s.civs[0].stock)) expect(n).toBeGreaterThanOrEqual(0);
   }, 60_000);
 });

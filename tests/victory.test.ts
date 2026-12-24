@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { LAND } from '../src/sim/config';
 import { STUDY, studyRate } from '../src/sim/era';
 import { lookup } from '../src/sim/lookup';
 import { applyCommand } from '../src/sim/step';
 import { TECHS } from '../src/sim/techs';
+import { tileShare } from '../src/sim/territory';
 import { CULTURE, cultureRate, FINALE, OBSERVE, victories, type VictoryKind } from '../src/sim/victory';
 import type { BuildingType, GameState } from '../src/sim/types';
 import { workProblem } from '../src/sim/work';
@@ -14,10 +16,11 @@ const late = (type: BuildingType, at = { x: -30, z: 48 }) => { const s = arena()
 
 describe('문화 승리', () => {
   it('기념비, 놀이마당, 걸작, 옛터, 예술이 문화를 쌓는다', () => {
-    const s = arena(), c = s.civs[0]; expect(cultureRate(s, c)).toBe(0);
-    done(s, 0, 'monument', { x: -30, z: 48 }); expect(cultureRate(s, c)).toBe(CULTURE.monument);
-    done(s, 0, 'stage', { x: -30, z: 58 }); c.deeds.relics = 2; const rate = cultureRate(s, c); expect(rate).toBeCloseTo(CULTURE.monument + CULTURE.stage + CULTURE.relic * 2);
-    c.techs.push('arts'); expect(cultureRate(s, c)).toBeCloseTo(rate * 1.5); run(s, 60); expect(c.culture).toBeCloseTo(rate * 1.5, 0);
+    const s = arena(), c = s.civs[0], land = 1 + LAND.culture * tileShare(s, 0); expect(cultureRate(s, c)).toBe(0);
+    done(s, 0, 'monument', { x: -30, z: 48 }); expect(cultureRate(s, c)).toBeCloseTo(CULTURE.monument * land);
+    done(s, 0, 'stage', { x: -30, z: 58 }); c.deeds.relics = 2; const rate = cultureRate(s, c); expect(rate).toBeCloseTo((CULTURE.monument + CULTURE.stage + CULTURE.relic * 2) * land);
+    c.techs.push('arts'); const more = cultureRate(s, c); expect(more).toBeCloseTo(rate * (land + CULTURE.arts) / land); run(s, 60); expect(c.culture).toBeCloseTo(more, 0);
+    s.tiles.fill(0, 0, 200); expect(cultureRate(s, c)).toBeGreaterThan(more);
   });
   it('가득 채우고 걸작을 공방전에서 지켜야 이긴다. 평화 때면 공방전이 열린다', () => {
     const { s, civ } = late('wonder'); civ.culture = CULTURE.goal; run(s, 2);

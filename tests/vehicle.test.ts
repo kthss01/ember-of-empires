@@ -76,7 +76,8 @@ describe('짐수레', () => {
     s.nodes = [{ id: 900, kind: 'wood', pos: { x: u.pos.x - 1.5, z: u.pos.z }, amount: 500, max: 500 }]; act(s, u, { work: true }); run(s, 25);
     expect(loadOf(v)).toBeGreaterThan(40); expect(u.carry?.amount ?? 0).toBeLessThan(10);
     act(s, u, {}); step(s, TICK); const wood = s.civs[0].stock.wood; run(s, 0.1); const load = loadOf(v); expect(ride(s, u)).toBeNull(); act(s, u, { dir: { x: 0, z: 1 } }); run(s, 6); act(s, u, {}); run(s, 1);
-    expect(loadOf(v)).toBe(0); expect(s.civs[0].stock.wood).toBeCloseTo(wood + load, 3);
+    // 우리 땅의 나무가 저절로 조금 모이므로 하나 안쪽의 차이는 둔다.
+    expect(loadOf(v)).toBe(0); expect(s.civs[0].stock.wood).toBeGreaterThanOrEqual(wood + load - 1e-6); expect(s.civs[0].stock.wood).toBeLessThan(wood + load + 0.5);
   });
   it('200을 넘겨 싣지 않고, 무거우면 느리며, 부서지면 절반을 빼앗긴다', () => {
     const { s, a, b, v } = saddle('cart'); act(s, a, { dir: { x: 0, z: 1 } }); run(s, 3); const fast = v.speed; v.load = { stone: 195 }; run(s, 2); expect(v.speed).toBeLessThan(fast * 0.75);
