@@ -124,7 +124,7 @@ export const HERO = {
   calm: 6, regen: 3, revive: 7,
   dodge: { cost: 24, time: 0.46, speed: 11.5, from: 0.03, to: 0.34 },
   /** 동작이 끝나기 전에 미리 누른 것을 기억하는 초 */
-  buffer: 0.3,
+  buffer: 0.4,
   parry: 0.24, buildingDamage: 0.5, potionHeal: 0.45, potionMax: 5,
   /** 가까운 건물에서 할 수 있는 일의 거리 */
   near: 4.5,
