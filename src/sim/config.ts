@@ -6,7 +6,7 @@ export const TILE = 16;
 export const GRID = 20;
 export const WORLD = TILE * GRID;
 export const MATCH_SECONDS = 60 * 60;
-export const TERRITORY_WIN = 0.55;
+export const TERRITORY_WIN = 0.5;
 
 export const FACTIONS: Record<FactionId, { name: string; color: string; roof: string; motto: string }> = {
   neoul: { name: '너울', color: '#1f8a8c', roof: '#2c6f86', motto: '물길을 읽는 사람들' },
