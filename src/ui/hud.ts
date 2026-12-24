@@ -51,6 +51,8 @@ export interface HudView {
   squads: SquadView[];
   placing: BuildingType | null;
   placeProblem: string | null;
+  /** 놓기 전에 덧붙일 말 */
+  placeNote?: string;
   /** 지으려는 것과 아직 더 드는 자재 */
   pinned: { name: string; cost: Cost } | null;
   /** 봉화대를 놓으려는 자리에서 새로 얻는 땅 */
@@ -222,7 +224,7 @@ export class Hud {
     this.site.hidden = !v.site || !!v.window || !!v.claim;
     if (v.site && !this.site.hidden) patch(this.site, `<div class="row"><b>${BUILDINGS[v.site.type].name}</b><span>${v.site.progress < 1 ? `${Math.round(v.site.progress * 100)}%` : v.site.upgrade !== null ? '올려 짓는 중' : `체력 ${Math.round((v.site.hp / v.site.maxHp) * 100)}%`}</span></div>${stageHtml(v.site, civ)}`);
     const live = now < this.toast.until ? this.toast : null;
-    const place = v.placing && (v.placeProblem ?? `<kbd>클릭</kbd> ${BUILDINGS[v.placing].name} 놓기${canTurn(v.placing) ? ' <kbd>R</kbd> 돌리기' : ''} <kbd>Esc</kbd> 그만두기`);
+    const place = v.placing && (v.placeProblem ?? `<kbd>클릭</kbd> ${BUILDINGS[v.placing].name} 놓기${canTurn(v.placing) ? ' <kbd>R</kbd> 돌리기' : ''} <kbd>Esc</kbd> 그만두기${v.placeNote ? ` · ${v.placeNote}` : ''}`);
     const text = place || live?.text || (v.loose ? '화면을 누르면 다시 조종합니다' : v.prompts.map(p => `<span class="${p.bad ? 'bad' : ''}">${p.html}</span>`).join(''));
     this.tip.hidden = !text || (!!v.window && !live && !place); set(this.tip, text);
     this.tip.classList.toggle('bad', place ? !!v.placeProblem : !!live?.bad);

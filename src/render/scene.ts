@@ -3,7 +3,7 @@ import { BARRIER, BUILDINGS, FACTIONS, WORLD } from '../sim/config';
 import { costEntries } from '../sim/goods';
 import { landOf } from '../sim/land';
 import { isBarrier } from '../sim/shape';
-import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
+import type { BuildingType, Era, GameState, ResourceNode, Unit, Vec2 } from '../sim/types';
 import { Ambience } from './ambience';
 import { buildingModel } from './architecture';
 import { Beasts } from './beasts';
@@ -16,6 +16,7 @@ import { Grass } from './grass';
 import { mountains } from './mountains';
 import { Pageant } from './pageant';
 import { People } from './people';
+import { Placing, type PlaceSpot } from './placing';
 import { Resources } from './resources';
 import { Sites } from './sites';
 import { heightAt, Terrain } from './terrain';
@@ -60,7 +61,7 @@ export class GameView {
   private grass = new Grass();
   private ambience = new Ambience();
   private resources = new Resources(this.solid);
-  private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
+  private placing = new Placing();
   private marker: THREE.Mesh;
   private markerUntil = 0;
   private clock = 0;
@@ -86,10 +87,9 @@ export class GameView {
     Object.assign(this.sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 150 });
     this.scene.add(this.sun, this.sun.target, this.terrain.group, this.people.group);
     this.scene.add(this.resources.group, this.grass.group, mountains(), this.ambience.group);
-    this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
-    this.scene.add(this.ghost, this.marker, this.effects.group, this.pageant.group);
+    this.scene.add(this.placing.group, this.marker, this.effects.group, this.pageant.group);
     // 휘두른 자국과 총구 불빛이 뼈대 모델의 실제 칼끝과 총구에서 나오게 한다.
     this.effects.bladeOf = (id, out) => this.people.heroes.bladeOf(id, out);
     addEventListener('resize', () => this.resize());
@@ -134,13 +134,9 @@ export class GameView {
     this.markerUntil = this.clock + 1.2;
   }
 
-  setGhost(type: BuildingType | null, state?: GameState, civId = 0, at?: Vec2, ok = true, rot = 0): void {
-    this.ghost.visible = !!type;
-    if (!type || !state || !at) return;
-    this.ghost.geometry = modelFor(type, state.civs[civId].factionId, state.civs[civId].era).solid;
-    (this.ghost.material as THREE.MeshBasicMaterial).color.set(ok ? '#b9f28c' : '#ff7a5c');
-    this.ghost.position.set(at.x, heightAt(at.x, at.z) + 0.05, at.z);
-    this.ghost.rotation.y = rot;
+  /** 놓으려는 건물과 걸리는 곳을 보여 준다. 고른 것이 없으면 감춘다. */
+  setGhost(type: BuildingType | null, state: GameState, civId: number, spots: PlaceSpot[], clears: ResourceNode[]): void {
+    this.placing.show(type, type && modelFor(type, state.civs[civId].factionId, state.civs[civId].era).solid, state, spots, clears);
   }
 
   /** ahead는 마지막 규칙 계산 뒤로 흐른 초 */

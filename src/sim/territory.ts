@@ -108,8 +108,8 @@ export function placementIssue(state: GameState, civId: number, type: BuildingTy
   const spec = BUILDINGS[type];
   const i = tileIndex(at);
   if (!(i >= 0) || !Number.isFinite(rot)) return only('지도 밖입니다');
-  const land = landOf(state), rough = edgeIssue(land, type, at, rot) ?? only(siteProblem(land, at, isBarrier(type) ? 0.4 : spec.radius + 0.4));
-  if (rough) return rough;
+  const land = landOf(state), rough = siteProblem(land, at, isBarrier(type) ? 0.4 : spec.radius + 0.4), edge = edgeIssue(land, type, at, rot);
+  if (rough || edge) return { ...edge, text: rough ?? edge!.text };
   if (!land.livable[i]) return only('살 만한 땅이 아닙니다');
   const owner = state.tiles[i];
   if (owner !== civId && !(type === 'outpost' && ruinFor(state, civId, at))) {
