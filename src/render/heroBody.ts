@@ -20,8 +20,9 @@ export interface Pal {
 }
 const HEAD = new THREE.Vector3(0, 1.7, 0);
 /** 머리 중심에서 본 방향으로 점을 찍는다. az는 앞에서 왼쪽으로 도는 각, el은 위로 드는 각 */
-const onHead = (az: number, el: number, r = 0.178): P3 => [Math.sin(az) * Math.cos(el) * r * 0.97, 1.705 + Math.sin(el) * r * 1.12, Math.cos(az) * Math.cos(el) * r - 0.004];
-const outward = (p: THREE.Vector3) => p.clone().sub(HEAD).normalize();
+export const onHead = (az: number, el: number, r = 0.178): P3 => [Math.sin(az) * Math.cos(el) * r * 0.97, 1.705 + Math.sin(el) * r * 1.12, Math.cos(az) * Math.cos(el) * r - 0.004];
+/** 머리 바깥쪽을 보는 방향. 머리카락 가닥의 넓은 면을 머리에 붙일 때 쓴다. */
+export const outward = (p: THREE.Vector3) => p.clone().sub(HEAD).normalize();
 
 /** 얼굴 앞면의 깊이. 눈가는 평평하게 다듬어 두 눈이 같은 곳을 보게 하고, 볼은 도톰하게 한다. */
 export function faceZ(x: number, y: number): number {
@@ -31,7 +32,8 @@ export function faceZ(x: number, y: number): number {
   z -= 0.005 * Math.exp(-(((ax - 0.06) / 0.04) ** 2 + ((y - 1.704) / 0.03) ** 2));
   return z + 0.006 * Math.exp(-(((ax - 0.085) / 0.045) ** 2 + ((y - 1.645) / 0.04) ** 2));
 }
-const onFace = (x: number, y: number, lift = 0): P3 => [x, y, faceZ(x, y) + lift];
+/** 얼굴 앞면 위의 점 */
+export const onFace = (x: number, y: number, lift = 0): P3 => [x, y, faceZ(x, y) + lift];
 
 /** 이마는 둥글고 턱으로 갈수록 좁아지는 머리 */
 function skull(): THREE.BufferGeometry {
@@ -97,15 +99,17 @@ export function face(k: SkinKit, look: Look): void {
   k.add(ball(0.0145, 0, 1.6165, faceZ(0, 1.6165) - 0.006, 1.4, 0.5, 0.6, 10), lip, 'head');
 }
 
-/** 묶어 내린 머리. 앞머리와 옆머리는 모자를 써도 보인다. tie는 묶은 끈의 색 */
-export function hair(k: SkinKit, look: Look, tie: string): void {
+/** 머리카락의 색. 정수리의 윤기와 아래쪽 그늘, 가닥의 결을 넣는다. */
+export function hairPaint(look: Look): Paint {
   const base = new THREE.Color(look.hair), light = base.clone().lerp(new THREE.Color('#ffe9c4'), 0.34), dark = base.clone().multiplyScalar(0.55);
-  const paint: Paint = (p, n, out) => {
+  return (p, n, out) => {
     const a = Math.atan2(p.x, p.z), streak = 0.5 + 0.5 * Math.sin(a * 23 + p.y * 50);
     out.copy(base).lerp(light, Math.exp(-(((p.y - 1.845) / 0.024) ** 2)) * (0.2 + 0.25 * streak) * (n.y > -0.1 ? 1 : 0.3));
     out.lerp(dark, ease(n.y, 0.25, -0.8) * 0.5 + (1 - streak) * 0.08);
   };
-  // 두피에 붙는 덩어리. 이마 선은 가운데가 높고 귀 앞으로 내려온다.
+}
+/** 두피에 붙는 머리 덩어리. 이마 선은 가운데가 높고 귀 앞으로 내려온다. 어떤 머리 모양이든 이것부터 씌운다. */
+export function scalp(k: SkinKit, paint: Paint): void {
   const g = new THREE.SphereGeometry(0.178, 24, 16).rotateY(Math.PI), p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i), b = Math.abs(Math.atan2(x, z));
@@ -115,6 +119,12 @@ export function hair(k: SkinKit, look: Look, tie: string): void {
   }
   g.computeVertexNormals();
   k.add(g.translate(0, 1.705, -0.004), paint, 'head');
+}
+
+/** 묶어 내린 머리. 앞머리와 옆머리는 모자를 써도 보인다. tie는 묶은 끈의 색 */
+export function hair(k: SkinKit, look: Look, tie: string): void {
+  const paint = hairPaint(look);
+  scalp(k, paint);
   // 한쪽으로 쓸어 넘긴 앞머리
   [-0.92, -0.58, -0.22, 0.14, 0.5, 0.86].forEach((az, i) => {
     const tip = onHead(az - 0.1, 0.3 + (i % 2) * 0.05 + Math.abs(az) * 0.05, 0.181);
