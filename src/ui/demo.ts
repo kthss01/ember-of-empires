@@ -49,7 +49,7 @@ export class Demo {
   }
   /** narrow는 화면이 좁아 글이 넓게 덮는 때 */
   stage(clock: number, narrow: boolean): Stage {
-    if (this.step === 'title') return { at: this.hall.pos, aim: 3.4, yaw: this.front + 0.55 + Math.sin(clock * 0.05) * 0.3, distance: 21, height: 5.2, fov: 46, shift: narrow ? 0.12 : 0.17 };
+    if (this.step === 'title') return { at: this.hall.pos, aim: 3.4, yaw: this.front + 0.55 + Math.sin(clock * 0.05) * 0.3, distance: 21, height: 5.2, fov: 46, shift: narrow ? 0.24 : 0.17 };
     return { at: this.hero.pos, aim: 1, yaw: this.front, distance: 4.7, height: 1.5, fov: 36, shift: narrow ? 0.2 : 0.1 };
   }
 }
