@@ -44,13 +44,13 @@ export const RECIPES: Record<Material, Recipe> = {
   leather: { good: 'leather', cost: { hide: 3 }, seconds: 3, tech: 'cord', era: 0 },
   powder: { good: 'powder', cost: { stone: 4, wood: 4 }, seconds: 4, tech: 'gunpowder', era: 2 },
   steel: { good: 'steel', cost: { iron: 3, wood: 3 }, seconds: 5, tech: 'ironwork', era: 2 },
-  parts: { good: 'parts', cost: { steel: 2, coal: 3 }, seconds: 5, tech: 'steam', era: 3 },
+  parts: { good: 'parts', cost: { steel: 1, coal: 3 }, seconds: 4, tech: 'steam', era: 3 },
   fuel: { good: 'fuel', cost: { oil: 3 }, seconds: 3, tech: 'drilling', era: 4 },
   circuit: { good: 'circuit', cost: { copper: 4, coal: 1, gold: 2 }, seconds: 6, tech: 'electric', era: 4 },
 };
 
 /** 우리 영토 안의 자원 하나마다 1분에 저절로 모이는 양. 자원은 줄지 않는다. */
-export const TITHE: Record<ResourceKind, number> = { wood: 0.8, stone: 1, food: 0.3, fiber: 0.2, meat: 0, hide: 0, herb: 0.3, copper: 0.6, iron: 0.6, gem: 0.05, gold: 0.4, coal: 0.8, oil: 0.8 };
+export const TITHE: Record<ResourceKind, number> = { wood: 0.8, stone: 1, food: 0.3, fiber: 0.2, meat: 0, hide: 0, herb: 0.3, copper: 0.6, iron: 0.6, gem: 0.05, gold: 0.4, coal: 0.4, oil: 0.4 };
 
 /** 밭이 1분에 거두는 것과, 채굴장이 range 안의 돌과 광석에서 1분에 캐는 양. use는 캔 양에 비해 자원이 줄어드는 비율 */
 export const PRODUCE = { farm: { food: 11, fiber: 3 } as Cost, mine: { rate: 16, range: 14, use: 0.5, kinds: ['iron', 'copper', 'coal', 'oil', 'gold', 'gem', 'stone'] as ResourceKind[] } };

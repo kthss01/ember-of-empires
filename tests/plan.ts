@@ -40,7 +40,7 @@ export function play(p: Player, goal: Goal): void {
   const busy = () => p.gather('wood', 40) && p.gather('stone', 40);
   if (goal === 'culture') {
     p.wants = ['arts', 'ironwork', 'calendar', 'drill']; until('arts'); p.build('stage'); p.build('wonder'); feasts(p);
-    p.build('monument'); p.build('stage'); p.build('garden'); feasts(p);
+    p.build('academy'); p.build('archive'); feasts(p); p.build('monument');
     until('ironwork'); p.craft('pick3', 'blade3'); p.mark('강철 도구');
   } else if (goal === 'science') {
     p.wants = ['ironwork', 'calendar', 'gunpowder', 'drill']; until('ironwork'); p.craft('pick3'); p.mark('강철 도구');
@@ -53,15 +53,16 @@ export function play(p: Player, goal: Goal): void {
   }
   p.advance(() => { if (goal === 'science') stars(p); if (goal === 'culture') feasts(p); return busy(); });
   // 굴뚝
-  p.wants = goal === 'land' ? ['rail', 'steam', 'press', 'ordnance'] : ['steam', 'press', 'assembly', 'rail']; p.cook(4);
-  if (goal === 'land') { until('rail'); p.mark('쇠길'); for (let i = 0; i < 16 && !p.over; i++) { p.build('outpost'); p.upgrade('outpost'); if (i % 5 === 4) p.cook(); } while (!p.over) { p.cook(1); busy(); } }
-  if (goal === 'culture') { p.build('monument'); p.build('monument'); p.build('archive'); feasts(p); }
+  p.wants = goal === 'land' ? ['rail', 'steam', 'press', 'assembly'] : ['steam', 'press', 'assembly', 'rail']; p.cook(4);
+  if (goal === 'land') { p.build('academy'); for (let i = 0; i < 8 && !p.over; i++) { p.build('outpost'); p.upgrade('outpost'); if (i % 5 === 4) p.cook(); } }
+  if (goal === 'culture') { p.build('academy'); p.build('stage'); feasts(p); p.build('garden'); p.build('monument'); feasts(p); }
   if (goal === 'science') { p.build('academy'); stars(p); }
   until('steam');
   p.advance(() => { if (goal === 'science') stars(p); if (goal === 'culture') feasts(p); return busy(); });
   // 번갯불
   p.wants = goal === 'culture' ? ['broadcast', 'electric'] : ['rocketry', 'drilling', 'electric']; p.cook(4);
-  if (goal === 'culture') {
+  if (goal === 'land') { p.wants = ['electric']; until('electric'); p.mark('전기'); }
+  else if (goal === 'culture') {
     until('electric'); p.ensure(WORLD_FEAST);
     while (!p.over && p.civ.feastHold === undefined) { if (!applyCommand(p.s, { type: 'worldFeast', civId: p.civ.id })) p.mark('온누리 잔치'); else { feasts(p); if (p.ensure(WORLD_FEAST)) p.gather('wood', 20); } }
   } else {

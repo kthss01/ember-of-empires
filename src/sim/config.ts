@@ -55,8 +55,8 @@ export interface EraSpec { buildingHp: number; gather: number; hallShot: number;
 export const ERAS: Record<Era, EraSpec> = {
   0: { buildingHp: 1, gather: 1, hallShot: 1, cost: { wood: 200, stone: 200, food: 120 }, techs: 3, mercs: 2 },
   1: { buildingHp: 1.4, gather: 1.15, hallShot: 1.4, cost: { plank: 45, brick: 45, bronze: 10, food: 240, gold: 80 }, techs: 4, mercs: 5 },
-  2: { buildingHp: 1.9, gather: 1.3, hallShot: 1.9, cost: { brick: 60, steel: 24, cloth: 20, food: 280, gold: 140 }, techs: 4, mercs: 8 },
-  3: { buildingHp: 2.3, gather: 1.5, hallShot: 2.3, cost: { steel: 40, parts: 24, coal: 60, food: 320, gold: 220 }, techs: 4, mercs: 9 },
+  2: { buildingHp: 1.9, gather: 1.3, hallShot: 1.9, cost: { brick: 50, steel: 18, cloth: 14, food: 260, gold: 120 }, techs: 4, mercs: 8 },
+  3: { buildingHp: 2.3, gather: 1.5, hallShot: 2.3, cost: { steel: 22, parts: 12, coal: 40, food: 280, gold: 160 }, techs: 4, mercs: 9 },
   4: { buildingHp: 2.7, gather: 1.7, hallShot: 2.7, cost: {}, techs: 4, mercs: 10 },
 };
 
@@ -70,7 +70,7 @@ export const SIEGE = {
   /** 마지막 버티기가 연 공방전에서 끝나지 않으면, 이만큼 지나야 다시 열 수 있다. */
   rest: 120,
   /** 화톳마루가 입은 피해 가운데 고쳐지지 않는 비율과 그 한도. 공방전이 거듭될수록 정복에 가까워진다. */
-  scar: { share: 0.55, max: 0.7 },
+  scar: { share: 0.7, max: 0.7 },
 };
 
 /** 성벽과 성문의 충돌 모양 (길이, 두께의 절반) */
@@ -115,7 +115,7 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   monument: { name: '기념비', desc: '문화가 쌓임', cost: { brick: 16, gem: 2 }, hp: 600, work: 34, radius: 2, claim: 0, era: 1, limit: per(0, 2, 4, 5, 6) },
   wonder: { name: '천년화톳대', desc: '걸작. 문화 승리에 꼭 필요함', cost: { brick: 50, plank: 40, bronze: 16, gem: 6 }, hp: 2600, work: 420, radius: 4.4, claim: 1, era: 2, limit: per(0, 0, 1) },
   observatory: { name: '별바라기터', desc: '별을 읽어 지식을 얻음. 우주선의 길잡이가 됨 (과학 승리)', cost: { brick: 40, plank: 30, steel: 14, gem: 5 }, hp: 2200, work: 380, radius: 3.8, claim: 0, era: 2, limit: per(0, 0, 1) },
-  launchpad: { name: '발사대', desc: '우주선을 만들어 쏘아 올리면 과학 승리', cost: { brick: 36, steel: 20, parts: 8 }, hp: 2200, work: 360, radius: 4.4, claim: 0, era: 4, limit: per(0, 0, 0, 0, 1) },
+  launchpad: { name: '발사대', desc: '우주선을 만들어 쏘아 올리면 과학 승리', cost: { brick: 28, steel: 16, parts: 8 }, hp: 2200, work: 280, radius: 4.4, claim: 0, era: 4, limit: per(0, 0, 0, 0, 1) },
   // 불가사의. 세상에 하나뿐이다. 규칙과 덤은 wonders.ts에 있다.
   lighthouse: { name: '밤바다 등대', desc: '땅과 장터에서 걷는 금 +40%', cost: { brick: 36, plank: 30, bronze: 8, gold: 40 }, hp: 2200, work: 280, radius: 4.4, claim: 0, era: 1, limit: per(0, 1, 1) },
   garden: { name: '층층 뜰', desc: '밭의 거둠 +60%, 배가 30% 천천히 고픔', cost: { brick: 36, plank: 30, food: 120, fiber: 60 }, hp: 2200, work: 280, radius: 4.4, claim: 0, era: 1, limit: per(0, 1, 1) },

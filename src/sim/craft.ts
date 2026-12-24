@@ -39,7 +39,8 @@ function refine(state: GameState, u: Unit, good: Material, count: number): strin
   if (!knows(civ, r.tech)) return `'${TECHS[r.tech].name}' 기술을 먼저 배워야 합니다`;
   if (!old && b.queue.length >= QUEUE.kinds) return '벼림터의 줄이 가득 찼습니다';
   if (old && old.left >= QUEUE.count) return `한 번에 ${QUEUE.count}개까지 맡길 수 있습니다`;
-  if (!canAfford(civ.stock, r.cost)) return SHORT;
+  // 앞줄에서 만들고 있는 재료(부품에 드는 강철)는 기다렸다가 쓴다.
+  if (costEntries(r.cost).some(([g, n]) => civ.stock[g] < n - 1e-6 && !b.queue.some(q => q.good === g))) return SHORT;
   if (old) old.left = Math.min(QUEUE.count, old.left + count); else b.queue.push({ good, left: Math.min(QUEUE.count, count), wait: 0 });
   return null;
 }

@@ -67,3 +67,11 @@ describe('마당 잔치', () => {
     expect(c.stock.cloth).toBe(cloth - YARD.cost.cloth!); expect(c.culture).toBeGreaterThan(was + YARD.culture); expect(yardProblem(s, 0)).toMatch('내일');
   });
 });
+
+describe('이어 만드는 재료', () => {
+  it('강철을 줄에 세워 두면 부품도 함께 맡길 수 있고, 강철이 나오는 대로 만들어진다', () => {
+    const s = arena(), u = hero(s), c = s.civs[0]; rich(s); c.era = 3; learnAll(s, 0, 3); done(s, 0, 'workshop', { x: -30, z: 48 }); u.pos = { x: -25.5, z: 48 }; c.stock.steel = 0; c.stock.parts = 0;
+    const make = (good: 'steel' | 'parts', count: number) => applyCommand(s, { type: 'refine', unitId: u.id, good, count });
+    expect(make('parts', 2)).not.toBeNull(); expect(make('steel', 2 * RECIPES.parts!.cost.steel!)).toBeNull(); expect(make('parts', 2)).toBeNull(); run(s, 90); expect(c.stock.parts).toBe(2); expect(c.stock.steel).toBe(0);
+  });
+});

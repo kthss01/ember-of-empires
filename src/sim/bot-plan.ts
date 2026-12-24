@@ -138,6 +138,8 @@ const hire = (c: Ctx, n: number): Want | null => {
   // 유지비를 감당할 수 있을 때만 늘린다.
   const land = state.tiles.reduce((k, t) => k + (t === u.civId ? 1 : 0), 0);
   if (c.bot.aim === 'science' && has(c, 'observatory') && civ.stock.gold < STARS[3].gold! + 60) return null;
+  // 다음 시대를 열 준비가 됐으면 그 금은 남겨 둔다.
+  if (civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && have >= 3 && civ.stock.gold < (eraCost(state, civ).gold ?? 0) + 60) return null;
   if (civ.debt || upkeepOf(state, u.civId) > land * LAND.gold + civ.stock.gold / 8) return null;
   const mix = state.units.filter(x => x.civId === u.civId && x.squadId !== null && x.activity !== 'down').map(x => x.kind), of = (k: UnitKind) => mix.filter(x => x === k).length;
   const kind = civ.era >= 2 && knows(civ, 'gunpowder') && of('musketeer') < 2 ? 'musketeer' : civ.era >= 1 && of('bulwark') < 2 ? 'bulwark' : of('archer') < of('pikeman') ? 'archer' : 'pikeman';
@@ -159,11 +161,11 @@ const engines = (c: Ctx): (Want | null)[] => {
 const mount = (c: Ctx): (Want | null)[] => (c.civ.era < (c.state.difficulty === 'easy' ? 2 : 1) ? [] : [building(c, 'stable'), ready(c, 'remount') ? vehicle(c, 'horse') : null]);
 /** 별바라기터의 단계마다 드는 재료 */
 const STARS: Cost[] = OBSERVE.map(o => o.cost);
-const stars = (c: Ctx): Want | null => {
+const stars = (c: Ctx, idle = false): Want | null => {
   if (!has(c, 'observatory') || c.civ.observation >= 1) return null;
   const stage = c.civ.starStage, waiting = stage < STARS.length && c.civ.observation >= stage / STARS.length - 1e-9;
-  // 별은 내버려 두어도 천천히 읽힌다. 낮에는 다른 일을 하고 밤에만 곁에서 거든다.
-  if (!waiting && !isNight(c.state.time)) return null;
+  // 별은 내버려 두어도 천천히 읽힌다. 손으로 거드는 것(idle)은 밤에, 급한 일이 없을 때만 한다.
+  if (!waiting && (!idle || !isNight(c.state.time))) return null;
   return { key: 'stars', cost: waiting ? STARS[stage] : {}, act: () => setGoal(c, 'observe', '', station(c, 'observatory')!.id) };
 };
 /** 발사대가 있으면 다음 부품을, 다 만들었으면 발사 준비를 */
@@ -240,11 +242,11 @@ function wants(c: Ctx): (Want | null)[] {
   ];
   const army = [weapon(c, 3), item(c, 'body3'), ammo(c), hire(c, n(4, 9)), item(c, 'head3'), item(c, 'feet3')], finish: (Want | null)[] =
     aim === 'culture' ? [worldFeast(c), building(c, 'stage'), yard(c), building(c, 'wonder'), marvel(c, era - 1), building(c, 'monument', 3), building(c, 'stage', 2), marvel(c, era), building(c, 'monument', 6), building(c, 'stage', 3), building(c, 'academy', 3), marvel(c, 8)]
-      : aim === 'science' ? [rocket(c), building(c, 'launchpad'), building(c, 'observatory'), stars(c), marvel(c, 1), building(c, 'market'), building(c, 'academy', 4), raise(c, 'academy', 2), marvel(c, 1)]
+      : aim === 'science' ? [rocket(c), building(c, 'launchpad'), building(c, 'observatory'), stars(c), marvel(c, 1), building(c, 'market'), building(c, 'academy', 4), raise(c, 'academy', 2), marvel(c, 1), stars(c, true)]
         : aim === 'conquest' ? [...engines(c), ...army, building(c, 'barracks', 3), building(c, 'house', 5)]
           : [building(c, 'outpost', 13), easy ? null : relocate(c), raise(c, 'outpost', 3), raise(c, 'outpost', 2)];
   // 새 시대의 재료: 석탄과 석유가 나는 땅에 채굴장을 세운다.
-  const modern = [era >= 3 && knows(civ, 'steam') ? building(c, 'mine', 3, 'coal') : null, era >= 4 && knows(civ, 'drilling') ? building(c, 'mine', 4, 'oil') : null, era >= 3 ? building(c, 'academy', 3) : null];
+  const modern = [era >= 3 && knows(civ, 'steam') ? building(c, 'mine', 3, 'iron') : null, era >= 4 && knows(civ, 'drilling') ? building(c, 'mine', 4, 'oil') : null, era >= 3 ? building(c, 'academy', 3) : null];
   return [
     // 땅을 노리면 먹을 것과 최소한의 용병만 챙기고 봉화대부터 늘리고 올린다.
     ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
@@ -481,7 +483,7 @@ const LATE: Record<string, TechId[]> = {
 const wearable = (g: Gear): number => ITEMS[g.item].tier * 10 + GRADES[g.grade].power * 3 + g.plus;
 const LATER: Record<string, TechId[]> = {
   culture: ['steam', 'press', 'rail', 'assembly', 'rifling', 'ordnance', 'broadcast', 'electric', 'drilling', 'autofire', 'tracks', 'rocketry'], science: ['steam', 'press', 'assembly', 'rail', 'rifling', 'ordnance', 'rocketry', 'drilling', 'electric', 'autofire', 'tracks', 'broadcast'],
-  land: ['rail', 'steam', 'press', 'ordnance', 'rifling', 'assembly', 'drilling', 'electric', 'tracks', 'autofire', 'broadcast', 'rocketry'], conquest: ['ordnance', 'steam', 'rifling', 'press', 'assembly', 'rail', 'tracks', 'autofire', 'drilling', 'electric', 'rocketry', 'broadcast'],
+  land: ['rail', 'steam', 'press', 'ordnance', 'rifling', 'assembly', 'electric', 'drilling', 'tracks', 'autofire', 'broadcast', 'rocketry'], conquest: ['ordnance', 'steam', 'rifling', 'press', 'assembly', 'rail', 'tracks', 'autofire', 'drilling', 'electric', 'rocketry', 'broadcast'],
 };
 /** 1초에 한 번: 배우기, 시대, 정책, 먹기, 갈아입기 */
 export function chores(c: Ctx): void {
@@ -505,7 +507,8 @@ function pickAim(c: Ctx): void {
   const { state, civ, bot } = c;
   if (civ.era < 1 || !ready(c, 'aim')) return;
   putOff(state, bot, 'aim', 120);
-  if (!bot.aim) { const r = random(state), list = state.difficulty === 'easy' ? (['land', 'culture', 'land'] as const) : (['science', 'culture', 'land', 'conquest'] as const); bot.aim = list[Math.floor(r * list.length)]; }
+  if (!bot.aim) { const r = random(state), list = state.difficulty === 'easy' ? (['land', 'culture', 'land'] as const) : (['science', 'culture', 'land', 'conquest'] as const).filter(a => !state.units.some(x => x.bot?.aim === a && x.civId !== civ.id)); // 저마다 다른 승리를 노린다.
+    bot.aim = list[Math.floor(r * list.length)]; }
   if (tileShare(state, civ.id) > 0.42) bot.aim = 'land';
   // 이미 걸작이나 별바라기터를 세웠으면 바꾸지 않는다.
   if (has(c, 'launchpad')) bot.aim = 'science'; else if (has(c, 'wonder')) bot.aim = 'culture'; else if (has(c, 'observatory')) bot.aim = 'science';

@@ -103,6 +103,8 @@ function chase(c: Ctx): boolean {
 }
 /** 우리의 마지막 버티기가 흐르고 있는가. 그동안에는 쳐들어가지 않고 그 건물 곁을 지킨다. */
 const lastStand = (c: Ctx): boolean => !!c.civ.rocket?.go || c.civ.feastHold !== undefined;
+/** 문화와 과학을 노리면 공방전에도 큰 건축에 매달린다. 남이 승리를 눈앞에 두었을 때만 막으러 나선다. */
+const homebody = (c: Ctx): boolean => c.civ.era >= 2 && (c.bot.aim === 'science' || c.bot.aim === 'culture') && !c.state.civs.some(x => x.id !== c.civ.id && (x.rocket?.go || x.feastHold !== undefined || x.landHold > 0 || x.told.includes('땅 가득')));
 function keepWatch(c: Ctx): boolean {
   const spot = c.L.buildings[c.u.civId].find(b => b.type === (c.civ.rocket?.go ? 'launchpad' : 'wonder') && b.progress >= 1);
   if (!spot) return false;
@@ -137,6 +139,7 @@ function war(c: Ctx): boolean {
   }
   if (u.hp < u.maxHp * 0.75) { bot.warAt = state.time + 12; return false; }
   if (ladenBy(c)) { if (bot.goal !== 'store') setGoal(c, 'store'); return false; }
+  if (homebody(c)) { bot.warAt = state.time + 15; command(c, { type: 'auto' }); return false; }
   const target = pickTarget(c);
   if (!target) { bot.warAt = state.time + (skill.pause > 1 ? 40 : 20); return false; }
   if (lastStand(c)) { bot.warAt = state.time + 5; return keepWatch(c); }

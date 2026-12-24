@@ -25,8 +25,8 @@ const beside = (L: Lookup, u: Unit, type: BuildingType): Building | null => near
 
 /** 차례로 만드는 부품. seconds는 한 사람이 가락 없이 일할 때 걸리는 초 */
 export const ROCKET: { name: string; cost: Cost; seconds: number }[] = [
-  { name: '몸통', cost: { steel: 16, parts: 4 }, seconds: 45 },
-  { name: '엔진', cost: { parts: 10, steel: 6 }, seconds: 50 },
+  { name: '몸통', cost: { steel: 12, parts: 4 }, seconds: 45 },
+  { name: '엔진', cost: { parts: 9, steel: 4 }, seconds: 50 },
   { name: '연료통', cost: { fuel: 12, steel: 4 }, seconds: 50 },
   { name: '사람 타는 방', cost: { cloth: 10, parts: 5, circuit: 3 }, seconds: 50 },
   { name: '길잡이 장치', cost: { circuit: 7, gem: 3 }, seconds: 55 },
@@ -96,7 +96,7 @@ export function stepRocket(state: GameState, civ: Civ): boolean {
 
 // ---------- 온누리 잔치 ----------
 
-export const WORLD_FEAST: Cost = { food: 300, cloth: 30, circuit: 8, gold: 200 };
+export const WORLD_FEAST: Cost = { food: 300, cloth: 24, circuit: 5, gold: 120 };
 /** 조개 노래집이 있으면 이만큼 짧게 지킨다. */
 export const SHELL = 45;
 export const feastFor = (state: GameState, civId: number): number => Math.max(60, holdFor(state.time) - (powerOf(state, civId, 'shellhouse') ? SHELL : 0));

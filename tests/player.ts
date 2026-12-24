@@ -13,6 +13,7 @@ import { knows } from '../src/sim/techs';
 import type { Building, BuildingType, Cost, GameState, Good, HeroInput, ItemId, Job, Material, ResourceKind, TechId, Unit, Vec2 } from '../src/sim/types';
 import { dist, length, nearest, tileIndex } from '../src/sim/util';
 import { nodeProblem } from '../src/sim/work';
+import { cultureGoal } from '../src/sim/victory';
 import { hall, hero, input } from './helpers';
 
 /**
@@ -39,6 +40,7 @@ export class Player {
   }
   /** 걷는 중에도 하는 일: 배우기, 먹기 */
   chores(): void {
+    if (this.civ.culture >= cultureGoal(this.s.time)) this.mark('문화 가득');
     const next = this.wants.find(t => !knows(this.civ, t));
     if (next) applyCommand(this.s, { type: 'learn', civId: this.civ.id, tech: next });
     if (this.u.fed < SURVIVAL.well + 5) for (const dish of ['feast', 'stew', 'bread', 'roast'] as const) if (this.u.dishes[dish]) { applyCommand(this.s, { type: 'eat', unitId: this.u.id, dish }); break; }
@@ -96,7 +98,7 @@ export class Player {
       const shop = nearest(this.s.buildings, this.u.pos, Infinity, b => b.civId === this.civ.id && b.type === 'workshop' && b.progress >= 1);
       if (!shop) return false;
       this.visit(shop);
-      for (const [g, n] of make) { const left = Math.ceil(n - this.civ.stock[g]); if (applyCommand(this.s, { type: 'refine', unitId: this.u.id, good: g, count: left })) return false; }
+      for (const [g, n] of make) { const left = Math.ceil(n - this.civ.stock[g]); if (applyCommand(this.s, { type: 'refine', unitId: this.u.id, good: g, count: left })) { this.mark(`가공 못함 ${g}`); return false; } }
       for (let idle = 0; !this.over && shop.queue.length && idle < 3; idle = shop.queue.some(q => q.wait > 0) ? 0 : idle + TICK) this.tick({ work: true });
     }
     return !this.over && costEntries(cost).every(([g, n]) => this.civ.stock[g] >= n - 1e-6);

@@ -21,7 +21,7 @@ export type VictoryKind = 'conquest' | 'land' | 'culture' | 'science';
 export interface VictoryView { kind: VictoryKind; name: string; share: number; need: string; steps: { text: string; done: boolean }[]; left?: number }
 
 /** 문화 승리에 필요한 문화와 1분에 쌓이는 양. relic은 살펴본 옛터 하나마다. arts부터 shell까지는 기술과 불가사의가 더하는 비율 */
-export const CULTURE = { goal: 1800, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, press: 0.2, broadcast: 0.25, tower: 0.2, shell: 0.15, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
+export const CULTURE = { goal: 2200, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, press: 0.2, broadcast: 0.25, tower: 0.2, shell: 0.15, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
 /** 지금 이기는 데 필요한 땅의 비율과 문화. 막바지에는 낮아진다. */
 export const landGoal = (time: number): number => TERRITORY_WIN * (1 - lateness(time) * (1 - LATE.land));
 export const cultureGoal = (time: number): number => Math.round(CULTURE.goal * (1 - lateness(time) * (1 - LATE.culture)));
@@ -108,9 +108,9 @@ function stepLand(state: GameState, civ: Civ, share: number): void {
     pushEvent(state, `${name}의 땅이 ${pct}% 아래로 줄었습니다`, null, undefined, 'victory', civ.id);
     return;
   }
-  // 넓은 땅을 쇠길로 이어야 하나의 터전이 된다.
-  if (!knows(civ, 'rail')) return tell(state, civ, '쇠길 없음', `${name}, 땅의 ${pct}%를 차지했습니다. '쇠길'로 이으면 승리가 눈앞입니다`);
-  tell(state, civ, '땅 가득', `${name}, 땅의 ${pct}%를 쇠길로 이었습니다. 공방전에서 ${holdFor(state.time)}초 지키면 이깁니다`);
+  // 넓은 땅에 불을 밝혀 이어야 하나의 터전이 된다. 정복을 뺀 세 승리는 모두 마지막 시대의 기술로 끝난다.
+  if (!knows(civ, 'electric')) return tell(state, civ, '전기 없음', `${name}, 땅의 ${pct}%를 차지했습니다. '전기'로 온 땅에 불을 밝히면 승리가 눈앞입니다`);
+  tell(state, civ, '땅 가득', `${name}, 땅의 ${pct}%에 불을 밝혔습니다. 공방전에서 ${holdFor(state.time)}초 지키면 이깁니다`);
   if (callSiege(state)) civ.landHold++;
 }
 /** 문화를 쌓고 걸작을 지킨다. 온누리 잔치를 끝까지 지켰으면 true */
@@ -145,9 +145,9 @@ export function victories(state: GameState, civId: number): VictoryView[] {
   return [
     { kind: 'conquest', name: '정복', share: foes.length ? halls.reduce((sum, h) => sum + (h ? 1 - Math.min(1, h.hp / h.maxHp) * (1 - (h.scar ?? 0)) : 1), 0) / foes.length : 0, need: `공방전에서 상대 화톳마루 무너뜨리기 (${standing}곳 남음). 입힌 피해의 일부는 고쳐지지 않습니다`, steps: foes.map((c, i) => ({ text: `${civName(state, c.id)}의 화톳마루${halls[i]?.scar ? ` (상처 ${pct(halls[i]!.scar!)})` : ''}`, done: !halls[i] })) },
     {
-      kind: 'land', name: '터전', share: Math.min(1, land / wide) * 0.75 + (knows(civ, 'rail') ? 0.05 : 0) + Math.min(1, civ.landHold / hold) * 0.2, ...(land >= wide && knows(civ, 'rail') && { left: landLeft }),
-      need: land >= wide ? (knows(civ, 'rail') ? `${waitWar}넓힌 땅을 ${landLeft}초 지키기` : civ.era < 3 ? "'굴뚝' 시대를 열고 '쇠길' 기술 배우기" : "'쇠길' 기술 배우기") : `땅의 ${Math.round(wide * 100)}% 차지하기 (지금 ${pct(land)})`,
-      steps: [...LAND_NEWS.filter(x => x < wide), wide].map(x => ({ text: `땅의 ${Math.round(x * 100)}%`, done: land >= x })).concat({ text: "'쇠길' 기술", done: knows(civ, 'rail') }, { text: `공방전에서 ${hold}초 지키기`, done: civ.landHold >= hold }),
+      kind: 'land', name: '터전', share: Math.min(1, land / wide) * 0.75 + (knows(civ, 'electric') ? 0.05 : 0) + Math.min(1, civ.landHold / hold) * 0.2, ...(land >= wide && knows(civ, 'electric') && { left: landLeft }),
+      need: land >= wide ? (knows(civ, 'electric') ? `${waitWar}넓힌 땅을 ${landLeft}초 지키기` : civ.era < 4 ? "'번갯불' 시대를 열고 '전기' 기술 배우기" : "'전기' 기술 배우기") : `땅의 ${Math.round(wide * 100)}% 차지하기 (지금 ${pct(land)})`,
+      steps: [...LAND_NEWS.filter(x => x < wide), wide].map(x => ({ text: `땅의 ${Math.round(x * 100)}%`, done: land >= x })).concat({ text: "'전기' 기술", done: knows(civ, 'electric') }, { text: `공방전에서 ${hold}초 지키기`, done: civ.landHold >= hold }),
     },
     {
       kind: 'culture', name: '문화', share: culture * 0.6 + wonder * 0.15 + (knows(civ, 'broadcast') ? 0.05 : 0) + Math.min(1, (sung ?? 0) / party) * 0.2, need: cultureNeed, ...(sung !== undefined && { left: feastLeft }),

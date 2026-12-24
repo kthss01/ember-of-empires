@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TICK } from '../src/sim/config';
+import { MATCH_SECONDS, TICK } from '../src/sim/config';
 import { step } from '../src/sim/step';
 import type { Difficulty, Unit } from '../src/sim/types';
 import { createGame } from '../src/sim/world';
@@ -17,10 +17,10 @@ function match(seed: number, difficulty: Difficulty, civs: number) {
     return moved;
   };
   let ticks = 0;
-  while (s.winner === null && ticks < 3605 / TICK) {
+  while (s.winner === null && ticks < (MATCH_SECONDS + 5) / TICK) {
     step(s, TICK); ticks++;
     if (ticks % 20 === 0) us.forEach((u, i) => { const making = refining(u, i); still[i] = busy(u, i) || making ? 0 : still[i] + 1; last[i] = { ...u.pos }; idle[i] = Math.max(idle[i], still[i]); most[i] = Math.max(most[i], s.buildings.filter(b => b.civId === u.civId && b.progress >= 1).length); });
-    if (ticks % (20 * 600) === 0) mined.push(us.map(u => Math.round(s.civs[u.civId].deeds.mined)));
+    if (ticks % (20 * 600) === 0) mined.push(us.map(u => { const d = s.civs[u.civId].deeds; return Math.round(d.mined + d.refined + d.built); }));
   }
   return { s, us, idle, mined, most };
 }
@@ -33,11 +33,12 @@ describe('AI끼리 한 판', () => {
       const c = s.civs[u.civId], note = `문명 ${c.id}`;
       expect(idle[i], `${note} 멈춤`).toBeLessThan(75);
       expect(c.era, `${note} 시대`).toBeGreaterThanOrEqual(1);
+      if (level === 'normal' && s.time > 60 * 60) expect(c.era, `${note} 한 시간 뒤의 시대`).toBeGreaterThanOrEqual(3);
       expect(most[i], `${note} 건물`).toBeGreaterThanOrEqual(8);
       if (!s.buildings.some(b => b.civId === c.id && b.type === 'hall')) continue; // 싸움에 져서 나라가 무너진 쪽
-      // 10분마다 캔 양이 계속 늘어난다.
+      // 캐고 만들고 지은 양이 10분마다 늘어난다. 불가사의를 짓는 동안에는 캐지 않고 가공과 건축만 하기도 한다.
       for (let k = 1; k < mined.length; k++) expect(mined[k][i], `${note} ${k * 10}~${k * 10 + 10}분`).toBeGreaterThan(mined[k - 1][i]);
       for (const n of Object.values(c.stock)) expect(n).toBeGreaterThanOrEqual(-1e-6);
     }
-  }, 120_000);
+  }, 240_000);
 });
