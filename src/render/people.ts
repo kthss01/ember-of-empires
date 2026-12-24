@@ -1,11 +1,15 @@
 import * as THREE from 'three';
-import { FACTIONS, WILD } from '../sim/config';
-import type { GameState, ResourceKind, Unit } from '../sim/types';
+import { swingPose } from '../sim/combat';
+import { BEAT, FACTIONS, WILD } from '../sim/config';
+import { WEAPONS } from '../sim/items';
+import { weaponOf } from '../sim/stats';
+import type { GameState, Job, ResourceKind, SkillId, Unit, WeaponKind } from '../sim/types';
 import { isBeast } from './beasts';
 import { Heroes } from './hero';
-import { paint } from './kit';
-import { PERSON } from './person';
+import { BOW, tintMaterial, WIDE, type BodyKind } from './npcParts';
+import { CARGO, PERSON, SHADOW } from './person';
 import { DETAIL } from './personDetail';
+import { clamp, ease, lerp, TAU, type P3 } from './sculpt';
 import { shadowOnly } from './shadowOnly';
 import { heightAt } from './terrain';
 
@@ -14,14 +18,84 @@ const CAP = 256;
 const NEAR = 17, NEAR_MAX = 22, NEAR_CAP = NEAR_MAX * 2;
 /** 뼈대 모델로 그리는 주인공의 수. 넘치면 가벼운 모델로 그린다. */
 const RIG_MAX = 6;
-/** 그림자만 드리우는 단순한 부품의 이름 앞에 붙인다. */
-const SHADE = 's:';
-const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
-const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
+/** 그림자만 드리우는 부품과 멀리 볼 부품의 이름 앞에 붙인다. */
+const SHADE = 's:', FAR = 'f:';
+const tones = new Map<string, THREE.Color>();
+const color = (hex: string): THREE.Color => { let c = tones.get(hex); if (!c) tones.set(hex, (c = new THREE.Color(hex))); return c; };
+const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'].map(c => color(c)), HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'].map(c => color(c));
 const pick = <T>(list: readonly T[], id: number, salt: number): T => list[((id * 2654435761 + salt * 40503) >>> 7) % list.length];
-const CARGO: Record<ResourceKind, string> = { wood: '#94663c', stone: '#9ba0a2', food: '#d5476a', meat: '#a8483c', hide: '#9b7350', herb: '#6fa35a', fiber: '#cdbf83', copper: '#c97b45', iron: '#737b86', gem: '#8fd6e8', gold: '#e8b54a' };
-/** 세밀한 짐 모델이 아직 없는 자원은 비슷한 것으로 보여 준다. */
-const CARGO_MODEL: Record<ResourceKind, 'wood' | 'stone' | 'food'> = { wood: 'wood', stone: 'stone', food: 'food', meat: 'food', hide: 'food', herb: 'food', fiber: 'wood', copper: 'stone', iron: 'stone', gem: 'stone', gold: 'stone' };
+const paint = <K extends string>(table: Record<K, string>) => Object.fromEntries(Object.entries<string>(table).map(([k, c]) => [k, color(c)])) as Record<K, THREE.Color>;
+const CARGO_COLOR = paint<ResourceKind>({ wood: '#94663c', stone: '#9ba0a2', food: '#d5476a', meat: '#a8483c', hide: '#9b7350', herb: '#6fa35a', fiber: '#cdbf83', copper: '#c97b45', iron: '#737b86', gem: '#8fd6e8', gold: '#e8b54a' });
+/** 시대마다 다른 장비의 재질: 뼈와 돌, 청동, 강철. 야만인은 돌을 쓴다. */
+const METAL = ['#d9ccae', '#c98a48', '#b4bec6'].map(c => color(c)), STONE = color('#96918a');
+/** 멀리서 주인공의 직업을 알려 주는 목도리 색 */
+const JOB = paint<Job>({ gatherer: '#7fae5c', builder: '#d39a4a', crafter: '#8fc7dc', soldier: '#d8dde0' });
+const WHITE = new THREE.Color('#ffffff'), GOOD = new THREE.Color('#8fd160'), BAD = new THREE.Color('#ec6a4c');
+const ONE = new THREE.Vector3(1, 1, 1), DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0), FRONT = new THREE.Vector3(0, 0, 1);
+const wrap = (a: number) => a - Math.floor(a / TAU) * TAU;
+
+// 몸의 치수. 관절이 뼈대 모델과 같은 자리에 온다. 앞은 z+, 왼쪽은 x+.
+const HIP = 0.95, HIP_X = 0.105, THIGH = 0.45, SHIN = 0.5, SH_Y = 1.36, SH_X = 0.262, UPPER = 0.26, FORE = 0.275;
+
+type Held = 'none' | 'spear' | 'bow' | 'gun' | 'blade' | 'club' | 'sling';
+/** 팔다리와 무기에 입히는 색. cloth는 진영 색, gear는 시대의 재질, skin은 살색이고 나머지는 정해진 색이다. */
+type Tint = THREE.Color | 'cloth' | 'gear' | 'skin';
+const tint = (t: string): Tint => (t === 'cloth' || t === 'gear' || t === 'skin' ? t : color(t));
+/**
+ * 종류마다 다른 몸집과 든 것, 팔다리의 색.
+ * big은 무기의 크기, two는 두 손으로 드는가, shield는 방패의 높이(0이면 없다).
+ */
+interface Dress { size: number; thick: number; held: Held; big: number; two: boolean; shield: number; sleeve: Tint; fore: Tint; cuff: Tint; thigh: Tint; shin: Tint; boot: Tint }
+const dress = (size: number, thick: number, held: Held, colors: string, big = 1, two = false, shield = 0): Dress => {
+  const [sleeve, fore, cuff, thigh, shin, boot] = colors.split(' ').map(tint);
+  return { size, thick, held, big, two, shield, sleeve, fore, cuff, thigh, shin, boot };
+};
+const DRESS: Record<BodyKind, Dress> = {
+  pikeman: dress(0.88, 1, 'spear', 'skin skin #7a5a3c #cdbf9c #cdbf9c #6b4a32'),
+  archer: dress(0.87, 0.94, 'bow', '#b9ab8a #b9ab8a #5a4030 #6a5a44 #6a5a44 #4a3628'),
+  bulwark: dress(0.93, 1.2, 'blade', 'gear gear gear #4b4640 gear #3a332e', 1, false, 1),
+  musketeer: dress(0.9, 1, 'gun', 'cloth cloth #eee7d6 #3d3a40 #e4dcc8 #2e2a2a'),
+  raider: dress(0.9, 1.06, 'club', 'skin skin cloth skin skin #8a7459'),
+  slinger: dress(0.84, 0.88, 'sling', 'skin skin #c9b98f skin skin #8a7459'),
+  chief: dress(1.2, 1.2, 'club', 'skin skin #e8dfc8 #4f4034 #4f4034 #3a2f27', 1.5, true),
+  hero: dress(1.02, 1, 'none', 'cloth skin #6f4a33 #5b5048 #5b5048 #4a3628'),
+};
+const HELD: Record<WeaponKind, Held> = { blade: 'blade', spear: 'spear', cleaver: 'club', maul: 'club', bow: 'bow', gun: 'gun' };
+/**
+ * 무기를 드는 자세: 쉴 때(rest)와 겨룰 때(ready)의 손 자리, 무기가 가리키는 쪽(dir)과 무기의 위쪽(up).
+ * left면 왼손에 든다. grip은 겨룰 때 반대 손이 자루를 받치는 자리(0이면 놓는다).
+ */
+interface Hold { left?: boolean; rest: P3; restDir: P3; restUp: P3; ready: P3; dir: P3; up: P3; grip: number; twist: number }
+const HOLDS: Record<Held, Hold> = {
+  none: { rest: [-0.31, 0.9, 0.04], restDir: [0, -1, 0.1], restUp: [1, 0, 0], ready: [-0.3, 1.14, 0.26], dir: [0, 0.4, 0.9], up: [1, 0, 0], grip: 0, twist: -0.15 },
+  spear: { rest: [-0.31, 1.06, 0.14], restDir: [0.02, 1, 0.07], restUp: [0, 0, -1], ready: [-0.2, 1.12, -0.05], dir: [0.22, 0.03, 0.975], up: [0, 1, 0], grip: 0.4, twist: -0.3 },
+  bow: { left: true, rest: [0.32, 0.98, 0.1], restDir: [0.8, -0.1, 0.6], restUp: [0.1, 1, 0.1], ready: [0.2, 1.24, 0.42], dir: [0.25, -0.12, 0.96], up: [0, 1, 0], grip: 0, twist: -0.2 },
+  gun: { rest: [-0.27, 1.13, 0.2], restDir: [0, 0.88, -0.47], restUp: [0, 0.5, 0.9], ready: [-0.2, 1.06, 0.14], dir: [0.5, 0.62, 0.6], up: [0, 1, 0], grip: 0.34, twist: -0.25 },
+  blade: { rest: [-0.33, 0.93, 0.08], restDir: [0.08, -0.3, 0.95], restUp: [0, 1, 0], ready: [-0.36, 1.16, 0.2], dir: [0.25, 0.75, 0.6], up: [0, 1, -0.6], grip: 0, twist: -0.18 },
+  club: { rest: [-0.29, 1.28, 0.17], restDir: [-0.08, 0.72, -0.68], restUp: [1, 0, 0], ready: [-0.34, 1.3, 0.14], dir: [0.1, 0.92, -0.36], up: [1, 0, 0], grip: 0, twist: 0.12 },
+  sling: { rest: [-0.31, 0.92, 0.05], restDir: [0, -1, 0.06], restUp: [1, 0, 0], ready: [-0.33, 1, 0.1], dir: [0, -1, 0.12], up: [1, 0, 0], grip: 0, twist: -0.1 },
+};
+/** 멀리 볼 무기의 치수: [손 뒤로 나온 길이, 전체 길이, 굵기, 자루 색, 날 색] */
+const POLES: Record<Exclude<Held, 'none' | 'bow'>, [number, number, number, Tint, Tint]> = {
+  spear: [0.8, 2.47, 0.05, tint('#8a6a44'), 'gear'], gun: [0.4, 1.36, 0.06, tint('#6e4a30'), tint('#4a4c52')], blade: [0.1, 0.92, 0.055, 'gear', 'gear'], club: [0.14, 0.86, 0.085, tint('#7a5a3c'), 'gear'], sling: [0, 0.6, 0.04, tint('#d8ccaa'), tint('#7a5a3c')],
+};
+/** 내려찍는 스킬과 찌르며 파고드는 스킬. 나머지는 크게 휘두른다. */
+const SLAMS: (SkillId | null)[] = ['leap', 'smash', 'quake', 'heavy'], LUNGES: (SkillId | null)[] = ['dash', 'pierce', 'hook', 'bash', 'butt'];
+
+// 자세 값의 자리: 무기 든 손, 반대 손, 무기가 가리키는 쪽과 위쪽, 방패가 보는 쪽, 몸통의 기울기와 자리, 다리, 시위
+const M_ = 0, O_ = 3, WD = 6, WU = 9, SN = 12, LEAN = 15, TWIST = 16, ROLL = 17, PY = 18, PZ = 19, STANCE = 20, CROUCH = 21, PULL = 22, SEAT = 23, POSE = 24;
+/** 한 번에 그리는 부품 하나. n은 이번 장면에 놓은 수 */
+interface Part { mesh: THREE.InstancedMesh; tints: THREE.InstancedBufferAttribute[] | null; n: number }
+/** 가벼운 모델 한 사람이 이어 가는 값 */
+interface Body {
+  x: number; z: number;
+  /** 몸 기준으로 앞과 왼쪽으로 가는 빠르기(m/s), 걸음의 박자 */
+  vf: number; vs: number; gait: number;
+  /** 무기를 들고 살피는 정도, 쓰러진 정도 (0~1) */
+  ready: number; fall: number;
+  /** 화면에 보이는 자세. 정해진 자세를 부드럽게 따라간다. */
+  v: Float32Array; fresh: boolean;
+}
 
 /** 모든 사람을 부품별로 한 번에 그린다. 사람이 늘어도 그리기 호출은 늘지 않는다. */
 export class People {
@@ -30,15 +104,18 @@ export class People {
   readonly shown = new Map<number, { x: number; z: number; f: number; phase: number }>();
   /** 가까이 있는 주인공은 뼈대가 있는 모델로 따로 그린다. */
   readonly heroes = new Heroes();
+  /** 이름으로 찾는 부품. 멀리 볼 것은 'f:', 그림자는 's:'가 앞에 붙는다. */
   private parts = new Map<string, THREE.InstancedMesh>();
-  private counts = new Map<string, number>();
-  private root = new THREE.Matrix4();
-  private m = new THREE.Matrix4();
-  private q = new THREE.Quaternion();
-  private e = new THREE.Euler();
-  private v = new THREE.Vector3();
-  private one = new THREE.Vector3(1, 1, 1);
-  private c = new THREE.Color();
+  private list: Part[] = [];
+  // 가까이 볼 부품, 멀리 볼 부품, 그림자만 드리우는 부품
+  private fine: Record<string, Part> = {};
+  private far: Record<string, Part> = {};
+  private shade: Record<string, Part> = {};
+  private cargo: Part;
+  private ring: Part;
+  private hpBack: Part;
+  private hpFill: Part;
+  private bodies = new Map<number, Body>();
   private near = new Set<number>();
   private rigs = new Set<number>();
   private frustum = new THREE.Frustum();
@@ -46,52 +123,82 @@ export class People {
   private clock = 0;
   private dt = 0;
   private now = 0;
-  private upper = new THREE.Matrix4();
+  private root = new THREE.Matrix4();
+  private m = new THREE.Matrix4();
   private a = new THREE.Matrix4();
-  private b = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private e = new THREE.Euler();
+  private v = new THREE.Vector3();
+  private t1 = new THREE.Vector3();
+  private t2 = new THREE.Vector3();
+  private t3 = new THREE.Vector3();
+  // 이번에 정한 자세
+  private T = new Float32Array(POSE);
+  private M = new THREE.Vector3();
+  private O = new THREE.Vector3();
+  private wd = new THREE.Vector3();
+  private wu = new THREE.Vector3();
+  private sn = new THREE.Vector3();
+  private arrow = false;
+  // 관절의 자리. [오른쪽, 왼쪽]
+  private jBody = new THREE.Matrix4();
+  private jThigh = [new THREE.Matrix4(), new THREE.Matrix4()];
+  private jShin = [new THREE.Matrix4(), new THREE.Matrix4()];
+  private jUpper = [new THREE.Matrix4(), new THREE.Matrix4()];
+  private jFore = [new THREE.Matrix4(), new THREE.Matrix4()];
+  private jWeapon = new THREE.Matrix4();
+  private jShield = new THREE.Matrix4();
+  private joint = [this.jBody, ...this.jThigh, ...this.jShin, ...this.jUpper, ...this.jFore, this.jWeapon, this.jShield];
+  private sh = [new THREE.Vector3(), new THREE.Vector3()];
+  private elbow = [new THREE.Vector3(), new THREE.Vector3()];
+  private hand = [new THREE.Vector3(), new THREE.Vector3()];
+  private leg = new Float32Array(6);
 
   constructor() {
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
-    const simple = (name: string, geo: THREE.BufferGeometry) => { this.add(name, geo, mat, true); this.add(SHADE + name, geo, mat, true); shadowOnly(this.parts.get(SHADE + name)!); };
-    for (const [name, make] of Object.entries(PERSON)) simple(name, make());
-    const fine = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
-    const cloth = fine.clone(); cloth.side = THREE.DoubleSide; // 자락 안쪽도 보인다
-    for (const [name, make] of Object.entries(DETAIL)) {
-      const geo = make();
-      this.add(name, geo, /^(dSkirt|dHem|lap_)/.test(name) ? cloth : fine, false, 0, NEAR_CAP); // 그림자는 단순한 모델이 대신한다
-      if (name === 'dForearm' || name === 'dBracer') this.add(name + 'L', mirrored(geo), fine, false, 0, NEAR_CAP);
-    }
-    simple('cargo', paint(new THREE.BoxGeometry(0.46, 0.4, 0.36), '#ffffff'));
-    this.add('ring', new THREE.RingGeometry(0.5, 0.64, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, opacity: 0.9, depthWrite: false }), false);
-    this.add('hpBack', new THREE.PlaneGeometry(0.96, 0.13), new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true }), false, 5);
-    this.add('hpFill', new THREE.PlaneGeometry(0.9, 0.08).translate(0.45, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true }), false, 6);
+    const mat = tintMaterial(), dark = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    for (const [name, make] of Object.entries(DETAIL)) this.fine[name] = this.add(name, make(), mat, NEAR_CAP, true);
+    for (const [name, make] of Object.entries(PERSON)) this.far[name] = this.add(FAR + name, make(), mat, name === 'limb' ? CAP * 8 : CAP, true);
+    this.cargo = this.add('cargo', CARGO(), mat, CAP, true);
+    // 그림자는 누구에게나 같은 단순한 모양이 대신 드리운다
+    for (const [name, make] of Object.entries(SHADOW)) shadowOnly((this.shade[name] = this.add(SHADE + name, make(), dark, name === 'limb' ? CAP * 8 : CAP)).mesh);
+    this.ring = this.add('ring', new THREE.RingGeometry(0.5, 0.64, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, opacity: 0.9, depthWrite: false }), CAP);
+    this.hpBack = this.add('hpBack', new THREE.PlaneGeometry(0.96, 0.13), new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true }), CAP, false, 5);
+    this.hpFill = this.add('hpFill', new THREE.PlaneGeometry(0.9, 0.08).translate(0.45, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true }), CAP, false, 6);
+    this.hpFill.mesh.setColorAt(0, WHITE);
     this.group.add(this.heroes.group);
   }
 
-  private add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean, order = 0, cap = CAP): void {
-    const mesh = new THREE.InstancedMesh(geo, mat, cap);
+  /** tinted면 사람마다 네 가지 색을 입히는 부품이다. */
+  private add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, cap: number, tinted = false, order = 0): Part {
+    const mesh = new THREE.InstancedMesh(geo, mat, cap), part: Part = { mesh, tints: null, n: 0 };
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.setColorAt(0, new THREE.Color('#ffffff'));
-    mesh.frustumCulled = false; mesh.castShadow = shadow; mesh.renderOrder = order; mesh.count = 0;
-    this.parts.set(name, mesh); this.group.add(mesh);
+    mesh.frustumCulled = false; mesh.castShadow = false; mesh.renderOrder = order; mesh.count = 0;
+    if (tinted) {
+      mesh.setColorAt(0, WHITE);
+      mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      part.tints = ['tintB', 'tintC', 'tintD'].map(key => {
+        const at = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
+        at.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(key, at);
+        return at;
+      });
+    }
+    this.parts.set(name, mesh); this.list.push(part); this.group.add(mesh);
+    return part;
   }
 
-  private put(name: string, m: THREE.Matrix4, color = '#ffffff'): void {
-    const i = this.counts.get(name) ?? 0, mesh = this.parts.get(name)!;
+  /** 부품 하나를 놓는다. a~d는 색 갈래 1~4에 입힐 색 */
+  private put(p: Part, m: THREE.Matrix4, a?: THREE.Color, b = WHITE, c = WHITE, d = WHITE): void {
+    const i = p.n, mesh = p.mesh, t = p.tints;
     if (i >= mesh.instanceMatrix.count) return;
-    mesh.setMatrixAt(i, m); mesh.setColorAt(i, this.c.set(color));
-    this.counts.set(name, i + 1);
-  }
-
-  private joint(name: string, x: number, y: number, z: number, rx: number, color?: string): void {
-    this.q.setFromEuler(this.e.set(rx, 0, 0));
-    this.m.compose(this.v.set(x, y, z), this.q, this.one).premultiply(this.root);
-    this.put(name, this.m, color);
+    mesh.setMatrixAt(i, m);
+    if (a || t) mesh.setColorAt(i, a ?? WHITE);
+    if (t) { b.toArray(t[0].array, i * 3); c.toArray(t[1].array, i * 3); d.toArray(t[2].array, i * 3); }
+    p.n = i + 1;
   }
 
   /** ahead는 마지막 규칙 계산 뒤로 흐른 초. 동작을 규칙 계산 사이에도 매끄럽게 잇는다. */
   update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>, ahead = 0): void {
-    this.counts.clear();
+    for (const p of this.list) p.n = 0;
     this.clock += dt; this.dt = dt; this.now = state.time + ahead;
     this.chooseNear(state, camera);
     this.frustum.setFromProjectionMatrix(this.a.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -106,12 +213,16 @@ export class People {
       s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
       this.person(state, u, s, camera, selected);
     }
-    for (const id of this.shown.keys()) if (!alive.has(id)) this.shown.delete(id);
+    for (const id of this.shown.keys()) if (!alive.has(id)) { this.shown.delete(id); this.bodies.delete(id); }
     this.heroes.sweep(alive);
-    for (const [name, mesh] of this.parts) {
-      mesh.count = this.counts.get(name) ?? 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    // 이번에 쓴 만큼만 그래픽 카드로 보낸다
+    const send = (at: THREE.BufferAttribute, n: number) => { at.clearUpdateRanges(); at.addUpdateRange(0, n * at.itemSize); at.needsUpdate = true; };
+    for (const { mesh, tints, n } of this.list) {
+      mesh.count = n;
+      if (!n) continue;
+      send(mesh.instanceMatrix, n);
+      if (mesh.instanceColor) send(mesh.instanceColor, n);
+      if (tints) for (const at of tints) send(at, n);
     }
   }
 
@@ -128,122 +239,338 @@ export class People {
     this.rigs = new Set(heroes.sort((p, q) => p[0] - q[0]).slice(0, RIG_MAX).map(p => p[1]));
   }
 
-  /** 부모 관절에 이어진 다음 관절의 위치 */
-  private bone(out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry = 0, rz = 0): THREE.Matrix4 {
-    this.q.setFromEuler(this.e.set(rx, ry, rz));
-    return out.compose(this.v.set(x, y, z), this.q, this.one).premultiply(parent);
-  }
-
-  private fine(u: Unit, phase: number, faction: string, color: string): void {
-    const act = u.activity, walk = act === 'walk', down = act === 'down', fight = act === 'fight';
-    const work = act === 'gather' || act === 'build', guard = u.job === 'soldier' && !u.hero;
-    const load = u.carry && u.carry.amount >= 1 && !work && !fight ? u.carry.kind : null;
-    const wave = Math.sin(phase), hit = (wave + 1) / 2, breath = Math.sin(this.clock * 1.8 + u.id) * 0.012;
-    const skin = pick(SKINS, u.id, 1), hair = pick(HAIRS, u.id, 2);
-
-    // 다리: 앞으로 내디딜 때 무릎을 굽힌다
-    const stride = u.hero ? 0.72 : 0.6;
-    for (const q of [-1, 1]) {
-      const thigh = walk ? wave * q * stride - 0.1 : work || fight ? (q < 0 ? 0.24 : -0.3) : down ? q * 0.08 : 0;
-      const knee = walk ? 0.14 + 0.95 * Math.max(0, -Math.cos(phase) * q) : work || fight ? (q < 0 ? 0.12 : 0.34) : 0.02;
-      this.bone(this.a, this.root, q * 0.105, 0.95, 0, thigh, 0, down ? q * 0.14 : q * 0.025); this.put('dThigh', this.a);
-      this.bone(this.b, this.a, 0, -0.45, 0, knee); this.put('dShin', this.b);
-    }
-
-    // 몸통: 허리를 축으로 숙이고 비튼다
-    const lean = walk ? (u.hero ? 0.12 : 0.07) : work ? 0.04 + hit * 0.2 : fight ? 0.05 + hit * 0.12 : breath;
-    const twist = walk ? wave * 0.09 : fight ? 0.25 - hit * 0.4 : 0;
-    this.bone(this.upper, this.root, 0, 0.95, 0, lean, twist);
-    this.upper.multiply(this.a.makeTranslation(0, -0.95, 0));
-    this.put('dTorso', this.upper, color); this.put('dTrim', this.upper); this.put('dHead', this.upper, skin);
-    const part = walk ? Math.abs(wave) * stride * 0.78 : work || fight ? 0.16 : 0;
-    this.bone(this.a, this.upper, 0, 0.97, 0, -part - lean * 0.5); this.a.multiply(this.b.makeTranslation(0, -0.97, 0));
-    this.put('dSkirtF', this.a, color); this.put('dHemF', this.a); if (!u.hero && u.job !== 'gatherer') this.put('lap_' + u.job, this.a);
-    this.bone(this.a, this.upper, 0, 0.97, 0, part * 0.8 - lean * 0.5); this.a.multiply(this.b.makeTranslation(0, -0.97, 0));
-    this.put('dSkirtB', this.a, color); this.put('dHemB', this.a);
-    if (!down && (this.clock + u.id * 1.37) % 4.1 > 0.13) this.put('dEyes', this.upper);
-    this.put('dBrows', this.upper, hair);
-    this.put(u.hero ? 'hair1' : pick(['hair0', 'hair2', 'hair3', 'hair4'], u.id, 3), this.upper, hair);
-    if (!guard) this.put('gear_' + faction, this.upper); // 병사는 갑옷이 대신한다
-    this.put(u.hero ? 'job_hero' : 'job_' + u.job, this.upper);
-
-    // 팔: [어깨, 팔꿈치, 손목]
-    let right = [walk ? wave * 0.55 : 0.04 + breath, walk ? -0.55 : -0.24, 0.42];
-    let left = [walk ? -wave * 0.55 : 0.04 - breath, walk ? -0.55 : -0.24, 0];
-    if (load) right = left = [-0.55, -1.0, 0];
-    else if (work) { right = [-2.1 + hit * 1.35, -1.1 + hit * 0.85, 0.2 + hit * 1.0]; left = [-0.75, -0.6, 0]; }
-    else if (fight) { const s = 0.45 - hit * 1.45, e = -1.5 + hit * 1.25; right = [s, e, -s - e - lean]; left = [-0.7, -1.0, 0]; }
-    else if (guard) { const s = walk ? wave * 0.15 - 0.2 : -0.2; right = [s, -0.95, -Math.PI / 2 + 0.95 - s]; }
-    for (const q of [-1, 1]) {
-      const [s, e] = q < 0 ? right : left;
-      this.bone(this.a, this.upper, q * 0.262, 1.36, 0, s, 0, q * (load ? -0.05 : down ? 0.5 : 0.1)); this.put('dUpperArm', this.a);
-      this.bone(this.b, this.a, 0, -0.25, 0, e);
-      this.put(q < 0 ? 'dForearm' : 'dForearmL', this.b, skin); this.put(q < 0 ? 'dBracer' : 'dBracerL', this.b);
-      if (q > 0 || down || load || (u.hero && !work && !fight)) continue; // 주인공은 평소에 빈손이다
-      const tool = act === 'gather' ? 't_pick' : act === 'build' ? 't_hammer' : guard || fight ? 't_spear' : u.job === 'builder' ? 't_hammer' : 't_pick';
-      this.bone(this.a, this.b, 0.022, -0.305, 0, right[2]); this.put(tool, this.a);
-    }
-    if (load) { const as = CARGO_MODEL[load]; this.bone(this.a, this.upper, 0, as === 'stone' ? 1.17 : 1.15, 0.43, 0); this.put('c_' + as, this.a); }
-    else if (guard && !down) {
-      if (fight) this.bone(this.a, this.upper, 0.2, 1.16, 0.46, 0, 0.25); else this.bone(this.a, this.upper, 0.4, 1.0, 0.1, 0, 1.15);
-      this.put('dShield', this.a, color);
-    }
-  }
-
   private person(state: GameState, u: Unit, s: { x: number; z: number; f: number; phase: number }, camera: THREE.Camera, selected: Set<number>): void {
-    const y = heightAt(s.x, s.z), down = u.activity === 'down', walk = u.activity === 'walk';
-    const work = u.activity === 'gather' || u.activity === 'build' || u.activity === 'fight';
-    const swing = walk ? Math.sin(s.phase) * 0.75 : 0;
-    const strike = work ? -1.5 + Math.max(0, Math.sin(s.phase)) * 1.4 : -swing;
-    const size = u.hero ? 1.02 : 0.88;
-    this.q.setFromEuler(this.e.set(down ? -Math.PI / 2 : 0, s.f, 0, 'YXZ'));
-    this.e.order = 'XYZ';
-    this.root.compose(this.v.set(s.x, y + (down ? 0.25 : walk ? Math.abs(Math.sin(s.phase)) * 0.05 : 0), s.z), this.q, new THREE.Vector3(size, size, size));
-    const color = state.civs[u.civId].wild ? WILD.color : FACTIONS[state.civs[u.civId].factionId].color;
+    const y = heightAt(s.x, s.z), down = u.activity === 'down', beast = isBeast(u.kind); // 짐승은 beasts.ts가 그린다. 여기서는 체력만 보여 준다.
     this.ball.center.set(s.x, y + 1, s.z);
-    const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id);
-    const rigged = near && this.rigs.has(u.id), beast = isBeast(u.kind); // 짐승은 beasts.ts가 그린다. 여기서는 체력만 보여 준다.
-    if (rigged) this.heroes.show(state, u, s, seen, this.dt, this.now);
-    else if (!beast) this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);
-    if (!seen) return; // 화면 밖에 있으면 그림자만 남긴다
-    if (near && !rigged && !beast) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
+    const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id), rigged = near && this.rigs.has(u.id);
+    let size = 1.02;
+    if (rigged) { this.heroes.show(state, u, s, seen, this.dt, this.now); this.bodies.delete(u.id); }
+    else if (!beast) size = this.light(state, u, s, y, seen ? (near ? 2 : 1) : 0); // 화면 밖에 있으면 그림자만 남긴다
+    if (!seen) return;
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
-      this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);
+      this.m.makeTranslation(s.x, y + 0.14, s.z); this.put(this.ring, this.m);
     }
     if (u.hp < u.maxHp && !down) {
       const r = Math.max(0.02, u.hp / u.maxHp);
-      this.m.compose(this.v.set(s.x, y + (beast ? 1.75 : 2.35 * size), s.z), camera.quaternion, this.one);
-      this.put('hpBack', this.m);
-      this.m.multiply(new THREE.Matrix4().makeTranslation(-0.45, 0, 0.01)).multiply(new THREE.Matrix4().makeScale(r, 1, 1));
-      this.put('hpFill', this.m, u.civId === 0 ? '#8fd160' : '#ec6a4c');
+      this.m.compose(this.v.set(s.x, y + (beast ? 1.75 : 2.35 * size), s.z), camera.quaternion, ONE);
+      this.put(this.hpBack, this.m);
+      this.m.multiply(this.a.makeTranslation(-0.45, 0, 0.01)).multiply(this.a.makeScale(r, 1, 1));
+      this.put(this.hpFill, this.m, u.civId === 0 ? GOOD : BAD);
     }
   }
 
-  /** 멀리 있는 사람. 가까운 사람의 그림자도 이 모습으로 만든다. */
-  private simple(u: Unit, swing: number, strike: number, work: boolean, down: boolean, color: string, to: string): void {
-    this.put(to + 'body', this.root, color);
-    this.put(to + 'trim', this.root); this.put(to + 'head', this.root);
-    this.put(to + (u.hero ? 'hero' : u.job), this.root);
-    this.joint(to + 'leg', -0.12, 0.73, 0, swing); this.joint(to + 'leg', 0.12, 0.73, 0, -swing);
-    const carrying = !!u.carry && u.carry.amount >= 1 && !work;
-    this.joint(to + 'arm', 0.32, 1.3, 0, carrying ? -1.15 : swing);
-    if (u.job === 'soldier' && !u.hero && !carrying) this.joint(to + 'shield', 0.32, 1.3, 0, u.activity === 'fight' ? -0.5 : swing * 0.5);
-    this.joint(to + 'arm', -0.32, 1.3, 0, carrying ? -1.15 : strike);
-    if (carrying) this.joint(to + 'cargo', 0, 1.06, 0.45, 0, CARGO[u.carry!.kind]);
-    else if (!down) {
-      const tool = u.activity === 'gather' ? 'pick' : u.activity === 'build' ? 'hammer' : u.job === 'soldier' || u.activity === 'fight' ? 'spear' : u.job === 'builder' ? 'hammer' : 'pick';
-      this.joint(to + tool, -0.32, 1.3, 0, strike);
-    }
-  }
-}
+  /** 가벼운 모델로 한 사람을 그린다. lod 2는 가까이, 1은 멀리, 0은 그림자만. 몸집을 돌려준다. */
+  private light(state: GameState, u: Unit, s: { x: number; z: number; f: number }, y: number, lod: number): number {
+    const civ = state.civs[u.civId], hero = u.kind === 'hero', kind: BodyKind = hero ? 'hero' : (u.kind as BodyKind), d = DRESS[kind], wide = WIDE[kind];
+    let held = d.held, big = d.big, two = d.two, shield = d.shield;
+    const working = hero && !u.act && (u.activity === 'gather' || u.activity === 'build');
+    if (working) { held = 'club'; big = 0.8; } // 일할 때는 연장을 든다
+    else if (hero && u.gear.weapon) { const w = weaponOf(u); held = HELD[w]; big = w === 'maul' ? 1.4 : w === 'cleaver' ? 1.15 : 1; two = w === 'maul' || w === 'spear'; shield = w === 'blade' ? 0.62 : 0; }
+    let b = this.bodies.get(u.id);
+    if (!b) this.bodies.set(u.id, (b = { x: s.x, z: s.z, vf: 0, vs: 0, gait: u.id, ready: 0, fall: u.activity === 'down' ? 1 : 0, v: new Float32Array(POSE), fresh: true }));
+    this.pose(state, u, s, b, held, two, shield > 0, wide, civ.wild, working);
+    this.joints(u, s, y, b, d.size, wide, !!HOLDS[held].left, shield > 0);
 
-/** 왼손처럼 좌우가 뒤집힌 부품. 면이 뒤집히지 않게 꼭짓점 순서도 바꾼다. */
-function mirrored(source: THREE.BufferGeometry): THREE.BufferGeometry {
-  const g = source.clone();
-  for (const name of ['position', 'normal', 'color']) {
-    const at = g.getAttribute(name), v = at.array as Float32Array;
-    for (let i = 0; i < v.length; i += 9) for (let j = 0; j < 3; j++) { const t = v[i + 3 + j]; v[i + 3 + j] = v[i + 6 + j]; v[i + 6 + j] = t; }
-    if (name !== 'color') for (let i = 0; i < v.length; i += 3) v[i] = -v[i];
+    // 사람마다 다른 색
+    const cloth = color(civ.wild ? WILD.color : FACTIONS[civ.factionId].color), gear = civ.wild ? STONE : METAL[civ.era], skin = pick(SKINS, u.id, 1), hair = pick(HAIRS, u.id, 2);
+    const tok = (t: Tint) => (typeof t !== 'string' ? t : t === 'cloth' ? cloth : t === 'gear' ? gear : skin);
+    const N = this.fine, F = this.far, S = this.shade;
+    const limb = (to: Part, joint: THREE.Matrix4, w: number, len: number, c?: THREE.Color) => this.put(to, this.m.copy(joint).scale(this.v.set(w * d.thick, len, w * d.thick)), c);
+    const pole = held === 'none' || held === 'bow' ? null : POLES[held];
+    /** 멀리 볼 무기와 그림자의 자리 */
+    const poleAt = () => (pole
+      ? this.m.copy(this.jWeapon).multiply(this.a.makeScale(pole[2] * big, pole[2] * big, pole[1] * big).setPosition(0, 0, -pole[0] * big))
+      : this.m.copy(this.jWeapon).multiply(this.a.makeRotationX(-Math.PI / 2)).multiply(this.a.makeScale(0.04, 0.04, BOW.tipY * 2).setPosition(0, 0, -BOW.tipY)));
+    const shieldAt = () => this.m.copy(this.jShield).scale(this.v.set(0.8 + 0.25 * shield, shield, 1));
+
+    // 그림자: 가까운 사람은 팔다리의 마디마다, 먼 사람은 곧게 편 다리 둘만 드리운다
+    this.put(S.body, this.m.copy(this.jBody).scale(this.v.set(wide, 1, wide)));
+    for (let i = 0; i < 2; i++) {
+      if (lod === 2) { limb(S.limb, this.jThigh[i], 0.17, THIGH); limb(S.limb, this.jShin[i], 0.125, SHIN); limb(S.limb, this.jUpper[i], 0.12, UPPER); limb(S.limb, this.jFore[i], 0.1, FORE + 0.05); continue; }
+      const hip = this.t1.setFromMatrixPosition(this.jThigh[i]), leg = this.t2.set(0, -SHIN, 0).applyMatrix4(this.jShin[i]).sub(hip), len = leg.length(), w = 0.17 * d.thick * d.size;
+      this.put(S.limb, this.m.compose(hip, this.q.setFromUnitVectors(DOWN, leg.divideScalar(len)), this.v.set(w, len, w)));
+    }
+    if (held !== 'none') this.put(S.pole, poleAt());
+    if (shield) this.put(S.shield, shieldAt());
+    if (!lod) return d.size;
+
+    const mark = hero ? JOB[u.job] : gear;
+    if (lod === 2) {
+      const th = this.t3.set(d.thick, 1, d.thick);
+      this.put(N[kind], this.jBody, cloth, mark, skin, hair);
+      for (let i = 0; i < 2; i++) {
+        this.put(N.thigh, this.m.copy(this.jThigh[i]).scale(th), tok(d.thigh));
+        this.put(N.shin, this.m.copy(this.jShin[i]).scale(th), tok(d.shin), tok(d.boot));
+        this.put(N.upperArm, this.m.copy(this.jUpper[i]).scale(th), tok(d.sleeve));
+        this.put(N.forearm, this.m.copy(this.jFore[i]).scale(th), tok(d.fore), tok(d.cuff), skin);
+      }
+      if (held !== 'none') this.put(N[held], this.m.copy(this.jWeapon).scale(this.v.setScalar(big)), cloth, gear);
+      if (held === 'bow') { // 시위는 활의 두 끝에서 오늬까지 꺾인다
+        const nock = BOW.tipZ - BOW.draw * b.v[PULL];
+        for (let q = -1; q <= 1; q += 2) {
+          const from = this.t1.set(0, q * BOW.tipY, BOW.tipZ), to = this.t2.set(0, 0, nock).sub(from), len = to.length();
+          this.put(N.string, this.m.compose(from, this.q.setFromUnitVectors(FRONT, to.divideScalar(len)), this.v.set(1, 1, len)).premultiply(this.jWeapon));
+        }
+        if (this.arrow) this.put(N.arrow, this.m.makeTranslation(0, 0, nock).premultiply(this.jWeapon), cloth, gear);
+      }
+      if (shield) this.put(N.shield, shieldAt(), cloth, gear);
+    } else {
+      this.put(F[kind], this.jBody, cloth, mark, skin, hair);
+      for (let i = 0; i < 2; i++) { limb(F.limb, this.jThigh[i], 0.17, THIGH, tok(d.thigh)); limb(F.limb, this.jShin[i], 0.125, SHIN, tok(d.shin)); limb(F.limb, this.jUpper[i], 0.12, UPPER, tok(d.sleeve)); limb(F.limb, this.jFore[i], 0.1, FORE + 0.05, tok(d.fore)); }
+      if (pole) this.put(F.pole, poleAt(), tok(pole[3]), tok(pole[4]));
+      else if (held === 'bow') this.put(F.bow, this.jWeapon);
+      if (shield) this.put(F.shield, shieldAt(), cloth);
+    }
+    if (hero && u.carry && u.carry.amount >= 1 && u.activity !== 'down') this.put(this.cargo, this.m.copy(this.jBody).multiply(this.a.makeTranslation(0, 1.2, -0.26)), CARGO_COLOR[u.carry.kind]);
+    return d.size;
   }
-  return g;
+
+  /**
+   * 지금 취할 자세를 규칙의 상태에서 정한다. 손 자리는 골반을 따라 움직이는 몸 기준으로 잰다.
+   * 휘두르기는 규칙이 맞았다고 세는 때와 같은 값(swingPose)을 읽고, 쏘는 무기는 맞는 때(hitAt)에 놓는다.
+   */
+  private pose(state: GameState, u: Unit, s: { x: number; z: number; f: number }, b: Body, held: Held, two: boolean, shield: boolean, wide: number, wild: boolean, working: boolean): void {
+    const dt = this.dt, now = this.now, T = this.T, { M, O, wd, wu, sn, t1 } = this;
+    // 화면에 보이는 자리의 변화에서 빠르기를 잰다
+    const step = Math.max(dt, 1e-3), sin = Math.sin(s.f), cos = Math.cos(s.f), k = 1 - Math.exp(-dt * 10);
+    let dx = (s.x - b.x) / step, dz = (s.z - b.z) / step;
+    if (dx * dx + dz * dz > 400) dx = dz = 0; // 한순간에 옮겨졌다
+    b.vf += (dx * sin + dz * cos - b.vf) * k; b.vs += (dx * cos - dz * sin - b.vs) * k; b.x = s.x; b.z = s.z;
+    const act = u.act, down = u.activity === 'down', mind = u.mind?.mode, hero = u.kind === 'hero', pitch = u.hero?.pitch ?? 0;
+    b.fall = clamp(b.fall + (down ? dt / 0.5 : -dt / 0.3), 0, 1);
+    const speed = Math.sqrt(b.vf * b.vf + b.vs * b.vs), move = down ? 0 : ease(speed, 0.2, 1.4), run = ease(speed, 2.8, 5.2), dirF = speed > 0.05 ? b.vf / speed : 1;
+    b.gait += dt * TAU * (0.95 + 0.115 * speed) * move;
+    const part = (from: number, to: number) => clamp((now - from) / Math.max(1e-3, to - from), 0, 1);
+    const aiming = hero && !act && !down && (held === 'bow' || held === 'gun') && (!!u.hero?.aiming || u.draw > 0.02);
+    const reload = hero && held === 'gun' && !act && !down && u.ammo > 0 && now < u.reloadAt ? clamp(1 - (u.reloadAt - now) / WEAPONS.gun.reload!, 0, 1) : -1;
+    const fight = !down && !working && (!!act || u.blocking || aiming || reload >= 0 || now - u.foughtAt < 4 || mind === 'fight' || mind === 'charge' || mind === 'alert' || mind === 'raid');
+    b.ready = act || u.blocking ? 1 : b.ready + ((fight ? 1 : 0) - b.ready) * Math.min(1, dt * 7);
+
+    // 바탕: 쉴 때와 겨룰 때 사이. 걸으면 팔을 다리와 엇갈려 흔든다.
+    const rd = b.ready, H = HOLDS[held], side = H.left ? 1 : -1, grip = two ? Math.max(H.grip, 0.2) : H.grip;
+    const sw = lerp(0.32, 0.7, run) * move * dirF * Math.cos(b.gait) * 0.42, lift = 0.15 * run * move;
+    M.set(lerp(H.rest[0], H.ready[0], rd) * wide, lerp(H.rest[1], H.ready[1], rd) + lift * (held === 'none' ? 1 : 0.3), lerp(H.rest[2], H.ready[2], rd) - side * sw * (held === 'none' ? 1 : 0.3 * (1 - rd * 0.5)));
+    wd.set(lerp(H.restDir[0], H.dir[0], rd), lerp(H.restDir[1], H.dir[1], rd), lerp(H.restDir[2], H.dir[2], rd)).normalize();
+    wu.set(lerp(H.restUp[0], H.up[0], rd), lerp(H.restUp[1], H.up[1], rd), lerp(H.restUp[2], H.up[2], rd));
+    O.set(-side * (SH_X * wide + 0.05), 0.9 + lift, 0.04 + 0.1 * run * move + side * sw);
+    if (grip > 0) O.lerp(t1.copy(M).addScaledVector(wd, grip), rd);
+    if (shield) { O.set(lerp(0.34, 0.3, rd) * wide, lerp(1, 1.16, rd), lerp(0.1, 0.3, rd) - 0.5 * sw * (1 - rd)); sn.set(lerp(0.9, 0.5, rd), 0, lerp(0.45, 0.87, rd)); } else sn.set(0.9, 0, 0.45);
+    let lean = lerp(0.04, 0.17, run) * move * dirF, twist = H.twist * rd * (1 - 0.5 * move) + 0.1 * Math.cos(b.gait) * move * dirF, roll = 0, py = 0, pz = 0, stance = rd, crouch = 0, pull = 0;
+    /** 정한 자세를 따라가는 빠르기. 0이면 곧바로 맞춘다. */
+    let rate = 14;
+    this.arrow = false;
+
+    if (down) { // 뒤로 넘어져 팔을 벌리고 눕는다
+      const e = b.fall;
+      M.lerp(t1.set(side * 0.46 * wide, 1.22, -0.1), e); O.lerp(t1.set(-side * 0.48 * wide, 1.16, -0.1), e);
+      wd.lerp(t1.set(side * 0.45, 0.89, 0), e).normalize(); wu.lerp(FRONT, e); sn.lerp(FRONT, e);
+      lean = twist = 0; stance = 0;
+    } else if (act && (act.kind === 'swing' || act.kind === 'skill')) {
+      const wind = act.hitAt > act.at ? part(act.at, act.hitAt) : 1, since = now - act.hitAt, after = since < 0 ? 0 : Math.max(0.001, part(act.hitAt, act.until)), sp = swingPose(u, now);
+      const shoot = !act.club && (held === 'bow' || held === 'gun' || held === 'sling');
+      // 스킬은 맞는 때 바로 뒤의 짧은 동안 무기가 지나간다
+      let ph: 'windup' | 'active' | 'recover' = sp?.phase ?? 'windup', p = sp?.p ?? wind;
+      if (!sp && since >= 0) { const pass = Math.min(0.16, (act.until - act.hitAt) * 0.4); if (since < pass) { ph = 'active'; p = since / pass; } else { ph = 'recover'; p = part(act.hitAt + pass, act.until); } }
+      const shape = sp ? sp.shape : SLAMS.includes(act.skill) ? 'slam' : LUNGES.includes(act.skill) ? 'thrust' : 'arc';
+      rate = 30; stance = 1;
+      if (!hero && act.kind === 'skill') { // 우두머리의 큰 공격: 치켜들고, 노린 자리로 뛰어들어, 맞는 때에 내려찍는다
+        const next = u.mind?.slams.find(x => x.actAt === act.at)?.hitAt ?? null;
+        let up = 0, e = 1;
+        if (next !== null) {
+          const left = next - now, first = now < act.hitAt, prev = next - 0.45;
+          up = (first ? ease(now, act.at, act.at + 0.5) : ease(now, prev + 0.05, prev + 0.25)) * (1 - ease(left, 0.1, 0.01));
+          e = first ? ease(now, act.at, act.at + 0.35) : 1;
+          if (left < 0.4) py = 0.45 * Math.max(0, Math.sin(Math.PI * (1 - left / 0.4)));
+        } else e = 1 - ease(now, act.until - 0.65, act.until);
+        this.slam(up, e, side, wide);
+        if (grip > 0) O.copy(M).addScaledVector(wd, 0.2);
+        lean = lerp(lean, lerp(0.45, -0.12, up), e); crouch = (1 - up) * 0.3 * e; rate = 40;
+      } else if (shoot && held === 'bow') { // 화살을 메겨 당기고, 맞는 때에 놓는다
+        const on = since < 0 ? ease(wind, 0, 0.3) : 1 - ease(after, 0.3, 0.75);
+        pull = since < 0 ? ease(wind, 0.25, 0.92) : 0;
+        this.aimBow(on, since < 0 ? pull : 1, since < 0 ? 1 - ease(wind, 0.05, 0.28) : ease(after, 0.02, 0.3), pitch, wide);
+        this.arrow = since < 0 && wind > 0.2;
+        twist = lerp(twist, -0.4, on); lean = lerp(lean, -0.03, on); rate = since < 0 ? 30 : 60;
+      } else if (shoot && held === 'gun') { // 어깨에 붙여 겨누고, 쏜 뒤에는 남은 동안 다시 잰다
+        if (hero || since < 0.3) {
+          const kick = since > 0 && since < 0.25 ? Math.sin((since / 0.25) * Math.PI) : 0, on = since < 0 ? (hero ? 1 : ease(wind, 0, 0.5)) : hero ? 1 - ease(after, 0.6, 1) : 1;
+          this.aimGun(on, kick, pitch, wide);
+          twist = lerp(twist, -0.42, on); lean = lerp(lean, 0.03 - 0.1 * kick, on);
+          if (kick > 0) rate = 60;
+        } else { const e = this.loadGun(part(act.hitAt + 0.3, act.until - 0.15), wide); twist = lerp(twist, -0.12, e); lean = lerp(lean, 0.1, e); rate = 16; }
+      } else if (shoot) { // 돌팔매: 머리 위에서 점점 빠르게 돌리다가, 맞는 때에 앞으로 뿌린다
+        const cast = ease(since, -0.05, 0.1), e = since < 0 ? ease(wind, 0, 0.22) : 1 - ease(after, 0.35, 0.8), phi = Math.PI * 1.8 + TAU * (1.1 * wind + 1.5 * wind * wind), psi = lerp(Math.PI, -0.4, cast);
+        M.lerp(t1.set(-0.2 * wide + Math.sin(phi) * 0.05 * (1 - cast), lerp(1.9, 1.45, cast), lerp(-0.02, 0.42, cast) + Math.cos(phi) * 0.05 * (1 - cast)), e);
+        if (cast > 0) { wd.lerp(t1.set(0, Math.sin(psi), Math.cos(psi)), e); wu.lerp(t1.set(1, 0, 0), e); } else { wd.lerp(t1.set(Math.sin(phi) * 0.97, 0.18, Math.cos(phi) * 0.97), e); wu.lerp(UP, e); }
+        wd.normalize();
+        lean = lerp(lean, lerp(-0.1, 0.25, cast), e); twist = lerp(twist, lerp(-0.3, 0.3, cast), e); rate = 45;
+      } else if (shape === 'thrust') { // 당겼다가 몸을 실어 곧게 찌른다
+        const t = ph === 'windup' ? -ease(p, 0, 0.75) : ph === 'active' ? -1 + 2 * ease(p, 0, 0.7) : 1 - ease(p, 0.1, 0.9), fwd = Math.max(0, t), back = Math.max(0, -t);
+        M.x -= side * 0.04 * fwd; M.y += 0.03 * fwd - 0.02 * back; M.z += 0.3 * fwd - 0.2 * back;
+        wd.lerp(t1.set(0.05, 0.01, 1), Math.abs(t)).normalize(); wu.lerp(UP, Math.abs(t));
+        if (grip > 0) O.copy(M).addScaledVector(wd, grip - 0.22 * fwd + 0.12 * back);
+        pz = 0.28 * fwd; lean += 0.2 * fwd - 0.06 * back; twist += 0.5 * fwd - 0.12 * back; crouch = 0.12 * fwd;
+        if (ph === 'active') rate = 0;
+      } else if (shape === 'slam') { // 머리 위로 들었다가 내려찍는다
+        const up = ph === 'windup' ? ease(p, 0, 0.8) : ph === 'active' ? 1 - ease(p, 0, 0.7) : 0, e = ph === 'windup' ? ease(p, 0, 0.5) : ph === 'recover' ? 1 - ease(p, 0.3, 1) : 1;
+        this.slam(up, e, side, wide);
+        if (grip > 0) O.copy(M).addScaledVector(wd, 0.2);
+        lean = lerp(lean, lerp(0.45, -0.12, up), e); crouch = (1 - up) * 0.3 * e;
+        if (act.kind === 'skill' && since < 0) py = (act.skill === 'leap' ? 0.8 : 0.2) * Math.sin(Math.PI * ease(wind, 0.1, 1));
+        if (ph === 'active') rate = 0;
+      } else { // 가로로 벤다. 무기가 지나는 동안에는 규칙이 세는 각도를 그대로 따른다.
+        const w = weaponOf(u), spec = WEAPONS[w].strokes[act.step % WEAPONS[w].strokes.length], a0 = sp ? spec.from * WEAPONS[w].arc : -1.1, a1 = sp ? spec.to * WEAPONS[w].arc : 1.3, turn = a1 >= a0 ? 1 : -1;
+        let a: number, tilt: number, e: number;
+        if (ph === 'windup') { e = ease(p, 0, 0.6); const cock = e * (1 - ease(p, 0.82, 1)); a = a0 - turn * 0.5 * cock; tilt = 0.8 * cock; }
+        else if (ph === 'active') { e = 1; a = sp ? sp.angle : lerp(a0, a1, p); tilt = 0; rate = 0; }
+        else { e = 1 - ease(p, 0.3, 0.95); a = a1 + turn * 0.3 * ease(p, 0, 0.35); tilt = -0.2 * ease(p, 0, 0.35); }
+        this.sweepAt(a, tilt, e, side, wide);
+        if (grip > 0) O.copy(M).addScaledVector(wd, 0.18);
+        else if (shield) { O.lerp(t1.set(0.33 * wide, 1.08, 0.14), e); sn.lerp(t1.set(0.85, 0, 0.5), e); }
+        twist = lerp(twist, a * 0.42, e); lean = lerp(lean, 0.1, e);
+      }
+    } else if (act?.kind === 'stagger') { // 비틀거린다
+      const hit = Math.sin(Math.PI * Math.min(1, part(act.at, act.until) * 1.15)) ** 0.6;
+      rate = 30; lean -= 0.38 * hit; pz = -0.12 * hit; crouch = 0.22 * hit; twist += 0.2 * hit;
+      M.x += side * 0.14 * hit; M.y += 0.1 * hit; M.z -= 0.14 * hit; O.lerp(t1.set(-side * 0.44 * wide, 1.2, -0.06), hit);
+      wd.lerp(t1.set(side * 0.4, -0.3, 0.7), hit * 0.7).normalize();
+    } else if (act?.kind === 'dodge') { // 몸을 낮추고 구르는 쪽으로 기운다
+      const air = Math.sin(Math.PI * part(act.at, act.until)), df = act.dir.x * sin + act.dir.z * cos, ds = act.dir.x * cos - act.dir.z * sin;
+      rate = 30; crouch = 0.8 * air; lean += 0.5 * air * df; roll = -0.5 * air * ds; py = 0.1 * air;
+    } else if (act?.kind === 'drink') { // 빈손을 입으로 가져간다
+      const p = part(act.at, act.until), e = ease(p, 0, 0.3) * (1 - ease(p, 0.75, 1));
+      O.lerp(t1.set(-side * 0.05, 1.56, 0.18), e); lean -= 0.12 * e;
+    } else if (u.blocking) { // 방패를 앞에 세우거나, 긴 무기를 가로로 들어 막는다
+      rate = 22; stance = 1; crouch = 0.3; lean += 0.1;
+      if (shield) { O.set(0.07 * wide, 1.28, 0.42); sn.set(-0.1, 0.06, 1); M.set(-0.35 * wide, 1, 0.02); wd.set(0.3, 0.6, 0.74).normalize(); twist = -0.22; }
+      else { M.set(side * 0.26 * wide, 1.3, 0.36); wd.set(-side * 0.98, 0.16, 0.06).normalize(); wu.copy(UP); O.copy(M).addScaledVector(wd, 0.44); twist = 0; }
+    } else if (aiming) {
+      stance = 1; rate = 24;
+      if (held === 'bow') { pull = u.draw; this.aimBow(1, pull, 0, pitch, wide); this.arrow = true; twist = -0.4; } else { this.aimGun(1, 0, pitch, wide); twist = -0.42; }
+    } else if (reload >= 0) {
+      const e = this.loadGun(reload, wide);
+      twist = lerp(twist, -0.12, e); lean = lerp(lean, 0.1, e); stance = 1;
+    } else if (working) { // 박자에 맞춰 연장을 들었다가 내려친다
+      const beat = (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, t = (beat < 0.62 ? ease(beat, 0.06, 0.62) : 1) * (1 - (beat < 0.78 ? 0 : ((beat - 0.78) / 0.22) ** 2));
+      M.set(-0.16 * wide, lerp(1, 1.72, t), lerp(0.42, 0.02, t)); wd.set(0, lerp(-0.25, 0.9, t), lerp(0.97, -0.3, t)).normalize(); wu.set(1, 0, 0);
+      lean += lerp(0.3, -0.05, t); stance = 1; rate = 30;
+    } else if (wild && mind === 'alert') { // 알아챈 야만인은 무기를 치켜들고 흔든다
+      rate = 20; lean -= 0.1;
+      if (held === 'sling') { M.set(-0.22 * wide, 1.88, 0); wd.set(Math.sin(this.clock * 9), 0.15, Math.cos(this.clock * 9)).normalize(); wu.copy(UP); }
+      else { const shake = Math.sin(this.clock * 13 + u.id); M.set(side * 0.3 * wide, 1.9 + 0.05 * shake, 0.06); wd.set(0.12 * shake, 1, -0.2).normalize(); wu.set(1, 0, 0); if (grip > 0) O.copy(M).addScaledVector(wd, 0.2); }
+    }
+    // 맞은 순간 움찔한다
+    const hurt = down ? 0 : clamp(1 - (now - u.hurtAt) / 0.35, 0, 1);
+    lean -= 0.16 * hurt; twist += 0.12 * hurt;
+    const seat = !down && u.vehicleId !== null && state.vehicles.find(x => x.id === u.vehicleId)?.type === 'horse' ? 1 : 0;
+    if (seat) stance = crouch = 0;
+
+    M.toArray(T, M_); O.toArray(T, O_); wd.toArray(T, WD); wu.toArray(T, WU); sn.toArray(T, SN);
+    T[LEAN] = lean; T[TWIST] = twist; T[ROLL] = roll; T[PY] = py + seat * 0.42; T[PZ] = pz; T[STANCE] = stance; T[CROUCH] = crouch; T[PULL] = pull; T[SEAT] = seat;
+    const follow = b.fresh || rate === 0 ? 1 : 1 - Math.exp(-dt * rate);
+    for (let i = 0; i < POSE; i++) b.v[i] += (T[i] - b.v[i]) * follow;
+    b.fresh = false;
+  }
+
+  /** 무기를 몸 둘레의 각도 a(정면 0, 왼쪽 +)에 눕혀 든다. tilt만큼 끝을 치켜든다. e는 이 자세에 든 정도 */
+  private sweepAt(a: number, tilt: number, e: number, side: number, wide: number): void {
+    const { M, wd, wu, t1 } = this, ca = Math.cos(a), sa = Math.sin(a), ct = Math.cos(tilt);
+    M.lerp(t1.set(side * 0.1 * wide + sa * 0.34, 1.22 + tilt * 0.3, 0.05 + ca * 0.34), e);
+    wd.lerp(t1.set(sa * ct, Math.sin(tilt), ca * ct), e).normalize(); wu.lerp(UP, e);
+  }
+
+  /** 머리 위로 치켜들었다가(up 1) 앞에 내려찍는다(up 0). */
+  private slam(up: number, e: number, side: number, wide: number): void {
+    const { M, wd, wu, t1 } = this;
+    M.lerp(t1.set(side * 0.1 * wide, lerp(0.92, 1.93, up), lerp(0.46, -0.04, up)), e);
+    wd.lerp(t1.set(0, lerp(-0.42, 0.75, up), lerp(0.9, -0.66, up)), e).normalize(); wu.lerp(t1.set(1, 0, 0), e);
+  }
+
+  /** 활을 들어 겨눈다. pull은 시위를 당긴 정도, free는 시위에서 손을 뗀 정도 */
+  private aimBow(on: number, pull: number, free: number, pitch: number, wide: number): void {
+    const { M, O, wd, wu, t1 } = this;
+    M.lerp(t1.set(0.1 * wide, 1.4, 0.5), on);
+    wd.lerp(t1.set(0, Math.sin(pitch), Math.cos(pitch)), on).normalize(); wu.lerp(t1.set(-0.1, 1, 0), on);
+    O.lerp(t1.copy(M).addScaledVector(wd, BOW.tipZ - BOW.draw * pull), on * (1 - free));
+  }
+
+  /** 총을 어깨에 붙여 겨눈다. kick은 쏜 직후의 반동 */
+  private aimGun(on: number, kick: number, pitch: number, wide: number): void {
+    const { M, O, wd, wu, t1 } = this;
+    M.lerp(t1.set(-0.15 * wide, 1.4 + 0.02 * kick, 0.13 - 0.06 * kick), on);
+    wd.lerp(t1.set(0.03, Math.sin(pitch) + 0.1 * kick, Math.cos(pitch)), on).normalize(); wu.lerp(UP, on);
+    O.lerp(t1.copy(M).addScaledVector(wd, 0.34), on);
+  }
+
+  /** 총을 세워 들고 다시 잰다. r은 진행 0~1: 허리에서 화약을 꺼내 총구에 붓고, 꽂을대로 다진다. 이 자세에 든 정도를 돌려준다. */
+  private loadGun(r: number, wide: number): number {
+    const { M, O, wd, wu, t1 } = this, e = ease(r, 0, 0.1) * (1 - ease(r, 0.9, 1));
+    M.lerp(t1.set(-0.2 * wide, 1, 0.12), e); wd.lerp(t1.set(0.22, 0.92, 0.32), e).normalize(); wu.lerp(t1.set(0, 0.3, -1), e);
+    if (r < 0.24) O.lerp(t1.set(0.24 * wide, 0.95, 0.1), e * ease(r, 0.04, 0.14));
+    else O.lerp(t1.copy(M).addScaledVector(wd, r < 0.38 ? 0.6 : r < 0.86 ? 0.47 + 0.14 * Math.sin(((r - 0.38) / 0.48) * TAU * 5) : 0.34), e);
+    return e;
+  }
+
+  /** 자세 값에서 몸통과 팔다리, 든 것의 자리를 구한다. */
+  private joints(u: Unit, s: { x: number; z: number; f: number }, y: number, b: Body, size: number, wide: number, left: boolean, shield: boolean): void {
+    const P = b.v, L = this.leg, { q, e, v, t1, t2, t3 } = this;
+    // 쓰러질 때는 발꿈치를 축으로 뒤로 넘어가 눕는다. 곧 사라질 NPC는 땅으로 가라앉는다.
+    const f2 = b.fall * b.fall, sink = u.kind !== 'hero' && b.fall >= 1 ? ease(this.now, u.reviveAt - 0.7, u.reviveAt) : 0;
+    this.root.compose(v.set(s.x, y + size * (0.15 * f2 - 0.5 * sink), s.z), q.setFromEuler(e.set((-Math.PI / 2) * f2, s.f, 0, 'YXZ')), t1.setScalar(size));
+
+    // 다리: 걸음에 선 자세와 웅크림을 더한다
+    const speed = Math.sqrt(b.vf * b.vf + b.vs * b.vs), move = ease(speed, 0.2, 1.4) * (1 - b.fall), run = ease(speed, 2.8, 5.2), dirF = speed > 0.05 ? b.vf / speed : 1, dirS = speed > 0.05 ? b.vs / speed : 0;
+    const stanceEnd = lerp(1.12, 0.82, run) * Math.PI, A = lerp(0.4, 0.74, run), fold = lerp(0.95, 1.7, run), st = P[STANCE] * (1 - move), cr = P[CROUCH], seat = P[SEAT];
+    let high = 0;
+    for (let i = 0; i < 2; i++) {
+      const sd = i ? 1 : -1, a = wrap(b.gait + (i ? 0 : Math.PI)), on = a < stanceEnd, t = Math.min(1, a / stanceEnd), w = clamp((a - stanceEnd) / (TAU - stanceEnd), 0, 1);
+      const swing = (on ? lerp(-A, 0.8 * A, t) : lerp(0.8 * A, -A, ease(w, 0, 0.9))) - lerp(0.02, 0.16, run);
+      const bend = lerp(0.1, 0.3, run) + (on ? 0.18 * run * Math.sin(Math.PI * t) : fold * Math.sin(Math.PI * w ** 0.8) ** 1.4);
+      let th = swing * dirF * move + st * (i ? -0.3 : 0.24) - cr * 0.55, kn = bend * move + st * (i ? 0.3 : 0.26) + cr * 1.05 + 0.03, rz = sd * (0.03 + st * 0.05 + b.fall * 0.1) - A * 0.5 * Math.cos(a) * dirS * move;
+      if (seat > 0.01) { th = lerp(th, -1.2, seat); kn = lerp(kn, 1.25, seat); rz = lerp(rz, sd * 0.42, seat); }
+      L[i * 3] = th; L[i * 3 + 1] = kn; L[i * 3 + 2] = rz;
+      high = Math.max(high, THIGH * Math.cos(th) * Math.cos(rz) + SHIN * Math.cos(th + kn));
+    }
+    // 디딘 발이 땅에 닿도록 골반을 내린다
+    const drop = (high - THIGH - SHIN) * (1 - seat), py = HIP + drop + P[PY], pz = P[PZ];
+    this.jBody.compose(v.set(0, py, pz), q.setFromEuler(e.set(P[LEAN], P[TWIST], P[ROLL], 'YXZ')), ONE).multiply(this.a.makeTranslation(0, -HIP, 0));
+    for (let i = 0; i < 2; i++) {
+      const sd = i ? 1 : -1;
+      this.sh[i].set(sd * SH_X * wide, SH_Y, 0).applyMatrix4(this.jBody);
+      this.jThigh[i].compose(v.set(sd * HIP_X * wide, py, pz), q.setFromEuler(e.set(L[i * 3], 0, L[i * 3 + 2], 'XYZ')), ONE);
+      this.jShin[i].copy(this.jThigh[i]).multiply(this.a.makeRotationX(L[i * 3 + 1]).setPosition(0, -THIGH, 0));
+    }
+    // 팔: 어깨에서 손 자리까지 두 마디로 잇는다
+    const mi = left ? 1 : 0, fy = drop + P[PY];
+    this.reach(mi, P[M_], P[M_ + 1] + fy, P[M_ + 2] + pz);
+    this.reach(1 - mi, P[O_], P[O_ + 1] + fy, P[O_ + 2] + pz);
+    // 든 것: 손에서 wd 쪽으로 뻗고 wu 쪽이 위다
+    const z = t1.set(P[WD], P[WD + 1], P[WD + 2]);
+    if (z.lengthSq() < 1e-6) z.set(0, 0, 1);
+    z.normalize();
+    const x = t2.set(P[WU], P[WU + 1], P[WU + 2]).cross(z);
+    if (x.lengthSq() < 1e-5) x.set(z.z, 0, -z.x);
+    if (x.lengthSq() < 1e-5) x.set(1, 0, 0);
+    x.normalize();
+    this.jWeapon.makeBasis(x, v.crossVectors(z, x), z).setPosition(this.hand[mi]);
+    if (shield) { // 방패는 왼팔에 차고 sn 쪽을 본다
+      z.set(P[SN], P[SN + 1], P[SN + 2]).normalize(); x.crossVectors(UP, z).normalize();
+      this.jShield.makeBasis(x, v.crossVectors(z, x), z).setPosition(t3.copy(this.elbow[1]).lerp(this.hand[1], 0.55).addScaledVector(z, 0.055));
+    }
+    for (const m of this.joint) m.premultiply(this.root);
+  }
+
+  /** 어깨에서 (x, y, z)까지 위팔과 아래팔을 잇는다. 닿지 않으면 그쪽으로 팔을 뻗는다. 팔꿈치는 아래, 뒤, 바깥으로 굽는다. */
+  private reach(i: number, x: number, y: number, z: number): void {
+    const sh = this.sh[i], d = this.t1.set(x, y, z).sub(sh), len = d.length(), dist = clamp(len, 0.1, UPPER + FORE - 0.004);
+    d.divideScalar(len || 1);
+    const ca = (UPPER * UPPER + dist * dist - FORE * FORE) / (2 * UPPER * dist), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+    const pole = this.t2.set(i ? 0.5 : -0.5, -0.65, -0.55);
+    pole.addScaledVector(d, -pole.dot(d));
+    if (pole.lengthSq() < 1e-6) pole.set(0, 0, -1);
+    pole.normalize();
+    const elbow = this.elbow[i].copy(sh).addScaledVector(d, UPPER * ca).addScaledVector(pole, UPPER * sa), hand = this.hand[i].copy(sh).addScaledVector(d, dist);
+    this.jUpper[i].compose(sh, this.q.setFromUnitVectors(DOWN, this.t2.copy(elbow).sub(sh).normalize()), ONE);
+    this.jFore[i].compose(elbow, this.q.setFromUnitVectors(DOWN, this.t2.copy(hand).sub(elbow).normalize()), ONE);
+  }
 }
