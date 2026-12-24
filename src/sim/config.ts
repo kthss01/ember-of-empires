@@ -56,8 +56,8 @@ export const ERAS: Record<Era, EraSpec> = {
   0: { buildingHp: 1, gather: 1, hallShot: 1, cost: { wood: 200, stone: 200, food: 120 }, techs: 3, mercs: 2 },
   1: { buildingHp: 1.4, gather: 1.15, hallShot: 1.4, cost: { plank: 45, brick: 45, bronze: 10, food: 240, gold: 80 }, techs: 4, mercs: 5 },
   2: { buildingHp: 1.9, gather: 1.3, hallShot: 1.9, cost: { brick: 50, steel: 18, cloth: 14, food: 260, gold: 120 }, techs: 4, mercs: 8 },
-  3: { buildingHp: 2.3, gather: 1.5, hallShot: 2.3, cost: { steel: 22, parts: 12, coal: 40, food: 280, gold: 160 }, techs: 4, mercs: 9 },
-  4: { buildingHp: 2.7, gather: 1.7, hallShot: 2.7, cost: {}, techs: 4, mercs: 10 },
+  3: { buildingHp: 2.15, gather: 1.5, hallShot: 2.3, cost: { steel: 22, parts: 12, coal: 40, food: 280, gold: 160 }, techs: 4, mercs: 9 },
+  4: { buildingHp: 2.4, gather: 1.7, hallShot: 2.7, cost: {}, techs: 4, mercs: 10 },
 };
 
 export const SIEGE = {
@@ -70,7 +70,7 @@ export const SIEGE = {
   /** 마지막 버티기가 연 공방전에서 끝나지 않으면, 이만큼 지나야 다시 열 수 있다. */
   rest: 120,
   /** 화톳마루가 입은 피해 가운데 고쳐지지 않는 비율과 그 한도. 공방전이 거듭될수록 정복에 가까워진다. */
-  scar: { share: 0.7, max: 0.7 },
+  scar: { share: 0.85, max: 0.75 },
 };
 
 /** 봉화대가 하나 무너지면 남은 봉화대에 불이 올라, 그 공방전 동안 하나마다 이만큼 배로 더 단단해진다. 한 번에 쓸어 가지 못하고 어디를 칠지 골라야 한다. */
