@@ -18,7 +18,7 @@ export interface VictoryView { kind: VictoryKind; name: string; share: number; n
 /** 땅, 문화, 과학 승리의 마지막 단계는 공방전 시간에만 나아간다. 이만큼 지켜 내면 이긴다. */
 export const FINALE = 180;
 /** 문화 승리에 필요한 문화와 1분에 쌓이는 양. relic은 살펴본 옛터 하나마다 */
-export const CULTURE = { goal: 900, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
+export const CULTURE = { goal: 1000, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
 /** 별바라기터에서 거치는 네 단계. 재료를 넣어야 시작하고, 마지막 단계는 FINALE만큼 지켜야 한다. */
 export const OBSERVE: { name: string; cost: Cost; seconds: number }[] = [
   { name: '하늘 그림 그리기', cost: { cloth: 14, plank: 12 }, seconds: 150 },
