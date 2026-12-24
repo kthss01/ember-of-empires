@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Look, Pal } from '../heroBody';
 import type { SkinKit } from '../rig';
+import type { Cell } from '../sculpt';
 import type { ToolKind, ToolModel } from '../toolKit';
 
 /** 사람 모델에 부품 한 벌을 보탠다. k에 도형을 더하고, l에서 시대와 장비 단계를 읽고, p에서 색을 고른다. false를 돌려주면 공통 모습으로 대신 그린다. */
@@ -17,6 +18,8 @@ export interface CivLook {
   hairs: string[];
   /** 시대별 자락 끝의 높이. 없으면 공통 값(HEM) */
   hem?: [number, number, number];
+  /** 옷단과 띠에 두르는 무늬 한 칸. 공통 옷과 직업 차림도 이 무늬를 쓴다. 없으면 민무늬가 아닌 옛 무늬(CELLS) */
+  cell?: Cell;
   /** 머리카락. 시대는 l.era */
   hair?: Part;
   /** 소매와 바지. 팔다리의 살은 공통으로 먼저 입힌다. */
@@ -25,6 +28,8 @@ export interface CivLook {
   clothes?: Part;
   /** 신. l.feet는 0(시대에 맞는 가벼운 신)~3 */
   shoes?: Part;
+  /** 직업 차림(l.job): 채집가의 등바구니, 건축가와 장인의 앞치마, 전사의 보호대. 머리 장비가 없을 때(l.head가 0) 쓰는 머리띠나 두건도 여기서 만든다. */
+  job?: Part;
   /** 머리 장비. l.head는 1~3 */
   hat?: Part;
   /** 몸 장비. l.body는 1~3 */

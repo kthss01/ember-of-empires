@@ -6,7 +6,7 @@ import { ARM, BASKET, BODY, BONE, CLOAK, cloth, cord, CROWN, dark, fur, headband
 import { CIVS } from './looks';
 import type { Part } from './looks/types';
 import { armBind, blend, CAPE, GLOW, legBind, METAL, shaded, SkinKit, TORSO, type Bind } from './rig';
-import { ball, band, CELLS, ease, facet, lerp, lid, shell, sweep, TAU, type P3 } from './sculpt';
+import { ball, band, CELLS, ease, facet, lerp, lid, shell, sweep, TAU, type Cell, type P3 } from './sculpt';
 
 // 주인공의 옷. 문명마다 다른 차림은 looks 폴더의 파일이 만들고, 거기서 비워 둔 것은 여기 있는 공통 모습으로 그린다.
 // 시대가 오르면 가죽에서 베옷, 물들인 옷으로 바뀌고 직업과 입은 장비가 겉으로 드러난다.
@@ -23,6 +23,8 @@ export function palette(f: FactionId, era: Era): Pal {
 }
 /** 자락 끝의 높이 */
 export const hemOf = (l: Look): number => CIVS[l.faction].hem?.[l.era] ?? HEM[l.era];
+/** 옷단에 두르는 무늬 */
+export const cellOf = (l: Look): Cell => CIVS[l.faction].cell ?? CELLS[l.faction];
 
 /** 주인공 한 사람의 모델. shade는 그림자만 드리우는 단순한 모습이다. */
 export function heroModel(l: Look): { body: THREE.BufferGeometry; shade: THREE.BufferGeometry } {
@@ -31,7 +33,7 @@ export function heroModel(l: Look): { body: THREE.BufferGeometry; shade: THREE.B
   const use = (own: Part | undefined, base: Part) => { if (!own || own(k, l, p) === false) base(k, l, p); };
   face(k, l); use(c.hair, () => hair(k, l, p.scarf)); hands(k, l.skin);
   skin(k, l, p); use(c.sleeves, sleeves); use(c.clothes, (k, l, p) => { clothes(k, l, p); scarf(k, l, p); }); use(c.shoes, shoes);
-  pot(k, l, p); JOB_GEAR[l.job](k, l, p);
+  pot(k, l, p); use(c.job, JOB_GEAR[l.job]);
   if (l.head) use(c.hat, hat);
   if (l.body) use(c.armor, armor);
   if (l.cloak) use(c.cloak, cloak);
@@ -75,7 +77,7 @@ const clothes: Part = (k, l, p) => {
     k.add(strap(BODY, a => 1.26 - 0.19 * Math.sin(a), 0.05, 0.018), fur(p.fur), TORSO);
     k.add(band(SKIRT, hem - 0.055, hem, 20, CELLS.teeth, [p.main], 0), null, SB);
   } else {
-    k.add(band(SKIRT, hem, hem + 0.078, 18, CELLS[l.faction], [p.deep, trim], 0.004), null, SB);
+    k.add(band(SKIRT, hem, hem + 0.078, 18, cellOf(l), [p.deep, trim], 0.004), null, SB);
     k.add(cord(SKIRT, hem + 0.09, 0.006, 0.006, 36), trim, SB);
     if (e === 1) k.add(vee(BODY, 0.3, 1.478, 1.385, 0.0145), l.skin, TORSO).add(cord(BODY, 1.478, 0.012, 0.014), p.accent, TORSO);
     else { // 큰길: 여며 입은 깃과 금실
@@ -157,7 +159,7 @@ const JOB_GEAR: Record<Job, Part> = {
   },
   /** 장인: 허리 앞치마와 팔 토시, 손끝이 드러나는 작은 모자 */
   crafter(k, l, p) {
-    k.add(shell(SKIRT, hemOf(l) + 0.1, 1, 10, 4, { a0: -0.72, a1: 0.72, lift: 0.014 }), soft(p.accent2, 0.4), SB).add(band(SKIRT, hemOf(l) + 0.1, hemOf(l) + 0.15, 6, CELLS[l.faction], [p.accent2, p.accent], 0.017, -0.72, 0.72), null, SB);
+    k.add(shell(SKIRT, hemOf(l) + 0.1, 1, 10, 4, { a0: -0.72, a1: 0.72, lift: 0.014 }), soft(p.accent2, 0.4), SB).add(band(SKIRT, hemOf(l) + 0.1, hemOf(l) + 0.15, 6, cellOf(l), [p.accent2, p.accent], 0.017, -0.72, 0.72), null, SB);
     for (const q of [-1, 1]) {
       const arm = ARM(q), ab = armBind(sideOf(q));
       k.add(shell(arm, 0.9, 1.065, 12, 3, { lift: 0.014 }), soft(p.leather, 0.4), ab).add(cord(arm, 0.93, 0.006, 0.017, 12), p.strap, ab).add(cord(arm, 1.03, 0.006, 0.017, 12), p.strap, ab);
@@ -237,7 +239,7 @@ const cloak: Part = (k, l, p) => {
   if (l.job !== 'gatherer') {
     const folds = shaded(outer, v => (0.5 - 0.5 * Math.sin(Math.atan2(v.x, v.z) * 11)) * ease(v.y, 1.36, 0.9) * 0.5, dark(outer, 0.5));
     k.add(shell(CLOAK, low, 1.46, 18, 12, { a0, a1 }), folds, CAPE).add(shell(CLOAK, low, 1.46, 18, 6, { a0, a1, lift: -0.008, flip: true }), long ? p.scarf : p.linen, CAPE);
-    k.add(band(CLOAK, low, low + 0.07, 9, CELLS[l.faction], [outer, trim], 0.004, a0, a1), null, CAPE);
+    k.add(band(CLOAK, low, low + 0.07, 9, cellOf(l), [outer, trim], 0.004, a0, a1), null, CAPE);
     if (long) k.add(emblem(l.faction, (x, y) => CLOAK(Math.PI + x * 0.33, 1 + y * 0.135, 0.005)), trim, CAPE);
     else for (let i = 0; i < 4; i++) k.add(band(CLOAK, low + 0.09 + i * 0.13, low + 0.22 + i * 0.13, 5, CELLS.seori, [outer, blend(outer, p.linen, 0.16)], 0.003, a0, a1), null, CAPE); // 누빈 자리
   }
