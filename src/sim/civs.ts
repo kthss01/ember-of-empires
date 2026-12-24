@@ -81,9 +81,11 @@ export function arsenalOf(c: Civ): number {
   const spec = traitOf(c).arsenal;
   return spec ? Math.min(spec.max, Math.floor(c.deeds.crafted / spec.every) * spec.gain) : 0;
 }
+/** 깨달음을 얻은 자리에서 받는 지식 */
+export const insightGift = (c: Civ): number => { const r = traitOf(c).records; return r && c.era >= r.era ? r.knowledge : 0; };
 /** 깨달은 기술을 깎아 주는 비율 */
 export const INSIGHT = 0.4;
-export const insightOff = (c: Civ): number => traitOf(c).records?.off ?? INSIGHT;
+export const insightOff = (c: Civ): number => { const r = traitOf(c).records; return r && c.era >= r.era ? r.off : INSIGHT; };
 
 // ---------- 아즈텍 ----------
 

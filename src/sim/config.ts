@@ -45,8 +45,8 @@ export interface Trait {
   division?: number;
   /** 장비를 every개 만들 때마다 용병의 체력과 피해가 gain씩, max까지 */
   arsenal?: { every: number; gain: number; max: number };
-  /** 깨달은 기술을 깎아 주는 비율과 깨달을 때 얻는 지식 */
-  records?: { off: number; knowledge: number };
+  /** era 시대부터 깨달은 기술을 깎아 주는 비율과 깨달을 때마다 얻는 지식 */
+  records?: { off: number; knowledge: number; era: Era };
   /** 몰아낸 야영지가 1분마다 보내는 자원. 작은 야영지, 소굴, 요새 차례 */
   tribute?: Cost[];
   /** 쓰러뜨렸을 때 되찾는 기력과 체력(비율), 빨라지는 정도와 시간 */
@@ -56,39 +56,39 @@ export const TRAITS: Record<FactionId, Trait> = {
   moru: {
     name: '길과 진영', desc: '우리 땅에서 빨리 걷고, 땅 밖에도 성벽을 세우고, 뭉친 용병이 단단합니다',
     perks: [
-      { name: '돌로 놓은 길', desc: '우리 땅 위에서 나와 용병이 15% 빨리 걷습니다' },
-      { name: '군단의 삽', desc: '전사도 건축가처럼 빨리 짓습니다. 우리 땅에서 24m 안의 빈 땅에 성벽, 성문, 가시덫을 세웁니다. 공방전 중에도 빨리 고칩니다' },
-      { name: '맞댄 방패', desc: '용병이 셋 이상 붙어 서면 받는 피해가 20% 줄어듭니다' },
+      { name: '돌로 놓은 길', desc: '우리 땅 위에서 나와 용병이 20% 빨리 걷습니다' },
+      { name: '군단의 삽', desc: '누구나 15% 빨리 짓고, 전사도 건축가처럼 짓습니다. 우리 땅에서 24m 안의 빈 땅에 성벽, 성문, 가시덫을 세웁니다. 공방전 중에도 빨리 고칩니다' },
+      { name: '맞댄 방패', desc: '용병이 셋 이상 붙어 서면 받는 피해가 25% 줄어듭니다' },
     ],
-    road: 0.15, spade: { builder: 0.6, reach: 24 }, shields: { near: 4, count: 3, cut: 0.2 },
+    build: 0.15, road: 0.2, spade: { builder: 0.6, reach: 24 }, shields: { near: 4, count: 3, cut: 0.25 },
   },
   irang: {
     name: '넘침과 거둠', desc: '밤에 빨리 짓고 새벽에 한꺼번에 거둡니다. 용병에게 곡식을 주고, 오래된 기념비가 문화를 더 냅니다',
     perks: [
-      { name: '넘침과 거둠', desc: '밤에는 밭이 쉬는 대신 40% 빨리 짓습니다. 새벽에 밭마다 곡식 60과 섬유 25를 한 번에 거둡니다. 밭을 하나 더 짓습니다' },
-      { name: '곡식 품삯', desc: '용병 유지비를 금 대신 곡식으로 냅니다. 금 1에 곡식 2. 곡식이 40 아래면 금으로 냅니다' },
+      { name: '넘침과 거둠', desc: '밤에는 밭이 쉬는 대신 50% 빨리 짓습니다. 새벽에 밭마다 곡식 100과 섬유 40을 한 번에 거둡니다. 밭을 하나 더 짓습니다' },
+      { name: '곡식 품삯', desc: '용병 유지비를 금 대신 곡식으로 냅니다. 금 2에 곡식 3. 곡식이 40 아래면 금으로 냅니다' },
       { name: '오래가는 돌', desc: '기념비와 걸작은 5분마다 문화를 10%씩 더 냅니다. 50%까지' },
     ],
-    flood: { build: 0.4, crop: { food: 60, fiber: 25 }, farms: 1 }, grainPay: { rate: 2, keep: 40 }, lasting: { every: 300, gain: 0.1, max: 0.5 },
+    flood: { build: 0.5, crop: { food: 100, fiber: 40 }, farms: 1 }, grainPay: { rate: 1.5, keep: 40 }, lasting: { every: 300, gain: 0.1, max: 0.5 },
   },
   seori: {
     name: '틀과 글', desc: '재료를 나눠 맡겨 빨리 가공하고, 장비를 만들수록 용병이 강해지고, 깨달음의 이득이 큽니다',
     perks: [
       { name: '나눠 맡기', desc: '벼림터에 재료를 두 가지 이상 맡기면 가공이 60% 빨라집니다' },
       { name: '나라 병기고', desc: '장비를 5개 만들 때마다 용병의 체력과 피해가 5% 커집니다. 20%까지. 좋은 등급도 더 잘 나옵니다' },
-      { name: '적어 두는 나라', desc: '깨달음을 얻으면 지식 25를 받고, 그 기술을 절반 값에 배웁니다' },
+      { name: '적어 두는 나라', desc: '돌터부터 깨달은 기술을 절반 값에 배우고, 깨달을 때마다 지식 15를 받습니다' },
     ],
-    craft: 0.25, division: 0.6, arsenal: { every: 5, gain: 0.05, max: 0.2 }, records: { off: 0.5, knowledge: 25 },
+    craft: 0.25, division: 0.6, arsenal: { every: 5, gain: 0.05, max: 0.2 }, records: { off: 0.5, knowledge: 15, era: 1 },
   },
   neoul: {
     name: '조공과 기세', desc: '몰아낸 야영지에서 자원이 들어오고, 적을 쓰러뜨리면 힘이 솟고, 짐을 많이 듭니다',
     perks: [
       { name: '조공 장부', desc: '몰아낸 야영지가 야만인이 돌아올 때까지 1분마다 자원을 보냅니다. 다른 문명의 땅이 되면 끊깁니다' },
-      { name: '이어지는 기세', desc: '적이나 짐승을 쓰러뜨리면 기력 35와 체력 6%를 되찾고 5초 동안 20% 빨라집니다' },
-      { name: '짐꾼의 걸음', desc: '한 번에 드는 양이 40% 많습니다' },
+      { name: '이어지는 기세', desc: '적이나 짐승을 쓰러뜨리면 기력 35와 체력 4%를 되찾고 5초 동안 20% 빨라집니다' },
+      { name: '짐꾼의 걸음', desc: '한 번에 드는 양이 20% 많습니다' },
     ],
-    carry: 0.4, tribute: [{ wood: 14, food: 10, fiber: 6 }, { stone: 16, hide: 5, copper: 7, gold: 5 }, { gold: 12, copper: 12, gem: 0.5 }],
-    momentum: { stamina: 35, hp: 0.06, speed: 0.2, seconds: 5 },
+    carry: 0.2, tribute: [{ wood: 8, food: 5, fiber: 3 }, { stone: 9, hide: 3, copper: 4, gold: 2 }, { gold: 6, copper: 6, gem: 0.2 }],
+    momentum: { stamina: 35, hp: 0.04, speed: 0.2, seconds: 5 },
   },
 };
 

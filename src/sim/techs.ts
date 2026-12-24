@@ -5,7 +5,7 @@ export interface TechSpec {
   name: string; era: Era; cost: number;
   /** 배우면 달라지는 것 */
   desc: string;
-  /** 이 일을 해내면 지식이 40% 덜 든다. 중국은 절반만 든다. */
+  /** 이 일을 해내면 지식이 40% 덜 든다. 중국은 돌터부터 절반만 든다. */
   hint: string;
   met(s: GameState, c: Civ): boolean;
 }
