@@ -3,6 +3,7 @@ import { MATCH_SECONDS, TICK } from '../src/sim/config';
 import { step } from '../src/sim/step';
 import type { BuildingType, Difficulty, Era, FactionId, GameState, HeroInput, Unit, Vec2 } from '../src/sim/types';
 import { createGame, makeBuilding } from '../src/sim/world';
+import { loadRules } from './bundled';
 
 export const game = (seed = 7, difficulty?: Difficulty): GameState =>
   createGame({ seed, difficulty, civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'moru', heroes: 0 }] });
@@ -25,19 +26,20 @@ export function startSiege(s: GameState, round = 1): void {
   s.siege = { phase: 'active', until: s.time + 360, round };
 }
 
-export interface Match { state: GameState; eras: number[][]; sieges: number[]; hallLow: number[] }
+export interface Match { state: GameState; eras: number[][]; sieges: number[]; /** 공방전 차수별로 가장 낮았던 화톳마루 체력 비율 */ hallLow: number[][] }
 /** AI끼리 끝까지 두고, 도중에 값이 깨지지 않는지 계속 본다. */
-export function playMatch(seed: number, difficulty: Difficulty, civs = 2, heroes = 0): Match {
+export async function playMatch(seed: number, difficulty: Difficulty, civs = 2, heroes = 0): Promise<Match> {
+  const { step, createGame } = await loadRules();
   const names: FactionId[] = ['irang', 'seori', 'moru', 'neoul'];
   const state = createGame({ seed, difficulty, civs: names.slice(0, civs).map((factionId, i) => ({ factionId, heroes: i === 0 ? heroes : 0 })) });
-  const eras: number[][] = state.civs.map(() => []), sieges: number[] = [], hallLow = state.civs.map(() => 1);
+  const eras: number[][] = state.civs.map(() => []), sieges: number[] = [], hallLow = [0, 1, 2, 3, 4].map(() => state.civs.map(() => 1));
   const last: Era[] = state.civs.map(() => 0);
   let phase = state.siege.phase;
   for (let i = 0; i < (MATCH_SECONDS + 1) / TICK && state.winner === null; i++) {
     step(state, TICK);
     if (state.siege.phase !== phase && (phase = state.siege.phase) === 'active') sieges.push(state.time);
     state.civs.forEach((c, n) => { if (c.era !== last[n]) { last[n] = c.era; eras[n].push(state.time); } });
-    for (const b of state.buildings) if (b.type === 'hall') hallLow[b.civId] = Math.min(hallLow[b.civId], b.hp / b.maxHp);
+    for (const b of state.buildings) if (b.type === 'hall') hallLow[state.siege.round][b.civId] = Math.min(hallLow[state.siege.round][b.civId], b.hp / b.maxHp);
     if (i % 1200) continue;
     expect(state.units.every(u => Number.isFinite(u.pos.x) && Number.isFinite(u.pos.z) && Number.isFinite(u.hp))).toBe(true);
     expect(state.civs.every(c => c.stock.wood >= -1e-6 && c.stock.stone >= -1e-6 && c.stock.food >= -1e-6)).toBe(true);

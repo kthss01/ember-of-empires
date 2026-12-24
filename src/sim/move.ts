@@ -77,8 +77,9 @@ export function blocker(L: Lookup, u: Unit): Building | null {
 
 // 2m 칸마다 사람을 이어 둔 목록. 부를 때마다 새로 채운다.
 const CELLS = WORLD / 2, head = new Int32Array(CELLS * CELLS);
-const bucket = (v: number) => clamp(Math.floor((v + WORLD / 2) / 2), 0, CELLS - 1);
-let xs = new Float64Array(256), zs = new Float64Array(256), link = new Int32Array(256);
+// 사람은 늘 지도 끝에서 1m 넘게 안쪽에 있어 옆 칸을 보아도 범위를 벗어나지 않는다.
+const bucket = (v: number) => ((v + WORLD / 2) * 0.5) | 0;
+let xs = new Float64Array(256), zs = new Float64Array(256), link = new Int32Array(256), moved = new Uint8Array(256);
 function nudge(i: number, j: number): void {
   const dx = xs[j] - xs[i];
   if (dx >= 0.8 || dx <= -0.8) return;
@@ -86,13 +87,14 @@ function nudge(i: number, j: number): void {
   if (d2 >= 0.64) return;
   const d = Math.sqrt(d2), push = (0.8 - d) * 0.25, nx = d > 0.001 ? dx / d : 1, nz = d > 0.001 ? dz / d : 0;
   xs[i] -= nx * push; zs[i] -= nz * push; xs[j] += nx * push; zs[j] += nz * push;
+  moved[i] = moved[j] = 1;
 }
-/** 서로 겹친 몸을 떼어 놓고, 건물과 지도 밖으로 밀어낸다. */
-export function separate(state: GameState, L: Lookup): void {
+/** 서로 겹친 몸을 떼어 놓고, 건물과 지도 밖으로 밀어낸다. 가만히 선 사람은 everyone일 때만 살핀다. */
+export function separate(state: GameState, L: Lookup, everyone: boolean): void {
   const us = state.units.filter(u => u.activity !== 'down'), n = us.length, limit = WORLD / 2 - 1.5;
-  if (xs.length < n) { xs = new Float64Array(n * 2); zs = new Float64Array(n * 2); link = new Int32Array(n * 2); }
+  if (xs.length < n) { xs = new Float64Array(n * 2); zs = new Float64Array(n * 2); link = new Int32Array(n * 2); moved = new Uint8Array(n * 2); }
   for (let i = 0; i < n; i++) {
-    xs[i] = us[i].pos.x; zs[i] = us[i].pos.z;
+    xs[i] = us[i].pos.x; zs[i] = us[i].pos.z; moved[i] = everyone || us[i].activity === 'walk' ? 1 : 0;
     const c = bucket(zs[i]) * CELLS + bucket(xs[i]);
     link[i] = head[c]; head[c] = i + 1;
   }
@@ -103,6 +105,7 @@ export function separate(state: GameState, L: Lookup): void {
   }
   for (let i = 0; i < n; i++) head[bucket(us[i].pos.z) * CELLS + bucket(us[i].pos.x)] = 0;
   for (let i = 0; i < n; i++) {
+    if (!moved[i]) continue;
     const u = us[i], p = u.pos;
     p.x = xs[i]; p.z = zs[i];
     for (const b of nearBuildings(L, p)) {

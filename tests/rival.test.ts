@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, SIEGE } from '../src/sim/config';
 import { thinkRival } from '../src/sim/rival';
 import { applyCommand } from '../src/sim/step';
 import type { GameState } from '../src/sim/types';
 import { dist } from '../src/sim/util';
 import { makeUnit } from '../src/sim/world';
-import { done, game, hall, rich, run, startSiege } from './helpers';
+import { done, game, hall, rich, startSiege } from './helpers';
 
 const troop = (s: GameState) => s.squads.find(q => q.civId === 1 && q.job === 'soldier')!;
 const reinforce = (s: GameState, n: number) => { for (let i = 0; i < n; i++) makeUnit(s, 1, troop(s).id, 'soldier', { x: 36, z: -40 + i }); };
@@ -66,11 +65,4 @@ describe('AI 지휘관', () => {
     think(s);
     expect(s.buildings.find(b => b.civId === 1 && b.type === 'outpost')?.pos).toEqual(at);
   });
-
-  it('쉬움: 아무것도 안 해도 첫 공방전이 끝날 때까지 화톳마루가 버틴다', () => {
-    const s = game(41);
-    run(s, SIEGE.starts[0] + SIEGE.length + 5);
-    expect(s.winner).toBeNull();
-    expect(hall(s).hp).toBeGreaterThan(BUILDINGS.hall.hp * 0.7);
-  }, 60000);
 });

@@ -82,24 +82,16 @@ export function wantedKind(state: GameState, civId: number): ResourceKind {
 }
 
 /** 적 건물에서 떨어진 가장 가까운 자원 */
-function pickNode(L: Lookup, state: GameState, u: Unit, from: Vec2, kind: ResourceKind | null): ResourceNode | null {
-  let best: ResourceNode | null = null, bestD = Infinity;
-  for (const n of state.nodes) {
-    if (n.amount <= 0 || (kind && n.kind !== kind)) continue;
-    const d = dist(n.pos, from);
-    if (d >= bestD || L.buildings.some((list, civ) => civ !== u.civId && list.some(b => dist(b.pos, n.pos) < 18))) continue;
-    best = n; bestD = d;
-  }
-  return best;
-}
+const pickNode = (L: Lookup, u: Unit, from: Vec2, kind: ResourceKind | null): ResourceNode | null =>
+  nearest(L.safeNodes[u.civId], from, Infinity, n => n.amount > 0 && (!kind || n.kind === kind));
 
 export function gatherer(state: GameState, L: Lookup, u: Unit, order: Order, dt: number): void {
-  if (u.carry && u.carry.amount >= UNIT.carryNpc) { u.target = null; return bringBack(state, L, u, dt); }
+  if (u.carry && u.carry.amount >= UNIT.carryNpc) { u.target = null; u.thinkAt = 0; return bringBack(state, L, u, dt); }
   let node = u.target === null ? undefined : L.nodes.get(u.target);
-  if (!node || node.amount <= 0 || state.time >= u.thinkAt) {
+  if (state.time >= u.thinkAt || (u.target !== null && (!node || node.amount <= 0))) {
     // 캐던 자원이 있으면 이어서 캐고, 걷는 중이거나 끝났으면 다시 고른다.
     const kind = u.carry?.kind ?? (order.type === 'gather' ? order.kind : wantedKind(state, u.civId));
-    node = pickNode(L, state, u, order.type === 'gather' && order.at ? order.at : u.pos, kind) ?? pickNode(L, state, u, u.pos, u.carry?.kind ?? null) ?? undefined;
+    node = pickNode(L, u, order.type === 'gather' && order.at ? order.at : u.pos, kind) ?? pickNode(L, u, u.pos, u.carry?.kind ?? null) ?? undefined;
     u.target = node?.id ?? null;
     u.thinkAt = state.time + 4 + (u.id % 5) * 0.2;
   }

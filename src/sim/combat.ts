@@ -66,7 +66,7 @@ export function revive(state: GameState, L: Lookup, u: Unit): void {
   if (!u.hero) stock.food -= UNIT.reviveFood;
   const a = (u.id * 2.4) % (Math.PI * 2);
   u.pos = { x: hall.pos.x + Math.cos(a) * 6.5, z: hall.pos.z + Math.sin(a) * 6.5 };
-  u.hp = u.maxHp; u.activity = 'idle';
+  u.hp = u.maxHp; u.activity = 'idle'; u.thinkAt = 0;
 }
 
 function strike(state: GameState, L: Lookup, u: Unit, b: Building): void {

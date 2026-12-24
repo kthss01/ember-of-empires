@@ -93,7 +93,8 @@ export function findPath(state: GameState, a: Vec2, b: Vec2, reach: number, who:
   if (g.empty || clear(g, a, b, reach, who)) return [];
   const sx = Math.max(0, Math.min(N - 1, cell(a.x))), sz = Math.max(0, Math.min(N - 1, cell(a.z)));
   const gx = b.x + N / 2 - 0.5, gz = b.z + N / 2 - 0.5, near = Math.max(0.8, reach);
-  const rest = (x: number, z: number) => Math.max(0, length(x - gx, z - gz) - near);
+  // 남은 거리를 조금 크게 잡으면 살피는 칸이 크게 줄고 길은 거의 그대로다.
+  const rest = (x: number, z: number) => Math.max(0, length(x - gx, z - gz) - near) * 1.2;
   const start = sz * N + sx;
   stamp++; heapF.length = heapI.length = 0;
   cost[start] = 0; from[start] = -1; seen[start] = stamp;

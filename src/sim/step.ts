@@ -32,7 +32,7 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       const problem = orderProblem(s, cmd.order);
       if (problem) return problem;
       s.order = cmd.order;
-      for (const u of state.units) if (u.squadId === s.id) { u.target = null; u.nav = null; }
+      for (const u of state.units) if (u.squadId === s.id) { u.target = null; u.nav = null; u.thinkAt = 0; }
       return null;
     }
     case 'setPolicy': {
@@ -89,7 +89,7 @@ export function step(state: GameState, dt: number): void {
     else if (u.hero) stepHero(state, L, u, dt);
     else stepNpc(state, L, u, dt);
   }
-  separate(state, L);
+  separate(state, L, passed > 0);
   for (const b of L.buildings) for (const x of b) stepBuilding(state, L, x, dt);
   clearFallen(state);
   if (passed) stepNodes(state);
