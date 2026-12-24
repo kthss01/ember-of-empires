@@ -8,7 +8,7 @@ import { costEntries } from './goods';
 import { pushEvent } from './util';
 
 /** 이 건물이 가질 체력. 올려 지은 단계와 마무리 솜씨가 더해진다. */
-export const hpFor = (b: Building, era: Era): number => buildingHp(b.type, era, b.level) * (1 + b.fine * UPGRADE.fine);
+export const hpFor = (b: Building, era: Era): number => buildingHp(b.type, era, b.level) * (1 + b.fine * UPGRADE.fine) * (1 - (b.scar ?? 0));
 export const buildingHp = (type: BuildingType, era: Era, level = 1): number => BUILDINGS[type].hp * ERAS[era].buildingHp * (1 + (level - 1) * UPGRADE.hp);
 
 /** 아무것도 없을 때와 배움터 하나마다 1초에 쌓이는 지식 */

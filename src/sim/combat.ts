@@ -1,4 +1,4 @@
-import { ALARM, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, NPC, RUIN, TOWER, WILD, WORLD } from './config';
+import { ALARM, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
 import { FINISH, isBeast, NPCS, VEHICLES, WEAPONS, type Stroke } from './items';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
@@ -132,6 +132,11 @@ export function hurtBuilding(state: GameState, b: Building, damage: number, civI
   alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
   const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * (state.civs[civId].techs.includes('siegecraft') ? 1.5 : 1);
   b.hp -= dealt; b.hurtBy = civId; b.hurtAt = state.time;
+  if (b.type === 'hall') {
+    const full = b.maxHp / (1 - (b.scar ?? 0));
+    b.scar = Math.min(SIEGE.scar.max, (b.scar ?? 0) + (dealt / full) * SIEGE.scar.share);
+    b.maxHp = full * (1 - b.scar); b.hp = Math.min(b.hp, b.maxHp);
+  }
   if (by) by.foughtAt = state.time;
   note(state, { at, kind: 'building', amount: Math.round(dealt), by: by?.id ?? 0, to: b.id });
 }

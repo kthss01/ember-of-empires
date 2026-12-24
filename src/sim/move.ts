@@ -40,7 +40,7 @@ const STUCK = { every: 0.8, least: 0.45 };
  * NPC와 AI가 조종하는 캐릭터가 함께 쓴다. 한자리에서 버둥대면 옆으로 비켜 돌아간다.
  */
 export function route(state: GameState, L: Lookup, u: Unit, at: Vec2, reach: number): Vec2 {
-  const npc = u.kind !== 'hero', breach = npc && (atWar(state) || state.civs[u.civId].wild), who = { civId: u.civId, breach, climb: npc }, key = breach ? ~L.key : L.key;
+  const npc = u.kind !== 'hero', breach = npc && (atWar(state) || state.civs[u.civId].wild), wide = u.vehicleId !== null, who = { civId: u.civId, breach, climb: npc, wide }, key = (breach ? ~L.key : L.key) ^ (wide ? 0x2f35 : 0), every = wide ? 3 : STUCK.every;
   let nav = u.nav;
   // 멀리 있는 목표가 조금 움직였다고 길을 새로 찾지는 않는다.
   if (!nav || nav.key !== key || state.time >= nav.until || dist(nav.to, at) > 1.5 + dist(u.pos, at) * 0.1) {
@@ -49,8 +49,8 @@ export function route(state: GameState, L: Lookup, u: Unit, at: Vec2, reach: num
     if (old?.mark) { nav.mark = old.mark; nav.markAt = old.markAt; nav.stuck = old.stuck; }
   }
   const since = state.time - (nav.markAt ?? -99);
-  if (since > STUCK.every * 2) { nav.mark = { ...u.pos }; nav.markAt = state.time; nav.stuck = 0; } // 한동안 걷지 않았다.
-  else if (since >= STUCK.every) {
+  if (since > every * 2) { nav.mark = { ...u.pos }; nav.markAt = state.time; nav.stuck = 0; } // 한동안 걷지 않았다.
+  else if (since >= every) {
     if (dist(nav.mark!, u.pos) >= STUCK.least) nav.stuck = 0;
     else {
       nav.stuck = (nav.stuck ?? 0) + 1;
@@ -59,15 +59,15 @@ export function route(state: GameState, L: Lookup, u: Unit, at: Vec2, reach: num
     }
     nav.mark = { ...u.pos }; nav.markAt = state.time;
   }
-  while (nav.pts.length && dist(u.pos, nav.pts[0]) < 0.6) nav.pts.shift();
+  while (nav.pts.length && dist(u.pos, nav.pts[0]) < (wide ? 1.7 : 0.6)) nav.pts.shift();
   return nav.pts[0] ?? at;
 }
 /** 끼었을 때 비켜설 빈자리. 낄 때마다 방향과 거리를 바꾼다. */
 function detour(L: Lookup, u: Unit, at: Vec2, times: number): Vec2 | null {
-  const base = Math.atan2(at.z - u.pos.z, at.x - u.pos.x), r = 1.6 + Math.min(4, times) * 0.8, limit = WORLD / 2 - 2;
+  const base = Math.atan2(at.z - u.pos.z, at.x - u.pos.x), body = u.vehicleId !== null ? 1.9 : BODY.radius, r = (u.vehicleId !== null ? 3 : 1.6) + Math.min(4, times) * 0.8, limit = WORLD / 2 - 2;
   for (let i = 0; i < 6; i++) {
     const turn = (0.9 + 0.45 * i) * ((u.id + times + i) % 2 ? 1 : -1), p = { x: clamp(u.pos.x + Math.cos(base + turn) * r, -limit, limit), z: clamp(u.pos.z + Math.sin(base + turn) * r, -limit, limit) };
-    if (nearBuildings(L, p).every(b => gap(b, p) > BODY.radius)) return p;
+    if (nearBuildings(L, p).every(b => gap(b, p) > body)) return p;
   }
   return null;
 }

@@ -208,7 +208,7 @@ function engage(state: GameState, L: Lookup, v: Vehicle): void {
     return;
   }
   const b = ramTarget(L, v), tip = { x: v.pos.x + d.x * spec.radius, z: v.pos.z + d.z * spec.radius };
-  if (b) hurtBuilding(state, b, spec.damage * (isBarrier(b.type) ? 1 : 0.55), v.civId, u, tip);
+  if (b) hurtBuilding(state, b, spec.damage * (isBarrier(b.type) ? 1 : 0.75), v.civId, u, tip);
   for (let c = 0; c < L.units.length; c++) if (c !== v.civId) for (const foe of L.units[c]) if (dist(foe.pos, tip) < 1.1) hurtUnit(state, foe, { damage: 24, civId: v.civId, by: u, from: v.pos, stagger: 4, push: 6 });
 }
 

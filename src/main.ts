@@ -121,7 +121,7 @@ function pickBuilding(t: BuildingType): void {
 }
 /** 가리킨 곳. 너무 멀거나 하늘이면 몸 앞을 건설 위치로 삼는다. */
 function placeSpot(): Vec2 {
-  const h = hero(), free = !pointer.locked && pointer.inside, at = view.groundAt(free ? pointer.x : innerWidth / 2, free ? pointer.y : innerHeight / 2), f = rig.toWorld(0, 1);
+  const h = hero(), free = !pointer.steering && pointer.inside, at = view.groundAt(free ? pointer.x : innerWidth / 2, free ? pointer.y : innerHeight / 2), f = rig.toWorld(0, 1);
   const spot = at && dist(at, h.pos) < 45 ? at : { x: h.pos.x + f.x * 8, z: h.pos.z + f.z * 8 };
   return canTurn(placing) ? snapBarrier(state, h.civId, spot, turn) : spot; // 성벽은 가까운 성벽 끝에 맞붙인다.
 }
@@ -243,7 +243,7 @@ function control(h: Unit): void {
   const w = weaponOf(h), shoots = ranged(w), hands = handsOn() && !placing, riding = h.vehicleId !== null, busy = working(h);
   const dir = map ? { x: 0, z: 0 } : walk(), moving = dir.x !== 0 || dir.z !== 0;
   if (moving || h.activity === 'fight' || h.activity === 'down') autoWork = false;
-  const attack = hands && !busy && (pointer.left || tapped), right = hands && pointer.right && (pointer.locked || !!riding || shoots || WEAPONS[w].guard > 0);
+  const attack = hands && !busy && (pointer.left || tapped), right = hands && pointer.right && (pointer.steering || !!riding || shoots || WEAPONS[w].guard > 0);
   const aiming = shoots && !riding && (right || (w === 'bow' && attack));
   rig.mode = !hands || riding ? 'none' : aiming ? (w as AimMode) : right && WEAPONS[w].guard > 0 ? 'guard' : 'none';
   const sprint = keys.has('ShiftLeft', 'ShiftRight') && moving;
@@ -275,7 +275,7 @@ const pointer: Pointer = new Pointer(canvas, {
     if (working(h)) send({ type: 'beat', unitId: heroId }); else tapped = true;
   },
   freed: () => { tapped = false; },
-  refused: () => hud.notify('마우스를 붙잡지 못했습니다. 오른쪽 버튼을 누른 채 끌어 둘러보세요', false),
+  refused: () => hud.notify('마우스를 움직이면 둘러봅니다. 화면 가장자리에 대면 그쪽으로 계속 돕니다', false),
 });
 
 const keys: Keys = new Keys((code, e) => {
@@ -319,7 +319,7 @@ const keys: Keys = new Keys((code, e) => {
   }
 });
 const SCREENS: Record<string, WinId> = { KeyB: 'build', KeyI: 'bag', KeyT: 'tech', KeyJ: 'job', KeyL: 'victory' };
-const pointAt = (): Vec2 | null => (pointer.locked || !pointer.inside ? view.groundAt(innerWidth / 2, innerHeight / 2) : view.groundAt(pointer.x, pointer.y));
+const pointAt = (): Vec2 | null => (pointer.steering || !pointer.inside ? view.groundAt(innerWidth / 2, innerHeight / 2) : view.groundAt(pointer.x, pointer.y));
 
 // ---------- 소식과 소리 ----------
 
@@ -448,7 +448,7 @@ function targetOf(h: Unit): Target | null {
 }
 const attackHeld = (h: Unit): boolean => h.draw > 0;
 function reticleFor(h: Unit, target: Target | null, sx: number, sy: number): Reticle {
-  const w = weaponOf(h), aiming = rig.mode === 'bow' || rig.mode === 'gun', show = handsOn() && !placing && h.activity !== 'down' && (pointer.locked || aiming);
+  const w = weaponOf(h), aiming = rig.mode === 'bow' || rig.mode === 'gun', show = handsOn() && !placing && h.activity !== 'down' && (pointer.steering || aiming);
   const perRad = innerHeight / 2 / Math.tan((view.camera.fov * Math.PI) / 360), moving = !!h.hero && (h.hero.dir.x !== 0 || h.hero.dir.z !== 0), foe = target && target.kind === 'unit' && target.unit.civId === h.civId ? null : target;
   return {
     kind: !show ? 'none' : ranged(w) && h.vehicleId === null && (aiming || w === 'gun') ? (w as 'bow' | 'gun') : 'dot',
@@ -477,7 +477,7 @@ function frame(now: number): void {
   last = now;
   let h = hero();
   if (live) {
-    control(h);
+    pointer.tick(dt); control(h);
     for (debt += dt; debt >= TICK; debt -= TICK) { step(state, TICK); tapped = false; }
     h = hero();
     for (const s of watcher.update(state, h)) react(s, h);
@@ -497,15 +497,15 @@ function frame(now: number): void {
   const drawn = paused ? 0 : now < stallUntil ? dt * 0.08 : dt;
   view.render(state, h, drawn, new Set(picked().map(s => s.id)), live ? debt : 0);
 
-  const middle = pointer.locked || !pointer.inside || rig.mode === 'bow' || rig.mode === 'gun', sway = handSway(h, now);
+  const middle = pointer.steering || !pointer.inside || rig.mode === 'bow' || rig.mode === 'gun', sway = handSway(h, now);
   const sx = middle ? sway.x : (pointer.x / innerWidth) * 2 - 1, sy = middle ? sway.y : 1 - (pointer.y / innerHeight) * 2;
   look = running ? rig.look(view.camera, h, state, view.people.shown, sx, sy) : null;
   const goal = running && settings.guide && state.mode === 'match' ? guide.view(state, h) : null, target = handsOn() ? targetOf(h) : null, site = running && h.activity !== 'down' ? buildNear(lookup(state), h) : null;
   overlay.root.hidden = !running || ended;
   overlay.update({ aims: map ? [] : plans.map(p => p.at), goal: windows.open ? null : goal?.at ?? null, reticle: reticleFor(h, target, sx, sy), hero: h, working: working(h) && !windows.open, yaw: rig.yaw });
-  const tipAt = map ? mapPoint : pointer.locked ? { x: innerWidth / 2, y: innerHeight / 2 } : pointer;
+  const tipAt = map ? mapPoint : pointer.steering ? { x: innerWidth / 2, y: innerHeight / 2 } : pointer;
   overlay.showChip(tipAt && plans.length ? groupPlans(plans) : null, tipAt?.x ?? 0, tipAt?.y ?? 0);
-  canvas.style.cursor = placing || selected.size ? 'crosshair' : '';
+  canvas.style.cursor = pointer.steering ? 'none' : placing || selected.size ? 'crosshair' : '';
   windows.update(state, h, now);
   if (running) hud.update(state, h, {
     selected, squads: mySquads().map(s => squadReader.read(state, s)), placing, placeProblem: problem, pinned: pinnedCost(site), window: windows.open, map, paused, prompts: promptsFor(h, site),

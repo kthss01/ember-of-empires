@@ -1,12 +1,13 @@
-import { count, mine, press, ready, walk, walkTo, type Ctx } from './bot-body';
+import { count, may, mine, press, putOff, ready, walk, walkTo, type Ctx } from './bot-body';
 import { BODY, CAMPS, HERO, SIEGE } from './config';
 import { isBeast, NPCS, SKILL_LEVEL, SKILLS as SPECS, skillsFor, WEAPONS } from './items';
 import { atWar, mayHurt } from './law';
 import { hostile, unitById } from './npc';
 import { gap, isBarrier } from './shape';
 import { damageOf, guardOf, level, weaponOf } from './stats';
-import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2 } from './types';
+import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2, Vehicle } from './types';
 import { dist, length, nearest, random } from './util';
+import { ramTarget } from './vehicle';
 
 // ---------- 힘 재기 ----------
 
@@ -151,7 +152,7 @@ export function alarmAt(c: Ctx): Vec2 | null {
 }
 /** 약하고 가까운 곳부터. 이길 만한 곳이 없으면 null */
 export function pickTarget(c: Ctx): Building | null {
-  const { state, u, skill } = c, team = state.units.filter(x => alive(x) && x.civId === u.civId), strong = forceOf(state, team);
+  const { state, u, skill } = c, team = state.units.filter(x => alive(x) && x.civId === u.civId), strong = forceOf(state, team) + (ready(c, 'ram') && ramOf(c) ? 50 : 0);
   let best: Building | null = null, bestScore = Infinity;
   for (const b of state.buildings) {
     if (b.civId === u.civId || state.civs[b.civId].wild || isBarrier(b.type) || b.type === 'trap' || !ready(c, `storm:${b.id}`) || (b.type === 'hall' && state.siege.round < skill.hallRound)) continue;
@@ -166,8 +167,29 @@ export function pickTarget(c: Ctx): Building | null {
   }
   return best;
 }
+/** 우리 충차. 타고 있거나, 비어 있고 다가갈 만한 것 */
+const ramOf = (c: Ctx): Vehicle | null => nearest(c.state.vehicles, c.u.pos, 45, v => v.civId === c.u.civId && v.type === 'ram' && (v.rider === c.u.id || (v.rider === null && v.hp > v.maxHp * 0.25)));
+/** 충차가 있으면 타고 간다. 앞머리에 상대 건물이 닿으면 들이받는다. */
+function driveRam(c: Ctx, b: Building): boolean {
+  const { u, state, bot } = c, v = ready(c, 'ram') && !u.carry ? ramOf(c) : null;
+  if (!v) return false;
+  if (v.rider !== u.id) {
+    if (!may(c, { type: 'ride', unitId: u.id })) return false;
+    if (dist(v.pos, u.pos) < 3.4) { press(c); c.out.push({ type: 'ride', unitId: u.id }); bot.ramAt = { ...v.pos, time: state.time }; } else walk(c, v.pos, 3.2, true);
+    return true;
+  }
+  // 끼어서 나아가지도 때리지도 못하면 버리고 걸어간다.
+  if (!bot.ramAt || dist(bot.ramAt, v.pos) > 1.5 || v.strikeAt !== undefined) bot.ramAt = { ...v.pos, time: state.time };
+  else if (state.time - bot.ramAt.time > 14) { putOff(state, bot, 'ram', 90); count(bot, 'ramstuck'); press(c); c.out.push({ type: 'ride', unitId: u.id }); return true; }
+  const hit = ramTarget(c.L, v), near = gap(b, v.pos) < 6, d = dist(b.pos, v.pos) || 1;
+  if (hit && state.civs[hit.civId]) press(c, { attack: true, dir: hit === b ? { x: 0, z: 0 } : { x: (b.pos.x - v.pos.x) / d, z: (b.pos.z - v.pos.z) / d } });
+  else if (near) press(c, { dir: { x: (b.pos.x - v.pos.x) / d, z: (b.pos.z - v.pos.z) / d } });
+  else walk(c, b.pos, 1);
+  return true;
+}
 /** 건물 곁에 붙어 때린다. */
 export function storm(c: Ctx, b: Building): void {
+  if (driveRam(c, b)) return;
   const { u } = c, w = WEAPONS[weaponOf(u)], reach = Math.min(1.5, w.reach * 0.6);
   const wall = nearest(c.L.buildings.flat(), u.pos, 5, x => x.civId !== u.civId && isBarrier(x.type) && x.progress >= 1 && gap(x, u.pos) < 1.6 && (b.pos.x - u.pos.x) * (x.pos.x - u.pos.x) + (b.pos.z - u.pos.z) * (x.pos.z - u.pos.z) > 0);
   const hit = gap(b, u.pos) <= reach ? b : wall;
