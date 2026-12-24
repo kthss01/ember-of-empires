@@ -78,6 +78,17 @@ export class Heroes {
 
   /** 장비나 효과를 붙일 뼈. 그 사람이 뼈대 모델로 그려지고 있을 때만 돌려준다. */
   bone(unitId: number, name: BoneName): THREE.Bone | null { return this.list.get(unitId)?.rig.by[name] ?? null; }
+  /** 오른손에 쥔 무기나 연장의 뿌리와 끝을 세계 좌표로 채운다. 칼끝 자국과 총구 불꽃이 쓴다. 뼈대로 그리지 않거나 오른손이 비었으면 false. 총은 tip이 총구다. */
+  bladeOf(unitId: number, out: { root: THREE.Vector3; tip: THREE.Vector3 }): boolean {
+    const h = this.list.get(unitId);
+    if (!h || !h.holder.visible) return false;
+    const m = h.tool.visible && h.tool.parent === h.rig.by.gripR ? h.tool : h.arm;
+    if (m.parent !== h.rig.by.gripR || !m.visible) return false;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    h.holder.updateMatrixWorld(true);
+    m.localToWorld(out.tip.set(0, 0, m.geometry.boundingBox!.max.z)); m.localToWorld(out.root.set(0, 0, 0.1));
+    return true;
+  }
 
   private make(u: Unit): Hero {
     const holder = new THREE.Group(), rig = makeRig(), empty = new THREE.BufferGeometry();
