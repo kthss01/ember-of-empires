@@ -1,6 +1,7 @@
-import { BARRIER, BODY, BUILDINGS, HERO, WORLD } from './config';
+import { BARRIER, BODY, BUILDINGS, COMBAT, HERO, WORLD } from './config';
 import { hurtBuilding, hurtUnit, nearestFoe, paceOf } from './combat';
 import { VEHICLES, WEAPONS } from './items';
+import { isCliff } from './land';
 import { mayHurt, mayWreck } from './law';
 import { nearBuildings, type Lookup } from './lookup';
 import { gap, isBarrier, toLocal } from './shape';
@@ -74,6 +75,8 @@ function dip(y0: number, y1: number, t0: number, t1: number, h: number): number 
 }
 export type Contact = { t: number; at: Vec2; y: number } & ({ unit: Unit } | { vehicle: Vehicle } | { building: Building } | { node: ResourceNode } | { ground: true });
 /** 다음 dt초 동안 가장 먼저 부딪히는 것. 상태를 바꾸지 않는다. */
+/** 이보다 낮게 나는 것은 벼랑에 부딪힌다(m). */
+const CRAG = 6;
 function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | null {
   const dx = s.dir.x * s.speed * dt, dz = s.dir.z * s.speed * dt, y1 = s.y + s.vy * dt - (G / 2) * dt * dt;
   let t = 2, unit: Unit | null = null, vehicle: Vehicle | null = null, node: ResourceNode | null = null;
@@ -103,6 +106,7 @@ function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | nu
   const ground = y1 <= 0 ? clamp(s.y / Math.max(1e-6, s.y - y1), 0, 1) : 2;
   if (wall && wall.t < t && wall.t < ground) return { ...point(wall.t), building: wall.b };
   if (t <= 1 && t < ground) return node ? { ...point(t), node } : unit ? { ...point(t), unit } : { ...point(t), vehicle: vehicle! };
+  if (y1 < CRAG && !L.land.flat && isCliff(L.land, { x: s.pos.x + dx, z: s.pos.z + dz })) return { ...point(Math.min(1, ground)), ground: true };
   return ground <= 1 ? { ...point(ground), ground: true } : null;
 }
 function fly(s: Shot, dt: number): void {
@@ -142,6 +146,8 @@ export function pickTarget(state: GameState, L: Lookup, u: Unit, dir: Vec2 | nul
   }
   return best;
 }
+/** 당긴 만큼의 피해 (0~1) */
+export const drawPower = (draw: number): number => COMBAT.pull.least + (1 - COMBAT.pull.least) * Math.pow(draw, COMBAT.pull.bend);
 export const bowSpeed = (draw: number): number => WEAPONS.bow.speed! * (0.5 + 0.5 * draw);
 export interface Aim { from: Vec2; y: number; dir: Vec2; pitch: number; speed: number }
 /** 지금 쏘면 나가는 자리와 각도. 겨누는 중이면 aim과 pitch 그대로, 아니면 가까운 적을 도와 겨눈다. 화면도 이것으로 조준점을 그린다. */
@@ -199,7 +205,7 @@ export function fire(state: GameState, L: Lookup, u: Unit, draw: number, over: {
   const aim = aimShot(state, L, u, draw), aiming = h?.aiming, walking = h && length(h.dir.x, h.dir.z) > 0.01;
   const sway = focus ? 0 : !h ? 0.045 : w === 'bow' ? 0.035 * (1 - draw) + (aiming ? 0 : 0.015) + (walking ? 0.012 : 0) : (aiming ? 0.004 : 0.06) + (walking ? 0.02 : 0);
   const yaw = Math.atan2(aim.dir.x, aim.dir.z) + (over.turn ?? 0) + (sway ? jitter(state, sway) : 0);
-  const damage = damageOf(state, u) * (h && w === 'bow' ? 0.3 + 0.7 * draw : 1) * (over.damage ?? 1) * (focus ? 1 + u.focus.power : 1);
+  const damage = damageOf(state, u) * (h && w === 'bow' ? drawPower(draw) : 1) * (over.damage ?? 1) * (focus ? 1 + u.focus.power : 1);
   if (focus) u.focus = { until: 0, power: 0 };
   return launch(state, { ...aim, dir: { x: Math.sin(yaw), z: Math.cos(yaw) }, pitch: aim.pitch + (sway ? jitter(state, sway * 0.4) : 0), speed: aim.speed * (over.speed ?? 1) }, {
     civId: u.civId, by: u.id, damage, kind: u.kind === 'slinger' ? 'stone' : w === 'gun' ? 'bullet' : 'arrow', left: (spec.range ?? 30) * 1.5, pierce: over.pierce ?? false, slow: over.slow ?? 0, siege: spec.siege * HERO.buildingDamage, stagger: over.stagger ?? spec.stagger * (h ? 0.4 + 0.6 * draw : 1),

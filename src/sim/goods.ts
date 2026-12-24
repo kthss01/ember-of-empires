@@ -19,15 +19,15 @@ export interface NodeSpec {
   extra?: { good: ResourceKind; chance: number; amount: number };
 }
 export const NODES: Record<ResourceKind, NodeSpec> = {
-  wood: { amount: 60, regrow: 480, rate: 1, tool: 0, by: 'axe', extra: { good: 'fiber', chance: 0.1, amount: 2 } },
-  stone: { amount: 90, regrow: 600, rate: 0.9, tool: 0, by: 'pick', extra: { good: 'gem', chance: 0.012, amount: 1 } },
+  wood: { amount: 60, regrow: 360, rate: 1, tool: 0, by: 'axe', extra: { good: 'fiber', chance: 0.1, amount: 2 } },
+  stone: { amount: 90, regrow: 400, rate: 0.9, tool: 0, by: 'pick', extra: { good: 'gem', chance: 0.012, amount: 1 } },
   food: { amount: 50, regrow: 300, rate: 1.1, tool: 0, by: 'axe', extra: { good: 'fiber', chance: 0.08, amount: 1 } },
   fiber: { amount: 40, regrow: 260, rate: 1.1, tool: 0, by: 'axe' },
   meat: { amount: 12, regrow: 240, rate: 1.2, tool: 0, by: 'axe', extra: { good: 'hide', chance: 0.6, amount: 2 } },
   hide: { amount: 8, regrow: 240, rate: 1, tool: 0, by: 'axe' },
   herb: { amount: 16, regrow: 280, rate: 0.7, tool: 0, by: 'axe' },
-  copper: { amount: 70, regrow: 540, rate: 0.7, tool: 1, by: 'pick', tech: 'mining', extra: { good: 'gold', chance: 0.05, amount: 2 } },
-  iron: { amount: 70, regrow: 600, rate: 0.6, tool: 2, by: 'pick', tech: 'ironwork', extra: { good: 'gem', chance: 0.02, amount: 1 } },
+  copper: { amount: 70, regrow: 400, rate: 0.7, tool: 1, by: 'pick', tech: 'mining', extra: { good: 'gold', chance: 0.05, amount: 2 } },
+  iron: { amount: 70, regrow: 400, rate: 0.6, tool: 2, by: 'pick', tech: 'ironwork', extra: { good: 'gem', chance: 0.02, amount: 1 } },
   gem: { amount: 8, regrow: 700, rate: 0.12, tool: 1, by: 'pick' },
   gold: { amount: 45, regrow: 600, rate: 0.4, tool: 0, by: 'pick' },
 };
@@ -43,8 +43,11 @@ export const RECIPES: Record<Material, Recipe> = {
   steel: { good: 'steel', cost: { iron: 3, wood: 3 }, seconds: 5, tech: 'ironwork', era: 2 },
 };
 
+/** 우리 영토 안의 자원 하나마다 1분에 저절로 모이는 양. 자원은 줄지 않는다. */
+export const TITHE: Record<ResourceKind, number> = { wood: 0.8, stone: 1, food: 0.3, fiber: 0.2, meat: 0, hide: 0, herb: 0.3, copper: 0.6, iron: 0.6, gem: 0.05, gold: 0.4 };
+
 /** 밭이 1분에 거두는 것과, 채굴장이 range 안의 돌과 광석에서 1분에 캐는 양. use는 캔 양에 비해 자원이 줄어드는 비율 */
-export const PRODUCE = { farm: { food: 12, fiber: 5 } as Cost, mine: { rate: 16, range: 14, use: 0.5, kinds: ['iron', 'copper', 'gold', 'gem', 'stone'] as ResourceKind[] } };
+export const PRODUCE = { farm: { food: 11, fiber: 3 } as Cost, mine: { rate: 16, range: 14, use: 0.5, kinds: ['iron', 'copper', 'gold', 'gem', 'stone'] as ResourceKind[] } };
 
 /** 장터의 기준 값 (금) */
 export const PRICES: Partial<Record<Good, number>> = { wood: 0.35, stone: 0.4, food: 0.4, meat: 0.8, hide: 0.9, herb: 0.9, leather: 3, powder: 5, fiber: 0.45, copper: 0.8, iron: 1.1, gem: 14, plank: 1.4, brick: 1.7, cloth: 1.7, bronze: 4, steel: 6 };

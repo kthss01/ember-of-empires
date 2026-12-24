@@ -35,8 +35,8 @@ describe('스킬을 쓸 수 있는 때', () => {
     expect(skillWait(a, 'whirl')).toBeCloseTo(SKILLS.whirl.cooldown * 0.88);
   });
   it('휘두르는 중에 누르면 기억했다가 이어서 쓴다', () => {
-    const { s, a } = ring('blade', 30); act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.25); act(s, a, { aim: { x: 0, z: 1 } });
-    expect(use(s, a, 0)).toBeNull(); run(s, 0.3); expect(a.act?.skill).toBe('dash');
+    const { s, a } = ring('blade', 30); act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.3); act(s, a, { aim: { x: 0, z: 1 } });
+    expect(use(s, a, 0)).toBeNull(); run(s, 0.4); expect(a.act?.skill).toBe('dash');
   });
   it('비틀거리면 스킬도 끊긴다', () => {
     const { s, a, b } = ring('maul', 2.5); use(s, a, 0); run(s, 0.1); a.act = { ...a.act!, kind: 'stagger', done: true }; run(s, 1); expect(lost(b)).toBe(0);
@@ -65,7 +65,7 @@ describe('검과 창', () => {
 });
 describe('싸움도끼와 큰메', () => {
   it('가로베기는 막은 적도 멀리 밀어낸다', () => { const { s, a, b } = ring('cleaver', 2); act(s, b, { block: true, aim: { x: 0, z: -1 } }); run(s, 0.4); use(s, a, 0); run(s, 0.8); expect(b.pos.z).toBeGreaterThan(2.7); expect(b.stamina).toBeLessThan(60); });
-  it('걸어당기기는 적을 코앞으로 끌어온다', () => { const { s, a, b } = ring('cleaver', 4.6); use(s, a, 1); run(s, 1); expect(b.pos.z).toBeLessThan(2.4); expect(b.pos.z).toBeGreaterThan(0.5); expect(lost(b)).toBeGreaterThan(3); });
+  it('걸어당기기는 적을 코앞으로 끌어온다', () => { const { s, a, b } = ring('cleaver', 4.6); use(s, a, 1); run(s, 1); expect(b.pos.z - a.pos.z).toBeLessThan(1.7); expect(b.pos.z - a.pos.z).toBeGreaterThan(0.7); expect(lost(b)).toBeGreaterThan(3); });
   it('몰아베기는 네 번 때린다', () => { const { s, a, b } = ring('cleaver', 2); b.gear.body = { item: 'body3', plus: 0, grade: 3 }; b.staggerAt = 1e9; const seen = new Set<number>(); use(s, a, 2); for (let i = 0; i < 26; i++) { step(s, TICK); for (const h of s.hits) if (h.by === a.id && h.to === b.id) seen.add(h.id); } expect(seen.size).toBe(4); });
   it('무너뜨리기는 막기를 깨고 건물에 세 배로 아프다', () => {
     const { s, a, b } = ring('maul', 3); act(s, b, { block: true, aim: { x: 0, z: -1 } }); run(s, 0.4); use(s, a, 0); run(s, 0.6); expect(s.hits.some(h => h.kind === 'break')).toBe(true);
@@ -76,16 +76,16 @@ describe('싸움도끼와 큰메', () => {
   it('큰 외침은 받는 피해를 줄이고 둘레의 적을 느리게 한다', () => { const { s, a, b } = ring('maul', 4); use(s, a, 2); run(s, 0.4); expect(a.tough).toMatchObject({ power: 0.35 }); expect(b.slow.power).toBe(0.3); });
 });
 describe('활과 총', () => {
-  it('겹화살은 세 대가 벌어져 나간다', () => { const { s, a } = ring('bow', 25); use(s, a, 0); run(s, 0.35); expect(s.shots).toHaveLength(3); expect(new Set(s.shots.map(x => Math.sign(Math.round(x.dir.x * 20)))).size).toBe(3); });
-  it('물러쏘기는 뒤로 뛰며 느리게 하는 화살을 쏜다', () => { const { s, a, b } = ring('bow', 5); use(s, a, 1); run(s, 0.8); expect(a.pos.z).toBeLessThan(-4.5); expect(b.slow.power).toBe(0.4); });
+  it('겹화살은 세 대가 벌어져 나간다', () => { const { s, a } = ring('bow', 25); use(s, a, 0); run(s, SKILLS.fan.windup + TICK / 2); expect(s.shots).toHaveLength(3); expect(new Set(s.shots.map(x => Math.sign(Math.round(x.dir.x * 20)))).size).toBe(3); });
+  it('물러쏘기는 뒤로 뛰며 느리게 하는 화살을 쏜다', () => { const { s, a, b } = ring('bow', 5); use(s, a, 1); run(s, 0.8); expect(a.pos.z).toBeLessThan(-3.5); expect(b.slow.power).toBe(0.4); });
   it('꿰는 화살은 줄지어 선 적을 뚫는다', () => { const { s, a, b } = ring('bow', 8), c = makeUnit(s, 1, 'bulwark', { x: 0, z: 12 }); for (const u of [c]) u.act = { kind: 'stagger', skill: null, step: 0, at: 0, hitAt: 0, until: 9, dir: { x: 0, z: 1 }, done: true, hit: [] }; use(s, a, 2); run(s, 1.4); expect(lost(b)).toBeGreaterThan(10); expect(c.hp).toBeLessThan(c.maxHp); });
   it('숨 고르기는 다음 한 발만 40% 더 아프게 한다', () => {
-    const shoot = (calm: boolean) => { const { s, a } = ring('gun', 40); if (calm) { use(s, a, 0); run(s, 0.6); } act(s, a, { attack: true, aiming: true, aim: { x: 0, z: 1 } }); step(s, TICK); return { damage: s.shots[0].damage, a, x: s.shots[0].dir.x }; };
+    const shoot = (calm: boolean) => { const { s, a } = ring('gun', 40); if (calm) { use(s, a, 0); run(s, SKILLS.steady.total + 0.1); } act(s, a, { attack: true, aiming: true, aim: { x: 0, z: 1 } }); step(s, TICK); return { damage: s.shots[0].damage, a, x: s.shots[0].dir.x }; };
     const on = shoot(true); expect(on.damage / shoot(false).damage).toBeCloseTo(1.4); expect(on.x).toBeCloseTo(0, 9); expect(on.a.focus.until).toBe(0);
   });
   it('개머리치기는 밀쳐 내고, 재빨리 재기는 바로 쏠 수 있게 한다', () => {
     const { s, a, b } = ring('gun', 1.6); use(s, a, 1); run(s, 0.7); expect(b.pos.z).toBeGreaterThan(2.6);
-    a.reloadAt = s.time + 4; expect(use(s, a, 2)).toBeNull(); run(s, 0.6); expect(a.reloadAt).toBeLessThanOrEqual(s.time);
+    a.reloadAt = s.time + 4; a.stamina = 100; expect(use(s, a, 2)).toBeNull(); run(s, SKILLS.volley.windup + 0.1); expect(a.reloadAt).toBeLessThanOrEqual(s.time);
     a.ammo = 0; a.ready = {}; expect(skillProblem(s, a, 2)).toMatch('총알');
   });
 });

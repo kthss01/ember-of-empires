@@ -113,6 +113,14 @@ export const POSES = {
   SEAT: { pelvis: [-0.05, 0, 0], spine: [0.05, 0, 0], thighL: [-1.25, 0, 0.5], shinL: [1.3, 0, 0], footL: [-0.1, 0, 0], thighR: [-1.25, 0, -0.5],
     shinR: [1.3, 0, 0], footR: [-0.1, 0, 0], upperArmL: [-0.55, 0, 0.15], foreArmL: [-1.15, 0, 0], fingersL: [0, 0, -1.4],
     upperArmR: [-0.55, 0, -0.15], foreArmR: [-1.15, 0, 0], fingersR: [0, 0, 1.4] },
+  /** 말 위에서 무기를 쓸 때의 다리와 엉덩이, 고삐를 쥔 왼팔 */
+  SADDLE: { pelvis: [-0.05, 0, 0], thighL: [-1.25, 0, 0.5], shinL: [1.3, 0, 0], footL: [-0.1, 0, 0], thighR: [-1.25, 0, -0.5], shinR: [1.3, 0, 0], footR: [-0.1, 0, 0] },
+  REINS: { upperArmL: [-0.55, 0, 0.15], foreArmL: [-1.15, 0, 0], fingersL: [0, 0, -1.4] },
+  /** 깊이 내디딘 다리. 몸이 앞으로 0.2m 나가도 뒷발은 제자리에 남는다. */
+  LUNGE: { thighL: [-0.85, 0.1, 0.1], shinL: [1.05, 0, 0], footL: [-0.2, 0, 0], thighR: [0.6, -0.35, -0.14], shinR: [0.3, 0, 0], footR: [-0.45, 0, 0] },
+  /** 한쪽 무릎을 낮춰 웅크린 자세. 발목 높이를 훑을 때 쓴다. */
+  CROUCH: { pelvis: [0.3, 0, 0], spine: [0.35, 0, 0], chest: [0.25, 0, 0], neck: [-0.35, 0, 0], head: [-0.3, 0, 0], thighL: [-1.1, 0.15, 0.2], shinL: [1.45, 0, 0],
+    footL: [-0.3, 0, 0], thighR: [0.2, -0.4, -0.3], shinR: [1.3, 0, 0], footR: [-0.6, 0, 0] },
   /** 수레를 미는 자세 */
   PUSH: { pelvis: [0.15, 0, 0], spine: [0.2, 0, 0], chest: [0.1, 0, 0], neck: [-0.25, 0, 0], upperArmL: [-1.2, 0, 0.1], foreArmL: [-0.6, 0, 0],
     fingersL: [0, 0, -1.4], upperArmR: [-1.2, 0, -0.1], foreArmR: [-0.6, 0, 0], fingersR: [0, 0, 1.4] },

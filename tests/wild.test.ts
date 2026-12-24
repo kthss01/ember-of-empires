@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { BEASTS, CAMPS, RAID, RELIC } from '../src/sim/config';
 import { hurtUnit } from '../src/sim/combat';
 import { isBeast } from '../src/sim/items';
+import { landOf } from '../src/sim/land';
 import { lookup } from '../src/sim/lookup';
 import { makeNpc } from '../src/sim/npc';
 import { applyCommand, step } from '../src/sim/step';
 import type { Camp, GameState, Unit } from '../src/sim/types';
-import { dist } from '../src/sim/util';
+import { dist, nearest } from '../src/sim/util';
 import { campPower, fillCamp } from '../src/sim/wild';
 import { done, game, hall, hero, input, run } from './helpers';
 
 /** 짐승을 치우고 고른 등급의 야영지 하나만 남긴다. */
 function campOnly(level = 1): { s: GameState; camp: Camp; crew: () => Unit[]; me: Unit } {
-  const s = game(), camp = s.camps.find(c => c.level === level)!;
+  const s = game(), camp = nearest(s.camps, hall(s).pos, Infinity, c => c.level === level)!;
+  delete s.landSeed; // 물과 벼랑이 끼지 않는 평평한 땅에서 본다.
   s.camps = [camp]; s.nodes = [];
   s.units = s.units.filter(u => u.kind === 'hero' || u.campId === camp.id);
   for (const u of s.units) if (u.bot) u.bot = { ...u.bot, thinkAt: 1e9 };
@@ -22,9 +24,9 @@ const slay = (s: GameState, by: Unit, us: Unit[]) => { for (const u of us) hurtU
 const wildCiv = (s: GameState) => s.civs.length - 1;
 
 describe('야영지', () => {
-  it('등급 1~3의 야영지 6~8곳이 마주 보게 놓이고, 가운데가 가장 세다', () => {
+  it('등급 1~3의 야영지가 마주 보게 놓이고, 가운데가 가장 세다', () => {
     const s = game();
-    expect(s.camps.length).toBeGreaterThanOrEqual(6); expect(s.camps.length).toBeLessThanOrEqual(8);
+    expect(s.camps).toHaveLength(11); // 가운데 하나, 사분면마다 둘, 빈 시작 자리 둘
     expect(new Set(s.camps.map(c => c.level))).toEqual(new Set([1, 2, 3]));
     const mid = s.camps.reduce((a, b) => (Math.abs(a.pos.x) + Math.abs(a.pos.z) < Math.abs(b.pos.x) + Math.abs(b.pos.z) ? a : b));
     expect(mid.level).toBe(3);
@@ -178,11 +180,11 @@ describe('짐승', () => {
     expect(c.me.hp).toBe(c.me.maxHp);
   });
   it('줄어든 무리는 다시 채워지지만 정한 수를 넘지 않는다', () => {
-    const s = game(), total = BEASTS.herds.reduce((n, h) => n + h.count * h.spots.length, 0), beasts = () => s.units.filter(u => isBeast(u.kind) && u.activity !== 'down').length;
+    const s = game(), total = landOf(s).herds.reduce((n, h) => n + h.count * h.spots.length, 0), deer = landOf(s).herds.filter(h => h.kind === 'deer').reduce((n, h) => n + h.count * h.spots.length, 0), beasts = () => s.units.filter(u => isBeast(u.kind) && u.activity !== 'down').length;
     expect(beasts()).toBe(total);
     s.units = s.units.filter(u => u.kind !== 'deer'); for (const u of s.units) if (u.bot) u.bot.thinkAt = 1e9;
     run(s, BEASTS.every * 5 + 1);
-    expect(beasts()).toBe(total - 12 + 5);
+    expect(beasts()).toBe(total - deer + 5);
   });
 });
 

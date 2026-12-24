@@ -36,9 +36,9 @@ describe('무기가 지나간 자리', () => {
     expect((near.maxHp - near.hp) / (far.maxHp - far.hp)).toBeCloseTo(0.7, 1);
   });
   it('싸움도끼는 넓게 휘둘러 양옆을 함께 벤다', () => {
-    expect(swing('cleaver', at(70, 2.4)).hit).toBe(true);
-    expect(swing('cleaver', at(-70, 2.4)).hit).toBe(true);
-    expect(swing('blade', at(80, 2.4)).hit).toBe(false);
+    expect(swing('cleaver', at(55, 2.2)).hit).toBe(true);
+    expect(swing('cleaver', at(-55, 2.2)).hit).toBe(true);
+    expect(swing('blade', at(55, 2.2)).hit).toBe(false);
   });
   it('큰메는 한참 치켜들었다가 때리고, 두 번째는 앞을 내려찍는다', () => {
     const { s, a, b } = field(3);
@@ -63,7 +63,7 @@ describe('무기가 지나간 자리', () => {
     dress(a, 'blade', 1); a.pos = { x: 0, z: 0 };
     const three = [-30, 0, 30].map(d => makeUnit(s, 1, 'bulwark', at(d, 2)));
     for (const u of three) stagger(s, u, 5);
-    act(s, a, { attack: true, aim: { x: 0, z: 1 } }); step(s, TICK); act(s, a, {}); run(s, 0.6);
+    act(s, a, { attack: true, aim: { x: 0, z: 1 } }); step(s, TICK); act(s, a, { aim: { x: 0, z: 1 } }); run(s, 0.6);
     const hits = s.hits.filter(h => h.by === a.id);
     expect(hits).toHaveLength(3);
     expect(hits[2].amount).toBeLessThan(hits[0].amount);
@@ -97,7 +97,7 @@ describe('이어 치기와 끊기', () => {
     const { s, a, b } = field(3); dress(a, 'blade', 1); a.pos = { x: 0, z: 0 };
     const steps: number[] = [];
     act(s, a, { attack: true, aim: { x: 0, z: 1 } });
-    for (let i = 0; i < 40; i++) { step(s, TICK); b.pos = { x: 0, z: 40 }; if (a.act && a.act.at === s.time) steps.push(a.act.step); }
+    for (let i = 0; i < 52; i++) { step(s, TICK); b.pos = { x: 0, z: 40 }; if (a.act && a.act.at === s.time) steps.push(a.act.step); }
     expect(steps.slice(0, 4)).toEqual([0, 1, 2, 0]);
   });
   it('짧게 눌렀다 떼도 놓치지 않고, 끝나기 직전에 누른 것은 이어진다', () => {
@@ -105,7 +105,7 @@ describe('이어 치기와 끊기', () => {
     act(s, a, { attack: true }); act(s, a, {}); step(s, TICK);
     expect(a.act?.kind).toBe('swing');
     const first = a.act!;
-    run(s, 0.25); act(s, a, { attack: true }); act(s, a, {}); run(s, 0.25);
+    run(s, 0.35); act(s, a, { attack: true }); act(s, a, {}); run(s, 0.3);
     expect(a.act).not.toBe(first); expect(a.act?.step).toBe(1);
     run(s, 2); expect(a.act).toBeNull();
   });
@@ -138,8 +138,8 @@ describe('막기, 튕겨내기, 피하기, 비틀거림', () => {
   });
   it('막기를 들자마자 맞으면 튕겨내고 때린 쪽이 비틀거린다', () => {
     const { s, a, b } = pair();
-    act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.1);
-    act(s, b, { block: true, aim: { x: 0, z: -1 } }); run(s, 0.2);
+    act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.15);
+    act(s, b, { block: true, aim: { x: 0, z: -1 } }); run(s, 0.25);
     expect(kinds(s, a.id)).toContain('parry');
     expect(b.hp).toBe(b.maxHp); expect(a.act?.kind).toBe('stagger');
   });

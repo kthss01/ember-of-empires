@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { hurtUnit, stagger } from '../src/sim/combat';
+import { hurtUnit, stagger, swingPose } from '../src/sim/combat';
 import { BODY, HERO, TICK } from '../src/sim/config';
-import { VEHICLES } from '../src/sim/items';
+import { VEHICLES, WEAPONS } from '../src/sim/items';
 import { lookup } from '../src/sim/lookup';
 import { gap } from '../src/sim/shape';
 import { applyCommand, step } from '../src/sim/step';
@@ -65,9 +65,22 @@ describe('말', () => {
     g.civId = 0; const t = saddle('horse', { x: 0, z: -14 }); done(t.s, 0, 'gate', { x: 0, z: 0 }); act(t.s, t.a, { dir: { x: 0, z: 1 }, sprint: true }); run(t.s, 3); expect(t.v.pos.z).toBeGreaterThan(3);
   });
   it('탄 채로 무기를 휘두르고, 피해는 말과 나눠 받으며, 비틀거리면 떨어진다', () => {
-    const { s, a, b, v } = saddle('horse'); b.pos = { x: 0, z: 2.6 }; act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.4); expect(b.hp).toBeLessThan(b.maxHp);
+    const { s, a, b, v } = saddle('horse'); b.pos = { x: 0, z: 2.6 }; act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.45); expect(b.hp).toBeLessThan(b.maxHp);
     const hp = a.hp; b.act = null; hurtUnit(s, a, { damage: 40, civId: 1, by: b, from: b.pos, stagger: 0 }); expect(a.hp).toBeGreaterThan(hp - 40 * 0.56); expect(v.hp).toBeLessThan(v.maxHp - 15);
     stagger(s, a, 0.5); expect(a.vehicleId).toBeNull(); expect(v.rider).toBeNull();
+  });
+});
+describe('말 위의 무기', () => {
+  it('서서도 달리면서도 자세가 있고, 그 길이만큼만 닿으며, 말은 떠밀리지 않는다', () => {
+    for (const weapon of ['blade', 'spear', 'cleaver', 'maul'] as const) for (const side of [1, -1]) {
+      const { s, a, b, v } = saddle('horse'); dress(a, weapon, 2); const try1 = (d: number) => { a.act = null; a.comboUntil = 0; b.act = null; b.hp = b.maxHp; b.pos = { x: side * d, z: 0 }; b.push = { x: 0, z: 0 }; act(s, a, { attack: true, aim: { x: side, z: 0 } }); step(s, TICK); act(s, a, { aim: { x: side, z: 0 } }); const swing = a.act!; let long = 0; for (let i = 0; i < 30 && a.act; i++) { long = Math.max(long, swingPose(a, s.time)!.length); step(s, TICK); } expect((swing as { kind: string }).kind).toBe('swing'); return { hit: b.hp < b.maxHp, long }; };
+      const near = try1(2); expect(near.hit, weapon).toBe(true); expect(near.long).toBeCloseTo(WEAPONS[weapon].reach + 0.4, 1); expect(try1(near.long + BODY.radius + 0.2).hit, weapon).toBe(false); expect(v.pos).toEqual({ x: 0, z: 0 });
+    }
+  });
+  it('달리며 지나치는 적을 옆으로 벤다', () => {
+    const { s, a, b } = saddle('horse', { x: 0, z: -14 }); dress(a, 'cleaver', 2); b.pos = { x: 2, z: 0 }; act(s, a, { dir: { x: 0, z: 1 }, sprint: true }); let hit = 0;
+    for (let i = 0; i < 70; i++) { if (a.pos.z > -4.5) act(s, a, { dir: { x: 0, z: 1 }, sprint: true, attack: true, aim: { x: 1, z: 0 } }); step(s, TICK); if (!hit && b.hp < b.maxHp) hit = dist(a.pos, b.pos); }
+    expect(hit).toBeGreaterThan(0); expect(hit).toBeLessThan(WEAPONS.cleaver.reach + 0.4 + BODY.radius + 0.6); expect(a.pos.z).toBeGreaterThan(6);
   });
 });
 describe('짐수레', () => {
@@ -76,7 +89,8 @@ describe('짐수레', () => {
     s.nodes = [{ id: 900, kind: 'wood', pos: { x: u.pos.x - 1.5, z: u.pos.z }, amount: 500, max: 500 }]; act(s, u, { work: true }); run(s, 25);
     expect(loadOf(v)).toBeGreaterThan(40); expect(u.carry?.amount ?? 0).toBeLessThan(10);
     act(s, u, {}); step(s, TICK); const wood = s.civs[0].stock.wood; run(s, 0.1); const load = loadOf(v); expect(ride(s, u)).toBeNull(); act(s, u, { dir: { x: 0, z: 1 } }); run(s, 6); act(s, u, {}); run(s, 1);
-    expect(loadOf(v)).toBe(0); expect(s.civs[0].stock.wood).toBeCloseTo(wood + load, 3);
+    // 우리 땅의 나무가 저절로 조금 모이므로 하나 안쪽의 차이는 둔다.
+    expect(loadOf(v)).toBe(0); expect(s.civs[0].stock.wood).toBeGreaterThanOrEqual(wood + load - 1e-6); expect(s.civs[0].stock.wood).toBeLessThan(wood + load + 0.5);
   });
   it('200을 넘겨 싣지 않고, 무거우면 느리며, 부서지면 절반을 빼앗긴다', () => {
     const { s, a, b, v } = saddle('cart'); act(s, a, { dir: { x: 0, z: 1 } }); run(s, 3); const fast = v.speed; v.load = { stone: 195 }; run(s, 2); expect(v.speed).toBeLessThan(fast * 0.75);

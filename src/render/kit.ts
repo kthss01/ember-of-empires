@@ -109,6 +109,73 @@ export class Kit {
     });
   }
 
+  // 아래는 삼각형을 아끼는 부품들이다. 건물처럼 멀리서 여럿을 함께 보는 모델에 쓴다.
+
+  /** 밑면이 없는 원기둥. 땅이나 다른 부품에 얹혀 밑이 보이지 않을 때 쓴다. top이 false면 윗면도 없고, sx와 sz로 타원을 만든다. */
+  drum(rt: number, rb: number, h: number, seg: number, color: string, x = 0, y = 0, z = 0, top = true, sx = 1, sz = 1): this {
+    const g = new THREE.CylinderGeometry(rt, rb, h, seg), all = g.index!.array, keep: number[] = [];
+    for (const part of g.groups) if (part.materialIndex === 0 || (top && part.materialIndex === 1)) for (let i = part.start; i < part.start + part.count; i++) keep.push(all[i]);
+    g.setIndex(keep);
+    return this.add(g.scale(sx, 1, sz).translate(x, y + h / 2, z), color);
+  }
+  /** 각진 작은 공(삼각형 20개) */
+  bead(r: number, color: string, x: number, y: number, z: number, sy = 1, glow = false): this {
+    return this.add(new THREE.IcosahedronGeometry(r, 0).scale(1, sy, 1).translate(x, y, z), color, glow);
+  }
+  /** 밑면이 없는 뿔. glow면 불꽃처럼 빛난다. */
+  cone(r: number, h: number, seg: number, color: string, x = 0, y = 0, z = 0, glow = false): this {
+    return this.add(new THREE.ConeGeometry(r, h, seg, 1, true).translate(x, y + h / 2, z), color, glow);
+  }
+  /** 둥근 지붕(반구). sy로 납작하게 누른다. */
+  dome(r: number, color: string, x = 0, y = 0, z = 0, sy = 1, seg = 10, rings = 4): this {
+    return this.add(new THREE.SphereGeometry(r, seg, rings, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, sy, 1).translate(x, y, z), color);
+  }
+  /** 세모 한 장. 꼭짓점은 보는 쪽에서 시계 반대 방향으로 적는다. */
+  tri(a: P3, b: P3, c: P3, color: string, glow = false): this {
+    return this.add(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c], 3)), color, glow);
+  }
+  /** 아래 w×d에서 위 tw×td로 좁아지는 네모 덩어리. 밑면은 없다. td가 0이면 용마루가 x로 뻗은 지붕, tw와 td가 모두 0이면 뿔이 된다. */
+  frustum(w: number, d: number, h: number, tw: number, td: number, color: string, x = 0, y = 0, z = 0): this {
+    const a = w / 2, b = d / 2, c = tw / 2, e = td / 2, v: number[] = [];
+    const low: P3[] = [[-a, 0, b], [a, 0, b], [a, 0, -b], [-a, 0, -b]], high: P3[] = [[-c, h, e], [c, h, e], [c, h, -e], [-c, h, -e]];
+    const same = (p: P3, q: P3) => Math.abs(p[0] - q[0]) + Math.abs(p[2] - q[2]) < 1e-6;
+    const face = (p: P3, q: P3, r: P3) => { if (!(p[1] === q[1] && same(p, q)) && !(q[1] === r[1] && same(q, r)) && !(p[1] === r[1] && same(p, r))) for (const t of [p, q, r]) v.push(t[0] + x, t[1] + y, t[2] + z); };
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; face(low[i], low[j], high[j]); face(low[i], high[j], high[i]); }
+    if (c > 0 && e > 0) { face(high[0], high[1], high[2]); face(high[0], high[2], high[3]); }
+    return this.add(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3)), color);
+  }
+  /** 값싼 창: 틀 하나와 빛나는 판 하나 */
+  pane(x: number, y: number, z: number, w: number, h: number, frame: string, ry = 0): this {
+    return this.at(x, y, z, ry, () => {
+      this.box(w + 0.14, h + 0.14, 0.07, frame, 0, -0.07, 0);
+      this.add(new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0.04), '#ffce7a', true);
+    });
+  }
+  /** 위가 둥근 판. 아치 창(glow)이나 아치 문의 어두운 안쪽에 쓴다. 앞은 z+ */
+  arch(x: number, y: number, z: number, w: number, h: number, color: string, ry = 0, glow = false): this {
+    const g = merge([new THREE.PlaneGeometry(w, h - w / 2).translate(0, (h - w / 2) / 2, 0), new THREE.CircleGeometry(w / 2, 6, 0, Math.PI).translate(0, h - w / 2, 0)]);
+    return this.add(g.rotateY(ry).translate(x, y, z), color, glow);
+  }
+  /** 작은 등불 */
+  lamp(x: number, y: number, z: number, s: number, frame: string, light = '#ffd27a'): this {
+    this.add(new THREE.BoxGeometry(0.2 * s, 0.26 * s, 0.2 * s).translate(x, y + 0.13 * s, z), light, true);
+    return this.box(0.3 * s, 0.05 * s, 0.3 * s, frame, x, y + 0.26 * s, z);
+  }
+  /** 값싼 깃발: 장대와 천 한 장. 천은 x+ 쪽으로 w만큼 나간다. */
+  flag(x: number, y: number, z: number, h: number, cloth: string, pole: string, w = 0.7): this {
+    this.drum(0.04, 0.06, h, 5, pole, x, y, z);
+    return this.box(w, h * 0.26, 0.04, cloth, x + w / 2 + 0.04, y + h * 0.7, z);
+  }
+  /** 값싼 항아리 */
+  pot(x: number, y: number, z: number, s: number, color: string, band: string): this {
+    this.drum(0.23 * s, 0.13 * s, 0.24 * s, 6, color, x, y, z, false).drum(0.12 * s, 0.23 * s, 0.2 * s, 6, color, x, y + 0.24 * s, z);
+    return this.drum(0.24 * s, 0.24 * s, 0.05 * s, 6, band, x, y + 0.21 * s, z, false);
+  }
+  /** 불 한 무더기: 그릇 없이 불꽃만 */
+  flame(x: number, y: number, z: number, s: number): this {
+    return this.cone(0.34 * s, 1 * s, 6, '#ff9a2e', x, y, z, true).cone(0.19 * s, 0.66 * s, 5, '#ffe08a', x + 0.05 * s, y, z + 0.1 * s, true);
+  }
+
   /**
    * 단면을 z축을 따라 이어 붙인 지붕.
    * half는 용마루에서 처마까지의 [가로 비율, 높이 비율], sweep은 양 끝이 들리는 정도.

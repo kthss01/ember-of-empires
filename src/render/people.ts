@@ -6,6 +6,7 @@ import { weaponOf } from '../sim/stats';
 import type { FactionId, GameState, Job, ResourceKind, SkillId, Unit, WeaponKind } from '../sim/types';
 import { isBeast } from './beasts';
 import { Heroes } from './hero';
+import { sendInstances } from './instances';
 import { BOW, CROSSBOW, mask, tintMaterial, WIDE, type BodyKind, type Mask, type Optional } from './npcParts';
 import { CARGO, PERSON, SHADOW } from './person';
 import { DETAIL } from './personDetail';
@@ -367,19 +368,17 @@ export class People {
       s.x += (u.pos.x - s.x) * k; s.z += (u.pos.z - s.z) * k;
       s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
-      this.person(state, u, s, camera, selected);
+      if (Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 170) this.person(state, u, s, camera, selected);
     }
     for (const id of this.shown.keys()) if (!alive.has(id)) { this.shown.delete(id); this.bodies.delete(id); }
     this.heroes.sweep(alive);
-    // 이번에 쓴 만큼만 그래픽 카드로 보낸다
-    const send = (at: THREE.BufferAttribute, n: number) => { at.clearUpdateRanges(); at.addUpdateRange(0, n * at.itemSize); at.needsUpdate = true; };
+    // 이번에 쓴 만큼만 그래픽 카드로 보낸다. 하나도 쓰지 않은 부품은 그리지도 올리지도 않는다.
+    const some = (at: THREE.BufferAttribute, n: number) => { at.clearUpdateRanges(); at.addUpdateRange(0, n * at.itemSize); at.needsUpdate = true; };
     for (const { mesh, tints, look, n } of this.list) {
-      mesh.count = n;
+      sendInstances(mesh, n); // 자리와 색 갈래 1
       if (!n) continue;
-      send(mesh.instanceMatrix, n);
-      if (mesh.instanceColor) send(mesh.instanceColor, n);
-      if (tints) for (const at of tints) send(at, n);
-      if (look) send(look, n);
+      if (tints) for (const at of tints) some(at, n); // 사람마다 입히는 나머지 색
+      if (look) some(look, n); // 사람마다 켜는 부분
     }
   }
 

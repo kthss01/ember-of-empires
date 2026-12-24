@@ -17,7 +17,8 @@ export function dress(u: Unit, weapon: WeaponKind, tier: 1 | 2 | 3, armour = tru
 }
 /** 자원도 건물도 없는 싸움터 */
 export function field(seed = 1): { s: GameState; a: Unit; b: Unit } {
-  const s = createGame({ seed, mode: 'duel', civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'neoul', heroes: 1 }] });
+  const s = createGame({ seed: 1, mode: 'duel', civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'neoul', heroes: 1 }] });
+  delete s.landSeed; // 평평한 빈 땅. 싸움의 씨앗은 아래 s.rng다. 판마다 땅을 새로 만들지 않게 createGame의 씨앗은 하나로 둔다.
   s.nodes = []; s.camps = []; s.relics = []; s.buildings = []; s.units.length = 2; s.rng = seed; s.tiles.fill(-1);
   const [a, b] = s.units;
   a.pos = { x: 0, z: -5 }; b.pos = { x: 0, z: 5 };
@@ -45,8 +46,11 @@ function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, 
   }
   const block = s.time < m.block, wobble = (random(rng) - 0.5) * 0.24, aim = { x: to.x * Math.cos(wobble) + to.z * Math.sin(wobble), z: to.z * Math.cos(wobble) - to.x * Math.sin(wobble) };
   if (range) {
-    // 거리를 벌리며 쏜다. 시위는 거의 끝까지 당겼다 놓는다.
-    if (u.draw <= 0) m.held = 0.75 + random(rng) * 0.25;
+    // 거리를 벌리며 쏜다. 멀면 끝까지 당기고, 붙으면 짧게 당겨 쏘거나 구르고 달려서 빠져나간다.
+    if (u.draw <= 0) m.held = d < 6 ? 0.5 + random(rng) * 0.25 : 0.8 + random(rng) * 0.2;
+    const melee = !WEAPONS[weaponOf(foe)].range;
+    if (melee && d < 2.6 && !u.act && u.stamina > 45 && random(rng) < 0.12) { applyCommand(s, { type: 'dodge', unitId: u.id, dir: { x: -to.x * 0.8 + side.x * 0.6, z: -to.z * 0.8 + side.z * 0.6 } }); return; }
+    if (melee && d < 5 && w === 'bow' && u.draw <= 0 && u.stamina > 35 && random(rng) < 0.25) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ sprint: true, dir: { x: -to.x + side.x * 0.5, z: -to.z + side.z * 0.5 } }) }); return; }
     const far = WEAPONS[weaponOf(foe)].range && w === 'bow' ? 5 : 9, back = d < far ? -0.8 : d > far + 4 ? 0.8 : 0, attack = w === 'bow' ? u.draw < m.held : true;
     applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack, dir: { x: to.x * back + side.x * 0.6, z: to.z * back + side.z * 0.6 } }) });
     return;
