@@ -217,7 +217,8 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .cross text { fill: currentColor; stroke: none; font-size: 10px; font-weight: 700; opacity: .85; }
 .cross .load { stroke: var(--ember); stroke-width: 2.5; }
 .cross .mark { stroke: var(--ink); stroke-width: 2.6; }
-.cross.kill .mark { stroke: var(--bad); stroke-width: 3.4; }
+.cross[data-hit="crit"] .mark { stroke: var(--ember); stroke-width: 3.2; }
+.cross[data-hit="kill"] .mark { stroke: var(--bad); stroke-width: 3.8; }
 .cross[data-target="foe"] { color: #ffc27a; }
 .cross[data-target="safe"] { color: #9fb1b5; }
 .cross em { position: absolute; left: 0; top: 30px; translate: -50% 0; font-style: normal; font-size: .85rem; white-space: nowrap; color: var(--ink); text-shadow: 0 0 3px #000, 0 1px 2px #000; }

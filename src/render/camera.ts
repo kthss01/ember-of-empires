@@ -10,8 +10,8 @@ export type AimMode = 'none' | 'guard' | 'bow' | 'gun';
 interface Pose { fov: number; distance: number; side: number; up: number }
 const POSES: Record<Exclude<AimMode, 'none'>, Pose> = {
   guard: { fov: 52, distance: 5, side: 0.55, up: 1.75 },
-  bow: { fov: 40, distance: 2.9, side: 0.78, up: 1.72 },
-  gun: { fov: 32, distance: 2.5, side: 0.7, up: 1.7 },
+  bow: { fov: 40, distance: 2.9, side: 0.98, up: 1.76 },
+  gun: { fov: 32, distance: 2.6, side: 0.8, up: 1.7 },
 };
 const FREE = { fov: 56, side: 0.5, up: 1.8 };
 export const ZOOM = { min: 3.5, max: 26, base: 7.5 };
@@ -89,6 +89,7 @@ export class Rig {
   private reach: number = ZOOM.base;
   private trauma = 0;
   private kick = 0;
+  private pulse = 0;
   private clock = 0;
   private pivot = new THREE.Vector3();
   private forward = new THREE.Vector3();
@@ -103,6 +104,8 @@ export class Rig {
   shake(power: number): void { this.trauma = Math.min(1, this.trauma + power); }
   /** 총의 반동처럼 시선을 튕겨 올린다. */
   recoil(angle: number): void { this.kick += angle * this.shakeScale; }
+  /** 화각을 잠깐 넓혔다가 되돌린다. 쏘는 순간의 튕김 */
+  punch(degrees: number): void { this.pulse = Math.max(this.pulse, degrees * this.shakeScale); }
   turn(dx: number, dy: number): void {
     const slow = this.pose.fov / FREE.fov; // 당겨 볼수록 천천히 돈다.
     this.yaw -= dx * slow; this.pitch += dy * slow;
@@ -124,7 +127,7 @@ export class Rig {
     for (const key of ['fov', 'distance', 'side', 'up'] as const) this.pose[key] += (goal[key] - this.pose[key]) * k;
 
     this.gather(state, feet);
-    this.kick *= Math.exp(-dt * 9);
+    this.kick *= Math.exp(-dt * 9); this.pulse *= Math.exp(-dt * 11);
     this.trauma = Math.max(0, this.trauma - dt * 1.9);
     this.quiet.setFromEuler(this.e.set(-this.pitch + this.kick, this.yaw, 0));
     this.forward.set(0, 0, -1).applyQuaternion(this.quiet);
@@ -141,7 +144,8 @@ export class Rig {
     const s = this.trauma * this.trauma * this.shakeScale, t = this.clock * 31;
     this.e.set(-this.pitch + this.kick + s * 0.045 * Math.sin(t * 1.13), this.yaw + s * 0.045 * Math.sin(t * 0.87 + 2), s * 0.05 * Math.sin(t * 0.71 + 4));
     camera.quaternion.setFromEuler(this.e);
-    if (Math.abs(camera.fov - this.pose.fov) > 0.02) { camera.fov = this.pose.fov; camera.updateProjectionMatrix(); }
+    const fov = this.pose.fov + (this.pulse > 0.02 ? this.pulse : 0);
+    if (Math.abs(camera.fov - fov) > 0.02) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
   }
 
