@@ -1,7 +1,8 @@
 import type { BuildingType, Cost, Difficulty, Era, FactionId, Job, Policy, ResourceKind, Stock, UnitKind } from './types';
 
 export const TICK = 1 / 20;
-export const TILE = 8;
+/** 칸 하나의 한 변(m). 맵의 크기를 바꿀 때 칸의 수(GRID)를 그대로 두면 땅에 관한 수치를 다시 맞추지 않아도 된다. */
+export const TILE = 16;
 export const GRID = 20;
 export const WORLD = TILE * GRID;
 export const MATCH_SECONDS = 60 * 60;
@@ -160,21 +161,16 @@ export const CAMP = {
 };
 export const RAID = {
   /** 첫 습격 시각과 간격, 예고부터 출발까지, 습격이 이어지는 초, 노리는 거리 */
-  first: 330, every: 540, notice: 30, length: 80, reach: 80,
+  first: 330, every: 540, notice: 30, length: 80, reach: 95,
   /** 한 습격과 다음 습격 사이의 최소 간격 */
   rest: { easy: 200, normal: 110 } as Record<Difficulty, number>,
   gold: 20,
 };
 /** 살펴보는 데 걸리는 초와 보상 */
 export const RELIC = { seconds: 6, near: 2.8, gold: 25, knowledge: 45, gem: 1 };
-/** 짐승: 무리의 자리와 수, 다시 나타나는 간격 */
+/** 짐승: 다시 나타나는 간격과 사람에게서 떨어질 거리. 무리의 자리는 맵(land.ts)이 정한다. */
 export const BEASTS = {
   every: 20, clear: 24,
-  herds: [
-    { kind: 'deer', count: 3, spots: [{ x: -20, z: 68 }, { x: 20, z: -68 }, { x: -68, z: -32 }, { x: 68, z: 32 }] },
-    { kind: 'boar', count: 1, spots: [{ x: -52, z: -14 }, { x: 52, z: 14 }, { x: -18, z: -42 }, { x: 18, z: 42 }] },
-    { kind: 'wolf', count: 3, spots: [{ x: -14, z: 32 }, { x: 14, z: -32 }] },
-  ] as { kind: UnitKind; count: number; spots: { x: number; z: number }[] }[],
   /** 불빛 둘레 이 거리 안으로는 이리가 들어오지 않는다. */
   fire: 9,
 };

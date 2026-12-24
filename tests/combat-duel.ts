@@ -18,6 +18,7 @@ export function dress(u: Unit, weapon: WeaponKind, tier: 1 | 2 | 3, armour = tru
 /** 자원도 건물도 없는 싸움터 */
 export function field(seed = 1): { s: GameState; a: Unit; b: Unit } {
   const s = createGame({ seed, mode: 'duel', civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'neoul', heroes: 1 }] });
+  delete s.landSeed; // 평평한 빈 땅
   s.nodes = []; s.camps = []; s.relics = []; s.buildings = []; s.units.length = 2; s.rng = seed; s.tiles.fill(-1);
   const [a, b] = s.units;
   a.pos = { x: 0, z: -5 }; b.pos = { x: 0, z: 5 };
