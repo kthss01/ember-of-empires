@@ -322,7 +322,9 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 
 /* 시작, 지도, 멈춤, 끝 */
 .start { width: min(50rem, 94vw); gap: .8rem; }
-.intro { display: grid; grid-template-columns: auto 1fr; gap: 1.4rem; align-items: center; }
+.intro { display: grid; grid-template-columns: auto 1fr; gap: 1.8rem; align-items: center; }
+.logo { display: flex; align-items: center; gap: 1rem; } .logo > span { display: grid; gap: .45rem; } .logo .emblem { height: 7.6rem; } .logo .wordmark { width: 15.5rem; }
+.logo small { font-size: 1.05rem; font-weight: 600; letter-spacing: .5em; line-height: 1; color: var(--dim); }
 .modes, .factions, .levels { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 #ui .modes button { display: grid; grid-template-columns: auto 1fr; gap: 0 .7rem; text-align: left; padding: .55rem .8rem; align-items: center; } .modes .ico { grid-row: 1 / 3; width: 2rem; height: 2rem; color: var(--ember); } .modes b { font-size: 1.1rem; }
 .modes small, .factions small { color: var(--dim); }
