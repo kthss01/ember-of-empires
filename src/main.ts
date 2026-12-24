@@ -13,7 +13,7 @@ import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
 import { placementProblem, snapBarrier } from './sim/territory';
-import type { Building, BuildingType, Command, Cost, Difficulty, FactionId, GameState, Mode, Order, ResourceKind, SkillId, Unit, Vec2, WeaponKind } from './sim/types';
+import type { Building, BuildingType, Command, Cost, Difficulty, FactionId, GameState, Mode, Order, ResourceKind, SkillId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
 import { clamp, dist, nearest } from './sim/util';
 import { nodeNear, nodeProblem } from './sim/work';
 import { createGame } from './sim/world';
@@ -418,10 +418,12 @@ function heat(h: Unit): number {
 
 // ---------- 매 화면 ----------
 
+const RIDE_HINT: Record<VehicleType, string> = { horse: '[Shift] 빨리 달리기 · [클릭] 휘두르기', cart: '곁에서 캔 자원이 저절로 실립니다', ram: '건물 앞에서 [클릭] 들이받기', catapult: '[클릭]을 누르고 있다가 놓으면 던집니다' };
 function promptsFor(h: Unit, site: Building | null): Prompt[] {
   if (h.activity === 'down' || placing) return [];
   const out: Prompt[] = [], k = (key: string) => `<kbd>${key}</kbd>`, press = settings.autoWork ? '한 번 누르면' : '누르고 있으면';
-  if (h.vehicleId !== null) return [{ html: `${k('R')} 내리기` }];
+  const ridden = h.vehicleId === null ? undefined : state.vehicles.find(v => v.id === h.vehicleId);
+  if (ridden) return [{ html: `${RIDE_HINT[ridden.type].replace(/\[(.+?)\]/g, (_, key: string) => k(key))} · ${k('R')} 내리기` }];
   const busy = working(h), max = carryMax(state, h), full = !!h.carry && h.carry.amount >= max - 0.01, node = site ? null : nodeNear(state, h);
   if (busy && h.activity === 'gather' && !full) out.push({ html: `${k('클릭')} 막대 끝에서 박자 맞추기` });
   else if (site) {

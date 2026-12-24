@@ -7,6 +7,7 @@ import { buildingModel } from './architecture';
 import { Beasts } from './beasts';
 import { Rig } from './camera';
 import { Daylight } from './daylight';
+import { EngineAim } from './engineAim';
 import { Effects } from './effects';
 import { merge, paint } from './kit';
 import { Grass } from './grass';
@@ -47,6 +48,7 @@ export class GameView {
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
   private hemi = new THREE.HemisphereLight('#dcecff', '#8a7a52', 1.35);
   private beasts = new Beasts(this.solid);
+  private engineAim = new EngineAim();
   private vehicles = new Vehicles(this.solid);
   private sites = new Sites(this.solid);
   private town = new Town(this.solid);
@@ -72,7 +74,7 @@ export class GameView {
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 85, 390);
     this.day = new Daylight(this.scene, this.sun, this.hemi, this.renderer);
-    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.town.group);
+    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.engineAim.group, this.town.group);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
@@ -146,6 +148,7 @@ export class GameView {
     this.look.lerp(target, this.ready ? 1 - Math.exp(-dt * 20) : 1);
     this.ready = true;
     this.rig.update(this.camera, this.look, dt, state);
+    this.engineAim.update(state, hero);
     this.effects.update(state, hero, this.people.shown, this.camera, dt, ahead);
     this.resources.update(state, this.look, this.clock, this.camera);
     this.grass.update(state, this.look, this.clock);

@@ -17,3 +17,6 @@ Thumbs.db
 
 # 나눠서 작업하는 세션의 폴더
 .claude/worktrees/
+
+# 내 컴퓨터에만 두는 Claude Code 설정
+.claude/settings.local.json
