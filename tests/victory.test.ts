@@ -67,9 +67,9 @@ describe('터전과 정복', () => {
   const wide = (s: GameState, n: number) => { for (let i = 0; i < s.tiles.length; i++) s.tiles[i] = i < n ? 0 : -1; };
   it('땅이 넓어지면 미리 알리고, 공방전에서 지켜야 이긴다', () => {
     const { s, civ } = late('house'); wide(s, 145); run(s, 2); expect(news(s)).toMatch('35%'); expect(s.siege.phase).toBe('peace');
-    wide(s, 222); run(s, 2); expect(s.siege.phase).toBe('warning'); expect(view(s, 'land').left).toBe(FINALE);
-    run(s, 80); expect(civ.landHold).toBeGreaterThan(5); wide(s, 200); run(s, 2); expect(civ.landHold).toBe(0);
-    wide(s, 222); run(s, FINALE + 3); expect(s.winner).toBe(0); expect(s.winReason).toMatch('대지');
+    wide(s, 202); run(s, 2); expect(s.siege.phase).toBe('warning'); expect(view(s, 'land').left).toBe(FINALE);
+    run(s, 80); expect(civ.landHold).toBeGreaterThan(5); wide(s, 198); run(s, 2); expect(civ.landHold).toBe(0);
+    wide(s, 202); run(s, FINALE + 3); expect(s.winner).toBe(0); expect(s.winReason).toMatch('대지');
   });
   it('상대 화톳마루가 모두 무너지면 이긴다', () => {
     const { s } = late('house'); startSiege(s); hall(s, 1).hp *= 0.5; expect(view(s, 'conquest').share).toBeCloseTo(0.5);
