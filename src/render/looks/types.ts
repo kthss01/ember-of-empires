@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { Era } from '../../sim/types';
 import type { Look, Pal } from '../heroBody';
 import type { SkinKit } from '../rig';
 import type { Cell } from '../sculpt';
@@ -18,8 +19,8 @@ export interface CivLook {
   hairs: string[];
   /** 시대별 자락 끝의 높이. 없으면 공통 값(HEM) */
   hem?: [number, number, number];
-  /** 옷단과 띠에 두르는 무늬 한 칸. 공통 옷과 직업 차림도 이 무늬를 쓴다. 없으면 민무늬가 아닌 옛 무늬(CELLS) */
-  cell?: Cell;
+  /** 옷단과 띠에 두르는 무늬 한 칸. 공통 옷과 직업 차림도 이 무늬를 쓴다. 시대마다 다르면 함수로 준다. 없으면 옛 무늬(CELLS) */
+  cell?: Cell | ((era: Era) => Cell);
   /** 머리카락. 시대는 l.era */
   hair?: Part;
   /** 소매와 바지. 팔다리의 살은 공통으로 먼저 입힌다. */

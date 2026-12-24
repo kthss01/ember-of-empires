@@ -24,7 +24,7 @@ export function palette(f: FactionId, era: Era): Pal {
 /** 자락 끝의 높이 */
 export const hemOf = (l: Look): number => CIVS[l.faction].hem?.[l.era] ?? HEM[l.era];
 /** 옷단에 두르는 무늬 */
-export const cellOf = (l: Look): Cell => CIVS[l.faction].cell ?? CELLS[l.faction];
+export const cellOf = (l: Look): Cell => { const c = CIVS[l.faction].cell; return typeof c === 'function' ? c(l.era) : c ?? CELLS[l.faction]; };
 
 /** 주인공 한 사람의 모델. shade는 그림자만 드리우는 단순한 모습이다. */
 export function heroModel(l: Look): { body: THREE.BufferGeometry; shade: THREE.BufferGeometry } {
