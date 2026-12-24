@@ -1,6 +1,5 @@
 import { BUILDINGS, GRID, TILE, WORLD } from './config';
 import { isBarrier } from './shape';
-import { dist } from './util';
 import type { Building, GameState, ResourceNode, Squad, Unit, Vec2 } from './types';
 
 /** 매 틱 배열을 뒤지지 않으려고 만드는 찾아보기 표. 상태에서 다시 만들 수 있는 것만 담으므로 저장하지 않는다. */
@@ -13,8 +12,6 @@ export interface Lookup {
   heroes: Unit[];
   squads: Map<number, Squad>;
   nodes: Map<number, ResourceNode>;
-  /** 문명마다 적 건물에서 떨어져 있어 캐러 갈 만한 자원 */
-  safeNodes: ResourceNode[][];
   /** 다 지은 성벽이 있는 문명 */
   walled: boolean[];
   /** 건물 배치가 바뀌면 달라지는 값 */
@@ -51,7 +48,6 @@ export function lookup(state: GameState): Lookup {
   const L: Lookup = {
     units: lists(), buildings: lists(), stores: lists(), halls: state.civs.map(() => undefined), heroes: [],
     squads: new Map(state.squads.map(s => [s.id, s])), nodes: new Map(state.nodes.map(n => [n.id, n])), key, near: nearTiles(state),
-    safeNodes: state.civs.map(c => { const foes = state.buildings.filter(b => b.civId !== c.id); return state.nodes.filter(n => !foes.some(b => dist(b.pos, n.pos) < 18)); }),
     walled: state.civs.map(c => state.buildings.some(b => b.civId === c.id && b.type === 'wall' && b.progress >= 1)),
   };
   for (const u of state.units) { L.units[u.civId].push(u); if (u.hero) L.heroes.push(u); }

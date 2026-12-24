@@ -3,7 +3,7 @@ import { BUILDINGS, FACTIONS, GRID, WORLD } from '../sim/config';
 import type { GameState, ResourceKind, Unit, Vec2 } from '../sim/types';
 import { orderSpot } from './command';
 
-export const RES_COLOR: Record<ResourceKind, string> = { wood: '#c08a52', stone: '#b9c0c2', food: '#ee7391' };
+export const RES_COLOR: Record<ResourceKind, string> = { wood: '#c08a52', stone: '#b9c0c2', food: '#ee7391', meat: '#c8604f', hide: '#a9825c', herb: '#8cc56e', fiber: '#d8cc8a', copper: '#d88a4e', iron: '#8b95a3', gem: '#9be4f5', gold: '#f2c14e' };
 
 /** 지도 위에서 잠깐 퍼지는 표시. age는 0(방금)에서 1(사라짐) */
 export interface Ping { at: Vec2; age: number; kind: 'news' | 'danger' | 'order' }

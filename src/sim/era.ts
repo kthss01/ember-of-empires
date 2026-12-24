@@ -1,38 +1,56 @@
-import { BUILDINGS, ERAS, ERA_NAMES, FACTIONS, RESEARCH, UNIT } from './config';
-import { tileShare } from './territory';
-import type { BuildingType, Civ, Era, GameState, Job } from './types';
+import { BUILDINGS, ERAS, ERA_NAMES, LAND, UPGRADE } from './config';
+import { civName } from './combat';
+import { knows, TECHS, techCost, techsOf } from './techs';
+import { canAfford, tileShare } from './territory';
+import type { BuildingType, Civ, Command, Era, GameState } from './types';
+import { costEntries } from './goods';
 import { pushEvent } from './util';
 
-const START_NPC = 24;
+export const buildingHp = (type: BuildingType, era: Era, level = 1): number => BUILDINGS[type].hp * ERAS[era].buildingHp * (1 + (level - 1) * UPGRADE.hp);
 
-export const buildingHp = (type: BuildingType, era: Era): number => BUILDINGS[type].hp * ERAS[era].buildingHp;
-export const npcHp = (job: Job, era: Era): number => (job === 'soldier' ? Math.round(UNIT.soldierHp * ERAS[era].soldierHp) : UNIT.workerHp);
-
-/** 연구가 기본보다 몇 배 빠른가 */
-export function researchSpeed(state: GameState, civId: number): number {
-  const people = state.units.reduce((n, u) => n + (u.civId === civId && !u.hero ? 1 : 0), 0);
-  const shops = state.buildings.reduce((n, b) => n + (b.civId === civId && b.type === 'workshop' && b.progress >= 1 ? 1 : 0), 0);
-  return 1 + RESEARCH.people * Math.max(0, people / START_NPC - 1) + RESEARCH.land * tileShare(state, civId) + RESEARCH.workshop * shops;
+/** 1초에 쌓이는 지식. 땅, 배움터, 정책, 기술이 더해진다. 뒤처진 문명은 조금 더 빨리 배운다. */
+export function studyRate(state: GameState, civ: Civ): number {
+  const schools = state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === 'academy' && b.progress >= 1 ? 1 + (b.level - 1) * 0.5 : 0), 0);
+  const lead = Math.max(...state.civs.filter(c => !c.wild).map(c => c.era));
+  return (0.55 + schools * 0.35) * (1 + LAND.study * tileShare(state, civ.id) + (civ.policy === 'study' ? 0.25 : 0) + (knows(civ, 'writing') ? 0.25 : 0) + (lead - civ.era) * 0.3);
 }
-
-export function stepResearch(state: GameState, civ: Civ, dt: number): void {
-  const need = ERAS[civ.era].research;
-  if (!need) return;
-  civ.research = Math.min(1, civ.research + (dt * researchSpeed(state, civ.id)) / need);
-  if (civ.research >= 1) advanceEra(state, civ);
+/** 다음 시대를 열 수 없는 이유 */
+export function eraProblem(_state: GameState, civ: Civ): string | null {
+  if (civ.era === 2) return '마지막 시대입니다';
+  const spec = ERAS[civ.era], left = spec.techs - techsOf(civ, civ.era);
+  if (left > 0) return `이 시대의 기술을 ${left}개 더 배워야 합니다`;
+  return canAfford(civ.stock, spec.cost) ? null : '자재가 부족합니다';
 }
-
-function advanceEra(state: GameState, civ: Civ): void {
-  civ.era = (civ.era + 1) as Era;
-  civ.research = ERAS[civ.era].research ? 0 : 1;
-  for (const b of state.buildings) if (b.civId === civ.id) {
-    const max = buildingHp(b.type, civ.era);
-    b.hp *= max / b.maxHp; b.maxHp = max;
+/** 지식과 깨달음 (1초에 한 번) */
+export function stepKnowledge(state: GameState): void {
+  for (const c of state.civs) if (!c.wild) {
+    c.knowledge += studyRate(state, c);
+    c.research = c.era === 2 ? 1 : Math.min(1, techsOf(c, c.era) / ERAS[c.era].techs);
+    for (const [id, t] of Object.entries(TECHS) as [keyof typeof TECHS, (typeof TECHS)[keyof typeof TECHS]][]) if (t.era <= c.era && !c.insights.includes(id) && !c.techs.includes(id) && t.met(state, c)) {
+      c.insights.push(id);
+      pushEvent(state, `깨달음: '${t.name}'을(를) 싸게 배울 수 있습니다`, c.id, undefined, 'tech');
+    }
   }
-  for (const u of state.units) if (u.civId === civ.id && !u.hero) {
-    const max = npcHp(u.job, civ.era);
-    if (u.activity !== 'down') u.hp += max - u.maxHp;
-    u.maxHp = max;
+}
+export function eraCommand(state: GameState, cmd: Command): string | null | undefined {
+  if (cmd.type !== 'learn' && cmd.type !== 'advanceEra') return undefined;
+  const c = state.civs[cmd.civId];
+  if (!c || c.wild) return '없는 문명입니다';
+  if (cmd.type === 'learn') {
+    const t = TECHS[cmd.tech];
+    if (!t) return '없는 기술입니다';
+    if (knows(c, cmd.tech)) return '이미 배운 기술입니다';
+    if (t.era > c.era) return `'${ERA_NAMES[t.era]}' 시대부터 배울 수 있습니다`;
+    if (c.knowledge < techCost(c, cmd.tech)) return '지식이 모자랍니다';
+    c.knowledge -= techCost(c, cmd.tech); c.techs.push(cmd.tech);
+    pushEvent(state, `'${t.name}'을(를) 배웠습니다`, c.id, undefined, 'tech');
+    return null;
   }
-  pushEvent(state, `${FACTIONS[civ.factionId].name}, '${ERA_NAMES[civ.era]}' 시대를 열었습니다`, null, undefined, 'era', civ.id);
+  const problem = eraProblem(state, c);
+  if (problem) return problem;
+  for (const [g, n] of costEntries(ERAS[c.era].cost)) c.stock[g] -= n;
+  c.era = (c.era + 1) as Era; c.research = 0;
+  for (const b of state.buildings) if (b.civId === c.id) { const max = buildingHp(b.type, c.era, b.level); b.hp *= max / b.maxHp; b.maxHp = max; }
+  pushEvent(state, `${civName(state, c.id)}, '${ERA_NAMES[c.era]}' 시대를 열었습니다`, null, undefined, 'era', c.id);
+  return null;
 }

@@ -4,21 +4,62 @@
 export interface Vec2 { x: number; z: number }
 
 export type FactionId = 'neoul' | 'moru' | 'irang' | 'seori';
-export type ResourceKind = 'wood' | 'stone' | 'food';
-export type Stock = Record<ResourceKind, number>;
+/** 땅에서 캐는 원재료 */
+export type ResourceKind = 'wood' | 'stone' | 'food' | 'meat' | 'hide' | 'herb' | 'fiber' | 'copper' | 'iron' | 'gem' | 'gold';
+/** 원재료를 가공한 재료 */
+export type Material = 'plank' | 'brick' | 'cloth' | 'leather' | 'bronze' | 'steel' | 'powder';
+export type Good = ResourceKind | Material;
+export type Stock = Record<Good, number>;
+export type Cost = Partial<Stock>;
+
 export type Job = 'gatherer' | 'builder' | 'crafter' | 'soldier';
-export type BuildingType = 'hall' | 'storehouse' | 'house' | 'barracks' | 'outpost' | 'tower' | 'workshop' | 'wall' | 'gate';
+export type BuildingType =
+  | 'hall' | 'storehouse' | 'house' | 'barracks' | 'outpost' | 'tower' | 'workshop' | 'wall' | 'gate'
+  | 'cookfire' | 'farm' | 'mine' | 'stable' | 'siegeyard' | 'slingtower' | 'trap'
+  | 'market' | 'academy' | 'monument' | 'stage' | 'wonder' | 'observatory';
 /** 0 첫불, 1 돌터, 2 큰길 */
 export type Era = 0 | 1 | 2;
 export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number }
 export type Difficulty = 'easy' | 'normal';
-export type Policy = 'balanced' | 'food' | 'build' | 'defend';
+/** match는 문명 한 판, duel은 전투 연습 */
+export type Mode = 'match' | 'duel';
+/** 문명이 힘을 쏟는 방향 */
+export type Policy = 'labour' | 'arms' | 'study' | 'trade';
 export type Activity = 'idle' | 'walk' | 'gather' | 'build' | 'fight' | 'down';
+
+export type TechId =
+  | 'fire' | 'knap' | 'cord' | 'frame' | 'track'
+  | 'kiln' | 'mining' | 'bronze' | 'wheel' | 'writing' | 'trade'
+  | 'tame' | 'gunpowder' | 'ironwork' | 'siegecraft' | 'calendar' | 'arts' | 'drill';
+
+/** axe는 나무를 베는 도구라 싸움도끼는 cleaver라고 부른다. */
+export type WeaponKind = 'blade' | 'spear' | 'cleaver' | 'maul' | 'bow' | 'gun';
+export type Slot = 'weapon' | 'head' | 'body' | 'feet' | 'cloak' | 'axe' | 'pick' | 'hammer' | 'charm';
+export type Tier = 1 | 2 | 3;
+export type ItemId = 'gun3' | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 'feet' | 'cloak' | 'axe' | 'pick' | 'hammer'}${Tier}` | 'fang' | 'shell' | 'ember' | 'feather';
+/** 0 일반, 1 고급, 2 희귀, 3 최고급 */
+export type Grade = 0 | 1 | 2 | 3;
+/** 가진 장비 하나. plus는 벼린 횟수 */
+export interface Gear { item: ItemId; plus: number; grade: Grade }
+
+/** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
+export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
+export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost }
+
+export type SkillId =
+  | 'dash' | 'bash' | 'whirl' | 'pierce' | 'sweep' | 'leap' | 'fan' | 'backstep' | 'longshot'
+  | 'cleave' | 'hook' | 'frenzy' | 'smash' | 'quake' | 'roar' | 'steady' | 'butt' | 'volley'
+  | 'heavy' | 'wind' | 'harvest' | 'hammering' | 'mend' | 'brace' | 'flask' | 'quick' | 'whet';
+
+export type DishId = 'roast' | 'stew' | 'bread' | 'tea' | 'feast';
+/** 요리를 먹고 얻은 효과 */
+export interface Meal { dish: DishId; until: number }
+
+/** hero는 사람이나 AI가 조종하는 캐릭터. 나머지는 용병과 야만인 */
+export type UnitKind = 'hero' | 'pikeman' | 'archer' | 'bulwark' | 'musketeer' | 'raider' | 'slinger' | 'chief' | 'deer' | 'boar' | 'wolf';
 
 export type Order =
   | { type: 'auto' }
-  | { type: 'gather'; kind: ResourceKind; at?: Vec2 }
-  | { type: 'build'; siteId?: number }
   | { type: 'guard'; at: Vec2 }
   | { type: 'attack'; at: Vec2 }
   | { type: 'follow'; unitId: number };
@@ -26,34 +67,95 @@ export type Order =
 /** NPC가 따라가는 길. pts가 비면 곧장 간다. */
 export interface Nav { to: Vec2; pts: Vec2[]; /** 길을 찾을 때의 건물 배치 번호 */ key: number; /** 다시 찾을 시각 */ until: number }
 
-export interface HeroInput { dir: Vec2; sprint: boolean; work: boolean; attack: boolean }
+export interface HeroInput { dir: Vec2; sprint: boolean; work: boolean; attack: boolean; /** 누르고 있는 동안 막는다 */ block: boolean; /** 어깨 너머로 겨누는 중 */ aiming: boolean; /** 노리는 방향. 0이면 가까운 적을 고른다 */ aim: Vec2; /** 위아래로 겨눈 각도 (라디안). 위가 + */ pitch: number }
+
+/** 지금 하고 있는 동작. 끝날 때까지 다른 동작을 시작할 수 없다. */
+export interface Act {
+  kind: 'swing' | 'skill' | 'dodge' | 'stagger' | 'drink';
+  skill: SkillId | null;
+  /** 연속 공격의 몇 번째인가 */
+  step: number;
+  at: number; hitAt: number; until: number;
+  dir: Vec2;
+  done: boolean;
+  /** 무기가 지나가며 이미 맞힌 대상 */
+  hit: number[];
+}
+
+/** AI가 조종하는 캐릭터의 생각 */
+export interface Bot { thinkAt: number; planAt: number; goal: string; targetId: number | null; at: Vec2 | null; restUntil: number; seenAct: number; dodgeAt: number }
 
 export interface Unit {
   id: number;
   civId: number;
-  /** 영웅(유저 캐릭터)은 조에 속하지 않는다. */
+  kind: UnitKind;
+  name: string;
+  /** 용병은 조에 속한다. 캐릭터와 야만인은 null */
   squadId: number | null;
-  /** 유저 캐릭터일 때만 입력을 가진다. */
+  /** 직접 조종하는 캐릭터일 때만 입력을 가진다. */
   hero: HeroInput | null;
+  bot: Bot | null;
   job: Job;
   pos: Vec2;
   facing: number;
   hp: number;
   maxHp: number;
+  stamina: number;
   carry: { kind: ResourceKind; amount: number } | null;
   activity: Activity;
+  act: Act | null;
+  /** 밀려나는 속도. 마찰로 줄어든다. */
+  push: Vec2;
+  /** 활시위를 당긴 정도 0~1, 총을 다시 쏠 수 있는 시각 */
+  draw: number;
+  reloadAt: number;
+  ammo: number;
+  blocking: boolean;
+  blockAt: number;
   cooldown: number;
+  /** 다음 연속 공격의 순서와 이어지는 시각 */
+  combo: number;
+  comboUntil: number;
+  /** 직업별 숙련 점수 */
+  mastery: Record<Job, number>;
+  /** 스킬을 다시 쓸 수 있는 시각 */
+  ready: Partial<Record<SkillId, number>>;
+  gear: Record<Slot, Gear | null>;
+  bag: Gear[];
+  potions: number;
+  /** 배부름과 온기 0~100 */
+  fed: number;
+  warmth: number;
+  meal: Meal | null;
+  dishes: Partial<Record<DishId, number>>;
+  slow: { until: number; power: number };
+  haste: { until: number; power: number };
+  /** 숫돌 갈기처럼 피해를 올리는 효과가 끝나는 시각 */
+  sharpUntil: number;
   reviveAt: number;
-  /** 영웅이 마지막으로 일한 시각. 주변 NPC 협동 보너스에 쓴다. */
+  /** 마지막으로 맞은 시각, 마지막으로 싸운 시각 */
+  hurtAt: number;
+  foughtAt: number;
+  staggerAt: number;
+  /** 일할 때의 박자 0~1과 박자를 이어 맞힌 수 */
+  beat: number;
+  rhythm: number;
   workedAt: number;
+  kills: number;
+  deaths: number;
   nav: Nav | null;
-  /** 채집 중인 자원 id. 병사는 뚫고 있는 성벽이나 성문 id */
   target: number | null;
   /** 할 일을 다시 고르는 시각 */
   thinkAt: number;
+  /** 야만인이 돌아갈 야영지 */
+  campId: number | null;
+  /** 타고 있는 것 */
+  vehicleId: number | null;
 }
 
-export interface Squad { id: number; civId: number; name: string; job: Job; order: Order }
+export interface Squad { id: number; civId: number; name: string; kind: UnitKind; order: Order }
+
+export interface Batch { good: Material; left: number; /** 지금 만드는 하나의 남은 초 */ wait: number }
 
 export interface Building {
   id: number;
@@ -63,9 +165,12 @@ export interface Building {
   hp: number;
   maxHp: number;
   /** 현장에 도착한 자재 */
-  delivered: Stock;
+  delivered: Cost;
   /** 0~1. 1이면 완성 */
   progress: number;
+  /** 1~3. 올려 짓는 동안에는 upgrade가 0~1로 찬다. */
+  level: number;
+  upgrade: number | null;
   cooldown: number;
   /** 성벽과 성문의 방향 (라디안) */
   rot: number;
@@ -73,6 +178,10 @@ export interface Building {
   hurtBy: number | null;
   /** 마지막으로 피해를 입은 시각 */
   hurtAt: number;
+  /** 가공 중인 재료 */
+  queue: Batch[];
+  /** 버팀목 효과가 끝나는 시각 */
+  braceUntil: number;
 }
 
 /** 무너진 봉화대 자리. until까지 byCiv 문명이 여기에 봉화대를 세울 수 있다. */
@@ -83,34 +192,59 @@ export interface Regrowth { kind: ResourceKind; pos: Vec2; max: number; at: numb
 
 export interface ResourceNode { id: number; kind: ResourceKind; pos: Vec2; amount: number; max: number }
 
+/** 야만인 야영지. 비면 respawnAt에 다시 모인다. */
+export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number }
+/** 한 번 살펴볼 수 있는 옛터 */
+export interface Relic { id: number; pos: Vec2; found: number | null; progress: number }
+
 export interface Civ {
   id: number;
   factionId: FactionId;
+  /** 야만인 무리는 영토도 승리도 없는 문명으로 다룬다. */
+  wild: boolean;
   stock: Stock;
   era: Era;
   /** 다음 시대까지의 진행도 0~1 */
   research: number;
+  knowledge: number;
+  techs: TechId[];
+  /** 해낸 일로 싸게 배울 수 있게 된 기술 */
+  insights: TechId[];
+  culture: number;
+  /** 별바라기터의 관측 진행도 0~1 */
+  observation: number;
   policy: Policy;
-  /** 유저 없이 AI 지휘관이 운영하는 문명 */
-  ai: boolean;
-  aiThinkAt: number;
+  policyAt: number;
+  /** 지금까지 한 일의 수. 깨달음과 점수에 쓴다. */
+  deeds: { mined: number; built: number; crafted: number; camps: number; relics: number; kills: number; refined: number; traded: number; hired: number };
+  /** 장터 시세. 사면 오르고 팔면 내린다. */
+  prices: Partial<Stock>;
 }
 
 /** 화면이 글을 읽지 않고도 소리와 표시를 고를 수 있게 붙이는 종류. 그 밖의 소식에는 없다. */
-export type EventKind = 'attacked' | 'siege' | 'era';
-export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2; kind?: EventKind; /** 시대를 연 문명 */ by?: number }
+export type EventKind = 'attacked' | 'siege' | 'era' | 'tech' | 'victory' | 'reward' | 'raid';
+export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2; kind?: EventKind; /** 일을 벌인 문명 */ by?: number }
 
 /** 이미 알린 공격. 이 근처가 until까지 조용해야 다시 알린다. */
 export interface Alarm { civId: number; at: Vec2; until: number }
+
+/** 날아가는 화살, 돌, 불꽃병 */
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[] }
+/** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
+export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat'; amount: number; by: number; to: number; good?: Good }
+/** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
+export interface Danger { id: number; by: number; civId: number; at: Vec2; radius: number; from: number; until: number }
 
 export interface GameState {
   time: number;
   rng: number;
   nextId: number;
+  mode: Mode;
   civs: Civ[];
   units: Unit[];
   squads: Squad[];
   buildings: Building[];
+  vehicles: Vehicle[];
   nodes: ResourceNode[];
   /** 칸별 소유 문명 id. 없으면 -1 */
   tiles: number[];
@@ -121,6 +255,11 @@ export interface GameState {
   ruins: Ruin[];
   alarms: Alarm[];
   regrowth: Regrowth[];
+  camps: Camp[];
+  relics: Relic[];
+  shots: Shot[];
+  hits: Hit[];
+  dangers: Danger[];
   winner: number | null;
   winReason: string;
 }
@@ -128,6 +267,28 @@ export interface GameState {
 /** 상태를 바꾸는 유일한 통로. 멀티에서는 이 명령을 서버로 보낸다. */
 export type Command =
   | { type: 'heroInput'; unitId: number; input: HeroInput }
+  | { type: 'dodge'; unitId: number; dir: Vec2 }
+  | { type: 'skill'; unitId: number; slot: number }
+  | { type: 'drink'; unitId: number }
+  /** 일하는 박자에 맞춰 한 번 누른다. */
+  | { type: 'beat'; unitId: number }
+  | { type: 'setJob'; unitId: number; job: Job }
+  | { type: 'equip'; unitId: number; index: number }
+  | { type: 'craft'; unitId: number; item: ItemId | 'potion' | 'ammo'; /** 별돌을 하나 더 넣어 좋은 등급을 노린다 */ gem?: boolean }
+  | { type: 'cook'; unitId: number; dish: DishId }
+  | { type: 'eat'; unitId: number; dish: DishId }
+  | { type: 'temper'; unitId: number; slot: Slot }
+  | { type: 'refine'; unitId: number; good: Material; count: number }
+  | { type: 'trade'; unitId: number; good: Good; buy: boolean }
+  | { type: 'hire'; unitId: number; kind: UnitKind }
+  | { type: 'makeVehicle'; unitId: number; vehicle: VehicleType }
+  /** 가까운 탈것에 타거나, 타고 있으면 내린다. */
+  | { type: 'ride'; unitId: number }
+  /** 다 지은 건물을 한 단계 올려 짓기 시작한다. */
+  | { type: 'upgrade'; civId: number; buildingId: number }
+  | { type: 'discard'; unitId: number; index: number }
+  | { type: 'learn'; civId: number; tech: TechId }
+  | { type: 'advanceEra'; civId: number }
   | { type: 'squadOrder'; civId: number; squadId: number; order: Order }
   | { type: 'setPolicy'; civId: number; policy: Policy }
   | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }

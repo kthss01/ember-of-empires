@@ -1,0 +1,52 @@
+import type { Cost, Era, Good, Material, ResourceKind, TechId } from './types';
+
+export const RAW: ResourceKind[] = ['wood', 'stone', 'food', 'meat', 'hide', 'herb', 'fiber', 'copper', 'iron', 'gem', 'gold'];
+export const MATERIALS: Material[] = ['plank', 'brick', 'cloth', 'leather', 'bronze', 'steel', 'powder'];
+export const GOOD_NAMES: Record<Good, string> = {
+  wood: '나무', stone: '돌', food: '곡식과 열매', meat: '고기', hide: '생가죽', herb: '약초', fiber: '섬유', copper: '구리', iron: '철', gem: '별돌', gold: '금',
+  plank: '널빤지', brick: '벽돌', cloth: '천', leather: '가죽', bronze: '청동', steel: '강철', powder: '화약',
+};
+export const RESOURCE_NAMES = GOOD_NAMES;
+
+export interface NodeSpec {
+  amount: number; regrow: number;
+  /** 캐는 속도 배율 */
+  rate: number;
+  tech?: TechId;
+  /** 필요한 도구 등급과 쓰는 도구 */
+  tool: number; by: 'axe' | 'pick';
+  /** 박자마다 함께 나올 수 있는 것 */
+  extra?: { good: ResourceKind; chance: number; amount: number };
+}
+export const NODES: Record<ResourceKind, NodeSpec> = {
+  wood: { amount: 60, regrow: 480, rate: 1, tool: 0, by: 'axe', extra: { good: 'fiber', chance: 0.1, amount: 2 } },
+  stone: { amount: 90, regrow: 600, rate: 0.9, tool: 0, by: 'pick', extra: { good: 'gem', chance: 0.012, amount: 1 } },
+  food: { amount: 50, regrow: 300, rate: 1.1, tool: 0, by: 'axe', extra: { good: 'fiber', chance: 0.08, amount: 1 } },
+  fiber: { amount: 40, regrow: 260, rate: 1.1, tool: 0, by: 'axe' },
+  meat: { amount: 12, regrow: 240, rate: 1.2, tool: 0, by: 'axe', extra: { good: 'hide', chance: 0.25, amount: 2 } },
+  hide: { amount: 8, regrow: 240, rate: 1, tool: 0, by: 'axe' },
+  herb: { amount: 16, regrow: 280, rate: 0.7, tool: 0, by: 'axe' },
+  copper: { amount: 70, regrow: 540, rate: 0.7, tool: 1, by: 'pick', tech: 'mining', extra: { good: 'gold', chance: 0.05, amount: 2 } },
+  iron: { amount: 70, regrow: 600, rate: 0.6, tool: 2, by: 'pick', tech: 'ironwork', extra: { good: 'gem', chance: 0.02, amount: 1 } },
+  gem: { amount: 8, regrow: 700, rate: 0.12, tool: 1, by: 'pick' },
+  gold: { amount: 45, regrow: 600, rate: 0.4, tool: 0, by: 'pick' },
+};
+
+export interface Recipe { good: Material; cost: Cost; seconds: number; tech: TechId; era: Era }
+export const RECIPES: Record<Material, Recipe> = {
+  plank: { good: 'plank', cost: { wood: 3 }, seconds: 2.2, tech: 'frame', era: 0 },
+  cloth: { good: 'cloth', cost: { fiber: 3 }, seconds: 2.5, tech: 'cord', era: 0 },
+  brick: { good: 'brick', cost: { stone: 3, wood: 1 }, seconds: 2.5, tech: 'kiln', era: 1 },
+  bronze: { good: 'bronze', cost: { copper: 3, wood: 2 }, seconds: 4, tech: 'bronze', era: 1 },
+  leather: { good: 'leather', cost: { hide: 3 }, seconds: 3, tech: 'cord', era: 0 },
+  powder: { good: 'powder', cost: { stone: 4, wood: 4 }, seconds: 4, tech: 'gunpowder', era: 2 },
+  steel: { good: 'steel', cost: { iron: 3, wood: 3 }, seconds: 5, tech: 'ironwork', era: 2 },
+};
+
+/** 장터의 기준 값 (금) */
+export const PRICES: Partial<Record<Good, number>> = { wood: 0.35, stone: 0.4, food: 0.4, meat: 0.8, hide: 0.9, herb: 0.9, leather: 3, powder: 5, fiber: 0.45, copper: 0.8, iron: 1.1, gem: 14, plank: 1.4, brick: 1.7, cloth: 1.7, bronze: 4, steel: 6 };
+/** 한 번에 사고파는 양 */
+export const LOT: Partial<Record<Good, number>> = { wood: 20, stone: 20, food: 20, meat: 10, hide: 10, herb: 10, leather: 5, powder: 4, fiber: 20, copper: 10, iron: 10, gem: 1, plank: 10, brick: 10, cloth: 10, bronze: 4, steel: 4 };
+
+export const costEntries = (c: Cost): [Good, number][] => (Object.entries(c) as [Good, number][]).filter(([, n]) => n > 0);
+export const costText = (c: Cost): string => costEntries(c).map(([g, n]) => `${GOOD_NAMES[g]} ${n}`).join(' ');

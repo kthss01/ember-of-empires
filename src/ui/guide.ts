@@ -3,7 +3,7 @@ import { dist, nearest } from '../sim/util';
 
 export interface GoalView { n: number; total: number; title: string; html: string; progress: number; at: Vec2 | null }
 
-const TITLES = ['움직이기', '자원 모으기', '집 짓기', '조에게 시키기', '봉화대 짓기'];
+const TITLES = ['움직이기', '자원 모으기', '집 짓기', '봉화대 짓기'];
 const WALK = 8, LOAD = 10;
 
 /** 직접 해내면 하나씩 넘어가는 안내. 상태를 읽기만 하고 바꾸지 않는다. */
@@ -11,19 +11,16 @@ export class Guide {
   step = 0;
   private walked = 0;
   private stored = false;
-  private ordered = false;
   private before = new Set<number>();
   private lastPos: Vec2 | null = null;
   private lastLoad = 0;
 
   /** 처음부터 다시. 이미 지어 둔 건물은 세지 않는다. */
   restart(state: GameState): void {
-    this.step = 0; this.walked = 0; this.stored = this.ordered = false; this.lastPos = null; this.lastLoad = 0;
+    this.step = 0; this.walked = 0; this.stored = false; this.lastPos = null; this.lastLoad = 0;
     this.before = new Set(state.buildings.map(b => b.id));
   }
   get finished(): boolean { return this.step >= TITLES.length; }
-  /** 유저가 조에게 할 일을 정해 주었을 때 부른다. */
-  noteOrder(): void { this.ordered = true; }
 
   /** 이번에 목표를 해냈으면 그 이름을 돌려준다. */
   update(state: GameState, hero: Unit): string | null {
@@ -42,7 +39,6 @@ export class Guide {
       case 0: return this.walked >= WALK;
       case 1: return this.stored;
       case 2: return this.mine(state, civId, 'house').some(b => b.progress >= 1);
-      case 3: return this.ordered;
       default: return this.mine(state, civId, 'outpost').some(b => b.progress >= 1);
     }
   }
@@ -50,7 +46,7 @@ export class Guide {
     return state.buildings.filter(b => b.civId === civId && b.type === type && !this.before.has(b.id));
   }
 
-  view(state: GameState, hero: Unit, picked: boolean): GoalView | null {
+  view(state: GameState, hero: Unit, _picked: boolean): GoalView | null {
     if (this.finished) return null;
     const v: GoalView = { n: this.step + 1, total: TITLES.length, title: TITLES[this.step], html: '', progress: 0, at: null };
     switch (this.step) {
@@ -70,11 +66,6 @@ export class Guide {
         }
         break;
       }
-      case 3:
-        v.html = picked ? '나무나 돌을 클릭하세요. 무엇을 할지 미리 보입니다' : '<kbd>1</kbd>을 눌러 채집꾼을 고르세요';
-        if (picked) v.at = nearest(state.nodes, hero.pos)?.pos ?? null;
-        v.progress = picked ? 0.5 : 0;
-        break;
       default: {
         const type = this.step === 2 ? 'house' : 'outpost';
         const site = this.mine(state, hero.civId, type)[0];

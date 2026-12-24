@@ -1,6 +1,8 @@
-import { BARRIER, BUILDINGS, ERA_NAMES, GRID, RUIN } from './config';
+import { BARRIER, BUILDINGS, ERA_NAMES, GRID, LAND, RUIN, STAGES } from './config';
 import { along, gapTo, isBarrier, toLocal } from './shape';
-import type { Building, BuildingType, Era, GameState, Ruin, Stock, Vec2 } from './types';
+import { costEntries } from './goods';
+import { knows, NEEDS, TECHS } from './techs';
+import type { Building, BuildingType, Cost, Era, GameState, Ruin, Stock, Vec2 } from './types';
 import { dist, length, nearest, tileCenter, tileIndex } from './util';
 
 /** 영토는 건물에서 다시 계산한다. 건물이 선 칸은 그 건물의 것이고, 나머지는 먼저 지은 쪽이 차지한다. */
@@ -30,12 +32,12 @@ export function tileShare(state: GameState, civId: number): number {
   return n / state.tiles.length;
 }
 
-export const canAfford = (stock: Stock, cost: Stock) =>
-  stock.wood >= cost.wood && stock.stone >= cost.stone && stock.food >= cost.food;
+export const canAfford = (stock: Stock, cost: Cost): boolean => costEntries(cost).every(([g, n]) => stock[g] >= n);
 
 export const buildingCount = (state: GameState, civId: number, type: BuildingType): number =>
   state.buildings.reduce((n, b) => n + (b.civId === civId && b.type === type ? 1 : 0), 0);
-export const buildingLimit = (type: BuildingType, era: Era): number => BUILDINGS[type].limit?.[era] ?? Infinity;
+/** 시대와 넓힌 땅에 따라 지을 수 있는 수 */
+export const buildingLimit = (type: BuildingType, era: Era, land = 0): number => { const n = BUILDINGS[type].limit?.[era]; return n === undefined ? Infinity : n > 1 ? n + Math.floor(land / LAND.step) : n; };
 
 /** 자리와 상관없이 지금 이 건물을 지을 수 없는 이유 (시대, 개수). 건설 메뉴에 쓴다. */
 export function buildingLock(state: GameState, civId: number, type: BuildingType): string | null {
@@ -43,7 +45,9 @@ export function buildingLock(state: GameState, civId: number, type: BuildingType
   if (!civ || type === 'hall') return '지을 수 없는 건물입니다';
   const spec = BUILDINGS[type];
   if (civ.era < spec.era) return `'${ERA_NAMES[spec.era]}' 시대부터 지을 수 있습니다`;
-  const limit = buildingLimit(type, civ.era);
+  const tech = NEEDS[type];
+  if (tech && !knows(civ, tech)) return `'${TECHS[tech].name}' 기술을 먼저 배워야 합니다`;
+  const limit = buildingLimit(type, civ.era, state.tiles.filter(x => x === civId).length);
   if (buildingCount(state, civId, type) < limit) return null;
   const later = ([1, 2] as Era[]).find(e => e > civ.era && buildingLimit(type, e) > limit);
   return `${spec.name}은(는) 지금 ${limit}개까지 지을 수 있습니다` + (later ? `. '${ERA_NAMES[later]}' 시대에 늘어납니다` : '');
@@ -69,7 +73,8 @@ export function placementProblem(state: GameState, civId: number, type: Building
   }
   if (state.buildings.some(b => tooClose(b, type, at, rot))) return isBarrier(type) ? '다른 건물이나 성벽과 겹칩니다' : '다른 건물과 너무 가깝습니다';
   if (state.nodes.some(n => n.amount > 0 && gapTo(type, at, rot, n.pos) < 0.8)) return '자원이 자리를 막고 있습니다';
-  if (!canAfford(state.civs[civId].stock, spec.cost)) return '자재가 부족합니다';
+  // 자재는 짓는 동안 단계마다 들어간다. 놓을 때는 첫 단계만큼만 있으면 된다.
+  if (!costEntries(spec.cost).every(([g, n]) => state.civs[civId].stock[g] >= n * STAGES[0].mats)) return '터를 닦을 자재가 부족합니다';
   return null;
 }
 

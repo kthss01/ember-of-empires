@@ -1,5 +1,6 @@
 import './style.css';
-import { BUILDINGS, DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, MATCH_SECONDS, POLICY_NAMES, RESOURCE_NAMES, TERRITORY_WIN, WORLD } from '../sim/config';
+import { BUILDINGS, DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, MATCH_SECONDS, POLICIES, TERRITORY_WIN, WORLD } from '../sim/config';
+import { costEntries, RAW, RESOURCE_NAMES } from '../sim/goods';
 import { buildingLimit, buildingLock, tileShare } from '../sim/territory';
 import type { BuildingType, Civ, Difficulty, Era, FactionId, GameState, Policy, ResourceKind, Unit, Vec2 } from '../sim/types';
 import type { SquadView } from './command';
@@ -10,7 +11,7 @@ import { canTurn } from './overlay';
 import type { Settings } from './settings';
 
 export const BUILD_MENU: BuildingType[] = ['storehouse', 'house', 'barracks', 'outpost', 'tower', 'workshop', 'wall', 'gate'];
-const KINDS: ResourceKind[] = ['wood', 'stone', 'food'];
+const KINDS: ResourceKind[] = RAW;
 
 export interface HudActions {
   /** add면 이미 고른 조에 더하거나 뺀다. */
@@ -99,7 +100,7 @@ export class Hud {
 
     const squads = el('section', 'panel squads'); squads.setAttribute('aria-label', '조와 명령');
     const policy = el('div', 'policy');
-    for (const p of Object.keys(POLICY_NAMES) as Policy[]) { const b = button(POLICY_NAMES[p], () => act.setPolicy(p)); this.policyButtons.set(p, b); policy.append(b); }
+    for (const p of Object.keys(POLICIES) as Policy[]) { const b = button(POLICIES[p].name, () => act.setPolicy(p)); this.policyButtons.set(p, b); policy.append(b); }
     squads.append(this.squadList(), this.orderRow(), policy);
 
     BUILD_MENU.forEach((t, i) => { const b = button('', () => act.pickBuilding(t)); b.dataset.i = String(i + 1); this.buildButtons.set(t, b); this.build.append(b); });
@@ -254,7 +255,7 @@ export class Hud {
     const civ = state.civs[hero.civId], f = FACTIONS[civ.factionId], now = performance.now();
     this.root.style.setProperty('--civ', f.color);
     const people = state.units.filter(u => u.civId === civ.id && !u.hero).length;
-    set(this.top, `<b class="name">${f.name}</b>${KINDS.map(k => `<span class="res"><i style="background:${RES_COLOR[k]}"></i>${RESOURCE_NAMES[k]} <strong>${Math.floor(civ.stock[k])}</strong></span>`).join('')}<span class="res">시민 <strong>${people}</strong></span>`);
+    set(this.top, `<b class="name">${f.name}</b>${KINDS.map(k => `<span class="res"><i style="background:${RES_COLOR[k]}"></i>${RESOURCE_NAMES[k]} <strong>${Math.floor(civ.stock[k])}</strong></span>`).join('')}<span class="res">용병 <strong>${people}</strong></span>`);
     this.updateAge(state, civ);
     this.updateSiege(state);
     this.showNews(now);
@@ -269,7 +270,7 @@ export class Hud {
     this.policyButtons.forEach((b, p) => b.setAttribute('aria-pressed', String(civ.policy === p)));
     this.build.hidden = !v.menu && !v.placing;
     if (!this.build.hidden) this.buildButtons.forEach((b, t) => {
-      const spec = BUILDINGS[t], cost = KINDS.filter(k => spec.cost[k] > 0).map(k => `<span class="${civ.stock[k] < spec.cost[k] ? 'short' : ''}">${RESOURCE_NAMES[k]} ${spec.cost[k]}</span>`).join(' ');
+      const spec = BUILDINGS[t], cost = costEntries(spec.cost).map(([k, n]) => `<span class="${civ.stock[k] < n ? 'short' : ''}">${RESOURCE_NAMES[k]} ${n}</span>`).join(' ');
       const locked = !!buildingLock(state, civ.id, t), why = civ.era < spec.era ? `'${ERA_NAMES[spec.era]}' 시대부터` : `지금은 ${buildingLimit(t, civ.era)}개까지`;
       b.classList.toggle('locked', locked);
       set(b, `<span><kbd>${b.dataset.i}</kbd> <b>${spec.name}</b></span><span class="dim">${locked ? why : spec.desc}</span><span class="cost">${cost}</span>`);

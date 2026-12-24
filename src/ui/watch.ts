@@ -4,7 +4,7 @@ import { dist } from '../sim/util';
 
 /** 상태가 바뀐 것을 보고 화면과 소리가 반응할 일을 알려 준다. */
 export type Signal =
-  | { kind: ResourceKind | 'hammer' | 'fight'; at: Vec2 }
+  | { kind: 'wood' | 'stone' | 'food' | 'hammer' | 'fight'; at: Vec2 }
   | { kind: 'complete' | 'collapse' | 'attacked'; at: Vec2 }
   | { kind: 'stored' | 'heroDown' }
   | { kind: 'era'; era: Era }
@@ -33,7 +33,7 @@ export class Watcher {
       const beat = Math.floor(((phases.get(u.id)?.phase ?? 0) - Math.PI / 2) / (Math.PI * 2)), struck = this.swings.get(u.id) !== beat;
       this.swings.set(u.id, beat);
       if (!struck || dist(u.pos, hero.pos) > HEAR) continue;
-      if (u.activity === 'gather' && u.carry) out.push({ kind: u.carry.kind, at: u.pos });
+      if (u.activity === 'gather' && u.carry) out.push({ kind: VOICE[u.carry.kind], at: u.pos });
       else if (u.activity === 'build') out.push({ kind: 'hammer', at: u.pos });
       else if (u.activity === 'fight') out.push({ kind: 'fight', at: u.pos });
     }
@@ -64,9 +64,11 @@ export class Watcher {
 
 }
 
+/** 자원마다 가장 가까운 소리. 화면 세션이 자원별 소리를 만든다. */
+const VOICE: Record<ResourceKind, 'wood' | 'stone' | 'food'> = { wood: 'wood', stone: 'stone', copper: 'stone', iron: 'stone', gem: 'stone', gold: 'stone', food: 'food', meat: 'food', hide: 'food', herb: 'food', fiber: 'food' };
 export const eraNews = (era: Era) => ({ title: `${ERA_NAMES[era]} 시대`, text: '새로운 시대가 열렸습니다' });
 export const siegeNews: Record<Siege['phase'], { title: string; text: string }> = {
   peace: { title: '공방전이 끝났습니다', text: '무너진 곳을 고치고 터전을 넓히세요' },
-  warning: { title: '곧 공방전이 시작됩니다', text: '병사를 모으고 성벽을 살피세요' },
+  warning: { title: '곧 공방전이 시작됩니다', text: '용병을 모으고 성벽을 살피세요' },
   active: { title: '공방전이 시작됐습니다', text: '불씨를 지키고 상대 터전을 노리세요' },
 };

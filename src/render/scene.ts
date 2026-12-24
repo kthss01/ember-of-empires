@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BARRIER, BUILDINGS, FACTIONS, WORLD } from '../sim/config';
+import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
 import { clamp } from '../sim/util';
@@ -193,8 +194,7 @@ export class GameView {
       v.bar.visible = !done || b.hp < b.maxHp * 0.98;
       if (v.bar.visible) {
         v.bar.quaternion.copy(this.camera.quaternion);
-        const cost = BUILDINGS[b.type].cost, total = cost.wood + cost.stone + cost.food;
-        const got = b.delivered.wood + b.delivered.stone + b.delivered.food;
+        const total = costEntries(BUILDINGS[b.type].cost).reduce((n, [, v]) => n + v, 0), got = costEntries(b.delivered).reduce((n, [, v]) => n + v, 0);
         v.fill.scale.x = Math.max(0.01, done ? b.hp / b.maxHp : (total ? got / total : 1) * 0.5 + b.progress * 0.5);
         (v.fill.material as THREE.MeshBasicMaterial).color.set(done ? FACTIONS[state.civs[b.civId].factionId].color : '#ffc860');
       }

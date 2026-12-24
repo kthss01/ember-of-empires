@@ -1,12 +1,11 @@
-import { BUILDINGS, UNIT, WORLD } from './config';
+import { BODY, BUILDINGS, NPC, WORLD } from './config';
 import { nearBuildings, type Lookup } from './lookup';
 import { findPath } from './nav';
 import { gap, isBarrier, pushOut } from './shape';
-import { canHurtBuildings } from './siege';
+import { atWar } from './law';
+import { speedOf } from './stats';
 import type { Building, GameState, Unit, Vec2 } from './types';
 import { clamp, dist, length } from './util';
-
-const BODY = 0.45;
 
 export function face(u: Unit, at: Vec2): void {
   if (dist(u.pos, at) > 0.01) u.facing = Math.atan2(at.x - u.pos.x, at.z - u.pos.z);
@@ -37,16 +36,16 @@ export function steer(L: Lookup, u: Unit, dir: Vec2, speed: number, dt: number):
 export function goTo(state: GameState, L: Lookup, u: Unit, at: Vec2, reach: number, dt: number): boolean {
   if (dist(u.pos, at) <= reach) { face(u, at); return true; }
   let nav = u.nav;
-  const breach = u.job === 'soldier' && canHurtBuildings(state), key = breach ? ~L.key : L.key;
+  const breach = u.kind !== 'hero' && atWar(state), key = breach ? ~L.key : L.key;
   if (!nav || nav.key !== key || state.time >= nav.until || dist(nav.to, at) > 1.5) {
     nav = u.nav = { to: { ...at }, pts: findPath(state, u.pos, at, reach, { civId: u.civId, breach }, L.key), key, until: state.time + 5 + (u.id % 8) * 0.25 };
   }
   while (nav.pts.length && dist(u.pos, nav.pts[0]) < 0.6) nav.pts.shift();
   const next = nav.pts[0] ?? at, dx = next.x - u.pos.x, dz = next.z - u.pos.z, d = length(dx, dz);
   if (d < 1e-4) return false;
-  let speed = UNIT.npcSpeed;
+  let speed = speedOf(state, u);
   // 문 없는 우리 성벽에 갇힌 NPC는 천천히 넘어간다.
-  if (L.walled[u.civId]) for (const b of nearBuildings(L, u.pos)) if (b.type === 'wall' && b.civId === u.civId && gap(b, u.pos) < 0.2) { speed *= UNIT.climb; break; }
+  if (L.walled[u.civId]) for (const b of nearBuildings(L, u.pos)) if (b.type === 'wall' && b.civId === u.civId && gap(b, u.pos) < 0.2) { speed *= NPC.climb; break; }
   advance(u, dx / d, dz / d, Math.min(d, speed * dt));
   return false;
 }
@@ -110,7 +109,7 @@ export function separate(state: GameState, L: Lookup, everyone: boolean): void {
     p.x = xs[i]; p.z = zs[i];
     for (const b of nearBuildings(L, p)) {
       if (isBarrier(b.type) && b.civId === u.civId && (b.type === 'gate' || !u.hero)) continue;
-      pushOut(b, p, BODY);
+      pushOut(b, p, BODY.radius);
     }
     p.x = clamp(p.x, -limit, limit); p.z = clamp(p.z, -limit, limit);
   }

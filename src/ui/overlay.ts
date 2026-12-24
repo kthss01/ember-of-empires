@@ -8,8 +8,6 @@ import type { PlanGroup } from './command';
 import { el, set } from './dom';
 
 export const VERB_ICON: Record<PlanGroup['verb'], string> = {
-  gather: '<path d="M4 6q8-5 16 1M12 4 7 21"/>',
-  build: '<path d="M5 4h11v5H5zM10 9v12M16 6h3"/>',
   guard: '<path d="M12 3 5 6v6q0 6 7 9 7-3 7-9V6z"/>',
   attack: '<path d="M5 19 18 6m-5-1h6v6M4 14l6 6"/>',
 };

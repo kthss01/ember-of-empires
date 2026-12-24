@@ -70,8 +70,6 @@ function command(at: Vec2): void {
   const groups = groupPlans(done);
   overlay.flash(groups, groups[0].at); view.mark(groups[0].at);
   reply(done.map(p => p.squad.id), groups.map(g => `${g.names.join(', ')}: ${g.text}`).join(' / '), groups[0].at);
-  // 일을 멈추게 한 명령은 배운 것으로 치지 않는다.
-  if (done.some(p => !p.note)) guide.noteOrder();
 }
 function quick(kind: 'follow' | 'auto'): void {
   const squads = picked();
@@ -225,7 +223,7 @@ function frame(now: number): void {
   if (live) {
     const r = Number(keys.has('KeyD', 'ArrowRight')) - Number(keys.has('KeyA', 'ArrowLeft'));
     const f = Number(keys.has('KeyW', 'ArrowUp')) - Number(keys.has('KeyS', 'ArrowDown'));
-    if (h.activity !== 'down') applyCommand(state, { type: 'heroInput', unitId: h.id, input: { dir: map ? { x: 0, z: 0 } : view.toWorld(r, f), sprint: keys.has('ShiftLeft', 'ShiftRight'), work: keys.has('KeyE'), attack: keys.has('KeyF', 'Space') } });
+    if (h.activity !== 'down') applyCommand(state, { type: 'heroInput', unitId: h.id, input: { dir: map ? { x: 0, z: 0 } : view.toWorld(r, f), sprint: keys.has('ShiftLeft', 'ShiftRight'), work: keys.has('KeyE'), attack: keys.has('KeyF', 'Space'), block: keys.has('KeyC'), aiming: false, aim: { x: 0, z: 0 }, pitch: 0 } });
     for (debt += dt; debt >= TICK; debt -= TICK) step(state, TICK);
     for (const s of watcher.update(state, h, view.people.shown)) react(s, h);
     const reached = guide.update(state, h);

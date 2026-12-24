@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FACTIONS } from '../sim/config';
+import { FACTIONS, WILD } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
 import { paint } from './kit';
 import { PERSON } from './person';
@@ -15,7 +15,9 @@ const SHADE = 's:';
 const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
 const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
 const pick = <T>(list: readonly T[], id: number, salt: number): T => list[((id * 2654435761 + salt * 40503) >>> 7) % list.length];
-const CARGO: Record<ResourceKind, string> = { wood: '#94663c', stone: '#9ba0a2', food: '#d5476a' };
+const CARGO: Record<ResourceKind, string> = { wood: '#94663c', stone: '#9ba0a2', food: '#d5476a', meat: '#a8483c', hide: '#9b7350', herb: '#6fa35a', fiber: '#cdbf83', copper: '#c97b45', iron: '#737b86', gem: '#8fd6e8', gold: '#e8b54a' };
+/** 세밀한 짐 모델이 아직 없는 자원은 비슷한 것으로 보여 준다. */
+const CARGO_MODEL: Record<ResourceKind, 'wood' | 'stone' | 'food'> = { wood: 'wood', stone: 'stone', food: 'food', meat: 'food', hide: 'food', herb: 'food', fiber: 'wood', copper: 'stone', iron: 'stone', gem: 'stone', gold: 'stone' };
 
 /** 모든 사람을 부품별로 한 번에 그린다. 사람이 늘어도 그리기 호출은 늘지 않는다. */
 export class People {
@@ -167,7 +169,7 @@ export class People {
       const tool = act === 'gather' ? 't_pick' : act === 'build' ? 't_hammer' : guard || fight ? 't_spear' : u.job === 'builder' ? 't_hammer' : 't_pick';
       this.bone(this.a, this.b, 0.022, -0.305, 0, right[2]); this.put(tool, this.a);
     }
-    if (load) { this.bone(this.a, this.upper, 0, load === 'stone' ? 1.17 : 1.15, 0.43, 0); this.put('c_' + load, this.a); }
+    if (load) { const as = CARGO_MODEL[load]; this.bone(this.a, this.upper, 0, as === 'stone' ? 1.17 : 1.15, 0.43, 0); this.put('c_' + as, this.a); }
     else if (guard && !down) {
       if (fight) this.bone(this.a, this.upper, 0.2, 1.16, 0.46, 0, 0.25); else this.bone(this.a, this.upper, 0.4, 1.0, 0.1, 0, 1.15);
       this.put('dShield', this.a, color);
@@ -183,7 +185,7 @@ export class People {
     this.q.setFromEuler(this.e.set(down ? -Math.PI / 2 : 0, s.f, 0, 'YXZ'));
     this.e.order = 'XYZ';
     this.root.compose(this.v.set(s.x, y + (down ? 0.25 : walk ? Math.abs(Math.sin(s.phase)) * 0.05 : 0), s.z), this.q, new THREE.Vector3(size, size, size));
-    const color = FACTIONS[state.civs[u.civId].factionId].color;
+    const color = state.civs[u.civId].wild ? WILD.color : FACTIONS[state.civs[u.civId].factionId].color;
     this.ball.center.set(s.x, y + 1, s.z);
     const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id);
     this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);

@@ -1,45 +1,52 @@
-import { BUILDINGS, GRID, JOB_NAMES, UNIT, WORLD } from './config';
-import { buildingHp, npcHp } from './era';
+import { GRID, HERO, noStock, WORLD } from './config';
+import { BUILDINGS } from './config';
+import { buildingHp } from './era';
+import { NODES } from './goods';
 import { firstSiege } from './siege';
+import { maxHpOf } from './stats';
 import { recomputeTerritory } from './territory';
-import type { Building, BuildingType, Difficulty, FactionId, GameState, Job, ResourceKind, Unit, Vec2 } from './types';
+import type { Building, BuildingType, Civ, Difficulty, FactionId, GameState, Mode, ResourceKind, Unit, UnitKind, Vec2 } from './types';
 import { dist, pushEvent, random } from './util';
 
-export interface CivSetup { factionId: FactionId; heroes: number }
-export interface GameSetup { seed: number; civs: CivSetup[]; /** AI 문명의 실력. 기본은 쉬움 */ difficulty?: Difficulty }
+export interface CivSetup { factionId: FactionId; /** 사람이 조종하는 캐릭터 수. 0이면 AI가 하나를 조종한다. */ heroes: number }
+export interface GameSetup { seed: number; civs: CivSetup[]; difficulty?: Difficulty; mode?: Mode }
 
-const STARTS: Vec2[] = [{ x: -48, z: 48 }, { x: 48, z: -48 }, { x: -48, z: -48 }, { x: 48, z: 48 }];
+export const STARTS: Vec2[] = [{ x: -48, z: 48 }, { x: 48, z: -48 }, { x: -48, z: -48 }, { x: 48, z: 48 }];
 
-export function makeUnit(state: GameState, civId: number, squadId: number | null, job: Job, pos: Vec2, hero = false): Unit {
-  const maxHp = hero ? UNIT.heroHp : npcHp(job, state.civs[civId].era);
+export function makeUnit(state: GameState, civId: number, kind: UnitKind, pos: Vec2, name = ''): Unit {
+  const hero = kind === 'hero';
   const u: Unit = {
-    id: state.nextId++, civId, squadId, job, pos: { ...pos }, facing: 0, hp: maxHp, maxHp,
-    hero: hero ? { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false } : null,
-    carry: null, activity: 'idle', cooldown: 0, reviveAt: 0, workedAt: -99, nav: null, target: null, thinkAt: 0,
+    id: state.nextId++, civId, kind, name, squadId: null, hero: hero ? { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false, block: false, aiming: false, aim: { x: 0, z: 0 }, pitch: 0 } : null,
+    bot: null, job: hero ? 'gatherer' : 'soldier', pos: { ...pos }, facing: 0, hp: 1, maxHp: 1, stamina: HERO.stamina, carry: null, activity: 'idle', act: null,
+    push: { x: 0, z: 0 }, draw: 0, reloadAt: 0, ammo: 0, blocking: false, blockAt: 0, cooldown: 0, combo: 0, comboUntil: 0,
+    mastery: { gatherer: 0, builder: 0, crafter: 0, soldier: 0 }, ready: {}, gear: { weapon: null, head: null, body: null, feet: null, cloak: null, axe: null, pick: null, hammer: null, charm: null },
+    bag: [], potions: 0, fed: 80, warmth: 100, meal: null, dishes: {}, slow: { until: 0, power: 0 }, haste: { until: 0, power: 0 }, sharpUntil: 0,
+    reviveAt: 0, hurtAt: -99, foughtAt: -99, staggerAt: -99, beat: 0, rhythm: 0, workedAt: -99, kills: 0, deaths: 0, nav: null, target: null, thinkAt: 0, campId: null, vehicleId: null,
   };
+  u.maxHp = u.hp = maxHpOf(state, u);
   state.units.push(u);
   return u;
 }
-
 export function makeBuilding(state: GameState, civId: number, type: BuildingType, pos: Vec2, done = false, rot = 0): Building {
   const maxHp = buildingHp(type, state.civs[civId].era);
   const b: Building = {
-    id: state.nextId++, civId, type, pos: { ...pos }, maxHp, hp: done ? maxHp : maxHp * 0.1,
-    delivered: done ? { ...BUILDINGS[type].cost } : { wood: 0, stone: 0, food: 0 }, progress: done ? 1 : 0, cooldown: 0, rot, hurtBy: null, hurtAt: -99,
+    id: state.nextId++, civId, type, pos: { ...pos }, maxHp, hp: done ? maxHp : maxHp * 0.1, delivered: done ? { ...BUILDINGS[type].cost } : {},
+    progress: done ? 1 : 0, level: 1, upgrade: null, cooldown: 0, rot, hurtBy: null, hurtAt: -99, queue: [], braceUntil: 0,
   };
   state.buildings.push(b);
   return b;
 }
-
+function makeCiv(id: number, factionId: FactionId, wild: boolean): Civ {
+  return {
+    id, factionId, wild, stock: { ...noStock(), ...(wild ? {} : { wood: 60, stone: 40, food: 40, fiber: 10, gold: 20 }) }, era: 0, research: 0, knowledge: wild ? 0 : 40, techs: [], insights: [],
+    culture: 0, observation: 0, policy: 'labour', policyAt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, prices: {},
+  };
+}
 function addPatch(state: GameState, kind: ResourceKind, center: Vec2, count: number, spread: number): void {
-  const amount = { wood: 40, stone: 70, food: 45 }[kind];
-  const limit = WORLD / 2 - 4;
+  const limit = WORLD / 2 - 4, amount = NODES[kind].amount;
   for (let i = 0, tries = 0; i < count && tries < count * 12; tries++) {
-    const a = random(state) * Math.PI * 2, r = Math.sqrt(random(state)) * spread;
-    const pos = { x: center.x + Math.cos(a) * r, z: center.z + Math.sin(a) * r };
-    if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit) continue;
-    if (state.nodes.some(n => dist(n.pos, pos) < 2.1)) continue;
-    if (state.buildings.some(b => dist(b.pos, pos) < 9)) continue;
+    const a = random(state) * Math.PI * 2, r = Math.sqrt(random(state)) * spread, pos = { x: center.x + Math.cos(a) * r, z: center.z + Math.sin(a) * r };
+    if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit || state.nodes.some(n => dist(n.pos, pos) < 2.1) || state.buildings.some(b => dist(b.pos, pos) < 9)) continue;
     state.nodes.push({ id: state.nextId++, kind, pos, amount, max: amount });
     i++;
   }
@@ -48,39 +55,35 @@ function addPatch(state: GameState, kind: ResourceKind, center: Vec2, count: num
 export function createGame(setup: GameSetup): GameState {
   if (setup.civs.length < 2 || setup.civs.length > STARTS.length) throw new Error('문명은 2~4개여야 합니다');
   const state: GameState = {
-    time: 0, rng: setup.seed | 0, nextId: 1, civs: [], units: [], squads: [], buildings: [], nodes: [],
-    tiles: new Array(GRID * GRID).fill(-1), tileVersion: 0, events: [], siege: firstSiege(),
-    difficulty: setup.difficulty ?? 'easy', ruins: [], alarms: [], regrowth: [], winner: null, winReason: '',
+    time: 0, rng: setup.seed | 0, nextId: 1, mode: setup.mode ?? 'match', civs: [], units: [], squads: [], buildings: [], vehicles: [], nodes: [],
+    tiles: new Array(GRID * GRID).fill(-1), tileVersion: 0, events: [], siege: firstSiege(), difficulty: setup.difficulty ?? 'easy',
+    ruins: [], alarms: [], regrowth: [], camps: [], relics: [], shots: [], hits: [], dangers: [], winner: null, winReason: '',
   };
   setup.civs.forEach((c, id) => {
     const home = STARTS[id];
-    state.civs.push({ id, factionId: c.factionId, stock: { wood: 90, stone: 60, food: 80 }, era: 0, research: 0, policy: 'balanced', ai: c.heroes === 0, aiThinkAt: 8 + random(state) * 4 });
+    state.civs.push(makeCiv(id, c.factionId, false));
     makeBuilding(state, id, 'hall', home, true);
-    const jobs: Job[] = ['gatherer', 'gatherer', 'builder', 'soldier'];
-    jobs.forEach((job, n) => {
-      const same = jobs.slice(0, n).filter(j => j === job).length + 1;
-      const count = jobs.filter(j => j === job).length;
-      const squad = { id: state.nextId++, civId: id, name: count > 1 ? `${JOB_NAMES[job]} ${same}조` : `${JOB_NAMES[job]}조`, job, order: { type: 'auto' as const } };
-      state.squads.push(squad);
-      for (let k = 0; k < 6; k++) {
-        const a = ((n * 6 + k) / 24) * Math.PI * 2;
-        makeUnit(state, id, squad.id, job, { x: home.x + Math.cos(a) * 7, z: home.z + Math.sin(a) * 7 });
-      }
-    });
-    for (let h = 0; h < c.heroes; h++) makeUnit(state, id, null, 'gatherer', { x: home.x + 6 + h * 2, z: home.z - 9 }, true);
+    for (let h = 0; h < Math.max(1, c.heroes); h++) {
+      const u = makeUnit(state, id, 'hero', { x: home.x + 6 + h * 2, z: home.z - 9 });
+      if (!c.heroes) u.bot = { thinkAt: 1, planAt: 0, goal: '', targetId: null, at: null, restUntil: 0, seenAct: 0, dodgeAt: 0 };
+    }
   });
-  // 시작 지점마다 같은 양의 자원을 두어 출발 조건을 맞춘다.
+  // 시작 지점마다 같은 양의 기본 자원을 두고, 귀한 자원은 두 문명 사이의 빈 땅에 둔다.
   for (const civ of state.civs) {
     const h = STARTS[civ.id], ix = -Math.sign(h.x), iz = -Math.sign(h.z);
-    addPatch(state, 'wood', { x: h.x + ix * 22, z: h.z - iz * 8 }, 16, 11);
-    addPatch(state, 'food', { x: h.x - ix * 10, z: h.z + iz * 20 }, 9, 7);
-    addPatch(state, 'stone', { x: h.x + ix * 18, z: h.z + iz * 22 }, 8, 6);
+    addPatch(state, 'wood', { x: h.x + ix * 22, z: h.z - iz * 8 }, 14, 11);
+    addPatch(state, 'food', { x: h.x - ix * 10, z: h.z + iz * 20 }, 7, 7);
+    addPatch(state, 'stone', { x: h.x + ix * 18, z: h.z + iz * 22 }, 7, 6);
+    addPatch(state, 'fiber', { x: h.x - ix * 4, z: h.z - iz * 16 }, 5, 6);
+    addPatch(state, 'herb', { x: h.x + ix * 30, z: h.z + iz * 6 }, 3, 5);
   }
-  addPatch(state, 'stone', { x: 0, z: 0 }, 14, 13);
-  addPatch(state, 'wood', { x: -14, z: -26 }, 20, 15);
-  addPatch(state, 'wood', { x: 14, z: 26 }, 20, 15);
-  addPatch(state, 'food', { x: 30, z: 8 }, 8, 8);
-  addPatch(state, 'food', { x: -30, z: -8 }, 8, 8);
+  addPatch(state, 'copper', { x: -22, z: 4 }, 4, 6); addPatch(state, 'copper', { x: 22, z: -4 }, 4, 6);
+  addPatch(state, 'iron', { x: 0, z: 0 }, 6, 9); addPatch(state, 'gold', { x: -6, z: -14 }, 2, 4); addPatch(state, 'gold', { x: 6, z: 14 }, 2, 4);
+  addPatch(state, 'gem', { x: 30, z: 24 }, 2, 6); addPatch(state, 'gem', { x: -30, z: -24 }, 2, 6);
+  addPatch(state, 'wood', { x: -14, z: -30 }, 16, 13); addPatch(state, 'wood', { x: 14, z: 30 }, 16, 13);
+  addPatch(state, 'food', { x: 34, z: 8 }, 6, 8); addPatch(state, 'food', { x: -34, z: -8 }, 6, 8);
+  // 야만인은 맨 끝 번호의 문명이다. 야영지와 옛터의 자리는 여기서 정하고 움직임은 wild.ts가 맡는다.
+  state.civs.push(makeCiv(state.civs.length, 'moru', true));
   recomputeTerritory(state);
   pushEvent(state, '첫 불씨가 켜졌습니다. 자원을 모아 터전을 넓히세요.');
   return state;
