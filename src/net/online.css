@@ -10,8 +10,9 @@
 .net .seats .free { color: var(--dim); grid-template-columns: 1fr; }
 .net .seats .me b { color: var(--ember); }
 .net .seats small { color: var(--dim); }
-.net .rivals { display: flex; gap: .4rem; align-items: center; }
-.net .rivals span { margin-right: auto; }
+.net .option-row { display: flex; gap: .4rem; align-items: center; min-height: 2.1rem; } .net .option-row span { margin-right: auto; } .net .option-row small { color: var(--dim); margin-left: .6rem; }
+.net .sides { display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; margin: 0; padding: 0; list-style: none; } .net .sides li { display: flex; gap: .5rem; align-items: center; }
+.net .sides i { width: .7rem; height: .7rem; rotate: 45deg; background: var(--c); outline: 1.5px solid var(--ink); } .net .sides small { color: var(--dim); }
 .net button:disabled { opacity: .45; cursor: default; }
 .net .say { min-height: 1.35em; color: var(--bad); }
 .net-strip { position: absolute; left: 50%; top: 4.6rem; translate: -50% 0; z-index: 4; display: grid; gap: .45rem; min-width: 19rem; }

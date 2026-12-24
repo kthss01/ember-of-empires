@@ -4,7 +4,8 @@ import type { Difficulty, FactionId } from '../sim/types';
 import { button, el, patch } from '../ui/dom';
 import { uiIcon } from '../ui/icons';
 import { NetGame } from './client';
-import { PROTOCOL, SEATS, type RoomView, type ToClient, type ToServer } from './protocol';
+import { MODES, SEATS, type ModeId } from './modes';
+import { PROTOCOL, type RoomView, type ToClient, type ToServer } from './protocol';
 import { badFrom, Line } from './socket';
 
 const URL_ = (import.meta.env.VITE_PLAY_URL as string | undefined) ?? 'ws://127.0.0.1:5190/play';
@@ -120,8 +121,8 @@ export class Online {
     else if (what === 'ready' && r) this.send({ t: 'set', ready: !r.seats[r.you].ready });
     else if (what === 'start') this.send({ t: 'start' });
     else if (what === 'level') this.send({ t: 'rule', difficulty: v as Difficulty });
-    else if (what === 'rivals') this.send({ t: 'rule', rivals: Number(v) });
-    else if (what === 'together') this.send({ t: 'rule', together: v === '1' });
+    else if (what === 'fill') this.send({ t: 'rule', fill: v === '1' });
+    else if (what === 'mode') this.send({ t: 'rule', mode: v as ModeId });
     this.draw();
   }
 
@@ -148,14 +149,16 @@ export class Online {
     const me = r.seats[r.you], boss = me.host, waiting = r.seats.filter(s => s.state === 'on' && !s.host && !s.ready).length;
     const pick = (what: string, v: string, on: boolean, html: string, may: boolean, style = '') => `<button type="button" data-do="${what}" data-v="${v}" aria-pressed="${on}"${may ? '' : ' disabled'}${style}>${html}</button>`;
     const seats = r.seats.map((s, i) => `<li class="${i === r.you ? 'me' : ''}" style="--c:${FACTIONS[s.faction].color}"><i></i><b>${safe(s.name)}</b><small>${FACTIONS[s.faction].name}</small><small>${s.state !== 'on' ? '돌아오기를 기다리는 중' : s.host ? '방장' : s.ready ? '준비했습니다' : '고르는 중'}</small></li>`).join('') + '<li class="free">빈자리</li>'.repeat(SEATS - r.seats.length);
-    const sides = new Set(r.seats.map(s => s.faction)).size, most = SEATS - sides, least = sides < 2 ? 1 : 0;
+    const mode = MODES[r.mode], here = r.seats.filter(s => s.state === 'on'), plan = mode.plan({ picks: here.map(s => s.faction), fill: r.fill, difficulty: r.difficulty }), ready = typeof plan !== 'string';
+    const lineup = ready ? plan.civs.map((c, i) => { const people = here.filter(s => s.faction === c.factionId).length, ai = plan.mates[i]; return `<li style="--c:${FACTIONS[c.factionId].color}"><i></i><b>${FACTIONS[c.factionId].name}</b><small>${people ? `${people}명${ai ? `과 AI 동료 ${ai}명` : ''}` : 'AI'}</small></li>`; }).join('') : '';
     return `<div class="row"><h2>방 <span class="code">${r.code}</span></h2><button type="button" data-do="copy">방 이름 복사</button></div>
       <ul class="seats">${seats}</ul>
-      <div class="modes" role="group" aria-label="놀이">${pick('together', '0', !r.together, `${uiIcon('attack')}<b>서로 겨루기</b><small>문명을 나눠 겨룹니다</small>`, boss)}${pick('together', '1', r.together, `${uiIcon('auto')}<b>함께 AI와 겨루기</b><small>한 문명을 같이 키웁니다</small>`, boss)}</div>
-      <div class="factions" role="group" aria-label="진영">${names.map(id => pick('faction', id, me.faction === id, `<b>${FACTIONS[id].name}</b><small>${FACTIONS[id].motto}</small><span><em>${TRAITS[id].name}</em> ${TRAITS[id].desc}</span>`, !r.together || boss, ` style="--c:${FACTIONS[id].color}"`)).join('')}</div>
-      <div class="levels" role="group" aria-label="상대의 세기">${(Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]).map(([id, n]) => pick('level', id, r.difficulty === id, `AI ${n}`, boss)).join('')}</div>
-      <div class="rivals" role="group" aria-label="AI 문명의 수"><span>AI 문명</span>${[0, 1, 2, 3].map(n => pick('rivals', String(n), Math.min(most, Math.max(least, r.rivals)) === n, `${n}`, boss && n >= least && n <= most)).join('')}</div>
-      <p class="say" role="status">${safe(this.say)}</p>
-      <div class="row"><button type="button" data-do="quit">나가기</button>${boss ? `<button type="button" class="go" data-do="start"${waiting ? ' disabled' : ''}>${waiting ? `${waiting}명을 기다리는 중` : '시작하기'}</button>` : `<button type="button" class="go" data-do="ready" aria-pressed="${me.ready}">${me.ready ? '준비 풀기' : '준비하기'}</button>`}</div>`;
+      <div class="modes" role="group" aria-label="놀이">${(Object.keys(MODES) as ModeId[]).map(id => pick('mode', id, r.mode === id, `${uiIcon(MODES[id].icon)}<b>${MODES[id].name}</b><small>${MODES[id].desc}</small>`, boss)).join('')}</div>
+      <div class="factions" role="group" aria-label="진영">${names.map(id => pick('faction', id, me.faction === id, `<b>${FACTIONS[id].name}</b><small>${FACTIONS[id].motto}</small><span><em>${TRAITS[id].name}</em> ${TRAITS[id].desc}</span>`, !mode.shared || boss, ` style="--c:${FACTIONS[id].color}"`)).join('')}</div>
+      <div class="option-row" role="group" aria-label="빈자리"><span>빈자리<small>${r.fill ? mode.fill : '비워 둡니다'}</small></span>${pick('fill', '0', !r.fill, '비워 두기', boss)}${pick('fill', '1', r.fill, 'AI로 채우기', boss)}</div>
+      ${mode.level ? (r.fill ? `<div class="option-row" role="group" aria-label="AI의 세기"><span>AI의 세기</span>${(Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]).map(([id, n]) => pick('level', id, r.difficulty === id, n, boss)).join('')}</div>` : '') : `<div class="option-row"><span>AI의 수와 세기<small>사람 수에 맞춥니다</small></span>${ready ? `<b>${plan.civs.length - 1}문명 · ${DIFFICULTY_NAMES[plan.difficulty]}</b>` : ''}</div>`}
+      ${ready ? `<ul class="sides" aria-label="겨루는 문명">${lineup}</ul>` : ''}
+      <p class="say" role="status">${safe(this.say || (ready ? '' : plan))}</p>
+      <div class="row"><button type="button" data-do="quit">나가기</button>${boss ? `<button type="button" class="go" data-do="start"${waiting || !ready ? ' disabled' : ''}>${waiting ? `${waiting}명을 기다리는 중` : '시작하기'}</button>` : `<button type="button" class="go" data-do="ready" aria-pressed="${me.ready}">${me.ready ? '준비 풀기' : '준비하기'}</button>`}</div>`;
   }
 }

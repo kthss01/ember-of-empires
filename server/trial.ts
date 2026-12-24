@@ -5,6 +5,7 @@ import { readMessage } from '../src/net/guard';
 import { NetGame } from '../src/net/client';
 import { Slow, type Bad } from '../src/net/link';
 import { same } from '../src/net/pack';
+import type { ModeId } from '../src/net/modes';
 import type { ToClient, ToServer } from '../src/net/protocol';
 import type { View } from '../src/net/view';
 import { Room, WAIT, type Wire } from './room';
@@ -47,11 +48,11 @@ export class Trial {
   readonly room: Room;
   readonly players: Player[] = [];
   private readonly random: () => number;
-  constructor(seed: number, factions: FactionId[], bad: Bad, every = 1, rivals = 0, most?: number) {
+  constructor(seed: number, factions: FactionId[], bad: Bad, every = 1, rule: { mode?: ModeId; fill?: boolean } = {}, most?: number) {
     this.random = dice(seed);
     let k = 0;
     this.room = new Room('TRIAL', () => `key${k++}`, () => seed, every, most);
-    this.room.difficulty = 'normal'; this.room.rivals = rivals;
+    this.room.difficulty = 'normal'; this.room.mode = rule.mode ?? 'versus'; this.room.fill = rule.fill ?? false;
     for (const [i, faction] of factions.entries()) {
       const p = new Player(`사람${i + 1}`, bad, this.random, () => this.now);
       p.seat = this.room.join(p.wire, p.name) as number;

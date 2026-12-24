@@ -4,6 +4,7 @@ import { TICK } from '../src/sim/config';
 import { step } from '../src/sim/step';
 import type { FactionId } from '../src/sim/types';
 import type { Bad } from '../src/net/link';
+import type { ModeId } from '../src/net/modes';
 import type { View } from '../src/net/view';
 import type { Read } from '../src/net/guard';
 import { Room } from './room';
@@ -21,11 +22,12 @@ export function differs(a: unknown, b: unknown, at = ''): string {
  * 두 화면이 나쁜 길로 붙은 판을 minutes분 동안 빨리 돌린다. 먼저 끝나면 새 판을 이어서 한다.
  * 화면이 풀어낸 모습이 서버가 보낸 모습과 같은지 보낼 때마다 견주고, 받은 말을 다시 넣어 서버의 판이 되풀이되는지 본다.
  */
-export function soak(minutes: number, bad: Bad, seed: number, every = 10, factions: FactionId[] = ['neoul', 'moru']): Soak {
+export function soak(minutes: number, bad: Bad, seed: number, every = 10, mode: ModeId = 'versus'): Soak {
+  const factions: FactionId[] = mode === 'coop' ? ['neoul', 'neoul'] : ['neoul', 'moru'], rule = { mode, fill: mode === 'coop' };
   const out: Soak = { minutes: 0, matches: 0, ended: [], compared: 0, wrong: [], replayed: true, saved: true, refused: {}, seen: {} };
   let left = Math.round((minutes * 60) / TICK);
   for (let round = 0; left > 0; round++) {
-    const t = new Trial(seed + round, factions, bad, every), room = t.room, drive = borrowed(t, (s, u) => thinkBot(s, lookup(s), u));
+    const t = new Trial(seed + round, factions, bad, every, rule), room = t.room, drive = borrowed(t, (s, u) => thinkBot(s, lookup(s), u));
     const log: [number, number, Read][] = [], hear = room.receive.bind(room), sent = t.players.map(() => new Map<number, View>()), checked = t.players.map(() => -1);
     let n = 0;
     room.receive = (you, m) => { log.push([n, you, structuredClone(m)]); hear(you, m); };
@@ -40,10 +42,10 @@ export function soak(minutes: number, bad: Bad, seed: number, every = 10, factio
         const d = theirs ? differs(theirs, p.net.view) : '보낸 적 없는 모습'; if (d && out.wrong.length < 5) out.wrong.push(`${round}판 ${p.net.view.time}초 사람${i + 1} ${d}`);
         for (const k of sent[i].keys()) if (k <= p.net.view.time) sent[i].delete(k);
       });
-      if (n === saveAt) { const a = structuredClone(room.state!), b = JSON.parse(JSON.stringify(room.state)); for (let k = 0; k < 400; k++) { step(a, TICK); step(b, TICK); } if (!alike(a, b)) out.saved = false; }
+      if (n === saveAt) { const a = structuredClone(room.state!), b = JSON.parse(JSON.stringify(room.state)); for (let k = 0; k < 400; k++) { step(a, TICK); step(b, TICK); } if (differs(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)))) out.saved = false; /* 값이 없는 칸(undefined)은 저장할 때 빠지므로 저장한 모양끼리 견준다. */ }
     }
     // 같은 말을 같은 차례에 넣으면 같은 판이 나와야 한다.
-    const again = new Trial(seed + round, factions, bad, every).room;
+    const again = new Trial(seed + round, factions, bad, every, rule).room;
     for (const s of again.seats) s.wire = { send() {}, close() {}, backlog: () => Infinity };
     let k = 0;
     for (let i = 0; i < n; i++) { for (; k < log.length && log[k][0] === i; k++) again.receive(log[k][1], log[k][2]); again.tick(); }
