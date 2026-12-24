@@ -344,7 +344,7 @@ const pointAt = (): Vec2 | null => (pointer.steering || !pointer.inside ? view.g
 
 const DIG: Record<ResourceKind, [Sfx, string]> = {
   wood: ['wood', '#d8b07a'], stone: ['stone', '#c3c0b6'], copper: ['ore', '#e0945a'], iron: ['ore', '#b9bcc4'], gold: ['ore', '#ffd76a'], gem: ['gem', '#a6e6ff'],
-  food: ['leaf', '#8fbf5a'], fiber: ['leaf', '#b9cf7a'], herb: ['leaf', '#79c78a'], meat: ['flesh', '#c96a55'], hide: ['flesh', '#b98a5e'],
+  food: ['leaf', '#8fbf5a'], fiber: ['leaf', '#b9cf7a'], herb: ['leaf', '#79c78a'], meat: ['flesh', '#c96a55'], hide: ['flesh', '#b98a5e'], coal: ['ore', '#5a5d66'], oil: ['ore', '#6b5a72'],
 };
 const SWING: Partial<Record<WeaponKind, Sfx>> = { blade: 'blade', spear: 'spear', cleaver: 'cleaver', maul: 'maul' };
 const IMPACT: Record<WeaponKind, Sfx> = { blade: 'cut', spear: 'stab', cleaver: 'chop', maul: 'crush', bow: 'thunk', gun: 'thunk' };

@@ -1,3 +1,4 @@
+import { lookEra } from '../sim/era';
 import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
 import type { BuildingType, Era, FactionId } from '../sim/types';
@@ -125,7 +126,11 @@ function monument(k: Kit, s: Style, x: number, y: number, z: number, h: number, 
 
 const cache = new Map<string, ReturnType<Kit['build']>>();
 /** level은 건물 등급(1~3). 등급에 따라 달라지는 모습은 여기서 만든다. */
-export function buildingModel(type: BuildingType, f: FactionId, era: Era, level = 1): ReturnType<Kit['build']> {
+/** 아직 제 모습이 없는 건축은 가장 비슷한 것으로 보여 준다. 모델이 들어오면 여기서 지운다. */
+const STAND_IN: Partial<Record<BuildingType, BuildingType>> = { launchpad: 'observatory', lighthouse: 'observatory', skyear: 'observatory', archive: 'academy', garden: 'wonder', greatgate: 'wonder', glasshall: 'wonder', irontower: 'wonder', shellhouse: 'wonder' };
+export function buildingModel(type: BuildingType, f: FactionId, age: Era, level = 1): ReturnType<Kit['build']> {
+  type = STAND_IN[type] ?? type;
+  const era: Era = lookEra(age); // 모습이 없는 새 시대는 앞 시대의 모습으로 그린다.
   const key = `${type}|${f}|${era}|${level}`, hit = cache.get(key);
   if (hit) return hit;
   const k = new Kit(), s = STYLE[f], cloth = FACTIONS[f].color, round = f === 'irang';

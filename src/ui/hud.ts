@@ -1,10 +1,11 @@
 import './style.css';
 import { titleHtml } from './title';
-import { BUILDINGS, DAY, DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, HERO, JOBS, MATCH_SECONDS, SURVIVAL, TERRITORY_WIN, TRAITS } from '../sim/config';
+import { BUILDINGS, DAY, DIFFICULTY_NAMES, ERA_IDS, ERA_NAMES, FACTIONS, HERO, JOBS, MATCH_SECONDS, SURVIVAL, TRAITS } from '../sim/config';
 import { eraProblem } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
 import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, skillsFor, VEHICLES, WEAPONS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
+import { landGoal } from '../sim/victory';
 import { techCost, TECH_IDS, TECHS } from '../sim/techs';
 import { tileShare } from '../sim/territory';
 import type { Building, BuildingType, Civ, Cost, Difficulty, Era, FactionId, GameState, Good, Mode, Unit, Vec2 } from '../sim/types';
@@ -251,9 +252,9 @@ export class Hud {
   // ---------- 가운데 위 ----------
 
   private updateAge(state: GameState, civ: Civ): void {
-    const eras = [0, 1, 2] as Era[], done = Math.floor(Math.min(1, Math.max(0, civ.research)) * 100);
+    const eras = ERA_IDS, done = Math.floor(Math.min(1, Math.max(0, civ.research)) * 100);
     const track = eras.map(e => `${e ? `<li class="way"><i style="width:${civ.era >= e ? 100 : civ.era === e - 1 ? done : 0}%"></i></li>` : ''}<li class="fire${civ.era >= e ? ' lit' : ''}${civ.era === e ? ' now' : ''}">${ERA_NAMES[e]}</li>`).join('');
-    const ready = TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t)), open = civ.era < 2 && !eraProblem(state, civ);
+    const ready = TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs)), open = !eraProblem(state, civ);
     set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-hidden="true">${track}</ol><span${ready || open ? ' class="ready"' : ''}>${open ? `<kbd>T</kbd> '${ERA_NAMES[(civ.era + 1) as Era]}' 시대를 열 수 있습니다` : ready ? '<kbd>T</kbd> 배울 수 있는 기술이 있습니다' : `지식 ${Math.floor(civ.knowledge)}`}</span></div>`);
   }
   private updateSiege(state: GameState): void {
@@ -286,7 +287,7 @@ export class Hud {
     this.land.dataset.kind = l.kind;
     set(this.land, `${uiIcon(l.kind === 'home' ? 'shield' : l.kind === 'foe' ? 'lock' : 'attack')}<b>${l.name}</b><small>${l.text}</small>`);
     this.share.hidden = state.mode === 'duel';
-    set(this.share, state.civs.filter(c => !c.wild).map(c => { const s = tileShare(state, c.id), g = FACTIONS[c.factionId]; return `<div><span>${g.name}</span><div class="land"><i style="width:${(s * 100).toFixed(1)}%;background:${g.color}"></i><u style="left:${TERRITORY_WIN * 100}%"></u></div><b>${Math.round(s * 100)}%</b></div>`; }).join(''));
+    set(this.share, state.civs.filter(c => !c.wild).map(c => { const s = tileShare(state, c.id), g = FACTIONS[c.factionId]; return `<div><span>${g.name}</span><div class="land"><i style="width:${(s * 100).toFixed(1)}%;background:${g.color}"></i><u style="left:${landGoal(state.time) * 100}%"></u></div><b>${Math.round(s * 100)}%</b></div>`; }).join(''));
   }
 
   // ---------- 아래 ----------
@@ -340,7 +341,7 @@ export class Hud {
     patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < spec.stamina }); }).join('')}<i class="split"></i>${slotHtml(itemIcon('potion'), '4', 'drink', '물약', { count: String(u.potions), off: !u.potions })}${slotHtml(dishIcon(dish ?? 'stew'), '5', 'eat', dish ? DISHES[dish].name : '음식', { count: String(dish ? u.dishes[dish] : 0), off: !dish })}`);
   }
   private updateTools(state: GameState, civ: Civ, hero: Unit): void {
-    const ready = civ.era < 2 && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t));
+    const ready = !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs));
     const hall = state.buildings.find(b => b.civId === civ.id && b.type === 'hall');
     for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
   }
@@ -357,9 +358,9 @@ export class Hud {
       mark();
       return box;
     };
-    const intro = el('div', 'intro', `${titleHtml()}<p>작은 불씨 하나로 시작해 60분 동안 문명을 키웁니다. 직접 캐고, 만들고, 짓고, 싸우세요.</p>`);
+    const intro = el('div', 'intro', `${titleHtml()}<p>작은 불씨 하나로 시작해 ${MATCH_SECONDS / 60}분 동안 문명을 키웁니다. 직접 캐고, 만들고, 짓고, 싸우세요.</p>`);
     const factions = choices('진영', (Object.keys(FACTIONS) as FactionId[]).map(id => [id, `<b>${FACTIONS[id].name}</b><small>${FACTIONS[id].motto}</small><span><em>${TRAITS[id].name}</em> ${TRAITS[id].desc}</span>`]), () => pick, v => { pick = v; }, 'factions', (id, b) => b.style.setProperty('--c', FACTIONS[id].color));
-    const modes = choices<Mode>('놀이', [['match', `${uiIcon('auto')}<b>문명 한 판</b><small>60분. 네 가지 승리</small>`], ['duel', `${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`]], () => mode, v => { mode = v; card.classList.toggle('practice', v === 'duel'); }, 'modes');
+    const modes = choices<Mode>('놀이', [['match', `${uiIcon('auto')}<b>문명 한 판</b><small>${MATCH_SECONDS / 60}분. 네 가지 승리</small>`], ['duel', `${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`]], () => mode, v => { mode = v; card.classList.toggle('practice', v === 'duel'); }, 'modes');
     const levels = choices('상대의 세기', (Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]).map(([id, n]) => [id, `상대 ${n}`]), () => level, v => { level = v; }, 'levels');
     const go = button('시작하기', () => { s.remove(); this.game.hidden = false; this.act.start(pick, level, mode); }, 'go');
     const foot = el('div', 'row'); foot.append(this.pause.check('guide', '처음이에요. 하나씩 알려 주세요'), go);

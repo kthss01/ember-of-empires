@@ -216,9 +216,11 @@ function nuggets(m: Mesh3, from: V, to: V, out: V, size: number, count: number, 
   }
 }
 interface Ore { tones: [string, string, string]; metal: [string, string]; moss?: number }
-const ORES: Record<'copper' | 'iron' | 'gold', Ore> = {
+const ORES: Record<'copper' | 'iron' | 'gold' | 'coal' | 'oil', Ore> = {
   copper: { tones: ['#55695f', '#7f9a8a', '#b3c7ad'], metal: ['#8f4a26', '#ffb27a'], moss: 0 },
   iron: { tones: ['#5a4038', '#8f6450', '#bd9074'], metal: ['#5c6672', '#e6eef6'], moss: 0 },
+  coal: { tones: ['#23252a', '#3f424a', '#6b6f78'], metal: ['#0d0e11', '#5a6070'], moss: 0 },
+  oil: { tones: ['#352d39', '#5a4e60', '#8a7d90'], metal: ['#0f0b12', '#6e4f8a'], moss: 0 },
   gold: { tones: ['#6c6a62', '#a39c8a', '#d4cab0'], metal: ['#a86a12', '#ffdf72'], moss: 0 },
 };
 function ore(kind: keyof typeof ORES, seed: number): THREE.BufferGeometry {
@@ -282,7 +284,7 @@ function reeds(seed: number): THREE.BufferGeometry {
 }
 
 export function detailedNodes(kind: ResourceKind): THREE.BufferGeometry[] {
-  if (kind === 'copper' || kind === 'iron' || kind === 'gold') return [ore(kind, 1), ore(kind, 4)];
+  if (kind === 'copper' || kind === 'iron' || kind === 'gold' || kind === 'coal' || kind === 'oil') return [ore(kind, 1), ore(kind, 4)];
   if (kind === 'gem') return [gems(2, '#7a3fb0', '#f0c4ff'), gems(5, '#1f8d8b', '#c6fff0')];
   if (kind === 'herb') return [herbs(1, ['#c9a6e8', '#ffffff']), herbs(4, ['#e8b23c', '#fff3b0'])];
   if (kind === 'fiber') return [reeds(1), reeds(5)];

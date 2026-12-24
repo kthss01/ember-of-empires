@@ -4,7 +4,7 @@ import { DISHES, gearPower, GRADES, ITEMS, WEAPONS } from '../sim/items';
 import { atWar, ownerAt } from '../sim/law';
 import { gap } from '../sim/shape';
 import { level } from '../sim/stats';
-import { knows, TECHS } from '../sim/techs';
+import { knows, TECHS, WONDER_IDS } from '../sim/techs';
 import { lotPrice, priceOf } from '../sim/trade';
 import type { Building, BuildingType, Civ, Cost, DishId, GameState, Gear, Good, ItemId, Job, Stock, Unit, Vec2 } from '../sim/types';
 
@@ -44,7 +44,7 @@ export function landView(state: GameState, civId: number, at: Vec2): { kind: Lan
 export interface Need { good: Good; name: string; need: number; have: number; short: boolean }
 export const needs = (stock: Stock, cost: Cost): Need[] => costEntries(cost).map(([good, need]) => ({ good, name: GOOD_NAMES[good], need: Math.ceil(need), have: Math.floor(stock[good]), short: stock[good] < need }));
 
-const ERA_GOODS: Good[][] = [['wood', 'stone', 'food', 'fiber', 'gold'], ['plank', 'brick', 'food', 'copper', 'bronze', 'gold'], ['plank', 'brick', 'iron', 'steel', 'bronze', 'gold', 'powder']];
+const ERA_GOODS: Good[][] = [['wood', 'stone', 'food', 'fiber', 'gold'], ['plank', 'brick', 'food', 'copper', 'bronze', 'gold'], ['plank', 'brick', 'iron', 'steel', 'bronze', 'gold', 'powder'], ['brick', 'steel', 'coal', 'parts', 'copper', 'gold', 'food'], ['steel', 'parts', 'coal', 'oil', 'fuel', 'circuit', 'gold']];
 /** 지금 쓸모 있는 자원부터 고른다: 지으려는 것 → 방금 바뀐 것 → 다음 시대에 드는 것 → 시대마다 늘 쓰는 것 */
 export function usefulGoods(civ: Civ, pinned: Cost | null, changed: Good[], max: number): Good[] {
   const list: Good[] = [...costEntries(pinned ?? {}).map(([g]) => g), ...changed, ...costEntries(ERAS[civ.era].cost).map(([g]) => g), ...ERA_GOODS[civ.era]];
@@ -108,7 +108,8 @@ export const mercs = (state: GameState, civId: number): Unit[] => state.units.fi
 export const BUILD_GROUPS: { id: string; name: string; list: BuildingType[] }[] = [
   { id: 'life', name: '살림', list: ['workshop', 'cookfire', 'house', 'storehouse', 'farm', 'mine', 'market', 'stable'] },
   { id: 'war', name: '싸움과 지키기', list: ['barracks', 'wall', 'gate', 'trap', 'tower', 'slingtower', 'siegeyard'] },
-  { id: 'win', name: '땅과 큰 뜻', list: ['outpost', 'academy', 'monument', 'stage', 'wonder', 'observatory'] },
+  { id: 'win', name: '땅과 큰 뜻', list: ['outpost', 'academy', 'monument', 'stage', 'wonder', 'observatory', 'launchpad'] },
+  { id: 'wonders', name: '불가사의', list: [...WONDER_IDS] },
 ];
 export const ownCount = (state: GameState, civId: number, type: BuildingType): number => state.buildings.filter(b => b.civId === civId && b.type === type).length;
 /** 장터에서 한 묶음을 사고파는 값. trend는 평소와 견준 시세의 배율 */

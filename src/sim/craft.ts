@@ -1,11 +1,11 @@
 import { BEAT, ERA_NAMES, HERO, TRAITS } from './config';
 import { note } from './combat';
-import { costEntries, GOOD_NAMES, MATERIALS, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
+import { costEntries, GOOD_NAMES, MATERIALS, NODES, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
 import { AMMO, BAG, GEM_LUCK, gearPower, GRADE_ODDS, GRADES, ITEMS, POTION, SLOT_NAMES, TEMPER, temperCost } from './items';
 import { gatherProblem } from './law';
 import type { Lookup } from './lookup';
 import { gap } from './shape';
-import { forgeHelp, level, levelPower, maxHpOf, refineRate, thrift, train } from './stats';
+import { forgeHelp, level, levelPower, maxHpOf, powerOf, refineRate, thrift, train } from './stats';
 import { cookCommand } from './survival';
 import { knows, TECHS } from './techs';
 import { canAfford, goldRate, landYield } from './territory';
@@ -92,7 +92,7 @@ export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo', gem = false
 /** 등급별 확률 [일반, 고급, 희귀, 최고급]. 장인 숙련, 진영 버릇, 벼림터 단계, 별돌이 좋은 쪽으로 민다. */
 export function gradeOdds(state: GameState, u: Unit, gem = false): [number, number, number, number] {
   const odds = GRADE_ODDS[(u.job === 'crafter' ? level(u, 'crafter') : 1) - 1], bench = stationNear(state, u, 'workshop');
-  const luck = (1 + (TRAITS[state.civs[u.civId].factionId].craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0)) * (gem ? GEM_LUCK : 1);
+  const luck = (1 + (TRAITS[state.civs[u.civId].factionId].craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0) + (powerOf(state, u.civId, 'glasshall') ? 0.3 : 0)) * (gem ? GEM_LUCK : 1);
   const best = Math.min(0.5, odds[2] * luck), rare = Math.min(1 - best, odds[1] * luck), fine = Math.min(1 - best - rare, odds[0] * luck);
   return [1 - best - rare - fine, fine, rare, best];
 }
@@ -201,7 +201,8 @@ function oreFor(state: GameState, b: Building) {
   const civ = state.civs[b.civId];
   const kinds = [...PRODUCE.mine.kinds].sort((a, b) => civ.stock[a] / oreYield(a) - civ.stock[b] / oreYield(b));
   for (const kind of kinds) {
-    if ((kind === 'copper' && !knows(civ, 'mining')) || (kind === 'iron' && !knows(civ, 'ironwork'))) continue;
+    const tech = NODES[kind].tech;
+    if (tech && !knows(civ, tech)) continue;
     const n = nearest(state.nodes, b.pos, PRODUCE.mine.range, x => x.kind === kind && x.amount > 0 && !gatherProblem(state, b.civId, x.pos));
     if (n) return n;
   }
@@ -213,10 +214,11 @@ const oreYield = (g: Good): number => (g === 'gem' ? 0.06 : g === 'gold' ? 0.5 :
 export function stepCraft(state: GameState, L: Lookup): void {
   for (const c of state.civs) if (!c.wild && L.halls[c.id]) {
     c.stock.gold += goldRate(state, c.id) / 60;
+    const garden = powerOf(state, c.id, 'garden') ? 1.6 : 1;
     for (const [g, n] of costEntries(landYield(state, c.id))) c.stock[g] += n / 60;
     for (const b of L.buildings[c.id]) if (b.progress >= 1) {
       if (b.type === 'workshop') hastenRefine(state, b, refineRate(state, b));
-      else if (b.type === 'farm') for (const [g, n] of costEntries(PRODUCE.farm)) c.stock[g] += (n * levelPower(b)) / 60;
+      else if (b.type === 'farm') for (const [g, n] of costEntries(PRODUCE.farm)) c.stock[g] += (n * levelPower(b) * garden) / 60;
       else if (b.type === 'mine') {
         const node = oreFor(state, b);
         if (!node) continue;

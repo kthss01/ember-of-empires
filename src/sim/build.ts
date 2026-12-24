@@ -2,7 +2,8 @@ import { BEAT, BUILDINGS, ERA_NAMES, STAGES, UPGRADE } from './config';
 import { addCost, costEntries, GOOD_NAMES, payCost, RECIPES, scaleCost } from './goods';
 import type { Lookup } from './lookup';
 import { atWar } from './law';
-import { hpFor } from './era';
+import { gated, hpFor } from './era';
+import { bigDone, bigFell, isBig } from './wonders';
 import { gap, isBarrier } from './shape';
 import { buildRate, deliverRate, train } from './stats';
 import { canAfford, landGains, recomputeTerritory } from './territory';
@@ -70,12 +71,14 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
 }
 function finish(state: GameState, b: Building): void {
   const civ = state.civs[b.civId];
-  b.maxHp = b.hp = hpFor(b, civ.era); civ.deeds.built++;
+  if (!state.buildings.includes(b)) return; // 같은 순간 다른 문명이 먼저 지은 불가사의
+  b.maxHp = b.hp = hpFor(b, civ.era, gated(state, civ.id)); b.doneAt = state.time; civ.deeds.built++;
   const before = landGains(state, b.civId);
   if (BUILDINGS[b.type].claim) { recomputeTerritory(state); state.ruins = state.ruins.filter(r => dist(r.pos, b.pos) > BUILDINGS[b.type].radius * 2); }
   const now = landGains(state, b.civId), more = costEntries(now.goods).map(([g, n]): [Good, number] => [g, n - (before.goods[g] ?? 0)]).filter(([g, n]) => g !== 'gem' && n > 0.25).sort((x, y) => y[1] - x[1]).slice(0, 3);
   if (now.tiles > before.tiles) pushEvent(state, `땅이 ${now.tiles - before.tiles}칸 넓어졌습니다${more.length ? `. 1분마다 ${more.map(([g, n]) => `${GOOD_NAMES[g]} ${Math.round(n * 10) / 10}`).join(', ')}씩 더 모입니다` : ''}`, b.civId, b.pos);
   pushEvent(state, `${BUILDINGS[b.type].name} 완성${b.fine >= 0.7 ? '. 솜씨가 좋아 더 튼튼합니다' : ''}`, b.civId, b.pos);
+  bigDone(state, b);
 }
 
 // ---------- 올려 짓기와 허물기 ----------
@@ -98,13 +101,14 @@ export function upgradeProblem(state: GameState, b: Building): string | null {
 }
 function raise(state: GameState, b: Building): void {
   const old = b.maxHp;
-  b.level++; b.upgrade = null; b.maxHp = hpFor(b, state.civs[b.civId].era); b.hp = Math.min(b.maxHp, b.hp + b.maxHp - old);
+  b.level++; b.upgrade = null; b.maxHp = hpFor(b, state.civs[b.civId].era, gated(state, b.civId)); b.hp = Math.min(b.maxHp, b.hp + b.maxHp - old);
   if (BUILDINGS[b.type].claim) recomputeTerritory(state);
   pushEvent(state, `${BUILDINGS[b.type].name} ${b.level}단계 완성`, b.civId, b.pos);
 }
-/** 허물면 돌려받는 자재. 터만 닦은 곳은 모두, 그 밖에는 들인 자재의 절반 */
+/** 허물면 돌려받는 자재. 터만 닦은 곳은 모두, 그 밖에는 들인 자재의 절반. 큰 건축은 돌려받지 못한다. */
 export function refundOf(b: Building): Cost {
   if (b.progress < STAGES[0].upto) return { ...b.delivered };
+  if (isBig(b.type)) return {};
   let spent: Cost = { ...b.delivered };
   for (let to = 2; to <= b.level + (b.upgrade === null ? 0 : 1); to++) spent = addCost(spent, upgradeCost(b.type, to));
   return scaleCost(spent, 0.5, Math.floor);
@@ -122,9 +126,11 @@ export function buildCommand(state: GameState, cmd: Command): string | null | un
   }
   if (b.type === 'hall') return '화톳마루는 허물 수 없습니다';
   if (atWar(state) && b.progress >= 1 && !isBarrier(b.type)) return '공방전 중에는 성벽과 성문만 허물 수 있습니다';
+  if (isBig(b.type) && state.siege.phase !== 'peace') return `공방전이 끝날 때까지 ${BUILDINGS[b.type].name}은(는) 허물 수 없습니다`;
   payCost(civ.stock, refundOf(b), -1);
   for (const q of b.queue) if (q.wait > 0) payCost(civ.stock, RECIPES[q.good].cost, -1);
   state.buildings = state.buildings.filter(x => x !== b);
+  bigFell(state, b, null, true);
   recomputeTerritory(state);
   pushEvent(state, `${BUILDINGS[b.type].name}을(를) 허물었습니다`, b.civId, b.pos);
   return null;

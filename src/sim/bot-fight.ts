@@ -8,6 +8,7 @@ import { gap, isBarrier } from './shape';
 import { bowSpeed, EYE, lead, previewShot } from './shots';
 import { damageOf, guardOf, level, weaponOf } from './stats';
 import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2 } from './types';
+import { isBig, isWonder } from './wonders';
 import { dist, length, nearest, random } from './util';
 
 // ---------- 힘 재기 ----------
@@ -263,7 +264,8 @@ export function pickTarget(c: Ctx): Building | null {
     const guard = (guards.length ? forceOf(state, guards) : 0) + towers;
     if (guard * skill.courage > strong) continue;
     // 승리를 앞둔 걸작과 별바라기터는 먼저 노린다. 정복을 노리면 화톳마루를 피하지 않는다.
-    const worth = b.type === 'wonder' || b.type === 'observatory' ? -45 : b.type === 'outpost' ? -6 : b.type === 'hall' ? (crush ? -110 : c.bot.aim === 'conquest' ? -60 : state.siege.round >= SIEGE.starts.length ? -10 : 20) - (b.hp < b.maxHp * 0.4 ? 40 : 0) : 14;
+    const last = (b.type === 'launchpad' && state.civs[b.civId].rocket?.go) || (b.type === 'wonder' && state.civs[b.civId].feastHold !== undefined);
+    const worth = last ? -120 : isBig(b.type) ? (isWonder(b.type) ? -20 : -45) : b.type === 'outpost' ? -6 : b.type === 'hall' ? (crush ? -110 : c.bot.aim === 'conquest' ? -60 : state.siege.round >= SIEGE.starts.length ? -10 : 20) - (b.hp < b.maxHp * 0.4 ? 40 : 0) : 14;
     const score = dist(b.pos, u.pos) * 0.45 + guard * 0.12 + worth - (b.id === c.bot.targetId ? 12 : 0);
     if (score < bestScore) { bestScore = score; best = b; }
   }

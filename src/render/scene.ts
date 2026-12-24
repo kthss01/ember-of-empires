@@ -1,3 +1,4 @@
+import { lookEraAt } from '../sim/era';
 import * as THREE from 'three';
 import { BARRIER, BUILDINGS, FACTIONS, WORLD } from '../sim/config';
 import { costEntries } from '../sim/goods';
@@ -39,7 +40,7 @@ export class GameView {
   readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 640);
   readonly people = new People();
   readonly effects = new Effects();
-  readonly rig = new Rig((b, state) => modelHeight(modelFor(b.type, state.civs[b.civId].factionId, state.civs[b.civId].era).solid));
+  readonly rig = new Rig((b, state) => modelHeight(modelFor(b.type, state.civs[b.civId].factionId, lookEraAt(state, b.civId, b.pos)).solid));
   private scene = new THREE.Scene();
   private terrain = new Terrain();
   private sun = new THREE.DirectionalLight('#ffe2b8', 3.1);
@@ -181,7 +182,7 @@ export class GameView {
       let v = this.buildings.get(b.id);
       if (!v) {
         const r = BUILDINGS[b.type].radius, root = new THREE.Group();
-        const era = state.civs[b.civId].era, model = modelFor(b.type, state.civs[b.civId].factionId, era);
+        const era = lookEraAt(state, b.civId, b.pos), model = modelFor(b.type, state.civs[b.civId].factionId, era);
         const body = new THREE.Mesh(model.solid, this.solid), glow = new THREE.Mesh(model.glow ?? new THREE.BufferGeometry(), this.glow);
         body.castShadow = body.receiveShadow = true;
         const post = (x: number, z: number) => paint(new THREE.CylinderGeometry(0.07, 0.09, 3, 5).translate(x, 1.5, z), '#a67c4e');
@@ -200,7 +201,7 @@ export class GameView {
         this.scene.add(root);
         this.buildings.set(b.id, (v = { root, body, glow, era, frame, bar, fill }));
       }
-      const done = b.progress >= 1, era = state.civs[b.civId].era;
+      const done = b.progress >= 1, era = lookEraAt(state, b.civId, b.pos);
       if (v.era !== era) { // 시대가 오르면 건물도 새 모습이 된다.
         const model = modelFor(b.type, state.civs[b.civId].factionId, era);
         v.era = era; v.body.geometry = model.solid; v.glow.geometry = model.glow ?? new THREE.BufferGeometry();

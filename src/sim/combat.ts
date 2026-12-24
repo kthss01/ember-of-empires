@@ -1,4 +1,5 @@
-import { ALARM, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
+import { lateness } from './clock';
+import { ALARM, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, LATE, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
 import { FINISH, isBeast, NPCS, VEHICLES, WEAPONS, type Stroke } from './items';
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
@@ -6,7 +7,8 @@ import { lookup, nearBuildings, type Lookup } from './lookup';
 import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget } from './shots';
 import { gap, isBarrier, pushOut } from './shape';
 import { skillPose, stepSkill, useSkill } from './skills';
-import { charmPower, damageOf, guardOf, maxHpOf, train, weaponOf } from './stats';
+import { charmPower, damageOf, guardOf, maxHpOf, train, weaponOf, wreckPower } from './stats';
+import { bigFell } from './wonders';
 import { recomputeTerritory } from './territory';
 import type { Act, Building, Command, GameState, Hit, Unit, Vec2, WeaponKind } from './types';
 import { clamp, dist, length, pushEvent, random } from './util';
@@ -132,11 +134,11 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
 export function hurtBuilding(state: GameState, b: Building, damage: number, civId: number, by: Unit | null = null, at: Vec2 = b.pos): void {
   if (!mayBreak(state, civId, b.civId) || (state.civs[civId].wild && b.type === 'hall')) return;
   alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
-  const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * (state.civs[civId].techs.includes('siegecraft') ? 1.5 : 1);
+  const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * wreckPower(state.civs[civId]);
   b.hp -= dealt; b.hurtBy = civId; b.hurtAt = state.time;
   if (b.type === 'hall') {
     const full = b.maxHp / (1 - (b.scar ?? 0));
-    b.scar = Math.min(SIEGE.scar.max, (b.scar ?? 0) + (dealt / full) * SIEGE.scar.share);
+    b.scar = Math.min(SIEGE.scar.max + LATE.scar * lateness(state.time), (b.scar ?? 0) + (dealt / full) * SIEGE.scar.share);
     b.maxHp = full * (1 - b.scar); b.hp = Math.min(b.hp, b.maxHp);
   }
   if (by) by.foughtAt = state.time;
@@ -474,6 +476,7 @@ export function clearFallen(state: GameState): void {
   for (const b of state.buildings) if (b.hp <= 0) {
     pushEvent(state, `${civName(state, b.civId)}의 ${BUILDINGS[b.type].name} 무너짐`, b.progress >= 1 ? null : b.civId, b.pos);
     const by = b.hurtBy === null || b.hurtBy === b.civId ? null : state.civs[b.hurtBy];
+    bigFell(state, b, by && !by.wild ? by : null);
     if (by && !by.wild && !by.insights.includes('siegecraft')) by.insights.push('siegecraft');
     if (b.type === 'hall') { // 중심을 잃은 문명은 물러나고 땅이 빈다.
       for (const x of state.buildings) if (x.civId === b.civId) x.hp = 0;

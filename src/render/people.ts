@@ -19,9 +19,9 @@ const SHADE = 's:';
 const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
 const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
 const pick = <T>(list: readonly T[], id: number, salt: number): T => list[((id * 2654435761 + salt * 40503) >>> 7) % list.length];
-const CARGO: Record<ResourceKind, string> = { wood: '#94663c', stone: '#9ba0a2', food: '#d5476a', meat: '#a8483c', hide: '#9b7350', herb: '#6fa35a', fiber: '#cdbf83', copper: '#c97b45', iron: '#737b86', gem: '#8fd6e8', gold: '#e8b54a' };
+const CARGO: Record<ResourceKind, string> = { wood: '#94663c', stone: '#9ba0a2', food: '#d5476a', meat: '#a8483c', hide: '#9b7350', herb: '#6fa35a', fiber: '#cdbf83', copper: '#c97b45', iron: '#737b86', gem: '#8fd6e8', gold: '#e8b54a', coal: '#2c2f35', oil: '#3a2f40' };
 /** 세밀한 짐 모델이 아직 없는 자원은 비슷한 것으로 보여 준다. */
-const CARGO_MODEL: Record<ResourceKind, 'wood' | 'stone' | 'food'> = { wood: 'wood', stone: 'stone', food: 'food', meat: 'food', hide: 'food', herb: 'food', fiber: 'wood', copper: 'stone', iron: 'stone', gem: 'stone', gold: 'stone' };
+const CARGO_MODEL: Record<ResourceKind, 'wood' | 'stone' | 'food'> = { wood: 'wood', stone: 'stone', food: 'food', meat: 'food', hide: 'food', herb: 'food', fiber: 'wood', copper: 'stone', iron: 'stone', gem: 'stone', gold: 'stone', coal: 'stone', oil: 'stone' };
 
 /** 모든 사람을 부품별로 한 번에 그린다. 사람이 늘어도 그리기 호출은 늘지 않는다. */
 export class People {

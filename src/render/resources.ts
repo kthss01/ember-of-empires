@@ -25,7 +25,7 @@ function coarse(geo: THREE.BufferGeometry, cell: number): THREE.BufferGeometry {
   return out;
 }
 /** 땅에 놓이는 자원. 고기와 가죽은 짐승에게서 나온다. [바람을 타기 시작하는 높이, 흔들림]이 없으면 돌이다. */
-const KINDS: [ResourceKind, [number, number]?][] = [['wood', [1.4, 0.055]], ['stone'], ['food', [0.15, 0.03]], ['herb', [0.1, 0.05]], ['fiber', [0.25, 0.09]], ['copper'], ['iron'], ['gem'], ['gold']];
+const KINDS: [ResourceKind, [number, number]?][] = [['wood', [1.4, 0.055]], ['stone'], ['food', [0.15, 0.03]], ['herb', [0.1, 0.05]], ['fiber', [0.25, 0.09]], ['copper'], ['iron'], ['gem'], ['gold'], ['coal'], ['oil']];
 interface Variant { fine: THREE.InstancedMesh; plain: THREE.InstancedMesh; shade: THREE.InstancedMesh; rough: THREE.InstancedMesh; n: [number, number, number, number] }
 
 /** 나무, 바위, 광석, 풀. 가까운 것만 세밀하게 그린다. */
