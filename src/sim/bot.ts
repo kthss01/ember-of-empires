@@ -1,5 +1,6 @@
 import { count, press, putOff, ready, SKILLS, walk, walkTo, type Ctx } from './bot-body';
 import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, storm } from './bot-fight';
+import { crowded, getOff, horseOf, ladenBy } from './bot-ride';
 import { changeJob, choose, chores, perform, setGoal } from './bot-plan';
 import { SIEGE } from './config';
 import { atWar } from './law';
@@ -7,6 +8,7 @@ import { gap } from './shape';
 import type { Lookup } from './lookup';
 import type { Command, GameState, Unit } from './types';
 import { dist, nearest, random } from './util';
+import { vehicleOf } from './vehicle';
 
 export { botHeard } from './bot-body';
 
@@ -23,9 +25,9 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
   if (state.time >= (bot.later?.chores ?? 0)) { putOff(state, bot, 'chores', 1); chores(c); }
   if (state.mode === 'duel') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
 
-  if (u.vehicleId !== null) { // 충차를 모는 동안에는 곁의 적을 용병에게 맡긴다.
-    if (atWar(state) && war(c)) return c.out;
-    press(c); if (ready(c, 'ride')) c.out.push({ type: 'ride', unitId: u.id });
+  if (u.vehicleId !== null && !horseOf(c)) { // 충차를 모는 동안에는 곁의 적을 용병에게 맡긴다. 투석기는 적이 붙으면 버리고 싸운다.
+    if (vehicleOf(state, u)?.type === 'catapult' && crowded(c)) { putOff(state, bot, 'catapult', 6); getOff(c); return c.out; }
+    if (!atWar(state) || !war(c)) getOff(c);
     return c.out;
   }
   const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, camping || shot || bot.goal === 'defend' ? 24 : 12);
@@ -102,7 +104,7 @@ function chase(c: Ctx): boolean {
 /** 습격과 공방전. 지키거나 쳐들어가는 중이면 true */
 function war(c: Ctx): boolean {
   const { state, u, bot, skill } = c, { phase, until, round } = state.siege, alarm = alarmAt(c);
-  if (alarm && u.vehicleId === null && dist(alarm, u.pos) < 95 && ready(c, 'alarm')) {
+  if (alarm && (u.vehicleId === null || horseOf(c)) && dist(alarm, u.pos) < 95 && ready(c, 'alarm')) {
     if (bot.goal !== 'defend') setGoal(c, 'defend');
     changeJob(c, 'soldier');
     command(c, phase === 'active' ? { type: 'guard', at: alarm } : { type: 'auto' });
@@ -125,6 +127,7 @@ function war(c: Ctx): boolean {
     return true;
   }
   if (u.hp < u.maxHp * 0.75) { bot.warAt = state.time + 12; return false; }
+  if (ladenBy(c)) { if (bot.goal !== 'store') setGoal(c, 'store'); return false; }
   const target = pickTarget(c);
   if (!target) { bot.warAt = state.time + (skill.pause > 1 ? 40 : 20); return false; }
   setGoal(c, 'attack', target.type, target.id, target.pos); count(bot, 'sorties');
