@@ -1,4 +1,4 @@
-import type { GameState, Unit, Vec2 } from './types';
+import type { GameState, Unit, Vec2, Vehicle } from './types';
 import { tileIndex } from './util';
 
 // 영토의 법. 공방전이 아닐 때 우리 땅은 다른 문명에게서 안전하다. 야만인과 짐승은 법을 모른다.
@@ -14,6 +14,10 @@ export function mayHurt(state: GameState, by: number, foe: Unit): boolean {
 }
 /** 건물은 공방전에서만 다친다. 야만인은 언제든 부술 수 있지만 화톳마루는 건드리지 못한다(combat.ts). */
 export const mayBreak = (state: GameState, by: number, owner: number): boolean => by !== owner && (atWar(state) || state.civs[by].wild);
+
+/** 탈것도 사람과 같은 법을 따른다. 주인의 땅에 있으면 평화 때 안전하다. */
+export const mayWreck = (state: GameState, by: number, v: Vehicle): boolean =>
+  by !== v.civId && (state.mode === 'duel' || state.civs[by].wild || atWar(state) || ownerAt(state, v.pos) !== v.civId);
 
 /** 이 자리의 자원을 캘 수 있는가. 남의 땅은 공방전 동안에만 캘 수 있다. */
 export function gatherProblem(state: GameState, civId: number, at: Vec2): string | null {

@@ -19,7 +19,7 @@ export function navGrid(state: GameState, key = buildingKey(state)): Grid {
   const g: Grid = { key, kind: hit?.kind.fill(0) ?? new Uint8Array(SIZE), owner: hit?.owner ?? new Uint8Array(SIZE), empty: state.buildings.length === 0 };
   for (const b of state.buildings) {
     const barrier = isBarrier(b.type);
-    if (barrier && b.progress < 1) continue;
+    if (b.type === 'trap' || (barrier && b.progress < 1)) continue;
     const kind = !barrier ? SOLID : b.type === 'wall' ? WALL : GATE;
     for (let z = Math.max(0, cell(b.pos.z - 6)); z <= Math.min(N - 1, cell(b.pos.z + 6)); z++) for (let x = Math.max(0, cell(b.pos.x - 6)); x <= Math.min(N - 1, cell(b.pos.x + 6)); x++) {
       const i = z * N + x, old = g.kind[i];

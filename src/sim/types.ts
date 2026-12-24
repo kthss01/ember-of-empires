@@ -44,7 +44,7 @@ export interface Gear { item: ItemId; plus: number; grade: Grade }
 
 /** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
 export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
-export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost }
+export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost; /** 충차가 들이받거나 투석기가 놓는 시각. 그 전까지는 뒤로 당기는 중 */ strikeAt?: number; hurtAt?: number }
 
 export type SkillId =
   | 'dash' | 'bash' | 'whirl' | 'pierce' | 'sweep' | 'leap' | 'fan' | 'backstep' | 'longshot'
@@ -80,7 +80,16 @@ export interface Act {
   done: boolean;
   /** 무기가 지나가며 이미 맞힌 대상 */
   hit: number[];
+  /** 무기가 여기까지 훑었다 0~1. 그림은 combat.ts의 swingPose로 읽는다. */
+  swept?: number;
+  /** 동작에 딸린 이동을 여기까지 했다 0~1 */
+  went?: number;
+  /** 활이나 총을 쏘지 않고 몽둥이처럼 휘두르는 중 */
+  club?: boolean;
 }
+
+/** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
+export interface Queued { kind: 'swing' | 'skill' | 'dodge'; slot: number; dir: Vec2; until: number }
 
 /** AI가 조종하는 캐릭터의 생각 */
 export interface Bot { thinkAt: number; planAt: number; goal: string; targetId: number | null; at: Vec2 | null; restUntil: number; seenAct: number; dodgeAt: number }
@@ -132,6 +141,12 @@ export interface Unit {
   haste: { until: number; power: number };
   /** 숫돌 갈기처럼 피해를 올리는 효과가 끝나는 시각 */
   sharpUntil: number;
+  /** 받는 피해를 줄이는 효과(큰 외침)와, 다음 한 발을 세게 하고 흔들림을 없애는 효과(숨 고르기) */
+  tough: { until: number; power: number };
+  focus: { until: number; power: number };
+  /** 맞을수록 쌓이고 저절로 빠지는 흔들림. 한도(combat.ts의 poiseOf)를 넘으면 비틀거린다. */
+  poise: number;
+  queued: Queued | null;
   reviveAt: number;
   /** 마지막으로 맞은 시각, 마지막으로 싸운 시각 */
   hurtAt: number;
@@ -229,11 +244,11 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[] }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat'; amount: number; by: number; to: number; good?: Good }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
-export interface Danger { id: number; by: number; civId: number; at: Vec2; radius: number; from: number; until: number }
+export interface Danger { id: number; by: number; civId: number; at: Vec2; radius: number; from: number; until: number; /** 그림을 고르는 종류. 없으면 그냥 때릴 자리 */ kind?: 'stone' | 'fire' | 'leap' | 'quake'; /** 타오르는 자리. until까지 0.5초마다 damage만큼 다친다. */ burn?: { damage: number; next: number } }
 
 export interface GameState {
   time: number;

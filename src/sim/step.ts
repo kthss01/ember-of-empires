@@ -1,7 +1,7 @@
 import { HERO, POLICIES, POLICY_WAIT } from './config';
 import { thinkBot } from './bot';
 import { buildCommand } from './build';
-import { clearFallen, combatCommand, revive, startSwing, stepAct, stepDefence } from './combat';
+import { clearFallen, combatCommand, paceOf, pressAttack, revive, slide, stepAct, stepDefence, stepGuard, stepHands } from './combat';
 import { craftCommand, stepCraft } from './craft';
 import { eraCommand, stepKnowledge } from './era';
 import { lookup, type Lookup } from './lookup';
@@ -10,13 +10,13 @@ import { separate, steer } from './move';
 import { stepNpc } from './npc';
 import { isBarrier } from './shape';
 import { stepSiege } from './siege';
-import { maxHpOf, regenOf, speedOf, staminaRegen, weaponOf } from './stats';
+import { stepShots } from './shots';
+import { maxHpOf, regenOf, speedOf, staminaRegen } from './stats';
 import { stepSurvival } from './survival';
 import { placementProblem } from './territory';
-import { WEAPONS } from './items';
 import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
-import { stepVehicles, vehicleCommand } from './vehicle';
+import { drive, stepVehicles, vehicleCommand } from './vehicle';
 import { checkWinner } from './victory';
 import { stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
@@ -27,7 +27,7 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
   if ('unitId' in cmd) {
     const u = state.units.find(x => x.id === cmd.unitId);
     if (!u?.hero) return '조종할 수 없는 대상입니다';
-    if (cmd.type === 'heroInput') return setInput(u, cmd.input);
+    if (cmd.type === 'heroInput') return setInput(state, u, cmd.input);
     if (u.activity === 'down') return '쓰러져 있습니다';
     if (cmd.type === 'beat') return beatHit(state, u);
     if (cmd.type === 'setJob') {
@@ -64,11 +64,13 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
   }
   return eraCommand(state, cmd) ?? buildCommand(state, cmd) ?? null;
 }
-function setInput(u: Unit, input: import('./types').HeroInput): string | null {
+function setInput(state: GameState, u: Unit, input: import('./types').HeroInput): string | null {
   const unit = (v: { x: number; z: number }) => { const l = length(v.x, v.z), k = l > 1 ? 1 / l : 1; return { x: v.x * k, z: v.z * k }; };
   const { dir, aim, pitch } = input;
   if (![dir.x, dir.z, aim.x, aim.z, pitch].every(Number.isFinite)) return '잘못된 입력입니다';
+  const fresh = input.attack && !u.hero!.attack && u.activity !== 'down';
   u.hero = { ...input, dir: unit(dir), aim: unit(aim), pitch: clamp(pitch, -1.2, 1.2) };
+  if (fresh) pressAttack(state, u);
   return null;
 }
 
@@ -87,26 +89,17 @@ export function step(state: GameState, dt: number): void {
     const u = state.units[flip ? n - 1 - i : i];
     if (u.activity === 'down') { revive(state, L, u); continue; }
     u.cooldown = Math.max(0, u.cooldown - dt);
-    slide(u, dt);
+    slide(L, u, dt);
     if (u.hero) stepHero(state, L, u, dt); else stepNpc(state, L, u, dt);
     if (u.activity as string !== 'down') stepAct(state, L, u);
   }
-  stepVehicles(state, dt);
   separate(state, L, passed > 0);
+  stepVehicles(state, dt);
+  stepShots(state, L, dt);
   for (const list of L.buildings) for (const b of list) stepDefence(state, L, b, dt);
   clearFallen(state);
   if (passed) stepNodes(state);
   checkWinner(state, passed > 0);
-}
-
-/** 맞아서 밀려나는 몸. 마찰로 빠르게 멈춘다. */
-function slide(u: Unit, dt: number): void {
-  if (u.act?.kind === 'dodge') { u.pos.x += u.act.dir.x * HERO.dodge.speed * dt; u.pos.z += u.act.dir.z * HERO.dodge.speed * dt; }
-  if (!u.push.x && !u.push.z) return;
-  u.pos.x += u.push.x * dt; u.pos.z += u.push.z * dt;
-  const k = Math.max(0, 1 - 7 * dt);
-  u.push.x *= k; u.push.z *= k;
-  if (length(u.push.x, u.push.z) < 0.05) u.push = { x: 0, z: 0 };
 }
 
 function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
@@ -115,14 +108,12 @@ function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
   u.stamina = clamp(u.stamina + (sprint ? -HERO.sprintDrain : u.act || u.blocking ? 0 : staminaRegen(u)) * dt, 0, HERO.stamina);
   if (state.time - u.foughtAt > HERO.calm) u.hp = Math.min(u.maxHp, u.hp + regenOf(state, u) * dt);
   u.activity = 'idle';
-  const guard = WEAPONS[weaponOf(u)].guard > 0 && h.block && !u.act;
-  if (guard && !u.blocking) u.blockAt = state.time;
-  u.blocking = guard;
-  if (!u.act || u.act.kind === 'swing') steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : guard || h.aiming ? 0.5 : u.act ? 0.35 : 1), dt);
+  if (u.vehicleId !== null) { drive(state, L, u, dt); return; }
+  const guard = stepGuard(state, u, h.block);
+  if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink') steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);
   if ((h.aiming || guard) && length(h.aim.x, h.aim.z) > 0.01) u.facing = Math.atan2(h.aim.x, h.aim.z);
   if (u.act) u.facing = u.act.kind === 'dodge' ? u.facing : Math.atan2(u.act.dir.x, u.act.dir.z);
   deposit(state, L, u);
-  if (h.attack && !guard) startSwing(state, u, h.aim);
-  else if (h.work && !u.act && !guard && !moving) heroWork(state, L, u, dt);
+  if (!stepHands(state, L, u, dt) && h.work && !u.act && !guard && !moving) heroWork(state, L, u, dt);
   if (state.time - u.workedAt > 1.2) u.rhythm = 0;
 }

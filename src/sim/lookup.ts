@@ -30,7 +30,7 @@ function nearTiles(state: GameState): Building[][] {
   const near: Building[][] = Array.from({ length: GRID * GRID }, () => []);
   const tile = (v: number) => Math.max(0, Math.min(GRID - 1, Math.floor((v + WORLD / 2) / TILE)));
   for (const b of state.buildings) {
-    if (isBarrier(b.type) && b.progress < 1) continue; // 짓는 중인 성벽은 길을 막지 않는다.
+    if (b.type === 'trap' || (isBarrier(b.type) && b.progress < 1)) continue; // 밟는 덫과 짓는 중인 성벽은 길을 막지 않는다.
     const r = (isBarrier(b.type) ? 2 : BUILDINGS[b.type].radius) + 3;
     for (let z = tile(b.pos.z - r); z <= tile(b.pos.z + r); z++) for (let x = tile(b.pos.x - r); x <= tile(b.pos.x + r); x++) near[z * GRID + x].push(b);
   }

@@ -121,6 +121,8 @@ export const HERO = {
   /** 싸움에서 벗어났다고 보는 초와 그때의 초당 회복 */
   calm: 6, regen: 3, revive: 7,
   dodge: { cost: 24, time: 0.46, speed: 11.5, from: 0.03, to: 0.34 },
+  /** 동작이 끝나기 전에 미리 누른 것을 기억하는 초 */
+  buffer: 0.3,
   parry: 0.24, buildingDamage: 0.5, potionHeal: 0.45, potionMax: 5,
   /** 가까운 건물에서 할 수 있는 일의 거리 */
   near: 4.5,
@@ -128,7 +130,20 @@ export const HERO = {
 export const NPC = { speed: 4.4, climb: 0.3, aggro: 13, revive: 60 };
 /** 영토 한 칸이 1분에 주는 금과, 영토 비율이 지식에 주는 배율 */
 export const LAND = { gold: 0.22, study: 1.6, /** 이만큼 칸이 늘 때마다 용병 자리와 건물 한도가 1 늘어난다 */ step: 40 };
-export const TOWER = { slingDamage: 26, slingRange: 24, trapDamage: 22, damage: 13, range: 18, hallDamage: 12, hallRange: 16 };
+export const TOWER = { slingDamage: 34, slingRange: 24, slingNear: 5, slingSplash: 3.2, slingWait: 4.5, trapDamage: 22, trapWait: 5, wait: 1.2, levelRange: 1.5, damage: 13, range: 18, hallDamage: 12, hallRange: 16 };
+/** 맞고 막고 비틀거리는 수치. 무기마다 다른 값은 items.ts의 WEAPONS에 있다. */
+export const COMBAT = {
+  /** 흔들림: 힘 1마다 쌓이는 양, 초당 빠지는 양, 한도, 방어구가 더하는 한도 */
+  poise: { per: 34, decay: 16, base: 75, guard: 150 },
+  /** 비틀거리는 초: 보통, 튕겨났을 때, 막기가 깨졌을 때, 다시 비틀거리지 않는 초 */
+  stagger: { hit: 0.5, parried: 1, broken: 1.1, rest: 1.8 },
+  /** 막을 때 드는 기력: 힘 1마다, 체력 대비 피해마다. 막기를 새로 들 때마다 raise가 든다. */
+  block: { power: 13, damage: 70, raise: 5, parryGain: 15 },
+  /** 뒤에서, 비틀거리는 적에게, 머리에, 운 좋게 맞혔을 때의 배율 */
+  /** 치켜드는 동안 노리는 쪽으로 몸을 돌리는 빠르기 (초당 라디안) */
+  track: 4.5,
+  back: 1.3, fangBack: 1.5, reel: 1.2, head: 1.6, luck: { chance: 0.05, power: 1.5 },
+};
 /** 박자: 한 번 내려치는 초, 맞은 것으로 보는 구간, 이어 맞힐 때마다 붙는 속도 */
 export const BEAT = { every: 0.78, from: 0.7, bonus: 0.14, max: 5 };
 

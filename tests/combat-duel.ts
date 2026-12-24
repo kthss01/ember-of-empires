@@ -1,0 +1,88 @@
+import { TICK } from '../src/sim/config';
+import { ITEMS, SKILLS, WEAPONS } from '../src/sim/items';
+import { skillAt, skillProblem } from '../src/sim/skills';
+import { weaponOf } from '../src/sim/stats';
+import { applyCommand, step } from '../src/sim/step';
+import type { GameState, Gear, ItemId, SkillId, Unit, Vec2, WeaponKind } from '../src/sim/types';
+import { createGame } from '../src/sim/world';
+import { dist, random } from '../src/sim/util';
+import { input } from './helpers';
+
+// 두 사람을 빈 들판에 세워 코드로 싸움을 붙인다. 사람처럼 반응이 늦고 가끔 헛손질한다.
+export const gear = (item: ItemId): Gear => ({ item, plus: 0, grade: 0 });
+export function dress(u: Unit, weapon: WeaponKind, tier: 1 | 2 | 3, armour = true): void {
+  u.gear.weapon = gear(`${weapon}${tier}` as ItemId);
+  if (armour) { u.gear.head = gear(`head${tier}` as ItemId); u.gear.body = gear(`body${tier}` as ItemId); u.gear.feet = gear(`feet${tier}` as ItemId); }
+  u.job = 'soldier'; u.ammo = 40;
+}
+/** 자원도 건물도 없는 싸움터 */
+export function field(seed = 1): { s: GameState; a: Unit; b: Unit } {
+  const s = createGame({ seed, mode: 'duel', civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'neoul', heroes: 1 }] });
+  s.nodes = []; s.camps = []; s.buildings = []; s.tiles.fill(-1);
+  const [a, b] = s.units;
+  a.pos = { x: 0, z: -5 }; b.pos = { x: 0, z: 5 };
+  return { s, a, b };
+}
+interface Mind { block: number; until: number; seen: number; act: number; strafe: number; held: number }
+const mind = (): Mind => ({ block: 0, until: 0, seen: -1, act: 0, strafe: 1, held: 0 });
+
+function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, skills: boolean): void {
+  const w = weaponOf(u), spec = WEAPONS[w], d = dist(u.pos, foe.pos) || 1, to: Vec2 = { x: (foe.pos.x - u.pos.x) / d, z: (foe.pos.z - u.pos.z) / d };
+  const range = !!spec.range, side = { x: -to.z * m.strafe, z: to.x * m.strafe };
+  if (random(rng) < 0.03) m.strafe = -m.strafe;
+  // 상대가 휘두르기 시작한 것을 보고 0.15초쯤 뒤에 열에 셋은 막거나 피한다.
+  const a = foe.act, danger = a && !a.done && (a.kind === 'swing' || a.kind === 'skill') && d < 5;
+  if (danger && m.seen !== a.at && s.time - a.at > 0.12) {
+    m.seen = a.at;
+    const r = random(rng);
+    if (r < 0.14 && u.stamina > 40) applyCommand(s, { type: 'dodge', unitId: u.id, dir: random(rng) < 0.5 ? side : { x: -to.x, z: -to.z } });
+    else if (r < 0.42 && spec.guard > 0) m.block = s.time + 0.35;
+  }
+  if (skills && !u.act && s.time > m.act) {
+    const order = [2, 1, 0].filter(i => skillProblem(s, u, i) === null), near: Partial<Record<SkillId, number>> = { dash: 6, bash: 2.2, whirl: 2.6, pierce: 5, sweep: 3.4, leap: 7, cleave: 2.6, hook: 4.8, frenzy: 3, smash: 3, quake: 6, roar: 5, fan: 14, backstep: 7, longshot: 25, steady: 40, butt: 1.9, volley: 40 };
+    const slot = order.find(i => { const id = skillAt(u, i)!; return d < near[id]! && !(id === 'volley' && s.time >= u.reloadAt) && !(id === 'steady' && u.reloadAt - s.time > 1); });
+    if (slot !== undefined && random(rng) < 0.25) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ aim: to }) }); applyCommand(s, { type: 'skill', unitId: u.id, slot }); m.act = s.time + SKILLS[skillAt(u, slot)!].total + 0.6; return; }
+  }
+  const block = s.time < m.block, wobble = (random(rng) - 0.5) * 0.24, aim = { x: to.x * Math.cos(wobble) + to.z * Math.sin(wobble), z: to.z * Math.cos(wobble) - to.x * Math.sin(wobble) };
+  if (range) {
+    // 거리를 벌리며 쏜다. 시위는 거의 끝까지 당겼다 놓는다.
+    if (u.draw <= 0) m.held = 0.75 + random(rng) * 0.25;
+    const far = WEAPONS[weaponOf(foe)].range && w === 'bow' ? 5 : 9, back = d < far ? -0.8 : d > far + 4 ? 0.8 : 0, attack = w === 'bow' ? u.draw < m.held : true;
+    applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack, dir: { x: to.x * back + side.x * 0.6, z: to.z * back + side.z * 0.6 } }) });
+    return;
+  }
+  const close = d > spec.reach * 0.85, wait = s.time < m.until;
+  if (!wait && u.combo && !u.act && random(rng) < 0.06) m.until = s.time + 0.35; // 가끔 숨을 고른다
+  const go = close ? 1 : d < (w === 'spear' ? 2.6 : 1.2) ? -0.7 : 0;
+  applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack: !wait && !block && d < spec.reach + 0.5, block, aim, sprint: d > 6 && u.stamina > 45, dir: { x: to.x * go + side.x * 0.35, z: to.z * go + side.z * 0.35 } }) });
+}
+export interface Result { winner: 0 | 1 | -1; seconds: number }
+/** 한 판. 처음 거리는 10m이고 먼저 쓰러지면 진다. */
+export function duel(wa: WeaponKind, wb: WeaponKind, tier: 1 | 2 | 3, seed: number, skills = false, armour = true, watch?: (s: GameState) => void): Result {
+  const { s, a, b } = field(seed), ma = mind(), mb = mind(), rng = { rng: seed * 7919 };
+  dress(a, wa, tier, armour); dress(b, wb, tier, armour);
+  if (skills) a.mastery.soldier = b.mastery.soldier = 400;
+  step(s, TICK); a.hp = a.maxHp; b.hp = b.maxHp;
+  // 싸우는 시간은 처음 피해가 난 때부터 센다.
+  let first = -1;
+  for (let i = 0; i < 60 / TICK; i++) {
+    if (i % 2 === 0) { think(s, a, b, ma, rng, skills); think(s, b, a, mb, rng, skills); }
+    step(s, TICK);
+    watch?.(s);
+    if (first < 0 && (a.hp < a.maxHp || b.hp < b.maxHp)) first = s.time;
+    if (a.activity === 'down' || b.activity === 'down') return { winner: a.activity === 'down' ? 1 : 0, seconds: s.time - first };
+  }
+  return { winner: -1, seconds: 60 };
+}
+export function series(wa: WeaponKind, wb: WeaponKind, tier: 1 | 2 | 3, n: number, skills = false): { win: number; mean: number; lo: number; hi: number } {
+  const times: number[] = [];
+  let win = 0;
+  for (let i = 0; i < n; i++) {
+    // 자리와 순서의 이득이 없게 번갈아 바꾼다.
+    const swap = i % 2 === 1, r = swap ? duel(wb, wa, tier, i + 1, skills) : duel(wa, wb, tier, i + 1, skills);
+    win += r.winner === -1 ? 0.5 : (r.winner === 0) !== swap ? 1 : 0; times.push(r.seconds);
+  }
+  times.sort((x, y) => x - y);
+  return { win: win / n, mean: times.reduce((x, y) => x + y, 0) / n, lo: times[Math.floor(n * 0.1)], hi: times[Math.floor(n * 0.9)] };
+}
+export const TIER_WEAPONS = (tier: 1 | 2 | 3): WeaponKind[] => (Object.keys(WEAPONS) as WeaponKind[]).filter(w => `${w}${tier}` in ITEMS);

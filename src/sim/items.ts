@@ -15,11 +15,11 @@ export interface ItemSpec {
 const AGE = ['', '돌', '청동', '강철'], TECH: (TechId | undefined)[] = [undefined, undefined, 'bronze', 'ironwork'];
 const WEAPON_DESC: Record<WeaponKind, string> = { blade: '빠른 3연속 베기와 단단한 방패', spear: '긴 찌르기로 거리를 둠', cleaver: '넓게 휘둘러 여럿을 베고 방패를 밀어냄', maul: '느리지만 크게 비틀거리게 하고 건물에 강함', bow: '당겼다 놓아 쏨. 멀수록 떨어짐', gun: '한 발이 아주 세지만 다시 재는 데 오래 걸림' };
 const table = {
-  blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 13, 20, 29], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
-  spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 16, 24, 35], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
-  cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 19, 29, 42], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
-  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 25, 38, 55], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
-  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 14, 21, 30], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
+  blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 14, 21, 31], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
+  spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 21, 32, 47], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
+  cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 22, 33, 49], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
+  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 32, 48, 70], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
+  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 30, 45, 66], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
 } as const;
 const wear = (slot: 'head' | 'body' | 'feet', names: string[], hp: number[], guard: number[], speed: number[], costs: Cost[]): Partial<Record<ItemId, ItemSpec>> =>
   Object.fromEntries(([1, 2, 3] as Tier[]).map(t => [`${slot}${t}`, { name: names[t], slot, tier: t, hp: hp[t], guard: guard[t], speed: speed[t], tech: TECH[t], cost: costs[t], desc: [`체력 +${hp[t]}`, guard[t] ? `피해 ${Math.round(guard[t] * 100)}% 감소` : '', speed[t] ? `이동 +${Math.round(speed[t] * 100)}%` : ''].filter(Boolean).join(', ') }]));
@@ -33,7 +33,7 @@ const cloaks: Partial<Record<ItemId, ItemSpec>> = {
 const arms = Object.fromEntries((Object.keys(table) as (keyof typeof table)[]).flatMap(w => ([1, 2, 3] as Tier[]).map(t => [`${w}${t}`, { name: table[w].name[t], slot: 'weapon', tier: t, weapon: w, damage: table[w].damage[t], tech: w === 'bow' && t === 1 ? 'cord' : TECH[t], cost: table[w].cost[t], desc: WEAPON_DESC[w] }])));
 export const ITEMS = {
   ...arms,
-  gun3: { name: '화승총', slot: 'weapon', tier: 3, weapon: 'gun', damage: 95, tech: 'gunpowder', cost: { steel: 10, plank: 8, bronze: 3 }, desc: WEAPON_DESC.gun },
+  gun3: { name: '화승총', slot: 'weapon', tier: 3, weapon: 'gun', damage: 118, tech: 'gunpowder', cost: { steel: 10, plank: 8, bronze: 3 }, desc: WEAPON_DESC.gun },
   ...cloaks,
   ...wear('head', ['', '엮은 모자', '청동 투구', '강철 투구'], [0, 10, 24, 44], [0, 0.03, 0.06, 0.09], [0, 0, 0, 0], [{}, { fiber: 14 }, { bronze: 4, cloth: 2 }, { steel: 5, cloth: 3 }]),
   ...wear('body', ['', '엮은 갑옷', '청동 비늘옷', '강철판옷'], [0, 20, 48, 88], [0, 0.08, 0.15, 0.22], [0, 0, 0, 0], [{}, { fiber: 26, wood: 8 }, { bronze: 8, cloth: 6 }, { steel: 11, cloth: 8 }]),
@@ -85,27 +85,39 @@ export const VEHICLES: Record<VehicleType, VehicleSpec> = {
   catapult: { name: '투석기', desc: '멀리 있는 건물과 뭉친 적을 때립니다', cost: { plank: 28, steel: 8, fiber: 30 }, tech: 'siegecraft', at: 'siegeyard', hp: 480, speed: 2.3, turn: 0.9, radius: 1.8, damage: 150, cooldown: 5, load: 0, limit: 2 },
 };
 
+/** 한 번 휘두를 때 무기가 지나는 길. arc는 옆으로 베고(각도는 arc에 곱하는 비율, +가 왼쪽), thrust는 앞으로 뻗고, slam은 머리 위에서 내려찍는다. */
+export interface Stroke { shape: 'arc' | 'thrust' | 'slam'; from: number; to: number; /** 길이 배율 */ reach: number; /** 휘두르며 내딛는 거리 */ lunge: number }
+const slash = (from: number, to: number, lunge: number, reach = 1): Stroke => ({ shape: 'arc', from, to, reach, lunge });
+const thrust = (reach: number, lunge: number): Stroke => ({ shape: 'thrust', from: 0, to: 0, reach, lunge });
 export interface WeaponSpec {
   name: string; reach: number;
   /** 베는 각도 (라디안) */
   arc: number;
-  windup: number; total: number;
-  combo: number[];
+  /** 치켜드는 초, 무기가 지나가는 초, 다 끝나는 초 */
+  windup: number; active: number; total: number;
+  /** 연속 공격마다의 피해 배율과 무기의 길 */
+  combo: number[]; strokes: Stroke[];
+  /** 하나를 맞힐 때마다 다음 적에게 남는 피해 비율 */
+  through: number;
+  /** 이 거리 안으로 파고든 적에게는 덜 아프다. */
+  close?: { under: number; power: number };
   /** 막았을 때 줄어드는 피해. 0이면 막을 수 없다. */
   guard: number;
   range?: number;
   /** 화살과 총알의 처음 속도(m/s)와 다시 재는 초 */
   speed?: number; reload?: number;
+  /** 시위를 끝까지 당기는 초 */
+  draw?: number;
   /** 건물에 주는 피해 배율과 비틀거리게 하는 힘 */
   siege: number; stagger: number;
 }
 export const WEAPONS: Record<WeaponKind, WeaponSpec> = {
-  blade: { name: '검과 방패', reach: 2.5, arc: 1.9, windup: 0.15, total: 0.42, combo: [1, 1.1, 1.7], guard: 0.85, siege: 1, stagger: 1 },
-  spear: { name: '창', reach: 3.7, arc: 0.75, windup: 0.2, total: 0.56, combo: [1, 1.05, 1.5], guard: 0.55, siege: 0.9, stagger: 1 },
-  cleaver: { name: '싸움도끼', reach: 2.7, arc: 2.5, windup: 0.26, total: 0.66, combo: [1, 1.15, 1.6], guard: 0.45, siege: 1.4, stagger: 1.4 },
-  maul: { name: '큰메', reach: 2.9, arc: 1.7, windup: 0.36, total: 0.86, combo: [1, 1.5], guard: 0.4, siege: 1.8, stagger: 2 },
-  bow: { name: '활', reach: 1.5, arc: 1, windup: 0.34, total: 0.72, combo: [1], guard: 0, range: 34, speed: 32, siege: 0.35, stagger: 0.5 },
-  gun: { name: '화승총', reach: 1.6, arc: 1, windup: 0.08, total: 0.5, combo: [1], guard: 0, range: 60, speed: 120, reload: 4.5, siege: 0.5, stagger: 2 },
+  blade: { name: '검과 방패', reach: 2.5, arc: 1.9, windup: 0.15, active: 0.12, total: 0.42, combo: [1, 1.1, 1.7], strokes: [slash(-0.5, 0.5, 0.4), slash(0.5, -0.5, 0.4), thrust(1.15, 1)], through: 0.75, guard: 0.85, siege: 1, stagger: 1 },
+  spear: { name: '창', reach: 3.7, arc: 0.75, windup: 0.2, active: 0.12, total: 0.56, combo: [1, 1.05, 1.5], strokes: [thrust(1, 0.2), thrust(1, 0.2), thrust(1.12, 1)], through: 0.65, close: { under: 1.3, power: 0.7 }, guard: 0.55, siege: 0.9, stagger: 1 },
+  cleaver: { name: '싸움도끼', reach: 2.7, arc: 2.5, windup: 0.26, active: 0.18, total: 0.66, combo: [1, 1.15, 1.6], strokes: [slash(-0.5, 0.5, 0.4), slash(0.5, -0.5, 0.4), slash(-0.75, 0.75, 0.7)], through: 0.95, guard: 0.45, siege: 1.4, stagger: 1.4 },
+  maul: { name: '큰메', reach: 2.9, arc: 1.7, windup: 0.36, active: 0.16, total: 0.86, combo: [1, 1.5], strokes: [slash(-0.5, 0.5, 0.5), { shape: 'slam', from: 0, to: 0, reach: 1, lunge: 0.9 }], through: 0.85, guard: 0.4, siege: 1.8, stagger: 2 },
+  bow: { name: '활', reach: 1.5, arc: 1, windup: 0.34, active: 0.12, total: 0.72, combo: [1], strokes: [slash(-0.5, 0.5, 0)], through: 0.6, draw: 0.8, guard: 0, range: 34, speed: 32, siege: 0.35, stagger: 0.5 },
+  gun: { name: '화승총', reach: 1.6, arc: 1, windup: 0.08, active: 0.12, total: 0.5, combo: [1], strokes: [slash(-0.5, 0.5, 0.3)], through: 0.6, guard: 0, range: 60, speed: 120, reload: 4.5, siege: 0.5, stagger: 2 },
 };
 /** 연속 공격의 마지막 한 방은 조금 더 느리다. */
 export const FINISH = 1.45;
