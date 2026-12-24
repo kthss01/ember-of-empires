@@ -1,4 +1,4 @@
-import { armOf, buildSound, Ears, FAIR, finale, floorAt, type Ground, GROUNDS, guardMatter, heatOf, hitMatter, sceneOf, Herald, isGrand, stageSound, surround, swingOf, type Weather } from './audio/sense';
+import { armOf, buildSound, Ears, FAIR, finale, floorAt, type Ground, GROUNDS, guardMatter, heatOf, hitMatter, sceneOf, Garage, Herald, isGrand, stageSound, surround, swingOf, type Weather } from './audio/sense';
 import type { Sfx } from './audio/sfx';
 import { Sound } from './audio/sound';
 import { Keys } from './input/keyboard';
@@ -176,7 +176,7 @@ function restart(factionId: FactionId, difficulty: Difficulty, mode: Mode): void
   state = createGame({ difficulty, mode, seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId, heroes: 1 }, { factionId: factionId === 'moru' ? 'seori' : 'moru', heroes: 0 }] });
   if (mode === 'duel') setUpPractice(state);
   const h = state.units.find(u => u.hero && !u.bot)!;
-  sound.civ(factionId); ears = new Ears(); herald = new Herald(); hearAt = 0; ending = null;
+  sound.civ(factionId); ears = new Ears(); herald = new Herald(); garage = new Garage(); hearAt = rollAt = 0; ending = null;
   heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0;
   watcher = new Watcher(state, h.civId); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state);
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
@@ -348,7 +348,7 @@ const pointAt = (): Vec2 | null => (pointer.steering || !pointer.inside ? view.g
 /** 땅의 종류와 날씨를 소리에 알려 주는 곳. 날씨가 합쳐지면 아래 줄만 바꾼다. 방법은 docs/19-sound.md */
 const groundOf = (at: Vec2): Ground => GROUNDS[groundAt(landOf(state), at)];
 const weatherNow = (): Weather => FAIR;
-let ears = new Ears(), herald = new Herald(), hearAt = 0, ending: 'final' | 'doom' | null = null;
+let ears = new Ears(), herald = new Herald(), garage = new Garage(), hearAt = 0, rollAt = 0, ending: 'final' | 'doom' | null = null;
 
 const DIG: Record<ResourceKind, [Sfx, string]> = {
   wood: ['dig.wood', '#d8b07a'], stone: ['dig.stone', '#c3c0b6'], copper: ['dig.ore', '#e0945a'], iron: ['dig.ore', '#b9bcc4'], gold: ['dig.ore', '#ffd76a'], gem: ['dig.gem', '#a6e6ff'],
@@ -390,7 +390,8 @@ function react(s: Signal, h: Unit): void {
     case 'gait': {
       const floor = floorAt(state, s.at, groundOf), fast = h.hero?.sprint && h.stamina > 1;
       if (!s.vehicle) { sound.play(`step.${floor}`, fast ? 1 : 0.75, { rate: fast ? 1.05 : 1 }); return; }
-      return play(s.vehicle === 'horse' ? `${s.speed > HORSE_RUN ? 'gallop' : 'hoof'}.${floor}` : s.vehicle === 'cart' ? 'wheel' : 'heavyWheel', s.at, s.mine ? 0.7 : 0.9);
+      if (s.vehicle === 'horse') play(`${s.speed > HORSE_RUN ? 'gallop' : 'hoof'}.${floor}`, s.at, s.mine ? 0.7 : 0.9); // 바퀴는 hear에서 이어 튼다.
+      return;
     }
     case 'engine': return play(s.part === 'ready' ? 'latch' : s.part, s.at, s.part === 'ready' ? 0.45 : 0.9);
     case 'wreck': if (s.vehicle === 'horse') { play('neigh', s.at); play('kill', s.at); } else { loud('collapse', s.at, 0.8); view.effects.dust(s.at, 1.4, false); } return;
@@ -476,6 +477,7 @@ function hear(h: Unit, now: number): void {
   sound.listen(h.pos, right);
   if (h.draw > 0) drawing = true; else if (drawing) { drawing = false; sound.draw(false); } // 쏘지 않고 그만둬도 시위 소리를 끊는다.
   for (const n of ears.listen(state, h, groundOf)) sound.at(n.name, n.at, n.gain, { rate: n.rate, reach: n.name === 'wolf.howl' ? 100 : undefined });
+  if (now >= rollAt) { rollAt = now + 90; const g = garage.look(state, h.pos, groundOf); sound.motors(g.rides); for (const n of g.noises) sound.at(n.name, n.at, n.gain, { reach: 60 }); }
   if (now < hearAt) return;
   hearAt = now + 250;
   const heat = heatOf(state, h);
@@ -571,6 +573,8 @@ function frame(now: number): void {
     hear(h, now);
   } else if (!running) rig.yaw += dt * 0.05;
   else if (paused) sound.mood({ mode: 'calm', heat: 0, era: state.civs[h.civId].era });
+
+  if (!live) sound.motors([]);
 
   const at = placing && placeSpot(), rot = canTurn(placing) ? turn : 0, problem = placing && at ? placementProblem(state, h.civId, placing, at, rot) : null;
   updatePlans(now, live);
