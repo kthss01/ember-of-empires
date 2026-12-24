@@ -27,18 +27,32 @@ function folds(g: THREE.BufferGeometry, top: number, depth: number, n: number): 
 }
 
 /** 이마는 둥글고 턱으로 갈수록 좁아지는 머리 */
-function skull(): THREE.BufferGeometry {
-  const g = new THREE.SphereGeometry(0.165, 22, 18).rotateY(Math.PI), p = g.getAttribute('position');
+function skull(w = 28, h = 22): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(0.165, w, h).rotateY(Math.PI), p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     const t = Math.max(0, -y / 0.165);
-    x *= 0.93 * (1 - 0.34 * t ** 1.6);
+    x *= 0.95 * (1 - 0.2 * t ** 2);
     z = z > 0 ? z * (0.98 - 0.06 * t) + 0.02 * t : z * (1.06 - 0.22 * t);
-    y *= y < 0 ? 1.24 : 1.1;
+    y *= y < 0 ? 1.15 : 1.1;
     p.setXYZ(i, x, y, z);
   }
   g.computeVertexNormals();
   return g.translate(0, 1.7, 0);
+}
+
+/** 턱선을 덮는 수염. 귀밑에서 입 아래로 이어진다. */
+function beard(): THREE.BufferGeometry {
+  const g = skull(40, 32), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i) - 1.7, z = p.getZ(i), a = Math.abs(Math.atan2(x, z));
+    const edge = -0.1 + 0.1 * THREE.MathUtils.smoothstep(a, 0.25, 1.25);
+    const on = a > 1.75 ? 0 : THREE.MathUtils.smoothstep(edge - y, -0.008, 0.02);
+    const m = 0.95 + on * (0.125 + 0.012 * Math.sin(a * 16));
+    p.setXYZ(i, x * m, 1.7 + y * m, z * m);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 /** 두피에 붙는 머리카락 덩어리. front는 이마 선의 높이 */
@@ -89,23 +103,26 @@ export const DETAIL: Record<string, () => THREE.BufferGeometry> = {
   /** 얼굴, 코, 귀, 목. 피부색 */
   dHead: make(k => {
     k.add(tube(0.075, 0.062, 1.43, 1.58, 12), TINT).add(skull(), TINT);
-    k.add(ball(0.019, 0, 1.672, 0.168, 0.95, 0.85, 0.9, 8), TINT).add(curve([[0, 1.725, 0.152], [0, 1.7, 0.163], [0, 1.675, 0.172]], 0.0125, 5), TINT);
+    // 코: 콧대는 낮게 묻고 코끝만 둥글게
+    k.add(ball(0.0175, 0, 1.671, 0.165, 1.05, 0.82, 0.85, 12), TINT).add(ball(0.017, 0, 1.695, 0.152, 0.7, 1.9, 0.75, 12), TINT);
     for (const q of [-1, 1]) {
-      k.add(ball(0.012, q * 0.016, 1.667, 0.161, 1, 0.8, 0.9, 6), '#f4e2dc');
+      k.add(ball(0.0105, q * 0.0155, 1.668, 0.159, 1, 0.8, 0.9, 8), '#f7e6df');
       k.add(ball(0.034, q * 0.158, 1.695, -0.008, 0.38, 1.05, 0.72, 9), TINT).add(ball(0.019, q * 0.167, 1.695, -0.003, 0.35, 1, 0.7, 7), '#e2b9ad');
-      // 윗눈꺼풀
-      k.add(new THREE.SphereGeometry(0.0285, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.34).scale(1.14, 0.9, 0.62).rotateX(0.02).translate(q * 0.058, 1.712, 0.1365), '#eccabd');
+      // 윗눈꺼풀과 속눈썹 선
+      k.add(new THREE.SphereGeometry(0.032, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.3).scale(1.12, 0.98, 0.6).translate(q * 0.06, 1.706, 0.138), '#efd2c6');
+      k.add(curve([[q * 0.031, 1.713, 0.155], [q * 0.047, 1.7245, 0.1565], [q * 0.066, 1.7255, 0.153], [q * 0.085, 1.717, 0.142], [q * 0.094, 1.714, 0.134]], 0.0032, 10), '#4a302a');
     }
-    k.add(curve([[-0.03, 1.627, 0.143], [0, 1.622, 0.151], [0.03, 1.627, 0.143]], 0.0065, 6), '#d98f86').add(ball(0.014, 0, 1.611, 0.143, 1.5, 0.55, 0.6, 7), '#e8a398');
+    // 입: 끝이 살짝 올라간 윗입술과 도톰한 아랫입술
+    k.add(curve([[-0.033, 1.632, 0.15], [-0.015, 1.627, 0.1535], [0, 1.6255, 0.1545], [0.015, 1.627, 0.1535], [0.033, 1.632, 0.15]], 0.0046, 10), '#c98078').add(ball(0.0145, 0, 1.617, 0.1465, 1.45, 0.5, 0.6, 10), '#e5a197');
   }),
-  /** 눈동자와 눈썹 */
+  /** 눈동자. 깜박일 때는 그리지 않는다 */
   dEyes: make(k => {
     for (const q of [-1, 1]) {
-      k.add(ball(0.0262, q * 0.058, 1.708, 0.1375, 1.1, 0.78, 0.6, 10), '#fbf8f1').add(ball(0.0145, q * 0.056, 1.707, 0.1475, 0.95, 1.12, 0.5, 9), '#5a3a28').add(ball(0.0082, q * 0.056, 1.707, 0.1525, 1, 1.1, 0.5, 7), '#1c1512');
-      k.add(ball(0.0036, q * 0.056 + 0.005, 1.7125, 0.1565, 1, 1, 0.6, 5), '#ffffff');
+      k.add(ball(0.0305, q * 0.06, 1.704, 0.139, 1.06, 0.76, 0.58, 14), '#fbf8f1').add(ball(0.0185, q * 0.06, 1.7045, 0.149, 0.95, 1.05, 0.5, 14), '#6b4530').add(ball(0.0108, q * 0.06, 1.7045, 0.1542, 1, 1.05, 0.45, 10), '#1c1512');
+      k.add(ball(0.0045, q * 0.06 + 0.006, 1.7115, 0.158, 1, 1, 0.5, 6), '#ffffff');
     }
   }),
-  dBrows: make(k => { for (const q of [-1, 1]) k.add(curve([[q * 0.028, 1.744, 0.153], [q * 0.06, 1.753, 0.146], [q * 0.092, 1.74, 0.126]], 0.0072, 6), TINT); }),
+  dBrows: make(k => { for (const q of [-1, 1]) k.add(curve([[q * 0.032, 1.751, 0.15], [q * 0.06, 1.7585, 0.1435], [q * 0.093, 1.748, 0.124]], 0.0058, 8), TINT); }),
   hair0: make(k => { // 짧은 머리
     scalp(k, 0.062, -0.075);
     for (let i = 0; i < 6; i++) k.add(ball(0.045, -0.095 + i * 0.038, 1.8 + Math.sin(i * 1.4) * 0.008, 0.112 - Math.abs(i - 2.5) * 0.012, 0.75, 0.6, 0.9, 8), TINT);
@@ -113,7 +130,7 @@ export const DETAIL: Record<string, () => THREE.BufferGeometry> = {
   hair1: make(k => { // 올려 묶은 머리
     scalp(k, 0.07, -0.07);
     k.add(ball(0.072, 0, 1.915, -0.05, 1, 0.85, 1, 12), TINT).add(ring(0.047, 0.012, 0).translate(0, 1.875, -0.045), RED).add(new THREE.CylinderGeometry(0.006, 0.006, 0.23, 5).rotateZ(1.35).translate(0, 1.92, -0.05), GOLD);
-    for (const q of [-1, 1]) k.add(curve([[q * 0.135, 1.77, 0.08], [q * 0.16, 1.7, 0.062], [q * 0.148, 1.62, 0.06]], 0.012, 6), TINT);
+    for (const q of [-1, 1]) k.add(curve([[q * 0.135, 1.77, 0.08], [q * 0.16, 1.7, 0.062], [q * 0.15, 1.63, 0.06]], 0.0095, 8), TINT).add(ball(0.0095, q * 0.15, 1.628, 0.06, 1, 1.6, 1, 8), TINT);
   }),
   hair2: make(k => { // 땋아 내린 머리
     scalp(k, 0.066, -0.11);
@@ -123,8 +140,8 @@ export const DETAIL: Record<string, () => THREE.BufferGeometry> = {
   }),
   hair3: make(k => { // 짧은 머리와 수염
     scalp(k, 0.074, -0.06);
-    k.add(curve([[-0.132, 1.69, 0.045], [-0.118, 1.6, 0.075], [-0.055, 1.535, 0.128], [0, 1.52, 0.142], [0.055, 1.535, 0.128], [0.118, 1.6, 0.075], [0.132, 1.69, 0.045]], 0.027, 18), TINT);
-    k.add(ball(0.05, 0, 1.52, 0.118, 1.1, 1.05, 0.75, 9), TINT).add(curve([[-0.052, 1.63, 0.142], [-0.02, 1.644, 0.157], [0, 1.641, 0.16], [0.02, 1.644, 0.157], [0.052, 1.63, 0.142]], 0.0095, 8), TINT);
+    k.add(beard(), TINT);
+    for (const q of [-1, 1]) k.add(curve([[q * 0.002, 1.642, 0.16], [q * 0.022, 1.641, 0.159], [q * 0.043, 1.632, 0.151]], 0.0068, 6), TINT);
   }),
   hair4: make(k => { // 어깨에 닿는 머리
     scalp(k, 0.062, -0.12);
