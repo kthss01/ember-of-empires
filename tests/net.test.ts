@@ -56,6 +56,7 @@ describe('숨길 것', () => {
     expect(v.civs[1].stock.gold).toBe(0); expect(v.civs[1].techs).toEqual([]);
     expect(seen.potions).toBe(0); expect(seen.stamina).not.toBe(13); expect(seen.bot).toBeNull(); expect(v.rng).toBe(0);
     expect(v.civs[0].stock).toEqual(s.civs[0].stock);
+    s.winner = 0; lens.begin(s); expect(lens.look(s, eye(s, 0), v).civs[1].techs).toEqual(['axe']); // 끝나면 결과를 견준다
   });
   it('숲에 가만히 숨은 상대는 가까이 가야 보인다', () => {
     const s = game(), land = landOf(s), foe = s.units.find(u => u.kind === 'hero' && u.civId === 1)!, wild = s.civs.length - 1;

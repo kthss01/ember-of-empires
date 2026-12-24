@@ -28,7 +28,7 @@ export class Online {
   private room: RoomView | null = null;
   private ticket: Ticket | null = null;
   private sheet: HTMLElement | null = null;
-  private body = el('div', 'card start net');
+  private body = el('div', 'card net');
   private strip = el('div', 'panel net-strip');
   private say = '';
   private busy = false;
@@ -46,13 +46,13 @@ export class Online {
 
   /** 시작 화면에 '함께 하기'를 놓는다. 하던 판이 있으면 바로 돌아간다. */
   offer(): void {
-    this.root.querySelector('.sheet.first .card.start > .row')?.insertBefore(button('함께 하기', () => this.open(), 'online'), this.root.querySelector('.sheet.first .go'));
+    this.root.querySelector('.opening .menu')?.insertBefore(button(`${uiIcon('follow')}<b>함께 하기</b><small>친구와 겨루거나 한편이 되어</small>`, () => this.open(), 'online'), this.root.querySelector('.opening .menu > :last-child'));
     try { this.ticket = JSON.parse(sessionStorage.getItem(STORE) ?? 'null') as Ticket | null; } catch { /* 못 읽으면 새로 시작한다. */ }
     if (this.ticket) { this.open(); this.back(); }
   }
   private open(): void {
     if (this.sheet) return;
-    this.sheet = el('div', 'sheet first net-sheet'); this.sheet.append(this.body); this.root.append(this.sheet);
+    this.sheet = el('div', 'sheet net-sheet'); this.sheet.append(this.body); this.root.append(this.sheet);
     this.draw(); this.body.querySelector('input')?.focus();
   }
   private close(): void { this.sheet?.remove(); this.sheet = null; }
@@ -78,7 +78,7 @@ export class Online {
   }
   private forget(): void { this.ticket = null; sessionStorage.removeItem(STORE); clearTimeout(this.retry); clearInterval(this.pinger); this.line?.close(); this.line = null; this.busy = false; }
   /** 판이나 방에서 나간다. 하던 판의 자리는 AI가 맡는다. */
-  private leave(): void { this.send({ t: 'quit' }); const inGame = !!this.game; window.setTimeout(() => { this.forget(); this.room = null; this.say = ''; if (inGame) location.reload(); else this.draw(); }, 60); }
+  leave(): void { this.send({ t: 'quit' }); const inGame = !!this.game; window.setTimeout(() => { this.forget(); this.room = null; this.say = ''; if (inGame) location.reload(); else this.draw(); }, 60); }
 
   private hear(m: ToClient): void {
     this.busy = false;
@@ -90,7 +90,7 @@ export class Online {
       case 'full':
         if (this.game) { this.game.receive(m); break; }
         this.game = new NetGame(m, x => this.send(x), text => this.host.refuse(text));
-        this.close(); this.root.querySelector('.sheet.first')?.remove();
+        this.close(); this.root.querySelector('.opening')?.remove();
         this.host.enter(this.game);
         break;
       case 'd': this.game?.receive(m); return;

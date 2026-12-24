@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { shaded, type Bind, type Paint, type Side } from './rig';
+import { blend, shaded, skirtBind, type Bind, type Paint, type Side, type SkinKit } from './rig';
 import { ease, surface, sweep, TAU, type Cell, type P3, type Ring, type Surface } from './sculpt';
 
 // 주인공의 몸과 옷이 함께 쓰는 겉면과 작은 도구
@@ -70,3 +70,15 @@ export const mantleBind: Bind = p => {
   const s = ease(Math.abs(p.x), 0.2, 0.31) * 0.45;
   return [['chest', 1 - s], [p.x > 0 ? 'upperArmL' : 'upperArmR', s]];
 };
+
+// 옷을 만들 때 함께 쓰는 색과 작은 도구
+export const STRAW = '#d8c07c', REED = '#a58a4a', BONE = '#efe6cf';
+/** 시대별 자락 끝의 높이. 문명이 따로 정하지 않았을 때 쓴다. */
+export const HEM = [0.63, 0.59, 0.54];
+export const dark = (c: string, t = 0.45) => blend(c, '#241c2a', t);
+/** 결이 보이는 털가죽 */
+export const fur = (c: string): Paint => shaded(c, v => 0.32 + 0.32 * Math.sin(v.x * 140 + v.y * 90) * Math.sin(v.z * 120 - v.y * 60));
+/** 자락이 허리와 두 다리를 따라 움직이게 하는 묶음 */
+export const SB = skirtBind(0.98);
+/** 머리에 장비를 쓰지 않았을 때 두르는 띠 */
+export const headband = (k: SkinKit, color: string, w = 0.017) => k.add(strap(CROWN, 1.786, w, 0.005, 24), color, 'head');
