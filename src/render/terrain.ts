@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FACTIONS, GRID, WORLD } from '../sim/config';
-import type { GameState } from '../sim/types';
+import type { Building, GameState, Vec2 } from '../sim/types';
 import { BUILDINGS } from '../sim/config';
 
 // 지형 높이는 보기용이다. 게임 규칙은 평면에서 계산한다.
@@ -15,6 +15,13 @@ export function heightAt(x: number, z: number): number {
   return (1.6 + noise(x, z) * 0.75) * (1 - shore) - 3.2 * shore;
 }
 
+const MEADOW = new THREE.Color('#8fae5d'), DRY = new THREE.Color('#b9b266'), DEEP = new THREE.Color('#6f9a58');
+/** 그 자리 들판의 색. 땅과 풀이 같은 색을 쓴다. */
+export function groundTone(x: number, z: number, out: THREE.Color): THREE.Color {
+  const n = noise(x * 1.9 + 9, z * 1.9);
+  return out.copy(MEADOW).lerp(n > 0 ? DRY : DEEP, Math.min(0.75, Math.abs(n) * 0.55));
+}
+
 export class Terrain {
   readonly group = new THREE.Group();
   readonly ground: THREE.Mesh;
@@ -24,22 +31,19 @@ export class Terrain {
 
   constructor() {
     const size = WORLD + 44, seg = 136;
-    const geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2).toNonIndexed();
+    const geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2);
     const p = geo.getAttribute('position');
     for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)));
     const col = new Float32Array(p.count * 3);
-    const meadow = new THREE.Color('#8fae5d'), dry = new THREE.Color('#b9b266'), deep = new THREE.Color('#6f9a58'), sand = new THREE.Color('#dcc894'), c = new THREE.Color();
-    for (let i = 0; i < p.count; i += 3) {
-      const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3, z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3, y = heightAt(x, z);
-      const n = noise(x * 1.9 + 9, z * 1.9);
-      c.copy(meadow).lerp(n > 0 ? dry : deep, Math.min(0.75, Math.abs(n) * 0.55));
-      c.lerp(sand, 1 - smooth(0.1, 0.75, y));
-      c.offsetHSL(0, 0, (Math.sin(x * 12.9 + z * 78.2) * 0.5) * 0.022);
-      for (let k = 0; k < 3; k++) c.toArray(col, (i + k) * 3);
+    const sand = new THREE.Color('#dcc894'), c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      groundTone(x, z, c).lerp(sand, 1 - smooth(0.1, 0.75, p.getY(i)));
+      c.offsetHSL(0, 0, Math.sin(x * 12.9 + z * 78.2) * 0.006).toArray(col, i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
-    this.ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }));
+    this.ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
     this.ground.receiveShadow = true;
 
     this.canvas.width = this.canvas.height = GRID * 64;
@@ -70,20 +74,41 @@ export class Terrain {
   }
 }
 
+/** 거점에서 건물로 가는 길이 휘는 지점 */
+function bendOf(b: Building, hall: Building): Vec2 {
+  const bend = ((b.id % 5) - 2) * 0.07;
+  return { x: (b.pos.x + hall.pos.x) / 2 - (hall.pos.z - b.pos.z) * bend, z: (b.pos.z + hall.pos.z) / 2 + (hall.pos.x - b.pos.x) * bend };
+}
+const hallOf = (state: GameState, b: Building) => state.buildings.find(h => h.civId === b.civId && h.type === 'hall');
+
+/** 흙길이 지나는 자리. 여기에는 풀을 심지 않는다. */
+export function pathSpots(state: GameState): { x: number; z: number; r: number }[] {
+  const out: { x: number; z: number; r: number }[] = [];
+  for (const b of state.buildings) {
+    const hall = hallOf(state, b);
+    if (b.progress < 1 || b.type === 'wall' || !hall || hall === b) continue;
+    const c = bendOf(b, hall), steps = Math.ceil(Math.hypot(hall.pos.x - b.pos.x, hall.pos.z - b.pos.z) / 0.8);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, u = 1 - t;
+      out.push({ x: u * u * hall.pos.x + 2 * u * t * c.x + t * t * b.pos.x, z: u * u * hall.pos.z + 2 * u * t * c.z + t * t * b.pos.z, r: 0.85 });
+    }
+  }
+  return out;
+}
+
 /** 사람이 오간 자리에 흙길과 마당이 생긴다. */
 function drawPaths(g: CanvasRenderingContext2D, state: GameState, S: number): void {
   const p = (v: number) => (v / WORLD + 0.5) * S, u = S / WORLD;
   g.lineCap = 'round';
   for (const b of state.buildings) {
     if (b.progress < 1 || b.type === 'wall') continue;
-    const hall = state.buildings.find(h => h.civId === b.civId && h.type === 'hall');
+    const hall = hallOf(state, b);
     const r = BUILDINGS[b.type].radius, x = p(b.pos.x), y = p(b.pos.z);
     const spot = g.createRadialGradient(x, y, r * u * 0.7, x, y, r * u * 1.55);
     spot.addColorStop(0, 'rgb(196 164 112 / .85)'); spot.addColorStop(0.6, 'rgb(190 164 108 / .5)'); spot.addColorStop(1, 'rgb(180 164 100 / 0)');
     g.fillStyle = spot; g.beginPath(); g.arc(x, y, r * u * 1.55, 0, 7); g.fill();
     if (!hall || hall === b) continue;
-    const hx = p(hall.pos.x), hy = p(hall.pos.z), bend = ((b.id % 5) - 2) * 0.07;
-    const cx = (x + hx) / 2 - (hy - y) * bend, cy = (y + hy) / 2 + (hx - x) * bend;
+    const hx = p(hall.pos.x), hy = p(hall.pos.z), c = bendOf(b, hall), cx = p(c.x), cy = p(c.z);
     for (const [w, a] of [[2.5, 0.22], [1.8, 0.4], [1.15, 0.55]]) {
       g.strokeStyle = `rgb(200 169 118 / ${a})`; g.lineWidth = w * u; g.beginPath(); g.moveTo(hx, hy); g.quadraticCurveTo(cx, cy, x, y); g.stroke();
     }

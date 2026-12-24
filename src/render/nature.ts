@@ -62,38 +62,9 @@ export function nodeGeometries(kind: ResourceKind): THREE.BufferGeometry[] {
   return [berryBush(1), berryBush(5)];
 }
 
-/** 들판을 채우는 풀과 꽃. 게임 규칙에는 영향이 없다. */
-export function meadowGeometries(): { geo: THREE.BufferGeometry; count: number }[] {
-  const tuft = new Kit();
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.05, lean = 0.12 + (i % 3) * 0.05;
-    tuft.add(new THREE.ConeGeometry(0.045, 0.42 + (i % 3) * 0.1, 3).translate(0, 0.2, 0).rotateZ(lean * 1.8).rotateY(a).translate(Math.cos(a) * 0.09, 0, Math.sin(a) * 0.09), ['#9fbd5f', '#86a950', '#b4c46c'][i % 3]);
-  }
-  const flower = (petal: string) => {
-    const k = new Kit();
-    for (let i = 0; i < 3; i++) {
-      const a = i * 2.1, x = Math.cos(a) * 0.17, z = Math.sin(a) * 0.17, h = 0.26 + i * 0.07;
-      k.cyl(0.012, 0.016, h, 3, '#7a9a4a', x, 0, z).add(new THREE.OctahedronGeometry(0.075).scale(1, 0.55, 1).translate(x, h + 0.02, z), petal);
-    }
-    return k.build().solid;
-  };
-  const pebble = new Kit();
-  pebble.add(lump(0.17, 3, 0.2, 1.2, 0.6, 1).translate(0, 0.05, 0), '#a9a79c').add(lump(0.1, 6, 0.2, 1, 0.7, 1).translate(0.24, 0.03, 0.1), '#95968f');
-  return [
-    { geo: tuft.build().solid, count: 1500 },
-    { geo: flower('#f3efe2'), count: 180 },
-    { geo: flower('#efb14e'), count: 160 },
-    { geo: flower('#b58ad0'), count: 110 },
-    { geo: pebble.build().solid, count: 150 },
-  ];
-}
-
-/** 바다 건너 보이는 먼 산. 지도 밖의 배경이다. */
-export function farHills(): THREE.BufferGeometry {
+/** 들판에 흩어진 조약돌 */
+export function pebbles(): THREE.BufferGeometry {
   const k = new Kit();
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2 + Math.sin(i * 5) * 0.1, r = 178 + Math.sin(i * 3.7) * 16, h = 13 + Math.abs(Math.sin(i * 2.3)) * 24;
-    k.add(lump(1, i, 0.12, 15 + Math.abs(Math.cos(i * 1.9)) * 15, h, 13).translate(Math.cos(a) * r, -5, Math.sin(a) * r), ['#8ea37e', '#9bab88', '#879a83'][i % 3]);
-  }
+  k.add(lump(0.17, 3, 0.2, 1.2, 0.6, 1).translate(0, 0.05, 0), '#a9a79c').add(lump(0.1, 6, 0.2, 1, 0.7, 1).translate(0.24, 0.03, 0.1), '#95968f');
   return k.build().solid;
 }

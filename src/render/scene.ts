@@ -4,7 +4,9 @@ import type { BuildingType, Era, GameState, ResourceKind, Unit, Vec2 } from '../
 import { clamp } from '../sim/util';
 import { buildingModel } from './architecture';
 import { merge, paint } from './kit';
-import { farHills, meadowGeometries, nodeGeometries } from './nature';
+import { Grass } from './grass';
+import { mountains } from './mountains';
+import { nodeGeometries, pebbles } from './nature';
 import { People } from './people';
 import { heightAt, Terrain } from './terrain';
 
@@ -17,7 +19,7 @@ function modelHeight(g: THREE.BufferGeometry): number {
 
 export class GameView {
   readonly renderer: THREE.WebGLRenderer;
-  readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 420);
+  readonly camera = new THREE.PerspectiveCamera(50, 1, 0.1, 460);
   readonly people = new People();
   yaw = Math.PI * 0.75;
   pitch = 0.42;
@@ -28,8 +30,7 @@ export class GameView {
   private solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
   private buildings = new Map<number, { root: THREE.Group; body: THREE.Mesh; glow: THREE.Mesh; era: Era; frame: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh }>();
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
-  private meadow: { mesh: THREE.InstancedMesh; spots: { x: number; z: number; r: number; s: number }[] }[] = [];
-  private meadowKey = '';
+  private grass = new Grass();
   private nodes: { kind: ResourceKind; meshes: THREE.InstancedMesh[] }[] = [];
   private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
   private marker: THREE.Mesh;
@@ -47,7 +48,7 @@ export class GameView {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.scene.background = new THREE.Color(SKY);
-    this.scene.fog = new THREE.Fog(SKY, 70, 210);
+    this.scene.fog = new THREE.Fog(SKY, 85, 390);
     this.scene.add(new THREE.HemisphereLight('#dcecff', '#8a7a52', 1.35));
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -63,18 +64,14 @@ export class GameView {
       });
       this.nodes.push({ kind, meshes });
     }
-    meadowGeometries().forEach(({ geo, count }, kind) => {
-      const mesh = new THREE.InstancedMesh(geo, this.solid, count), spots = [];
-      const rnd = (n: number) => { const v = Math.sin(n * 127.1 + kind * 311.7) * 43758.5453; return v - Math.floor(v); };
-      for (let i = 0; i < count; i++) {
-        // 몇 포기씩 모여 자라게 한다.
-        const c = Math.floor(i / 6), a = rnd(i * 3 + 1) * 6.283, d = rnd(i * 3 + 2) * 3.2;
-        spots.push({ x: (rnd(c + 900) - 0.5) * 154 + Math.cos(a) * d, z: (rnd(c + 1900) - 0.5) * 154 + Math.sin(a) * d, r: a, s: 0.75 + rnd(i * 3) * 0.6 });
-      }
-      mesh.frustumCulled = false; mesh.receiveShadow = true;
-      this.meadow.push({ mesh, spots }); this.scene.add(mesh);
-    });
-    this.scene.add(new THREE.Mesh(farHills(), this.solid));
+    const stones = new THREE.InstancedMesh(pebbles(), this.solid, 150), at = new THREE.Matrix4();
+    const rnd = (n: number) => { const v = Math.sin(n * 127.1 + 1246.8) * 43758.5453; return v - Math.floor(v); };
+    for (let i = 0; i < 150; i++) {
+      const c = Math.floor(i / 6), x = (rnd(c + 900) - 0.5) * 154 + (rnd(i) - 0.5) * 5, z = (rnd(c + 1900) - 0.5) * 154 + (rnd(i + 300) - 0.5) * 5;
+      stones.setMatrixAt(i, at.makeRotationY(i).scale(new THREE.Vector3().setScalar(0.75 + rnd(i + 600) * 0.6)).setPosition(x, heightAt(x, z) - 0.02, z));
+    }
+    stones.receiveShadow = true;
+    this.scene.add(this.grass.group, stones, mountains());
     this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
@@ -122,7 +119,6 @@ export class GameView {
     this.people.update(state, dt, this.camera, selected);
     this.updateNodes(state);
     this.updateBuildings(state);
-    this.updateMeadow(state);
     const s = this.people.shown.get(hero.id)!;
     const target = new THREE.Vector3(s.x, heightAt(s.x, s.z) + 1.7, s.z);
     this.look.lerp(target, this.ready ? 1 - Math.exp(-dt * 12) : 1);
@@ -132,28 +128,13 @@ export class GameView {
     this.camera.position.set(this.look.x + Math.sin(this.yaw) * flat, this.look.y + Math.sin(this.pitch) * this.distance, this.look.z + Math.cos(this.yaw) * flat);
     this.camera.position.y = Math.max(this.camera.position.y, heightAt(this.camera.position.x, this.camera.position.z) + 0.6);
     this.camera.lookAt(this.look);
+    this.grass.update(state, this.look, this.clock);
     this.sun.target.position.copy(this.look);
     this.sun.position.set(this.look.x + 38, this.look.y + 46, this.look.z + 22);
     const left = this.markerUntil - this.clock;
     this.marker.visible = left > 0;
     if (left > 0) { this.marker.scale.setScalar(0.7 + left * 0.5); (this.marker.material as THREE.MeshBasicMaterial).opacity = Math.min(1, left * 1.6); }
     this.renderer.render(this.scene, this.camera);
-  }
-
-  /** 건물이 들어선 자리의 풀은 치운다. */
-  private updateMeadow(state: GameState): void {
-    const key = state.buildings.map(b => b.id).join();
-    if (key === this.meadowKey) return;
-    this.meadowKey = key;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();
-    for (const { mesh, spots } of this.meadow) {
-      let n = 0;
-      for (const s of spots) {
-        if (state.buildings.some(b => Math.hypot(b.pos.x - s.x, b.pos.z - s.z) < BUILDINGS[b.type].radius + 0.9)) continue;
-        mesh.setMatrixAt(n++, m.compose(p.set(s.x, heightAt(s.x, s.z) - 0.02, s.z), q.setFromAxisAngle(up, s.r), sc.setScalar(s.s)));
-      }
-      mesh.count = n; mesh.instanceMatrix.needsUpdate = true;
-    }
   }
 
   /** 느린 상태가 몇 초 이어지면 해상도를 한 단계 낮춘다. */
