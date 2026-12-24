@@ -1,7 +1,169 @@
-import type { CivLook } from './types';
+import * as THREE from 'three';
+import { onFace, outward, type Look } from '../heroBody';
+import { ARM, BODY, BONE, dark, pt, REED, SB, sideOf, soft, STRAW } from '../heroForm';
+import { armBind, blend, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
+import { ball, band, clamp, ease, facet, lerp, lid, shell, sweep, TAU } from '../sculpt';
+import { CARNELIAN, collar, fringe, HEMS, KILT, LAPIS, lotus, patch, pleat, SASH, SHELL, tiles, TURQUOISE, WAVE, WIG, type At } from './egyptKit';
+import type { CivLook, Part } from './types';
 
 // 이집트 (안쪽 아이디 `irang`). 모습의 기준은 문명 설계 글의 "4. 이집트"이다.
 // 옷과 장비는 유물 하나를 그대로 베끼지 않고, 확인한 모양의 규칙만 써서 새로 그린다.
+// 첫불은 나카다 시대의 감은 천과 짧은 곱슬머리, 돌터는 중왕국의 흰 치마와 층진 가발, 큰길은 신왕국의 주름 옷과 긴 가발이다.
+
+/** 머리카락의 색. 층마다 위쪽이 그늘져서 겹친 결이 보인다. */
+const locks = (l: Look, y0: number, y1: number): Paint => shaded(l.hair, v => ease(v.y, y0 + 0.012, y1) * 0.5 + 0.06 * Math.sin(Math.atan2(v.x, v.z) * 26), blend(l.hair, '#000000', 0.55));
+/** 가발의 아래쪽은 목과 가슴을 따라가서, 고개를 돌려도 끝이 어깨에 얹혀 있다. 뒤쪽 끝은 달릴 때 조금 날린다. */
+const wigBind: Bind = p => {
+  const neck = ease(p.y, 1.57, 1.49), chest = ease(p.y, 1.49, 1.43), sway = ease(p.z, -0.1, -0.19) * ease(p.y, 1.62, 1.5) * 0.4;
+  return [['head', (1 - neck) * (1 - sway)], ['neck', (neck - chest) * (1 - sway)], ['chest', chest * (1 - sway)], ['tail1', sway]];
+};
+
+/** 머리통을 덮는 짧은 곱슬머리. 정수리에서 이마 선까지만 만들고 끝은 살갗 쪽으로 말아 넣는다. */
+function crop(r: number, line: (b: number) => number): THREE.BufferGeometry {
+  const cols = 22, rows = 7, pos: number[] = [0, 1.705 + r * 1.12, -0.004], idx: number[] = [];
+  for (let j = 1; j <= rows + 1; j++) for (let i = 0; i < cols; i++) {
+    const az = (i / cols) * TAU, b = Math.abs(Math.atan2(Math.sin(az), Math.cos(az))), th = (Math.min(j, rows) / rows) * Math.acos(clamp(line(b) / (r * 1.12), -1, 1));
+    const lump = j > rows ? 0.9 : 1 + 0.03 * Math.sin(az * 7 + th * 9) * Math.sin(th * 11 + 1), h = Math.sin(th) * r * lump, z = Math.cos(az) * h;
+    pos.push(Math.sin(az) * h * 0.975, 1.705 + Math.cos(th) * r * 1.12 * (j > rows ? 1 : lump), (z > 0 ? z * 0.985 : z * 1.08) - 0.004);
+  }
+  for (let i = 0; i < cols; i++) {
+    const n = (i + 1) % cols;
+    idx.push(0, 1 + i, 1 + n);
+    for (let j = 0; j < rows; j++) { const a = 1 + j * cols + i, b = 1 + j * cols + n; idx.push(a, a + cols, b, b, a + cols, b + cols); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 가발의 한 층. 위는 붙고 아래는 조금 벌어져 층층이 겹쳐 보인다. open은 얼굴 쪽으로 비워 두는 각 */
+function tier(k: SkinKit, l: Look, y0: number, y1: number, open: number, seg: number, tips = 0.016): void {
+  const a = (u: number) => lerp(open, TAU - open, u), paint = locks(l, y0, y1);
+  k.add(patch(WIG, seg, 1, (u, v) => [a(u), lerp(y0, y1, v), 0.007 * (1 - v)]), paint, wigBind);
+  if (tips) k.add(fringe(WIG, seg, u => [a(u), y0, 0.007], tips), dark(l.hair, 0.1), wigBind);
+  // 얼굴 옆으로 보이는 가발의 두께
+  if (open) for (const edge of [open, TAU - open]) k.add(patch(WIG, 1, 1, (u, v) => [edge, lerp(y0, y1, v), lerp(0.007 * (1 - v), -0.03, u)]), dark(l.hair, 0.25), wigBind);
+}
+
+/** 머리 모양: 짧은 곱슬과 뼈빗, 귀를 덮는 층진 가발, 어깨에 닿는 긴 가발. 머리쓰개와 비늘 모자(2, 3등급)는 머리를 다 덮으므로 그 밑에는 만들지 않는다. */
+const hair: Part = (k, l) => {
+  if (l.era === 2) for (const q of [-1, 1]) k.add(sweep([onFace(q * 0.099, 1.7035, 0.0025), onFace(q * 0.116, 1.7055, 0.002), onFace(q * 0.134, 1.711, 0.0015)], t => [0.0048 * (1 - t * 0.7), 0.002], 4, 4, outward), '#17110f', 'head'); // 눈가의 검은 선
+  if (l.head > 1) return;
+  if (l.era === 0) {
+    k.add(crop(0.188, b => (b < 1.15 ? lerp(0.1, 0.045, ease(b, 0.3, 1.1)) : lerp(0.045, -0.085, ease(b, 1.2, 1.85)))), shaded(l.hair, (v, n) => 0.3 + 0.3 * Math.sin(v.x * 120 + v.y * 70) * Math.sin(v.z * 110 - v.y * 50) + ease(n.y, 0.2, -0.8) * 0.3, blend(l.hair, '#000000', 0.6)), 'head');
+    // 옆머리에 꽂은 뼈빗
+    const at = new THREE.Vector3(0.118, 1.865, -0.062), up = outward(at), side = new THREE.Vector3(up.z, 0, -up.x).normalize();
+    k.place(new THREE.Matrix4().makeBasis(side, up, new THREE.Vector3().crossVectors(side, up)).setPosition(at), () => {
+      k.add(facet(new THREE.BoxGeometry(0.052, 0.03, 0.007).translate(0, 0.033, 0)), BONE, 'head');
+      for (let i = 0; i < 4; i++) k.add(facet(new THREE.BoxGeometry(0.006, 0.03, 0.005).translate(-0.021 + i * 0.014, 0.006, 0)), BONE, 'head');
+    });
+    return;
+  }
+  const open = 0.98, brow = 1.772;
+  if (l.era === 1) { // 귀를 덮는 짧은 가발: 말린 머리 다발을 층층이 겹쳤다
+    k.add(lid(WIG, 1.906, 20, true, 0.006), locks(l, 1.95, 1.99), 'head');
+    tier(k, l, 1.862, 1.908, 0, 20); tier(k, l, 1.816, 1.864, 0, 20); tier(k, l, brow, 1.818, 0, 20);
+    tier(k, l, 1.702, brow + 0.002, open, 14); tier(k, l, 1.632, 1.704, open - 0.05, 14);
+    k.add(patch(WIG, 14, 1, (u, v) => [lerp(open - 0.05, TAU - open + 0.05, u), 1.632, lerp(0.007, -0.03, v)]), dark(l.hair, 0.3), wigBind);
+  } else { // 어깨에 닿는 긴 가발. 가닥이 곧게 떨어지고 앞쪽이 더 길다. 겉옷을 걸치면 어깨 위에서 끝난다.
+    const low = (a: number) => (l.cloak ? 1.5 : lerp(1.52, 1.455, ease(Math.abs(Math.PI - a), 1.45, 2.05))), at: At = (u, v) => { const a = lerp(open, TAU - open, u); return [a, lerp(low(a), brow, v), 0.006 * (1 - v)]; };
+    k.add(lid(WIG, 1.906, 20, true, 0.006), locks(l, 1.95, 1.99), 'head').add(patch(WIG, 20, 3, (u, v) => [u * TAU, lerp(brow, 1.908, v), 0]), locks(l, 1.74, 1.9), 'head');
+    k.add(patch(WIG, 16, 4, at), locks(l, 1.3, 1.9), wigBind).add(fringe(WIG, 16, u => at(u, 0), 0.014), dark(l.hair, 0.1), wigBind);
+    for (const u of [0, 1]) k.add(patch(WIG, 1, 4, (w, v) => { const [a, y, lift] = at(u, v); return [a, y, lerp(lift ?? 0, -0.03, w)]; }), dark(l.hair, 0.25), wigBind);
+    k.add(patch(WIG, 16, 1, (u, v) => { const [a, y] = at(u, 0); return [a, y, lerp(0.006, -0.028, v)]; }), dark(l.hair, 0.3), wigBind);
+  }
+  k.add(patch(WIG, 8, 1, (u, v) => [lerp(-open, open, u), brow, lerp(0.007, -0.026, v)]), dark(l.hair, 0.3), 'head'); // 이마 위로 보이는 가발의 두께
+};
+
+/** 맨팔. 큰길에는 주름 잡은 짧고 넓은 소매를 달고, 돌터부터 손목에 금빛 고리를 낀다. */
+const sleeves: Part = (k, l, p) => {
+  for (const q of [-1, 1]) {
+    const s = sideOf(q), arm = ARM(q), ab = armBind(s);
+    if (l.era === 2) {
+      k.add(pleat(patch(arm, 10, 3, (u, v) => [u * TAU, lerp(1.235, 1.447, v), lerp(0.034, 0.011, v ** 0.7)]), 11, blend(p.linen, l.skin, 0.1), blend(p.linen, l.skin, 0.44)), null, ab);
+      k.add(lid(arm, 1.447, 10, true, 0.014, 0.011), p.linen, `upperArm${s}`);
+    }
+    if (l.era > 0 && l.job !== 'soldier' && l.job !== 'crafter') k.add(patch(arm, 10, 1, (u, v) => [u * TAU, lerp(0.898, 0.926, v), 0.006]), p.main, ab);
+  }
+};
+
+/** 맨가슴의 살빛. 아래를 보는 면과 가슴 아래를 조금 어둡게 한다. */
+const bare = (skin: string): Paint => shaded(skin, (v, n) => ease(n.y, 0.2, -0.9) * 0.3 + (v.z > 0 ? 0.16 * Math.exp(-(((v.y - 1.255) / 0.035) ** 2)) * ease(Math.abs(v.x), 0.2, 0.08) : 0), blend(skin, '#8f4a38', 0.34));
+
+/** 윗옷과 치마, 허리띠, 목걸이 */
+const clothes: Part = (k, l, p) => {
+  const e = l.era, hem = HEMS[e], skin = l.skin, lin = p.linen, plain = soft(lin, 0.32), over = l.body ? 0.016 : 0;
+  // 몸통: 첫불과 돌터는 맨살, 큰길은 속이 비치는 아마포 웃옷. 비늘 웃옷(몸 3등급)을 입으면 다 가려지므로 만들지 않는다.
+  if (l.body < 3) {
+    const g = shell(BODY, 0.985, 1.478, 24, 9);
+    if (e === 2) k.add(pleat(g, 24, blend(lin, skin, 0.12), blend(lin, skin, 0.4)), null, TORSO); else k.add(g, bare(skin), TORSO);
+  }
+  k.add(lid(BODY, 1.478, 20, true, 0.012), skin, TORSO);
+  k.add(shell(KILT, hem, hem + 0.22, 18, 1, { flip: true, lift: -0.006 }), dark(lin, 0.55), SB); // 치마 안쪽의 그늘
+  const knot = (a: number, color: string) => { const v = BODY(a, 1.005, 0.024); k.add(ball(0.018, v.x, v.y, v.z, 1.25, 0.95, 0.75, 6), color, 'pelvis'); };
+  /** 매듭에서 치마 위로 늘어진 띠 자락 */
+  const tail = (a0: number, a1: number, low: number, w: number, color: Paint) => k.add(sweep([pt(BODY(a0, 0.995, 0.022)), pt(KILT(lerp(a0, a1, 0.5), lerp(0.985, low, 0.45), 0.02)), pt(KILT(a1, low, 0.014))], t => [w * (0.7 + 0.5 * t), 0.003], 4, 6, v => new THREE.Vector3(v.x, 0, v.z).normalize()), color, SB);
+
+  if (e === 0) {
+    // 무릎 위로 감은 천. 겹친 끝이 앞 왼쪽에 보이고, 단에는 물결 무늬 띠를 둘렀다.
+    k.add(shell(KILT, hem, 0.99, 28, 5), plain, SB);
+    k.add(patch(KILT, 1, 4, (u, v) => [0.52 + u * 0.07 - 0.14 * (1 - v), lerp(hem, 0.985, v), 0.006]), dark(lin, 0.22), SB);
+    k.add(shell(KILT, hem, hem + 0.056, 28, 1, { lift: 0.004 }), p.main, SB).add(band(KILT, hem + 0.004, hem + 0.052, 14, WAVE, ['#000000', p.accent], 0.0065), null, SB);
+    // 갈대 끈
+    k.add(patch(BODY, 24, 1, (u, v) => [u * TAU, lerp(0.99, 1.013, v), 0.011]), shaded(REED, v => 0.5 + 0.5 * Math.sin(Math.atan2(v.x, v.z) * 40), STRAW), TORSO);
+    knot(0.2, STRAW);
+    tail(0.2, 0.14, 0.9, 0.007, STRAW); tail(0.2, 0.29, 0.88, 0.007, REED);
+    // 한쪽 어깨에 걸친 엷은 아마포
+    const drape: At = (u, v) => { const a = -Math.PI / 2 + u * TAU, s = Math.sin(a), w = 0.05 + 0.1 * ease(s, -1, -0.3) - 0.07 * ease(s, 0.3, 1); return [a, 1.235 + 0.2 * s + (v - 0.5) * w, 0.008 + 0.006 * Math.sin(v * Math.PI)]; };
+    k.add(patch(BODY, 28, 2, drape), shaded(lin, v => (0.5 + 0.5 * Math.sin((v.x + v.y * 0.8) * 90)) * 0.24, dark(lin, 0.32)), TORSO);
+    // 조개와 돌구슬 한 줄
+    const string: At = (u, v) => { const a = Math.PI + u * TAU; return [a, 1.463 - 0.058 * Math.max(0, Math.cos(a)) ** 2 + (v - 0.5) * 0.018, 0.017]; };
+    k.add(tiles(BODY, 22, 1, string, i => [SHELL, p.accent, '#8d9093', SHELL, p.main][i % 5]), null, TORSO);
+    const drop = BODY(0, 1.39, 0.02);
+    k.add(ball(0.017, drop.x, drop.y, drop.z, 1, 1.15, 0.45, 6), SHELL, 'chest');
+    return;
+  }
+  // 넓은 구슬 목걸이. 뒤에는 무게를 잡는 추가 늘어진다.
+  if (e === 1) collar(k, [TURQUOISE, '#f6f1e2'], 1.42, 1.447, 0.013 + over, p.main); else collar(k, [TURQUOISE, CARNELIAN, p.main, LAPIS], 1.385, 1.432, 0.013 + over, p.main);
+  if (!l.cloak && l.job !== 'gatherer') {
+    const top = e === 1 ? 1.42 : 1.385, a = BODY(Math.PI, top, 0.013 + over), b = BODY(Math.PI, top - 0.1, 0.016 + over);
+    k.add(sweep([pt(a), pt(b)], () => [0.008, 0.003], 4, 2, new THREE.Vector3(0, 0, -1)), p.accent, TORSO).add(ball(0.016, b.x, b.y - 0.012, b.z, 1, 1.5, 0.5, 6), p.main, TORSO);
+  }
+  const strip = shell(KILT, hem, hem + 0.062, 28, 1, { lift: 0.004 }), motif = band(KILT, hem + 0.005, hem + 0.058, 12, lotus(2), ['#000000', p.accent, p.accent2], 0.0065);
+  if (e === 1) {
+    // 흰 치마. 앞에서 겹치고, 겹친 끝이 조금 뾰족하게 내려온다. 단에는 연꽃과 봉오리 띠
+    k.add(shell(KILT, hem, 0.99, 28, 5), plain, SB).add(strip, p.main, SB).add(motif, null, SB);
+    const flap: At = (u, v) => [lerp(-0.16 - 0.26 * (1 - v) ** 1.5, 0.8, u), lerp(hem - 0.04 * (1 - u) ** 2, 0.985, v), 0.008];
+    k.add(patch(KILT, 5, 4, flap), soft(lin, 0.22), SB);
+    k.add(patch(KILT, 1, 4, (u, v) => { const [a, y] = flap(0, v); return [a + u * 0.05, y, 0.0105]; }), p.main, SB).add(patch(KILT, 5, 1, (u, v) => { const [a, y] = flap(u, 0); return [a, y + v * 0.024, 0.0105]; }), p.main, SB);
+    // 매듭지은 흰 띠와 앞으로 늘어진 끝
+    const white = blend(lin, '#bfa77a', 0.2);
+    k.add(patch(BODY, 24, 1, (u, v) => [u * TAU, lerp(0.984, 1.032, v), 0.014]), soft(white, 0.3), TORSO);
+    knot(0.1, white);
+    tail(0.1, 0.13, 0.875, 0.02, soft(white, 0.25));
+    // 가슴을 가로지르는 흰 띠 하나: 왼어깨에서 오른쪽 허리로
+    k.add(patch(BODY, 28, 1, (u, v) => { const a = -Math.PI / 2 + u * TAU, s = Math.sin(a), w = 0.046 * Math.hypot(1, 0.95 * Math.cos(a)); return [a, 1.243 + 0.205 * s + (v - 0.5) * w, 0.008]; }), soft(lin, 0.25), TORSO);
+    return;
+  }
+  // 큰길: 속치마 위에 잔주름 잡은 겉치마. 겉치마는 앞이 둥글게 트이고 그 자리에 빳빳한 세모 덮개가 선다.
+  k.add(shell(KILT, hem, 0.99, 28, 4), plain, SB).add(strip, p.main, SB).add(motif, null, SB);
+  const wrap: At = (u, v) => { const a = -Math.PI + u * TAU; return [a, lerp(0.665 + 0.23 * ease(Math.abs(a), 0.85, 0.1), 0.99, v), 0.006 + (Math.round(u * 36) % 2) * 0.006 * (1 - v)]; };
+  k.add(pleat(patch(KILT, 36, 3, wrap), 37, lin, blend(lin, '#9c8a66', 0.34)), null, SB);
+  k.add(tiles(KILT, 36, 1, (u, v) => { const [a, y, lift] = wrap(u, 0); return [a, y + v * 0.02, (lift ?? 0) + 0.003]; }, i => [p.accent2, p.accent, TURQUOISE][i % 3]), null, SB);
+  // 세모 덮개: 허리에서 좁고 아래로 넓어지며 앞으로 선다. 금빛 테를 둘렀다.
+  const tip = KILT(0, 0.975, 0.02), mid = KILT(0, hem + 0.03, 0.075), edge = (q: number, y: number, lift: number) => KILT(q * 0.46, y, lift);
+  const tri = (pts: THREE.Vector3[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flatMap(v => pt(v) as number[]), 3)); g.computeVertexNormals(); return g; };
+  k.add(tri([tip, edge(-1, hem + 0.045, 0.03), mid, tip, mid, edge(1, hem + 0.045, 0.03)]), p.main, SB);
+  const inner = (v: THREE.Vector3, t: number) => v.clone().lerp(new THREE.Vector3(0, 0.74, mid.z * 0.8 + 0.02), t).add(new THREE.Vector3(0, 0, 0.004));
+  k.add(tri([inner(tip, 0.12), inner(edge(-1, hem + 0.045, 0.03), 0.14), inner(mid, 0.1), inner(tip, 0.12), inner(mid, 0.1), inner(edge(1, hem + 0.045, 0.03), 0.14)]), soft(lin, 0.2), SB);
+  // 푸른 띠와 붉은 줄, 앞으로 늘어진 두 가닥
+  k.add(patch(BODY, 24, 1, (u, v) => [u * TAU, lerp(0.984, 1.036, v), 0.014]), soft(SASH, 0.3), TORSO).add(patch(BODY, 24, 1, (u, v) => [u * TAU, lerp(1.004, 1.016, v), 0.017]), p.accent2, TORSO);
+  knot(0, SASH);
+  for (const q of [-1, 1]) k.add(sweep([pt(BODY(q * 0.05, 0.995, 0.026)), pt(KILT(q * 0.1, 0.87, 0.05)), pt(KILT(q * 0.13, 0.74, 0.066))], t => [0.017 + 0.006 * t, 0.003], 4, 6, new THREE.Vector3(0, 0.3, 1).normalize()), shaded(SASH, v => ease(v.y, 0.79, 0.75), p.accent2), SB);
+};
+
 export const egypt: CivLook = {
   name: '이집트',
   tones: [
@@ -11,4 +173,7 @@ export const egypt: CivLook = {
   ],
   skins: ['#c08660', '#a66f4d', '#8a5638', '#6b4029'],
   hairs: ['#1c1716', '#2a201c'],
+  hem: HEMS,
+  cell: lotus(1),
+  hair, sleeves, clothes,
 };
