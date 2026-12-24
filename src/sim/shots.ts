@@ -5,7 +5,7 @@ import { mayHurt, mayWreck } from './law';
 import { nearBuildings, type Lookup } from './lookup';
 import { gap, isBarrier, toLocal } from './shape';
 import { damageOf, speedOf, weaponOf } from './stats';
-import type { Building, BuildingType, GameState, Shot, Unit, Vec2, Vehicle } from './types';
+import type { Building, BuildingType, GameState, ResourceKind, ResourceNode, Shot, Unit, Vec2, Vehicle } from './types';
 import { clamp, dist, length, random } from './util';
 import { hurtVehicle, VEHICLE_HEIGHT } from './vehicle';
 
@@ -16,6 +16,8 @@ export const EYE = 1.45, HEAD = 1.5;
 const TALL: Partial<Record<BuildingType, number>> = { wall: 2.4, gate: 3.1, tower: 6, slingtower: 5, hall: 6, farm: 0.6, cookfire: 0.9, trap: 0, outpost: 5, wonder: 9, observatory: 8, monument: 5 };
 /** 화살을 막는 높이. 짓는 중이면 올라간 만큼만 막는다. */
 export const tallOf = (b: Building): number => (TALL[b.type] ?? 3.2) * Math.max(0.15, b.progress);
+/** 화살과 총알을 막아 주는 자원의 [굵기, 높이]. 나무 뒤에는 숨을 수 있고, 바위는 낮게 나는 것만 막는다. */
+const COVER: Partial<Record<ResourceKind, [number, number]>> = { wood: [0.32, 4], stone: [0.8, 1], copper: [0.8, 1], iron: [0.8, 1], gem: [0.7, 1] };
 /** 몸의 반지름과 키. 탈것에 타면 탈것의 크기가 된다. */
 export function bodyOf(state: GameState, u: Unit): { r: number; h: number } {
   const v = u.vehicleId === null ? undefined : state.vehicles.find(x => x.id === u.vehicleId);
@@ -70,11 +72,11 @@ function dip(y0: number, y1: number, t0: number, t1: number, h: number): number 
   if (a <= h) return a >= 0 ? t0 : null;
   return b < h ? t0 + ((a - h) / (a - b)) * (t1 - t0) : null;
 }
-export type Contact = { t: number; at: Vec2; y: number } & ({ unit: Unit } | { vehicle: Vehicle } | { building: Building } | { ground: true });
+export type Contact = { t: number; at: Vec2; y: number } & ({ unit: Unit } | { vehicle: Vehicle } | { building: Building } | { node: ResourceNode } | { ground: true });
 /** 다음 dt초 동안 가장 먼저 부딪히는 것. 상태를 바꾸지 않는다. */
 function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | null {
   const dx = s.dir.x * s.speed * dt, dz = s.dir.z * s.speed * dt, y1 = s.y + s.vy * dt - (G / 2) * dt * dt;
-  let t = 2, unit: Unit | null = null, vehicle: Vehicle | null = null;
+  let t = 2, unit: Unit | null = null, vehicle: Vehicle | null = null, node: ResourceNode | null = null;
   const x0 = Math.min(s.pos.x, s.pos.x + dx) - 2, x1 = Math.max(s.pos.x, s.pos.x + dx) + 2, z0 = Math.min(s.pos.z, s.pos.z + dz) - 2, z1 = Math.max(s.pos.z, s.pos.z + dz) + 2;
   for (let c = 0; c < L.units.length; c++) if (c !== s.civId) for (const u of L.units[c]) {
     if (u.pos.x < x0 || u.pos.x > x1 || u.pos.z < z0 || u.pos.z > z1 || u.activity === 'down' || s.hit.includes(u.id)) continue;
@@ -89,11 +91,18 @@ function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | nu
     const at = dip(s.y, y1, Math.max(0, hit[0]), Math.min(1, hit[1]), VEHICLE_HEIGHT[v.type]);
     if (at !== null && at < t && mayWreck(state, s.civId, v)) { t = at; unit = null; vehicle = v; }
   }
+  for (const n of state.nodes) {
+    if (n.pos.x < x0 || n.pos.x > x1 || n.pos.z < z0 || n.pos.z > z1 || n.amount <= 0) continue;
+    const cover = COVER[n.kind], hit = cover && crossCircle(s.pos.x, s.pos.z, dx, dz, n.pos, cover[0]);
+    if (!hit || hit[0] < 0 || hit[0] > 1) continue; // 나무에 붙어 서서 쏘는 것은 막지 않는다.
+    const at = dip(s.y, y1, hit[0], Math.min(1, hit[1]), cover[1]);
+    if (at !== null && at < t) { t = at; node = n; }
+  }
   const wall = firstWall(L, s.pos, dx, dz, (b, a, z) => dip(s.y, y1, a, z, tallOf(b)));
   const point = (k: number) => ({ t: k, at: { x: s.pos.x + dx * k, z: s.pos.z + dz * k }, y: Math.max(0, s.y + (y1 - s.y) * k) });
   const ground = y1 <= 0 ? clamp(s.y / Math.max(1e-6, s.y - y1), 0, 1) : 2;
   if (wall && wall.t < t && wall.t < ground) return { ...point(wall.t), building: wall.b };
-  if (t <= 1 && t < ground) return unit ? { ...point(t), unit } : { ...point(t), vehicle: vehicle! };
+  if (t <= 1 && t < ground) return node ? { ...point(t), node } : unit ? { ...point(t), unit } : { ...point(t), vehicle: vehicle! };
   return ground <= 1 ? { ...point(ground), ground: true } : null;
 }
 function fly(s: Shot, dt: number): void {
