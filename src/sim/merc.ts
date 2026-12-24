@@ -97,8 +97,8 @@ const middle = (us: Unit[]): Vec2 => ({ x: us.reduce((n, u) => n + u.pos.x, 0) /
 
 // ---------- 명령 ----------
 
-/** 아직 잠든 야영지는 명령 없이 건드리지 않는다. */
-const awake = (foe: Unit): boolean => !foe.mind || foe.mind.mode !== 'rest';
+/** 아직 잠든 야영지는 명령 없이 건드리지 않는다. 상대 용병은 늘 깨어 있다. */
+const awake = (foe: Unit): boolean => !foe.mind || foe.squadId !== null || foe.mind.mode !== 'rest';
 
 /** 용병 한 명의 한 틱. 명령마다 어디에 서고, 누구를 어디까지 쫓는지가 다르다. */
 export function mercMove(state: GameState, L: Lookup, u: Unit, dt: number): void {

@@ -41,6 +41,7 @@ export class Overlay {
   private needle = this.tempo.querySelector('b')!;
   private pips = this.tempo.querySelector('span')!;
   private marker = 0;
+  private struck = 0;
   private hurts: { node: HTMLElement; from: Vec2; until: number }[] = [];
   private flashes: { at: Vec2; node: HTMLElement; until: number }[] = [];
   private v = new THREE.Vector3();
@@ -67,9 +68,9 @@ export class Overlay {
     this.flashes.push({ at: { ...at }, node, until: performance.now() + 1500 });
   }
   /** 때린 것이 먹혔다는 표시 */
-  confirm(kill: boolean): void {
-    this.marker = performance.now() + (kill ? 320 : 170);
-    this.cross.classList.toggle('kill', kill);
+  confirm(kind: 'hit' | 'crit' | 'kill'): void {
+    this.struck = performance.now(); this.marker = this.struck + (kind === 'kill' ? 380 : kind === 'crit' ? 280 : 190);
+    this.cross.dataset.hit = kind;
   }
   /** 어느 쪽에서 맞았는지 화면 가운데 둘레에 띄운다. */
   hurt(from: Vec2, power: number): void {
@@ -132,7 +133,11 @@ export class Overlay {
       const g = 7 + s;
       art = `<circle class="core" r="1.6"/><path d="M${-g} 0h-9M${g} 0h9M0 ${g}v9"/>${full ? '' : `<circle class="load" r="20" stroke-dasharray="${(C * r.ready).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90)"/>`}`;
     }
-    if (performance.now() < this.marker) art += '<path class="mark" d="M-15-15l7 7M15-15l-7 7M-15 15l7-7M15 15l-7-7"/>';
+    const now = performance.now();
+    if (now < this.marker) { // 맞는 순간 벌어졌다가 조여든다.
+      const g = 7 + 8 * Math.max(0, 1 - (now - this.struck) / 90), e = g + (this.cross.dataset.hit === 'hit' ? 7 : 10), at = (x: number, y: number) => `M${x * g} ${y * g}L${x * e} ${y * e}`;
+      art += `<path class="mark" d="${at(-1, -1)}${at(1, -1)}${at(-1, 1)}${at(1, 1)}"/>`;
+    }
     set(this.crossArt, art);
     set(this.crossText, r.target === 'safe' ? '지금은 다치게 할 수 없음' : r.kind === 'gun' && !full ? '재는 중' : '');
   }

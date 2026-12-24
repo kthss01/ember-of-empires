@@ -6,8 +6,8 @@ import { atWar } from './law';
 import { hpFor } from './era';
 import { gap, isBarrier } from './shape';
 import { buildRate, deliverRate, train } from './stats';
-import { canAfford, recomputeTerritory } from './territory';
-import type { Building, BuildingType, Command, Cost, Era, GameState, Unit } from './types';
+import { canAfford, landGains, recomputeTerritory } from './territory';
+import type { Building, BuildingType, Command, Cost, Era, GameState, Good, Unit } from './types';
 import { dist, pushEvent } from './util';
 
 /** 손댈 수 있는 가장 가까운 우리 건물: 짓는 중이거나, 올려 짓는 중이거나, 다친 곳 */
@@ -29,13 +29,15 @@ export function stageNeeds(b: Building): Cost {
   if (b.progress < 1) for (const [g, n] of costEntries(BUILDINGS[b.type].cost)) { const left = n * mats - (b.delivered[g] ?? 0); if (left > 1e-6) out[g] = left; }
   return out;
 }
-/** 자재가 없어 공사가 멈췄으면 그 이유 */
-export function buildProblem(state: GameState, b: Building): string | null {
-  const stock = state.civs[b.civId].stock, short = costEntries(stageNeeds(b)).filter(([g, n]) => stock[g] < n - 1e-6);
+/** 자재가 없어 공사가 멈췄으면 그 이유. by를 주면 그 사람이 들고 온 것까지 센다. */
+export function buildProblem(state: GameState, b: Building, by?: Unit): string | null {
+  const stock = { ...state.civs[b.civId].stock };
+  if (by?.carry) stock[by.carry.kind] += by.carry.amount;
+  const short = costEntries(stageNeeds(b)).filter(([g, n]) => stock[g] < n - 1e-6);
   return short.length ? `${STAGES[stageOf(b)].name}: ${short.map(([g, n]) => `${GOOD_NAMES[g]} ${Math.ceil(n - stock[g])}`).join(', ')} 더 필요합니다` : null;
 }
 
-/** 자재를 나르고 짓고 고친다. 단계(STAGES)마다 필요한 자재가 와 있어야 다음으로 넘어간다. */
+/** 자재를 나르고 짓고 고친다. 손에 든 것을 먼저 쓰고 모자라면 창고에서 가져온다. 단계(STAGES)마다 필요한 자재가 와 있어야 다음으로 넘어간다. */
 export function workOn(state: GameState, u: Unit, b: Building, dt: number): void {
   const lilt = 1 + u.rhythm * BEAT.bonus;
   if (b.progress >= 1) {
@@ -50,8 +52,11 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
   const stage = STAGES[stageOf(b)], stock = state.civs[u.civId].stock;
   let room = deliverRate(state, u) * dt;
   for (const [g, n] of costEntries(BUILDINGS[b.type].cost)) {
-    const have = b.delivered[g] ?? 0, put = Math.min(room, n * stage.mats - have, stock[g]);
-    if (put > 1e-9) { stock[g] -= put; b.delivered[g] = have + put; room -= put; }
+    const have = b.delivered[g] ?? 0, held = u.carry?.kind === g ? u.carry.amount : 0, put = Math.min(room, n * stage.mats - have, stock[g] + held);
+    if (put <= 1e-9) continue;
+    const hand = Math.min(held, put);
+    if (hand > 0) { u.carry!.amount -= hand; if (u.carry!.amount < 1e-6) u.carry = null; }
+    stock[g] = Math.max(0, stock[g] - (put - hand)); b.delivered[g] = have + put; room -= put;
   }
   if (matsOf(b) < stage.mats - 1e-6) return;
   const before = b.progress;
@@ -67,7 +72,10 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
 function finish(state: GameState, b: Building): void {
   const civ = state.civs[b.civId];
   b.maxHp = b.hp = hpFor(b, civ.era); b.doneAt = state.time; civ.deeds.built++;
+  const before = landGains(state, b.civId);
   if (BUILDINGS[b.type].claim) { recomputeTerritory(state); state.ruins = state.ruins.filter(r => dist(r.pos, b.pos) > BUILDINGS[b.type].radius * 2); }
+  const now = landGains(state, b.civId), more = costEntries(now.goods).map(([g, n]): [Good, number] => [g, n - (before.goods[g] ?? 0)]).filter(([g, n]) => g !== 'gem' && n > 0.25).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  if (now.tiles > before.tiles) pushEvent(state, `땅이 ${now.tiles - before.tiles}칸 넓어졌습니다${more.length ? `. 1분마다 ${more.map(([g, n]) => `${GOOD_NAMES[g]} ${Math.round(n * 10) / 10}`).join(', ')}씩 더 모입니다` : ''}`, b.civId, b.pos);
   pushEvent(state, `${BUILDINGS[b.type].name} 완성${b.fine >= 0.7 ? '. 솜씨가 좋아 더 튼튼합니다' : ''}`, b.civId, b.pos);
 }
 

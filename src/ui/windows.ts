@@ -1,5 +1,6 @@
 import { BUILDINGS, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, POLICIES, STAGES, TERRITORY_WIN, UPGRADE } from '../sim/config';
 import { extraLimit } from '../sim/civs';
+import { landOf } from '../sim/land';
 import { stageOf, upgradeCost } from '../sim/build';
 import { gradeOdds } from '../sim/craft';
 import { eraProblem, studyRate } from '../sim/era';
@@ -290,7 +291,7 @@ export class Windows {
   }
   private victory(c: Ctx): string {
     const civs = c.state.civs.filter(x => !x.wild), views = civs.map(x => victories(c.state, x.id));
-    return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 터전이 가장 넓은 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(c.state.tiles.length * TERRITORY_WIN)}칸이 필요합니다.</p>`;
+    return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 터전이 가장 넓은 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(landOf(c.state).livableCount * TERRITORY_WIN)}칸이 필요합니다.</p>`;
   }
 
   // ---------- 짓기 ----------

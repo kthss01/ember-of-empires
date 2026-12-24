@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDINGS, DAY, FACTIONS, HERO, TICK, TILE, TRAITS } from '../src/sim/config';
-import { ageOf, arsenalOf, divisionOf, traitOf, tributeOf, wallOfShields } from '../src/sim/civs';
+import { ageOf, arsenalOf, divisionOf, farmYield, traitOf, tributeOf, wallOfShields } from '../src/sim/civs';
 import { hurtBuilding, hurtUnit } from '../src/sim/combat';
+import { PRODUCE } from '../src/sim/goods';
 import { ownerAt } from '../src/sim/law';
 import { upkeepOf, upkeepPay } from '../src/sim/merc';
 import { makeNpc } from '../src/sim/npc';
@@ -86,7 +87,7 @@ describe('이집트', () => {
     const after = s.civs[0].stock.fiber; run(s, 30); expect(s.civs[0].stock.fiber - after).toBeLessThan(5);
   });
   it('다른 문명의 밭은 밤에도 그대로 낸다', () => {
-    const { s, at } = land(CHINA); done(s, 0, 'farm', { x: at.x + 13, z: at.z }); s.time = night; const f = s.civs[0].stock.fiber; run(s, 30); expect(s.civs[0].stock.fiber - f).toBeCloseTo(2.5, 0);
+    const { s, at } = land(CHINA); done(s, 0, 'farm', { x: at.x + 13, z: at.z }); s.time = night; expect(farmYield(s, s.civs[0])).toEqual({ food: PRODUCE.farm.food! / 60, fiber: PRODUCE.farm.fiber! / 60 }); s.civs[0].factionId = EGYPT; expect(farmYield(s, s.civs[0])).toEqual({});
   });
   it('밭을 하나 더 짓는다', () => {
     const { s, at } = land(EGYPT); s.civs[0].techs = Object.keys(TECHS) as never; done(s, 0, 'farm', { x: at.x + 13, z: at.z }); expect(buildingLock(s, 0, 'farm')).toBeNull();
@@ -95,12 +96,13 @@ describe('이집트', () => {
   it('유지비를 곡식으로 먼저 내고, 곡식이 바닥나면 금으로 낸다', () => {
     const { s, at } = land(EGYPT), c = s.civs[0]; for (let i = 0; i < 3; i++) merc(s, { x: at.x + 8, z: at.z + i * 2 });
     const due = upkeepOf(s, 0); expect(upkeepPay(s, 0)).toEqual({ food: due * grainPay!.rate, gold: 0 });
-    c.stock.food = 40; expect(upkeepPay(s, 0)).toEqual({ food: 0, gold: due });
+    c.stock.food = grainPay!.keep; expect(upkeepPay(s, 0)).toEqual({ food: 0, gold: due });
     c.stock.food = 4000; c.stock.gold = 0; run(s, 40); expect(c.debt ?? 0).toBe(0); expect(c.stock.food).toBeLessThan(4000);
   });
   it('기념비는 오래될수록 문화를 더 내고, 다시 지으면 처음부터 센다', () => {
     const { s, at } = land(EGYPT), b = done(s, 0, 'monument', { x: at.x + 13, z: at.z }), old = b.doneAt; b.doneAt = 0;
-    const rate = (t: number) => { s.time = t; return cultureRate(s, s.civs[0]) / CULTURE.monument; };
+    const fresh = cultureRate({ ...s, time: 0 }, s.civs[0]), rate = (t: number) => { s.time = t; return cultureRate(s, s.civs[0]) / fresh; };
+    expect(fresh).toBeGreaterThanOrEqual(CULTURE.monument);
     expect(rate(299)).toBeCloseTo(1); expect(rate(300)).toBeCloseTo(1.1); expect(rate(1500)).toBeCloseTo(1.5); expect(rate(3500)).toBeCloseTo(1.5);
     b.doneAt = 3400; expect(rate(3500)).toBeCloseTo(1); s.civs[0].factionId = ROME; b.doneAt = 0; expect(ageOf(s, b)).toBe(1); expect(old === undefined || old >= 0).toBe(true);
   });

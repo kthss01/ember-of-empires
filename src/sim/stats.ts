@@ -1,6 +1,7 @@
 import { ERAS, HERO, MASTERY, POLICIES, SURVIVAL, UPGRADE } from './config';
 import { arsenalOf, divisionOf, floodBuild, roadPace, traitOf } from './civs';
 import { DISHES, gearPower, ITEMS, NPCS } from './items';
+import { landOf, paceAt } from './land';
 import { knows } from './techs';
 import type { BuildingType, Building, Civ, Gear, GameState, ItemId, Job, ResourceKind, Slot, Unit, WeaponKind } from './types';
 import { NODES } from './goods';
@@ -16,10 +17,10 @@ export const levelPower = (b: Building): number => 1 + (b.level - 1) * UPGRADE.p
 /** 다 지은 이 종류 건물의 힘을 모두 더한 값. 올려 지은 건물은 더 크게 친다. */
 export const powerOf = (s: GameState, id: number, type: BuildingType): number => s.buildings.reduce((n, b) => n + (b.civId === id && b.type === type && b.progress >= 1 ? levelPower(b) : 0), 0);
 
-/** 배와 몸의 상태. cozy면 여러모로 좋아지고 weak면 느려진다. */
-export type Comfort = 'cozy' | 'plain' | 'weak';
-export const comfortOf = (u: Unit): Comfort => (u.fed < SURVIVAL.weak || u.warmth < SURVIVAL.weak ? 'weak' : u.fed >= SURVIVAL.well && u.warmth >= SURVIVAL.well ? 'cozy' : 'plain');
-const byComfort = (u: Unit, cozy: number, weak: number): number => { const c = comfortOf(u); return c === 'cozy' ? cozy : c === 'weak' ? weak : 0; };
+/** 배와 몸의 상태. cozy면 여러모로 좋아지고, weak면 느려지고, 배부름이나 온기가 바닥난 spent면 크게 처지고 상처가 낫지 않는다. */
+export type Comfort = 'cozy' | 'plain' | 'weak' | 'spent';
+export const comfortOf = (u: Unit): Comfort => (u.fed <= 0 || u.warmth <= 0 ? 'spent' : u.fed < SURVIVAL.weak || u.warmth < SURVIVAL.weak ? 'weak' : u.fed >= SURVIVAL.well && u.warmth >= SURVIVAL.well ? 'cozy' : 'plain');
+const byComfort = (u: Unit, cozy: number, weak: number, spent: number): number => ({ cozy, plain: 0, weak, spent })[comfortOf(u)];
 /** 이 장신구를 찼으면 등급 배율(1 이상), 아니면 0. 장신구 효과에 곱해 쓴다. */
 export const charmPower = (u: Unit, item: ItemId): number => (u.gear.charm?.item === item ? gearPower(u.gear.charm) : 0);
 
@@ -34,23 +35,23 @@ export function damageOf(s: GameState, u: Unit): number {
   const c = s.civs[u.civId], w = u.gear.weapon;
   let k = 1 + (s.time < u.sharpUntil ? 0.25 : 0) + (c.policy === 'arms' && !c.wild ? 0.1 : 0);
   if (u.kind !== 'hero') return NPCS[u.kind].damage * (u.power ?? 1) * (k + (knows(c, 'drill') ? 0.2 : 0) + arsenalOf(c));
-  k += (level(u, 'soldier') - 1) * 0.06 + (traitOf(c).damage ?? 0) + (meal(u)?.damage ?? 0) + powerOf(s, u.civId, 'barracks') * 0.05 + charmPower(u, 'fang') * 0.06 + byComfort(u, 0.05, 0);
+  k += (level(u, 'soldier') - 1) * 0.06 + (traitOf(c).damage ?? 0) + (meal(u)?.damage ?? 0) + powerOf(s, u.civId, 'barracks') * 0.05 + charmPower(u, 'fang') * 0.06 + byComfort(u, 0.05, 0, -0.15);
   return (w ? ITEMS[w.item].damage! * gearPower(w) : 8) * k * (u.job === 'soldier' ? 1.1 : 1);
 }
 export function speedOf(s: GameState, u: Unit): number {
   let v = u.kind === 'hero' ? HERO.speed * (1 + sum(u, 'speed') + (traitOf(s.civs[u.civId]).speed ?? 0) + (knows(s.civs[u.civId], 'track') ? 0.06 : 0)) : NPCS[u.kind].speed;
-  v *= roadPace(s, u);
+  v *= paceAt(landOf(s), u.pos) * roadPace(s, u);
   if (s.time < u.slow.until) v *= 1 - u.slow.power;
   if (s.time < u.haste.until) v *= 1 + u.haste.power;
-  if (u.kind === 'hero') v *= 1 + byComfort(u, 0, -0.12);
+  if (u.kind === 'hero') v *= 1 + byComfort(u, 0, -0.12, -0.22);
   return v;
 }
-export const staminaRegen = (u: Unit): number => HERO.staminaRegen * (1 + charmPower(u, 'shell') * 0.3 + (meal(u)?.stamina ?? 0) + byComfort(u, 0.1, -0.25));
-export const regenOf = (s: GameState, u: Unit): number => HERO.regen * (knows(s.civs[u.civId], 'fire') ? 2 : 1) * (1 + byComfort(u, 0.5, -0.6)) + (meal(u)?.regen ?? 0);
+export const staminaRegen = (u: Unit): number => HERO.staminaRegen * (1 + charmPower(u, 'shell') * 0.3 + (meal(u)?.stamina ?? 0) + byComfort(u, 0.1, -0.25, -0.45));
+export const regenOf = (s: GameState, u: Unit): number => HERO.regen * (knows(s.civs[u.civId], 'fire') ? 2 : 1) * (1 + byComfort(u, 0.5, -0.6, -1)) + (meal(u)?.regen ?? 0);
 
 const toolWork = (u: Unit, slot: Slot) => { const g = u.gear[slot]; return g ? ITEMS[g.item].work! * gearPower(g) : 0; };
 /** 캐기와 짓기에 똑같이 붙는 것: 정책, 음식, 배와 몸의 상태 */
-const labour = (c: Civ, u: Unit) => (c.policy === 'labour' ? 0.12 : 0) + (meal(u)?.work ?? 0) + byComfort(u, 0.1, -0.15);
+const labour = (c: Civ, u: Unit) => (c.policy === 'labour' ? 0.12 : 0) + (meal(u)?.work ?? 0) + byComfort(u, 0.1, -0.2, -0.45);
 export const toolTier = (u: Unit, slot: Slot): number => (u.gear[slot] ? ITEMS[u.gear[slot]!.item].tier : 0);
 /** 곳간 둘레에서는 더 빨리 캔다. */
 export const STORE_AURA = { range: 14, work: 0.12 };
@@ -75,7 +76,7 @@ export function refineRate(s: GameState, b: Building): number {
   return levelPower(b) * help * divisionOf(s, b);
 }
 /** 직접 두드려 가공을 돕는 빠르기 */
-export const forgeHelp = (u: Unit): number => (u.job === 'crafter' ? 1.2 + (level(u) - 1) * 0.15 : 0.6);
+export const forgeHelp = (u: Unit): number => (u.job === 'crafter' ? 1.2 + (level(u) - 1) * 0.15 : 0.6) * (1 + byComfort(u, 0.1, -0.2, -0.45));
 /** 장인이 재료를 아끼는 비율 */
 export const thrift = (u: Unit): number => (u.job === 'crafter' ? 0.1 + (level(u) - 1) * 0.04 : 0);
 /** 용병 유지비 배율. 정책과 놀이마당이 줄여 준다. */

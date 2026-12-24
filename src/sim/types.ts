@@ -86,6 +86,8 @@ export interface Act {
   went?: number;
   /** 활이나 총을 쏘지 않고 몽둥이처럼 휘두르는 중 */
   club?: boolean;
+  /** 활을 놓을 때 당기고 있던 정도 0~1. 그림은 combat.ts의 shotPose로 읽는다. */
+  draw?: number;
 }
 
 /** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
@@ -108,6 +110,14 @@ export interface Bot {
   beganAt?: number; want?: string; spin?: number; spinKey?: string;
   /** 충차가 마지막으로 나아가거나 때린 자리와 시각 */
   ramAt?: { x: number; z: number; time: number };
+  /** 말로 들이받는 중: 시작한 때와, 지나친 뒤 돌아설 자리 */
+  charge?: { from: number; past: Vec2 | null } | null;
+  /** 투석기로 노리는 건물과 이번 돌이 빗나갈 각도와 거리, 지금까지 던진 수 */
+  lob?: { id: number; yaw: number; far: number; shots: number };
+  /** 싸우는 가락(몰아치기, 막기, 물러나기)과 바꿀 때, 막아 설 말 탄 적 */
+  mood?: { kind: 'press' | 'guard' | 'back'; until: number }; guardId?: number | null;
+  /** 활과 총: 이번에 어긋난 각도와 고쳐 겨눌 때, 이번에 시위를 당길 정도 */
+  sight?: { yaw: number; pitch: number; until: number }; pull?: number;
   /** 한 일의 수. 살림이 멈췄는지 볼 때 쓴다. */
   tally?: Record<string, number>;
 }
@@ -339,6 +349,8 @@ export interface GameState {
   dangers: Danger[];
   winner: number | null;
   winReason: string;
+  /** 맵의 씨앗. 땅은 저장하지 않고 이 값에서 다시 만든다(land.ts). 없으면 평평한 빈 땅이다. */
+  landSeed?: number;
 }
 
 /** 상태를 바꾸는 유일한 통로. 멀티에서는 이 명령을 서버로 보낸다. */

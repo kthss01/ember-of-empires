@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { shotPose } from '../src/sim/combat';
 import { BODY, ERAS, TICK, TOWER } from '../src/sim/config';
 import { AMMO, WEAPONS } from '../src/sim/items';
 import { startSwing } from '../src/sim/combat';
@@ -150,5 +151,40 @@ describe('방어 건물', () => {
     const { s, b, t } = post('tower', 10); s.shots = []; t.progress = 0.5; run(s, 2); expect(b.hp).toBe(b.maxHp);
     const g = arena(); startSiege(g); const h = hall(g, 1), hp = h.hp; launch(g, { from: { x: h.pos.x, z: h.pos.z + 9 }, y: EYE, dir: { x: 0, z: -1 }, pitch: 0, speed: 30 }, { civId: 0, by: hero(g).id, damage: 50, kind: 'arrow', left: 40, siege: 0.2 }); run(g, 0.5);
     expect(h.hp).toBeCloseTo(hp - 10);
+  });
+});
+
+describe('화면이 그릴 활과 총의 단계', () => {
+  it('활: 당김 → 버팀 → 놓음으로 이어지고, 놓은 뒤에도 얼마나 당겼는지 남는다', () => {
+    const { s, a, b } = field(5); dress(a, 'bow', 1); a.pos = { x: 0, z: 0 }; b.pos = { x: 40, z: 40 }; expect(shotPose(a, s.time)).toBeNull();
+    const seen: string[] = [], look = () => { const p = shotPose(a, s.time); if (p && seen[seen.length - 1] !== p.phase) seen.push(p.phase); return p; };
+    act(s, a, { attack: true, aim: { x: 0, z: 1 } }); let last = 0;
+    for (let i = 0; i < 24; i++) { step(s, TICK); const p = look()!; expect(p.power).toBeGreaterThanOrEqual(last); last = p.power; }
+    act(s, a, { aim: { x: 0, z: 1 } }); step(s, TICK); expect(look()).toMatchObject({ phase: 'loose', power: 1 }); run(s, WEAPONS.bow.recoil! / 2); expect(shotPose(a, s.time)!.p).toBeGreaterThan(0.3); run(s, 0.4); expect(seen).toEqual(['draw', 'hold', 'loose']); expect(shotPose(a, s.time)).toBeNull();
+    act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.4); act(s, a, { aim: { x: 0, z: 1 } }); step(s, TICK); const half = shotPose(a, s.time)!; expect(half.phase).toBe('loose'); expect(half.power).toBeGreaterThan(0.3); expect(half.power).toBeLessThan(0.7);
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s);
+  });
+  it('활 스킬도 당겼다가 쏘는 순간에 화살이 나간다', () => {
+    for (const slot of [0, 1, 2]) {
+      const { s, a, b } = field(5); dress(a, 'bow', 1); a.mastery.soldier = 700; a.pos = { x: 0, z: 0 }; b.pos = { x: 0, z: 30 }; step(s, TICK); expect(applyCommand(s, { type: 'skill', unitId: a.id, slot })).toBeNull();
+      const act = a.act!; for (let i = 0; i < 30 && !s.shots.length; i++) { expect(shotPose(a, s.time)!.phase).toBe('draw'); step(s, TICK); }
+      expect(Math.abs(s.time - act.hitAt)).toBeLessThan(TICK + 1e-6); expect(shotPose(a, s.time)).toMatchObject({ phase: 'loose', power: 1 });
+    }
+  });
+  it('총: 반동 → 화약 붓기 → 다지기 → 심지 물기 → 쏠 수 있음. 달리면 재던 데서 멈춘다', () => {
+    const { s, a, b } = field(5); dress(a, 'gun', 3); a.pos = { x: 0, z: 0 }; b.pos = { x: 40, z: 40 }; expect(shotPose(a, s.time)!.phase).toBe('ready');
+    act(s, a, { attack: true, aiming: true, aim: { x: 0, z: 1 } }); step(s, TICK); expect(shotPose(a, s.time)!.phase).toBe('recoil'); act(s, a, {});
+    const seen: string[] = []; let p = -1;
+    for (let i = 0; i < 100 && shotPose(a, s.time)!.phase !== 'ready'; i++) {
+      if (i === 40) { act(s, a, { sprint: true, dir: { x: 1, z: 0 } }); const was = shotPose(a, s.time)!.p; run(s, 0.5); expect(shotPose(a, s.time)).toMatchObject({ paused: true }); expect(shotPose(a, s.time)!.p).toBeCloseTo(was); act(s, a, {}); }
+      const now = shotPose(a, s.time)!, name = now.stage ?? now.phase; if (seen[seen.length - 1] !== name) seen.push(name);
+      if (now.phase === 'load') { if (p < 0) expect(now.p).toBeLessThan(0.05); expect(now.p).toBeGreaterThanOrEqual(p); p = now.p; } step(s, TICK);
+    }
+    expect(seen).toEqual(['recoil', 'pour', 'ram', 'prime']); expect(p).toBeGreaterThan(0.95);
+  });
+  it('재빨리 재기는 재던 데서 이어 빠르게 끝까지 간다', () => {
+    const { s, a, b } = field(5); dress(a, 'gun', 3); a.mastery.soldier = 700; a.pos = { x: 0, z: 0 }; b.pos = { x: 40, z: 40 }; act(s, a, { attack: true, aiming: true, aim: { x: 0, z: 1 } }); step(s, TICK); act(s, a, {}); run(s, 1.5);
+    const from = shotPose(a, s.time)!.p; expect(applyCommand(s, { type: 'skill', unitId: a.id, slot: 2 })).toBeNull(); expect(shotPose(a, s.time)!.p).toBeCloseTo(from); const at = a.act!.hitAt;
+    expect(shotPose(a, at - 0.001)!.p).toBeGreaterThan(0.99); run(s, 1); expect(shotPose(a, s.time)!.phase).toBe('ready');
   });
 });

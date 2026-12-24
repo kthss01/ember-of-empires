@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { BUILDINGS, WORLD } from '../sim/config';
+import { G, groundAt } from '../sim/land';
 import type { GameState } from '../sim/types';
-import { groundTone, heightAt, pathSpots } from './terrain';
+import { pebbles } from './nature';
+import { groundTone, heightAt, pathSpots, shownLand } from './terrain';
 
 // 들판의 풀과 꽃. 보기용이라 게임 규칙에는 영향이 없다.
 const CHUNK = 16, SIDE = Math.ceil(WORLD / CHUNK), PER_CHUNK = 760;
@@ -110,73 +112,101 @@ function windy(shared: { uTime: { value: number }; uLook: { value: THREE.Vector3
 
 interface Patch { mesh: THREE.InstancedMesh; reach: number; half: number; x: number; z: number; key: string; spots: Spot[] }
 interface Clear { x: number; z: number; r: number }
-const away = (p: Patch, look: THREE.Vector3) => Math.hypot(Math.max(0, Math.abs(p.x - look.x) - p.half), Math.max(0, Math.abs(p.z - look.z) - p.half));
+const away = (p: { x: number; z: number; half: number }, look: THREE.Vector3) => Math.hypot(Math.max(0, Math.abs(p.x - look.x) - p.half), Math.max(0, Math.abs(p.z - look.z) - p.half));
 interface Spot { x: number; z: number; turn: number; size: number; tone: THREE.Color | null }
+/** 칸의 종류마다 풀이 자라는 정도 */
+const LUSH: number[] = [];
+LUSH[G.field] = 1; LUSH[G.forest] = 0.5; LUSH[G.rock] = 0.13; LUSH[G.hill] = 0.22; LUSH[G.shore] = 0.06; LUSH[G.road] = 0.05; LUSH[G.bridge] = LUSH[G.ford] = LUSH[G.water] = LUSH[G.cliff] = 0;
+const lushAt = (x: number, z: number): number => LUSH[groundAt(shownLand(), { x, z })];
 
 export class Grass {
   readonly group = new THREE.Group();
   private shared = { uTime: { value: 0 }, uLook: { value: new THREE.Vector3() } };
-  private patches: Patch[] = [];
+  /** 낮은 풀은 가까운 구역만 심고 멀어지면 치운다. 들꽃과 키 큰 풀은 자리를 미리 정해 둔다. */
+  private plots = new Map<number, Patch[]>();
+  private wild: Patch[] = [];
   private waiting: Patch[] = [];
   private clear: Clear[] = [];
   private key = '';
+  private layers = [FAR, NEAR].map(([a, b]) => ({ mat: windy(this.shared, a, b), reach: b }));
+  private stones = pebbles();
+  private wide = windy(this.shared, WILD[0], WILD[1]);
+  private kinds = [turf(1), turf(4)];
+  private sets: [THREE.BufferGeometry, number, number, number][] = [
+    [tallGrass(), 3200, 7, 0.4], [flowers('#f6d9e0', '#ffffff', '#f0b93c', 7), 900, 5, 0.9], [flowers('#e98f35', '#ffd05e', '#9a5426', 6), 760, 5, 0.2], [flowers('#7d5bb5', '#c3a2ea', '#ffffff', 0, true), 760, 6, 0.4], [flowers('#d8503f', '#f58a6b', '#4a2c2a', 5), 460, 4, 0.9],
+  ];
 
-  constructor() {
-    const layers = [FAR, NEAR].map(([a, b]) => ({ mat: windy(this.shared, a, b), reach: b })), wide = windy(this.shared, WILD[0], WILD[1]), kinds = [turf(1), turf(4)];
-    for (let i = 0; i < SIDE * SIDE; i++) {
-      const x = ((i % SIDE) + 0.5) * CHUNK - WORLD / 2, z = (Math.floor(i / SIDE) + 0.5) * CHUNK - WORLD / 2, halves: Spot[][] = [[], []];
-      for (let j = 0; j < PER_CHUNK; j++) {
-        const n = i * PER_CHUNK + j, px = x + (rnd(n, 1) - 0.5) * CHUNK, pz = z + (rnd(n, 2) - 0.5) * CHUNK;
-        // 군데군데 성기게 비워 풀이 뭉쳐 자란 듯 보이게 한다.
-        const thick = 0.5 + 0.5 * Math.sin(px * 0.42 + Math.sin(pz * 0.31) * 2) * Math.cos(pz * 0.37 + px * 0.13);
-        if (heightAt(px, pz) < 0.72 || rnd(n, 3) > 0.5 + thick * 0.65) continue;
-        halves[j % 2].push({ x: px, z: pz, turn: rnd(n, 4) * 6.283, size: 0.7 + thick * 0.4 + rnd(n, 5) * 0.35, tone: groundTone(px, pz, new THREE.Color()) });
-      }
-      layers.forEach((l, k) => this.patch(kinds[(i + k) % 2], l.mat, halves[k], x, z, l.reach, CHUNK / 2));
-    }
-    const sets: [THREE.BufferGeometry, number, number][] = [
-      [tallGrass(), 900, 7], [flowers('#f6d9e0', '#ffffff', '#f0b93c', 7), 260, 5], [flowers('#e98f35', '#ffd05e', '#9a5426', 6), 220, 5], [flowers('#7d5bb5', '#c3a2ea', '#ffffff', 0, true), 200, 6], [flowers('#d8503f', '#f58a6b', '#4a2c2a', 5), 130, 4],
-    ];
-    sets.forEach(([geo, count, group], kind) => {
+  constructor(private solid: THREE.Material) {}
+
+  /** 새 땅에 맞춰 처음부터 다시 심는다. */
+  use(): void {
+    for (const p of [...this.wild, ...[...this.plots.values()].flat()]) this.drop(p);
+    this.plots.clear(); this.wild = []; this.waiting = []; this.key = '';
+    // 마지막은 자갈이다. 풀처럼 구역으로 나누어 가까운 곳만 그린다.
+    const sets: [THREE.BufferGeometry, number, number, number, THREE.Material][] = [...this.sets.map(([g, ...rest]) => [g, ...rest, this.wide] as [THREE.BufferGeometry, number, number, number, THREE.Material]), [this.stones, 900, 6, 0.04, this.solid]];
+    sets.forEach(([geo, count, group, need, mat], kind) => {
       const plots = new Map<string, Spot[]>(), salt = kind * 13 + 20, middle = (v: number) => (Math.floor(v / PLOT) + 0.5) * PLOT;
       for (let i = 0; i < count; i++) { // 몇 포기씩 모여 자란다
         const c = Math.floor(i / group), a = rnd(i, salt) * 6.283, d = Math.sqrt(rnd(i, salt + 1)) * 1.9;
         const x = (rnd(c, salt + 2) - 0.5) * (WORLD - 6) + Math.cos(a) * d, z = (rnd(c, salt + 3) - 0.5) * (WORLD - 6) + Math.sin(a) * d;
-        if (heightAt(x, z) <= 0.72) continue;
+        if (lushAt(x, z) < need) continue;
         const key = `${middle(x)},${middle(z)}`;
         if (!plots.has(key)) plots.set(key, []);
         plots.get(key)!.push({ x, z, turn: a, size: 0.8 + rnd(i, salt + 4) * 0.5, tone: null });
       }
-      for (const [key, spots] of plots) { const [x, z] = key.split(',').map(Number); this.patch(geo, wide, spots, x, z, WILD[1], PLOT / 2); }
+      for (const [key, spots] of plots) { const [x, z] = key.split(',').map(Number); this.wild.push(this.patch(geo, mat, spots, x, z, WILD[1], PLOT / 2)); }
     });
   }
 
-  private patch(geo: THREE.BufferGeometry, mat: THREE.Material, spots: Spot[], x: number, z: number, reach: number, half: number): void {
-    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
-    this.patches.push({ mesh, reach, half, x, z, key: '-', spots });
+  /** 한 구역의 낮은 풀을 고른다. */
+  private sow(i: number): Patch[] {
+    const x = ((i % SIDE) + 0.5) * CHUNK - WORLD / 2, z = (Math.floor(i / SIDE) + 0.5) * CHUNK - WORLD / 2, halves: Spot[][] = [[], []];
+    for (let j = 0; j < PER_CHUNK; j++) {
+      const n = i * PER_CHUNK + j, px = x + (rnd(n, 1) - 0.5) * CHUNK, pz = z + (rnd(n, 2) - 0.5) * CHUNK, lush = lushAt(px, pz);
+      // 군데군데 성기게 비워 풀이 뭉쳐 자란 듯 보이게 한다.
+      const thick = 0.5 + 0.5 * Math.sin(px * 0.42 + Math.sin(pz * 0.31) * 2) * Math.cos(pz * 0.37 + px * 0.13);
+      if (!lush || rnd(n, 3) > (0.5 + thick * 0.65) * lush) continue;
+      halves[j % 2].push({ x: px, z: pz, turn: rnd(n, 4) * 6.283, size: 0.7 + thick * 0.4 + rnd(n, 5) * 0.35, tone: groundTone(px, pz, new THREE.Color()) });
+    }
+    return this.layers.map((l, k) => this.patch(this.kinds[(i + k) % 2], l.mat, halves[k], x, z, l.reach, CHUNK / 2));
   }
+  private patch(geo: THREE.BufferGeometry, mat: THREE.Material, spots: Spot[], x: number, z: number, reach: number, half: number): Patch {
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
+    mesh.receiveShadow = true; mesh.count = 0;
+    this.group.add(mesh);
+    return { mesh, reach, half, x, z, key: '-', spots };
+  }
+  private drop(p: Patch): void { this.group.remove(p.mesh); p.mesh.dispose(); p.spots = []; }
 
   update(state: GameState, look: THREE.Vector3, time: number): void {
     this.shared.uTime.value = time; this.shared.uLook.value.copy(look);
-    for (const c of this.patches) c.mesh.visible = away(c, look) < c.reach;
-    const key = state.buildings.map(b => `${b.id}${b.progress >= 1 ? '!' : ''}`).join();
+    const key = state.buildings.map(b => `${b.id}${b.progress >= 1 ? '!' : ''}`).join(), first = !this.key;
     if (key !== this.key) this.replan(state, look, key);
+    // 걸어가는 쪽의 구역을 미리 심고, 지나온 구역은 치운다.
+    const cx = Math.floor((look.x + WORLD / 2) / CHUNK), cz = Math.floor((look.z + WORLD / 2) / CHUNK), r = Math.ceil((FAR[1] + 10) / CHUNK);
+    for (const [i, list] of this.plots) if (away(list[0], look) > FAR[1] + 28) { list.forEach(p => this.drop(p)); this.plots.delete(i); }
+    const from = performance.now(), busy = () => !first && performance.now() - from > 2;
+    for (let z = Math.max(0, cz - r); z <= Math.min(SIDE - 1, cz + r); z++) for (let x = Math.max(0, cx - r); x <= Math.min(SIDE - 1, cx + r); x++) {
+      const i = z * SIDE + x;
+      if (this.plots.has(i) || busy() || away({ x: (x + 0.5) * CHUNK - WORLD / 2, z: (z + 0.5) * CHUNK - WORLD / 2, half: CHUNK / 2 }, look) > FAR[1] + 8) continue;
+      const list = this.sow(i);
+      this.plots.set(i, list); list.forEach(p => this.plant(p));
+    }
     // 한꺼번에 다시 심으면 화면이 잠깐 멈추므로 가까운 곳부터 조금씩 심는다.
-    for (const from = performance.now(); this.waiting.length && performance.now() - from < 2;) this.plant(this.waiting.pop()!);
+    while (this.waiting.length && !busy()) this.plant(this.waiting.pop()!);
+    for (const c of this.wild) c.mesh.visible = away(c, look) < c.reach;
+    for (const list of this.plots.values()) for (const c of list) c.mesh.visible = away(c, look) < c.reach;
   }
 
   private replan(state: GameState, look: THREE.Vector3, key: string): void {
-    const first = !this.key;
     this.key = key;
     // 건물이 들어선 자리와 흙길의 풀은 치운다.
     this.clear = [...state.buildings.map(b => ({ x: b.pos.x, z: b.pos.z, r: BUILDINGS[b.type].radius + 0.75 })), ...pathSpots(state)];
-    this.waiting = [...this.patches].sort((a, b) => away(b, look) - away(a, look));
-    if (first) while (this.waiting.length) this.plant(this.waiting.pop()!);
+    this.waiting = [...this.wild, ...[...this.plots.values()].flat()].sort((a, b) => away(b, look) - away(a, look));
   }
 
   private plant(p: Patch): void {
+    if (!p.spots.length) return;
     const room = p.half + 2; // 포기가 구역 밖으로 조금 나갈 수 있다
     const clear = this.clear.filter(s => Math.abs(s.x - p.x) < room + s.r && Math.abs(s.z - p.z) < room + s.r), key = clear.map(s => `${s.x.toFixed(1)},${s.z.toFixed(1)}`).join();
     if (key === p.key) return;

@@ -101,7 +101,7 @@ export class Beasts {
   }
 
   /** shown은 화면에 보이는 자리, now는 규칙 계산 사이까지 이은 시각 */
-  update(state: GameState, shown: Map<number, { x: number; z: number; f: number }>, dt: number, now: number): void {
+  update(state: GameState, shown: Map<number, { x: number; z: number; f: number }>, dt: number, now: number, look?: THREE.Vector3): void {
     for (const k of Object.values(this.kinds)) for (const p of PARTS) k.mesh[p].count = 0;
     const live = new Set<number>();
     for (const u of state.units) {
@@ -112,6 +112,7 @@ export class Beasts {
       if (!s) this.seen.set(u.id, (s = { x: at.x, z: at.z, gait: u.id, speed: 0, graze: 0, fall: 0 }));
       const v = Math.min(12, Math.hypot(at.x - s.x, at.z - s.z) / Math.max(dt, 1e-3));
       s.x = at.x; s.z = at.z;
+      if (look && Math.hypot(at.x - look.x, at.z - look.z) > 120) continue; // 점으로도 안 보이는 거리
       s.speed += (v - s.speed) * (1 - Math.exp(-dt * 8));
       this.pose(u, u.kind, at, s, dt, now);
     }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // 바다 건너의 산맥. 지도 밖 배경이라 게임 규칙과는 상관없다.
-const IN = 148, OUT = 335, TURN = 672, RINGS = 70, SECTORS = 8;
+const IN = 222, OUT = 452, TURN = 640, RINGS = 62, SECTORS = 10;
 const smooth = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp;
 
 function hash(x: number, z: number): number {
@@ -27,9 +27,9 @@ function ridges(x: number, z: number): number {
 function height(x: number, z: number): number {
   const r = Math.hypot(x, z), cx = x / r, cz = z / r;
   const bend = (value(cx * 2.2 + 5, cz * 2.2 + 5) - 0.5) * 34;
-  const near = Math.exp(-(((r - 196 - bend * 0.5) / 21) ** 2)) * smooth(value(cx * 3.1 + 20, cz * 3.1 + 20), 0.36, 0.62);
-  const far = Math.exp(-(((r - 272 - bend) / 33) ** 2)) * (0.35 + 0.65 * smooth(value(cx * 2.6 + 40, cz * 2.6 + 40), 0.25, 0.75));
-  return -5 + near * (9 + 36 * ridges(x * 0.02, z * 0.02)) + far * (14 + 92 * ridges(x * 0.0125 + 7, z * 0.0125 + 3));
+  const near = Math.exp(-(((r - 288 - bend * 0.5) / 26) ** 2)) * smooth(value(cx * 3.1 + 20, cz * 3.1 + 20), 0.36, 0.62);
+  const far = Math.exp(-(((r - 374 - bend) / 42) ** 2)) * (0.35 + 0.65 * smooth(value(cx * 2.6 + 40, cz * 2.6 + 40), 0.25, 0.75));
+  return -5 + near * (9 + 42 * ridges(x * 0.017, z * 0.017)) + far * (16 + 118 * ridges(x * 0.0105 + 7, z * 0.0105 + 3));
 }
 
 const C = (hex: string) => new THREE.Color(hex);
@@ -67,8 +67,8 @@ export function mountains(): THREE.Group {
       c.lerp(SHORE, 1 - smooth(y, 0.2, 2.2));
       c.offsetHSL(0, 0, (hash(x, z) - 0.5) * 0.022);
       for (const v of [p, q, r]) { pos.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); }
-      if (green > 0.5 && y > 2.2 && y < 32 && Math.hypot(x, z) < 262) {
-        const many = patch + wear * 0.3 > 0.55 ? 0.3 : 0.03;
+      if (green > 0.5 && y > 2.2 && y < 32 && Math.hypot(x, z) < 330) {
+        const many = patch + wear * 0.3 > 0.55 ? 0.24 : 0.03;
         if (hash(z, x) < many) trees.push(new THREE.Vector3(x, y - 0.25, z));
       }
     };

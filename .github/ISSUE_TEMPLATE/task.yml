@@ -1,0 +1,37 @@
+name: 작업 요청
+description: 새로 만들거나 다듬을 것
+title: "[작업] "
+labels: ["작업"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 무엇을, 왜 하나요?
+      description: 끝나면 게임에서 무엇이 달라지는지 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 다 됐다고 볼 기준
+      placeholder: |
+        - [ ] ...
+        - [ ] npm run check 통과
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 담당 구역
+      description: docs/06-core-rework.md의 '구현 구역'을 따릅니다.
+      options: ["뼈대와 합치기", 전투, 살림, "야만인, 용병, 상대", "화면, 조작, 소리", 모델, 맵, 멀티플레이, 문서와 관리]
+    validations:
+      required: true
+  - type: textarea
+    id: decide
+    attributes:
+      label: 먼저 정해야 할 것 (있으면)
+  - type: textarea
+    id: refs
+    attributes:
+      label: 관련 문서와 이슈 (있으면)

@@ -5,6 +5,7 @@ import { hurtUnit, note, startSwing } from './combat';
 import { costEntries, GOOD_NAMES } from './goods';
 import { BAG, isBeast, ITEMS } from './items';
 import { ownerAt } from './law';
+import { landOf, sample } from './land';
 import type { Lookup } from './lookup';
 import { face, goTo, sidle } from './move';
 import { batter, brawl, circle, leaveDanger, makeNpc, mindOf, seek, skirmish, unitById } from './npc';
@@ -146,7 +147,7 @@ function stepRaid(state: GameState, camp: Camp, crew: Unit[]): void {
 // ---------- 짐승 떼 ----------
 
 export function fillBeasts(state: GameState): void {
-  for (const h of BEASTS.herds) for (const spot of h.spots) for (let i = 0; i < h.count; i++) spawnBeast(state, h.kind, spot, i);
+  for (const h of landOf(state).herds) for (const spot of h.spots) for (let i = 0; i < h.count; i++) spawnBeast(state, h.kind, spot, i);
 }
 function spawnBeast(state: GameState, kind: UnitKind, spot: Vec2, i: number): void {
   const a = i * 2.1 + spot.x, u = makeNpc(state, wildId(state), kind, { x: spot.x + Math.cos(a) * 2.2, z: spot.z + Math.sin(a) * 2.2 }, kind === 'deer' ? 1 : 1 + (state.time / MATCH_SECONDS) * 0.9);
@@ -155,7 +156,7 @@ function spawnBeast(state: GameState, kind: UnitKind, spot: Vec2, i: number): vo
 /** 줄어든 무리를 한 마리씩 채운다. 사람이 보는 앞이나 누군가의 땅에는 나타나지 않는다. */
 function stepBeasts(state: GameState): void {
   const beasts = state.units.filter(u => isBeast(u.kind) && u.activity !== 'down'), folk = people(state);
-  for (const h of BEASTS.herds) for (const spot of h.spots) {
+  for (const h of landOf(state).herds) for (const spot of h.spots) {
     const have = beasts.filter(u => u.kind === h.kind && dist(mindOf(u).home, spot) < 1).length;
     if (have >= h.count || ownerAt(state, spot) !== -1 || folk.some(u => dist(u.pos, spot) < BEASTS.clear)) continue;
     spawnBeast(state, h.kind, spot, have);
@@ -229,7 +230,7 @@ export function runFrom(state: GameState, u: Unit, m: Mind, away: Vec2, seconds:
   let best = u.pos, bestD = -1;
   for (const turn of [0, 0.5, -0.5, 1.1, -1.1, 1.7, -1.7]) {
     const a = base + turn, p = { x: clamp(u.pos.x + Math.cos(a) * far, -limit, limit), z: clamp(u.pos.z + Math.sin(a) * far, -limit, limit) }, d = dist(p, away) - Math.abs(turn);
-    if (d > bestD + 1) { bestD = d; best = p; }
+    if (d > bestD + 1 && sample(landOf(state), p) > 0.5) { bestD = d; best = p; }
   }
   m.mode = 'flee'; m.until = state.time + seconds; m.spot = { x: best.x, z: best.z }; m.turnUntil = 0; u.nav = null; u.target = null;
 }

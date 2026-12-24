@@ -8,6 +8,7 @@ import { blocker, face, goTo, goToBuilding, sidle } from './move';
 import { gap, isBarrier } from './shape';
 import type { Building, GameState, Mind, Unit, UnitKind, Vec2 } from './types';
 import { dist, length, random } from './util';
+import { HORSE } from './vehicle';
 import { wildMove } from './wild';
 import { makeUnit } from './world';
 
@@ -89,7 +90,7 @@ export interface Style { /** 때린 뒤 쉬는 초 */ rest: number; /** 차례�
 /** 붙어서 싸운다. 차례가 오면 다가가 때리고, 아니면 둘레를 맴돈다. */
 export function brawl(state: GameState, L: Lookup, u: Unit, foe: Unit, style: Style, dt: number): void {
   const w = WEAPONS[specOf(u).weapon], d = dist(foe.pos, u.pos), reach = w.reach * 0.8, m = mindOf(u);
-  if (style.shield) guardUp(state, u, foe, d);
+  if (style.shield) guardUp(state, L, u, foe, d); else if (specOf(u).weapon === 'spear' && brace(state, u)) return;
   if (takeTurn(state, L, u, foe)) {
     if (d > reach) { goTo(state, L, u, foe.pos, reach * 0.9, dt, (style.rush ?? 1) * (u.blocking ? 0.7 : 1)); return; }
     face(u, foe.pos);
@@ -108,11 +109,24 @@ export function circle(state: GameState, L: Lookup, u: Unit, at: Vec2, ring: num
   }
   sidle(state, u, { x: (dx / d) * pull + (-dz / d) * m.side * 0.8, z: (dz / d) * pull + (dx / d) * m.side * 0.8 }, at, pace, dt);
 }
-/** 상대가 때리려 하거나 겨누면 방패를 든다. */
-function guardUp(state: GameState, u: Unit, foe: Unit, d: number): void {
-  const threat = (foe.act && !foe.act.done && d < 5) || (d < 20 && (foe.draw > 0.2 || !!foe.hero?.aiming || isRanged(foe)));
-  u.blocking = threat && u.stamina > 15 && !u.act;
+/** 상대가 때리려 하거나 겨누면 방패를 든다. 때리고 난 뒤 숨을 고르는 동안에도 내리지 않는다. */
+function guardUp(state: GameState, L: Lookup, u: Unit, foe: Unit, d: number): void {
+  const m = mindOf(u), resting = d < 5 && state.time < m.turnAt, struck = !!foe.act && !foe.act.done && d < 5, aimed = d > 3 && (shooting(foe) && d < 20 || L.units.some((list, c) => c !== u.civId && list.some(x => x.target === u.id && shooting(x) && dist(x.pos, u.pos) < 20)));
+  u.blocking = (resting || struck || aimed) && u.stamina > 15 && !u.act;
   u.blockAt = state.time - 1; // 용병은 튕겨내기를 하지 않는다.
+}
+const shooting = (x: Unit): boolean => x.activity !== 'down' && (x.draw > 0.2 || !!x.hero?.aiming || isRanged(x));
+/** 달려드는 말 앞에서는 창을 세우고 버틴다. 버티는 중이면 true */
+export function brace(state: GameState, u: Unit): boolean {
+  if (u.act || !state.vehicles.length) return false;
+  for (const v of state.vehicles) {
+    if (v.type !== 'horse' || v.rider === null || v.civId === u.civId || v.speed < HORSE.trample) continue;
+    const dx = u.pos.x - v.pos.x, dz = u.pos.z - v.pos.z, d = length(dx, dz);
+    if (d > 9 || dx * Math.sin(v.facing) + dz * Math.cos(v.facing) < d * 0.85) continue;
+    face(u, v.pos); u.blocking = true; u.blockAt = state.time;
+    return true;
+  }
+  return false;
 }
 /** 거리를 두고 쏜다. 너무 가까우면 물러나며, 물러날 곳이 없으면 그대로 쏜다. */
 export function skirmish(state: GameState, L: Lookup, u: Unit, foe: Unit, rest: number, dt: number, far = NPC.range.far): void {
