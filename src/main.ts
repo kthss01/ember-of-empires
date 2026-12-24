@@ -1,4 +1,4 @@
-import { armOf, buildSound, Ears, FAIR, finale, floorAt, type Ground, GROUNDS, guardMatter, heatOf, hitMatter, sceneOf, Herald, isGrand, stageSound, surround, swingOf, type Weather } from './audio/sense';
+import { armOf, buildSound, Ears, FAIR, finale, floorAt, fromSky, type Ground, GROUNDS, guardMatter, heatOf, hitMatter, sceneOf, Herald, isGrand, stageSound, surround, swingOf, type Weather } from './audio/sense';
 import type { Sfx } from './audio/sfx';
 import { Sound } from './audio/sound';
 import { Keys } from './input/keyboard';
@@ -6,6 +6,7 @@ import { Pointer } from './input/pointer';
 import type { AimMode, Look, Shot } from './render/camera';
 import { ramView } from './render/engineAim';
 import { GameView } from './render/scene';
+import { weatherOf } from './render/weather';
 import { buildNear, stageOf } from './sim/build';
 import { BUILDINGS, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
@@ -371,7 +372,7 @@ const pointAt = (): Vec2 | null => (pointer.steering || !pointer.inside ? view.g
 
 /** 땅의 종류와 날씨를 소리에 알려 주는 곳. 날씨가 합쳐지면 아래 줄만 바꾼다. 방법은 docs/19-sound.md */
 const groundOf = (at: Vec2): Ground => GROUNDS[groundAt(landOf(state), at)];
-const weatherNow = (): Weather => FAIR;
+const weatherNow = (): Weather => (state.mode === 'duel' ? FAIR : fromSky(weatherOf(state)));
 let ears = new Ears(), herald = new Herald(), hearAt = 0, closing: 'final' | 'doom' | null = null;
 
 const DIG: Record<ResourceKind, [Sfx, string]> = {

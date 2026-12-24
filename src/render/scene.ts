@@ -90,6 +90,7 @@ export class GameView {
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
     this.scene.add(this.ghost, this.marker, this.effects.group, this.pageant.group);
+    // 휘두른 자국과 총구 불빛이 뼈대 모델의 실제 칼끝과 총구에서 나오게 한다.
     this.effects.bladeOf = (id, out) => this.people.heroes.bladeOf(id, out);
     addEventListener('resize', () => this.resize());
     this.resize();

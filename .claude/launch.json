@@ -15,6 +15,10 @@
     {"name":"game-cards","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5186","--strictPort"],"port":5186},
     {"name":"game-bag","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5187","--strictPort"],"port":5187},
     {"name":"game-vehicles","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5188","--strictPort"],"port":5188},
-    {"name":"game-scenery","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5184","--strictPort"],"port":5184}
+    {"name":"game-scenery","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5184","--strictPort"],"port":5184},
+    {"name":"game-art-5","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5184","--strictPort"],"port":5184},
+    {"name":"game-art-6","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5185","--strictPort"],"port":5185},
+    {"name":"game-art-7","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5186","--strictPort"],"port":5186},
+    {"name":"game-art-8","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5187","--strictPort"],"port":5187}
   ]
 }
