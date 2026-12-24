@@ -5,10 +5,10 @@ import { Keys } from './input/keyboard';
 import { Pointer } from './input/pointer';
 import type { AimMode, Look, Shot } from './render/camera';
 import { ramView } from './render/engineAim';
-import type { PlaceSpot } from './render/placing';
+import type { PlaceSpot, TaskView } from './render/placing';
 import { GameView } from './render/scene';
 import { weatherOf } from './render/weather';
-import { buildNear, buildProblem, stageOf } from './sim/build';
+import { buildNear, buildProblem, stageOf, taskFor, tasksOf } from './sim/build';
 import { BUILDINGS, FACTIONS, HERO, JOBS, SPACING, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
 import { GRADES, SKILL_LEVEL, VEHICLES, WEAPONS } from './sim/items';
@@ -17,7 +17,7 @@ import { groundAt, landOf } from './sim/land';
 import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
-import { reachOf } from './sim/shape';
+import { gap, reachOf } from './sim/shape';
 import { clearedBy, placementIssue, snapBarrier, wallLine } from './sim/territory';
 import type { Building, BuildingType, Command, Cost, GameState, Order, ResourceKind, ResourceNode, SkillId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
 import { clamp, dist } from './sim/util';
@@ -631,6 +631,15 @@ function updatePlans(now: number, live: boolean): void {
   const at = !live || !selected.size || placing || windows.open ? null : map ? mapPoint?.at ?? null : pointAt();
   plans = at ? planAt(state, picked(), at) : [];
 }
+/** 곁에 있는 공사장의 일감. 조금 떨어져서도 어디로 갈지 보인다. */
+function taskView(h: Unit, now: number): TaskView | null {
+  if (h.activity === 'down' || h.vehicleId !== null) return null;
+  let site: Building | null = null, near = 9;
+  for (const b of state.buildings) if (b.civId === h.civId && b.progress < 1) { const d = gap(b, h.pos); if (d < near) { near = d; site = b; } }
+  if (!site) return null;
+  const tasks = tasksOf(site);
+  return { tasks, mine: taskFor(tasks, h.pos)?.index ?? -1, now };
+}
 /** 지으려는 것과 앞으로 더 들 자재. 이미 현장에 나른 것은 뺀다. */
 function pinnedCost(site: Building | null, count = 1): { name: string; cost: Cost } | null {
   if (placing) return { name: BUILDINGS[placing].name, cost: Object.fromEntries(costEntries(BUILDINGS[placing].cost).map(([g, n]) => [g, n * Math.max(1, count)])) };
@@ -678,7 +687,7 @@ function frame(now: number): void {
   if (!placing) lineFrom = null; else if (lineFrom && !pointer.left) endLine();
   const spots = placeSpots(), clears = placing ? [...new Set(spots.filter(s => !s.issue).flatMap(s => clearedBy(state, placing!, s.at, s.rot)))] : [], at = spots[0]?.at ?? null, problem = spots.length && spots.every(s => s.issue) ? spots[0].issue!.text : null;
   updatePlans(now, live);
-  view.setGhost(placing, state, h.civId, spots, clears);
+  view.setGhost(placing, state, h.civId, spots, clears, placing || !handsOn() ? null : taskView(h, now));
   // 멈칫은 규칙을 멈추지 않고 보이는 것만 잠깐 늦춘다.
   const stalled = now < stallUntil, drawn = paused || curtain ? 0 : stalled ? dt * 0.08 : dt;
   // 몸과 무기는 규칙의 시각을 읽어 움직이므로 보이는 시각도 함께 늦췄다가 천천히 따라잡는다.

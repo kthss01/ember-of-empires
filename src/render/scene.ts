@@ -16,7 +16,7 @@ import { Grass } from './grass';
 import { mountains } from './mountains';
 import { Pageant } from './pageant';
 import { People } from './people';
-import { Placing, type PlaceSpot } from './placing';
+import { Placing, type PlaceSpot, type TaskView } from './placing';
 import { Resources } from './resources';
 import { Sites } from './sites';
 import { heightAt, Terrain } from './terrain';
@@ -134,9 +134,9 @@ export class GameView {
     this.markerUntil = this.clock + 1.2;
   }
 
-  /** 놓으려는 건물과 걸리는 곳을 보여 준다. 고른 것이 없으면 감춘다. */
-  setGhost(type: BuildingType | null, state: GameState, civId: number, spots: PlaceSpot[], clears: ResourceNode[]): void {
-    this.placing.show(type, type && modelFor(type, state.civs[civId].factionId, state.civs[civId].era).solid, state, spots, clears);
+  /** 놓으려는 건물과 걸리는 곳을 보여 준다. 고른 것이 없으면 곁에 있는 공사장의 일감을 보여 준다. */
+  setGhost(type: BuildingType | null, state: GameState, civId: number, spots: PlaceSpot[], clears: ResourceNode[], work: TaskView | null = null): void {
+    this.placing.show(type, type && modelFor(type, state.civs[civId].factionId, state.civs[civId].era).solid, state, spots, clears, work);
   }
 
   /** ahead는 마지막 규칙 계산 뒤로 흐른 초 */

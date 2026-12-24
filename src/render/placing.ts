@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SIZE } from '../sim/config';
+import type { Task } from '../sim/build';
 import type { PlaceIssue } from '../sim/territory';
 import type { BuildingType, GameState, ResourceNode, Vec2 } from '../sim/types';
 import { heightAt } from './terrain';
@@ -9,6 +10,9 @@ export interface PlaceSpot { at: Vec2; rot: number; issue: PlaceIssue | null }
 
 const SEG = 40, OK = new THREE.Color('#b9f28c'), BAD = new THREE.Color('#ff5a3c'), CLEAR = new THREE.Color('#ffd36b'), MAX = 60;
 const ghostMat = (c: THREE.Color) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.5, depthWrite: false });
+
+/** 짓는 곳의 일감: 할 수 있는 것은 노란 고리, 지금 맡은 것은 크게 뛰는 고리, 끝난 것은 작은 초록 점 */
+export interface TaskView { tasks: Task[]; mine: number; now: number }
 
 /** 건설 미리 보기: 반투명한 건물, 밑변의 띠, 걸리는 귀퉁이와 건물과 돌(붉은색), 치워질 나무와 풀(노란색) */
 export class Placing {
@@ -45,10 +49,22 @@ export class Placing {
     const { w, d, round } = SIZE[type]; this.ring(at, rot, w / 2 + out, d / 2 + out, !!round, wide, color);
   }
 
-  show(type: BuildingType | null, model: THREE.BufferGeometry | null, state: GameState, spots: PlaceSpot[], clears: ResourceNode[]): void {
-    this.group.visible = !!type && spots.length > 0;
-    if (!type || !model || !this.group.visible) return;
-    this.rings = 0;
+  show(type: BuildingType | null, model: THREE.BufferGeometry | null, state: GameState, spots: PlaceSpot[], clears: ResourceNode[], work: TaskView | null): void {
+    this.rings = 0; this.group.visible = (!!type && spots.length > 0) || !!work;
+    if (!this.group.visible) return;
+    if (type && model) this.preview(type, model, state, spots, clears);
+    else { for (const m of this.ghosts) m.visible = false; if (work) this.tasks(work); }
+    this.lines.geometry.setDrawRange(0, this.rings * SEG * 6); this.pos.needsUpdate = this.col.needsUpdate = true;
+  }
+  private tasks({ tasks, mine, now }: TaskView): void {
+    tasks.forEach((t, i) => {
+      if (t.done >= 1) { this.ring(t.at, 0, 0, 0, true, 0.22, OK); return; }
+      const r = i === mine ? 0.62 + 0.07 * Math.sin(now * 5) : 0.42;
+      this.ring(t.at, 0, r, r, true, i === mine ? 0.16 : 0.09, CLEAR);
+      if (t.done > 0) this.ring(t.at, 0, 0, 0, true, r * Math.sqrt(t.done), CLEAR); // 안쪽이 차오른다.
+    });
+  }
+  private preview(type: BuildingType, model: THREE.BufferGeometry, state: GameState, spots: PlaceSpot[], clears: ResourceNode[]): void {
     while (this.ghosts.length < spots.length) { const m = new THREE.Mesh(model, this.mats.ok); this.ghosts.push(m); this.group.add(m); }
     this.ghosts.forEach((m, i) => {
       const s = spots[i]; m.visible = !!s;
@@ -63,6 +79,5 @@ export class Placing {
     for (const b of state.buildings) if (homes.has(b.id)) this.around(b.type, b.pos, b.rot, 0.2, 0.4, BAD);
     for (const n of state.nodes) if (rocks.has(n.id)) this.ring(n.pos, 0, 1, 1, true, 0.4, BAD);
     for (const n of clears) this.ring(n.pos, 0, 0.7, 0.7, true, 0.22, CLEAR);
-    this.lines.geometry.setDrawRange(0, this.rings * SEG * 6); this.pos.needsUpdate = this.col.needsUpdate = true;
   }
 }
