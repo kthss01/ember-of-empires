@@ -1,4 +1,4 @@
-import type { Cost, Era, Good, Material, ResourceKind, TechId } from './types';
+import type { Cost, Era, Good, Material, ResourceKind, Stock, TechId } from './types';
 
 export const RAW: ResourceKind[] = ['wood', 'stone', 'food', 'meat', 'hide', 'herb', 'fiber', 'copper', 'iron', 'gem', 'gold'];
 export const MATERIALS: Material[] = ['plank', 'brick', 'cloth', 'leather', 'bronze', 'steel', 'powder'];
@@ -23,7 +23,7 @@ export const NODES: Record<ResourceKind, NodeSpec> = {
   stone: { amount: 90, regrow: 600, rate: 0.9, tool: 0, by: 'pick', extra: { good: 'gem', chance: 0.012, amount: 1 } },
   food: { amount: 50, regrow: 300, rate: 1.1, tool: 0, by: 'axe', extra: { good: 'fiber', chance: 0.08, amount: 1 } },
   fiber: { amount: 40, regrow: 260, rate: 1.1, tool: 0, by: 'axe' },
-  meat: { amount: 12, regrow: 240, rate: 1.2, tool: 0, by: 'axe', extra: { good: 'hide', chance: 0.25, amount: 2 } },
+  meat: { amount: 12, regrow: 240, rate: 1.2, tool: 0, by: 'axe', extra: { good: 'hide', chance: 0.6, amount: 2 } },
   hide: { amount: 8, regrow: 240, rate: 1, tool: 0, by: 'axe' },
   herb: { amount: 16, regrow: 280, rate: 0.7, tool: 0, by: 'axe' },
   copper: { amount: 70, regrow: 540, rate: 0.7, tool: 1, by: 'pick', tech: 'mining', extra: { good: 'gold', chance: 0.05, amount: 2 } },
@@ -43,10 +43,17 @@ export const RECIPES: Record<Material, Recipe> = {
   steel: { good: 'steel', cost: { iron: 3, wood: 3 }, seconds: 5, tech: 'ironwork', era: 2 },
 };
 
+/** 밭이 1분에 거두는 것과, 채굴장이 range 안의 돌과 광석에서 1분에 캐는 양. use는 캔 양에 비해 자원이 줄어드는 비율 */
+export const PRODUCE = { farm: { food: 12, fiber: 5 } as Cost, mine: { rate: 16, range: 14, use: 0.5, kinds: ['iron', 'copper', 'gold', 'gem', 'stone'] as ResourceKind[] } };
+
 /** 장터의 기준 값 (금) */
 export const PRICES: Partial<Record<Good, number>> = { wood: 0.35, stone: 0.4, food: 0.4, meat: 0.8, hide: 0.9, herb: 0.9, leather: 3, powder: 5, fiber: 0.45, copper: 0.8, iron: 1.1, gem: 14, plank: 1.4, brick: 1.7, cloth: 1.7, bronze: 4, steel: 6 };
 /** 한 번에 사고파는 양 */
 export const LOT: Partial<Record<Good, number>> = { wood: 20, stone: 20, food: 20, meat: 10, hide: 10, herb: 10, leather: 5, powder: 4, fiber: 20, copper: 10, iron: 10, gem: 1, plank: 10, brick: 10, cloth: 10, bronze: 4, steel: 4 };
 
 export const costEntries = (c: Cost): [Good, number][] => (Object.entries(c) as [Good, number][]).filter(([, n]) => n > 0);
+export const scaleCost = (c: Cost, k: number, round: (n: number) => number = Math.ceil): Cost => Object.fromEntries(costEntries(c).map(([g, n]) => [g, round(n * k - (round === Math.ceil ? 1e-9 : -1e-9))]).filter(([, n]) => (n as number) > 0));
+export function addCost(a: Cost, b: Cost): Cost { const out = { ...a }; for (const [g, n] of costEntries(b)) out[g] = (out[g] ?? 0) + n; return out; }
+/** 창고에서 k배만큼 뺀다. k가 음수면 돌려준다. 모자라는지는 먼저 살펴야 한다. */
+export function payCost(stock: Stock, c: Cost, k = 1): void { for (const [g, n] of costEntries(c)) stock[g] = Math.max(0, stock[g] - n * k); }
 export const costText = (c: Cost): string => costEntries(c).map(([g, n]) => `${GOOD_NAMES[g]} ${n}`).join(' ');

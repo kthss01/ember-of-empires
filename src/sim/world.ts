@@ -21,7 +21,7 @@ export function makeUnit(state: GameState, civId: number, kind: UnitKind, pos: V
     push: { x: 0, z: 0 }, draw: 0, reloadAt: 0, ammo: 0, blocking: false, blockAt: 0, cooldown: 0, combo: 0, comboUntil: 0,
     mastery: { gatherer: 0, builder: 0, crafter: 0, soldier: 0 }, ready: {}, gear: { weapon: null, head: null, body: null, feet: null, cloak: null, axe: null, pick: null, hammer: null, charm: null },
     bag: [], potions: 0, fed: 80, warmth: 100, meal: null, dishes: {}, slow: { until: 0, power: 0 }, haste: { until: 0, power: 0 }, sharpUntil: 0, tough: { until: 0, power: 0 }, focus: { until: 0, power: 0 }, poise: 0, queued: null,
-    reviveAt: 0, hurtAt: -99, foughtAt: -99, staggerAt: -99, beat: 0, rhythm: 0, workedAt: -99, kills: 0, deaths: 0, nav: null, target: null, thinkAt: 0, campId: null, vehicleId: null,
+    reviveAt: 0, hurtAt: -99, foughtAt: -99, staggerAt: -99, beat: 0, rhythm: 0, struck: false, idleBeats: 0, workedAt: -99, kills: 0, deaths: 0, nav: null, target: null, thinkAt: 0, campId: null, vehicleId: null,
   };
   u.maxHp = u.hp = maxHpOf(state, u);
   state.units.push(u);
@@ -31,15 +31,15 @@ export function makeBuilding(state: GameState, civId: number, type: BuildingType
   const maxHp = buildingHp(type, state.civs[civId].era);
   const b: Building = {
     id: state.nextId++, civId, type, pos: { ...pos }, maxHp, hp: done ? maxHp : maxHp * 0.1, delivered: done ? { ...BUILDINGS[type].cost } : {},
-    progress: done ? 1 : 0, level: 1, upgrade: null, cooldown: 0, rot, hurtBy: null, hurtAt: -99, queue: [], braceUntil: 0,
+    progress: done ? 1 : 0, level: 1, upgrade: null, cooldown: 0, rot, hurtBy: null, hurtAt: -99, queue: [], braceUntil: 0, fine: 0,
   };
   state.buildings.push(b);
   return b;
 }
 function makeCiv(id: number, factionId: FactionId, wild: boolean): Civ {
   return {
-    id, factionId, wild, stock: { ...noStock(), ...(wild ? {} : { wood: 60, stone: 40, food: 40, fiber: 10, gold: 20 }) }, era: 0, research: 0, knowledge: wild ? 0 : 40, techs: [], insights: [],
-    culture: 0, observation: 0, policy: 'labour', policyAt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, prices: {},
+    id, factionId, wild, stock: { ...noStock(), ...(wild ? {} : { wood: 30, stone: 20, food: 40, fiber: 10, gold: 20 }) }, era: 0, research: 0, knowledge: wild ? 0 : 40, techs: [], insights: [],
+    culture: 0, observation: 0, starStage: 0, hold: 0, landHold: 0, told: [], policy: 'labour', policyAt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, prices: {},
   };
 }
 function addPatch(state: GameState, kind: ResourceKind, center: Vec2, count: number, spread: number): void {

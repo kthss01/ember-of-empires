@@ -155,6 +155,9 @@ export interface Unit {
   /** 일할 때의 박자 0~1과 박자를 이어 맞힌 수 */
   beat: number;
   rhythm: number;
+  /** 이번 박자를 이미 맞혔는가, 누르지 않고 흘려보낸 박자 수 */
+  struck: boolean;
+  idleBeats: number;
   workedAt: number;
   kills: number;
   deaths: number;
@@ -197,6 +200,8 @@ export interface Building {
   queue: Batch[];
   /** 버팀목 효과가 끝나는 시각 */
   braceUntil: number;
+  /** 마무리 솜씨 0~1. 지붕을 올릴 때 박자를 잘 맞추면 더 튼튼해진다. */
+  fine: number;
 }
 
 /** 무너진 봉화대 자리. until까지 byCiv 문명이 여기에 봉화대를 세울 수 있다. */
@@ -228,6 +233,14 @@ export interface Civ {
   culture: number;
   /** 별바라기터의 관측 진행도 0~1 */
   observation: number;
+  /** 재료를 넣은 관측 단계의 수 */
+  starStage: number;
+  /** 가득 찬 문화를 공방전 동안 지켜 낸 초 */
+  hold: number;
+  /** 이길 만큼 넓은 땅을 공방전 동안 지켜 낸 초 */
+  landHold: number;
+  /** 이미 모두에게 알린 승리 소식 */
+  told: string[];
   policy: Policy;
   policyAt: number;
   /** 지금까지 한 일의 수. 깨달음과 점수에 쓴다. */

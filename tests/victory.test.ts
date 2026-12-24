@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { STUDY, studyRate } from '../src/sim/era';
+import { lookup } from '../src/sim/lookup';
+import { applyCommand } from '../src/sim/step';
+import { TECHS } from '../src/sim/techs';
+import { CULTURE, cultureRate, FINALE, OBSERVE, victories, type VictoryKind } from '../src/sim/victory';
+import type { BuildingType, GameState } from '../src/sim/types';
+import { workProblem } from '../src/sim/work';
+import { arena, done, hall, hero, input, rich, run, startSiege } from './helpers';
+
+const view = (s: GameState, kind: VictoryKind) => victories(s, 0).find(v => v.kind === kind)!;
+const news = (s: GameState) => s.events.filter(e => e.kind === 'victory').map(e => e.text).join('\n');
+const late = (type: BuildingType, at = { x: -30, z: 48 }) => { const s = arena(); rich(s); s.time = 15 * 60; s.siege = { phase: 'peace', until: 27 * 60, round: 1 }; s.civs[0].era = 2; s.civs[0].techs = ['arts', 'calendar']; const b = done(s, 0, type, at), u = hero(s); u.pos = { x: at.x + 5.4, z: at.z }; return { s, b, u, civ: s.civs[0] }; };
+
+describe('문화 승리', () => {
+  it('기념비, 놀이마당, 걸작, 옛터, 예술이 문화를 쌓는다', () => {
+    const s = arena(), c = s.civs[0]; expect(cultureRate(s, c)).toBe(0);
+    done(s, 0, 'monument', { x: -30, z: 48 }); expect(cultureRate(s, c)).toBe(CULTURE.monument);
+    done(s, 0, 'stage', { x: -30, z: 58 }); c.deeds.relics = 2; const rate = cultureRate(s, c); expect(rate).toBeCloseTo(CULTURE.monument + CULTURE.stage + CULTURE.relic * 2);
+    c.techs.push('arts'); expect(cultureRate(s, c)).toBeCloseTo(rate * 1.5); run(s, 60); expect(c.culture).toBeCloseTo(rate * 1.5, 0);
+  });
+  it('가득 채우고 걸작을 공방전에서 지켜야 이긴다. 평화 때면 공방전이 열린다', () => {
+    const { s, civ } = late('wonder'); civ.culture = CULTURE.goal; run(s, 2);
+    expect(s.siege.phase).toBe('warning'); expect(news(s)).toMatch('완성'); expect(news(s)).toMatch('가득'); expect(civ.hold).toBe(0);
+    run(s, 62); expect(s.siege.phase).toBe('active'); expect(civ.hold).toBeGreaterThan(0); expect(view(s, 'culture').left).toBeLessThan(FINALE); expect(view(s, 'culture').need).toMatch('지키기');
+    run(s, FINALE - 10); expect(s.winner).toBeNull(); run(s, 12); expect(s.winner).toBe(0); expect(s.winReason).toMatch('천년화톳대');
+  });
+  it('걸작이 무너지면 문화가 흩어지고 처음부터 다시 지켜야 한다', () => {
+    const { s, b, civ } = late('wonder'); civ.culture = CULTURE.goal; startSiege(s); run(s, 30); expect(civ.hold).toBeGreaterThan(20);
+    b.hp = 0; run(s, 2); expect(civ.hold).toBe(0); expect(civ.culture).toBeCloseTo(CULTURE.goal * CULTURE.fall, -2); expect(news(s)).toMatch('무너졌습니다');
+    const left = civ.culture; run(s, 5); expect(civ.culture).toBeCloseTo(left); expect(s.winner).toBeNull();
+  });
+  it('걸작 없이 문화만으로는 이기지 못한다', () => {
+    const s = arena(); s.civs[0].culture = 9999; startSiege(s); run(s, FINALE + 5); expect(s.winner).toBeNull(); expect(view(s, 'culture').need).toMatch('예술');
+  });
+});
+
+describe('과학 승리', () => {
+  it('단계마다 재료를 넣고 별을 읽는다', () => {
+    const { s, u, civ } = late('observatory'), stock = civ.stock, cloth = stock.cloth;
+    run(s, 5); expect(civ.starStage).toBe(0); expect(view(s, 'science').need).toMatch(OBSERVE[0].name);
+    applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ work: true }) }); run(s, 1);
+    expect(civ.starStage).toBe(1); expect(stock.cloth).toBe(cloth - OBSERVE[0].cost.cloth!); expect(news(s)).toMatch(OBSERVE[0].name);
+    stock.bronze = 0; run(s, OBSERVE[0].seconds); expect(civ.observation).toBeCloseTo(0.25); expect(civ.starStage).toBe(1);
+    expect(workProblem(s, lookup(s), u)).toMatch('청동'); expect(view(s, 'science').need).toMatch('청동');
+    stock.bronze = 50; run(s, 1); expect(civ.starStage).toBe(2);
+  });
+  it('직접 읽으면 더 빠르고 배움터도 돕는다', () => {
+    const read = (help: boolean, school: boolean) => { const { s, u, civ } = late('observatory'); civ.starStage = 1; if (school) done(s, 0, 'academy', { x: -48, z: 66 }); if (help) applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ work: true }) }); else u.pos = { x: 0, z: 0 }; run(s, 30); return civ.observation; };
+    const alone = read(false, false); expect(alone).toBeGreaterThan(0); expect(read(false, true)).toBeGreaterThan(alone); expect(read(true, false)).toBeGreaterThan(alone * 1.5);
+  });
+  it('마지막 단계는 공방전에서만 나아가고 끝까지 지키면 이긴다', () => {
+    const { s, civ } = late('observatory'); civ.starStage = 4; civ.observation = 0.75; run(s, 30);
+    expect(s.siege.phase).toBe('warning'); expect(civ.observation).toBe(0.75);
+    run(s, 32 + FINALE - 8); expect(s.winner).toBeNull(); run(s, 12); expect(s.winner).toBe(0); expect(s.winReason).toMatch('별');
+  });
+  it('별바라기터가 무너지면 관측이 뒤로 밀린다. 한 번만 밀린다', () => {
+    const { s, b, civ } = late('observatory'); civ.starStage = 3; civ.observation = 0.6; startSiege(s); run(s, 2);
+    b.hp = 0; run(s, 5); expect(civ.starStage).toBe(1); expect(civ.observation).toBe(0.25); expect(news(s)).toMatch('뒤로 밀렸습니다');
+  });
+});
+
+describe('터전과 정복', () => {
+  const wide = (s: GameState, n: number) => { for (let i = 0; i < s.tiles.length; i++) s.tiles[i] = i < n ? 0 : -1; };
+  it('땅이 넓어지면 미리 알리고, 공방전에서 지켜야 이긴다', () => {
+    const { s, civ } = late('house'); wide(s, 145); run(s, 2); expect(news(s)).toMatch('35%'); expect(s.siege.phase).toBe('peace');
+    wide(s, 222); run(s, 2); expect(s.siege.phase).toBe('warning'); expect(view(s, 'land').left).toBe(FINALE);
+    run(s, 80); expect(civ.landHold).toBeGreaterThan(5); wide(s, 200); run(s, 2); expect(civ.landHold).toBe(0);
+    wide(s, 222); run(s, FINALE + 3); expect(s.winner).toBe(0); expect(s.winReason).toMatch('대지');
+  });
+  it('상대 화톳마루가 모두 무너지면 이긴다', () => {
+    const { s } = late('house'); startSiege(s); hall(s, 1).hp *= 0.5; expect(view(s, 'conquest').share).toBeCloseTo(0.5);
+    hall(s, 1).hp = 0; run(s, 0.1); expect(s.winner).toBe(0); expect(view(s, 'conquest').steps[0].done).toBe(true);
+  });
+  it('진행도는 언제나 0과 1 사이이고 할 일을 알려 준다', () => {
+    const { s, civ } = late('wonder'); for (const c of [0, 300, 5000]) { civ.culture = c; for (const v of victories(s, 0)) { expect(v.share).toBeGreaterThanOrEqual(0); expect(v.share).toBeLessThanOrEqual(1); expect(v.need.length).toBeGreaterThan(3); expect(v.steps.length).toBeGreaterThan(0); } }
+  });
+  it('마지막 버티기로 열린 공방전도 끝나면 다음 일정으로 돌아간다', () => {
+    const { s, civ, b } = late('wonder'); civ.culture = CULTURE.goal; run(s, 70); expect(s.siege.phase).toBe('active'); b.hp = 0; run(s, 380);
+    expect(s.siege.phase).toBe('peace'); expect(s.siege.round).toBe(1); expect(s.siege.until).toBe(27 * 60);
+  });
+});
+
+describe('기술과 시대', () => {
+  it('해낸 일로 깨달으면 싸게 배운다', () => {
+    const s = arena(), c = s.civs[0]; c.deeds.built = 3; run(s, 1.1); expect(c.insights).toContain('frame');
+    c.knowledge = Math.round(TECHS.frame.cost * 0.6); expect(applyCommand(s, { type: 'learn', civId: 0, tech: 'frame' })).toBeNull(); expect(c.knowledge).toBe(0);
+    c.knowledge = 100; expect(applyCommand(s, { type: 'learn', civId: 0, tech: 'fire' })).toMatch('지식'); expect(applyCommand(s, { type: 'learn', civId: 0, tech: 'kiln' })).toMatch('돌터');
+  });
+  it('땅, 배움터, 글자, 정책이 지식을 늘리고 새 시대는 지식을 준다', () => {
+    const s = arena(), c = s.civs[0], rates = [studyRate(s, c)]; const more = () => { rates.push(studyRate(s, c)); expect(rates.at(-1)!).toBeGreaterThan(rates.at(-2)!); };
+    done(s, 0, 'academy', { x: -30, z: 48 }); more(); c.techs.push('writing'); more(); c.policy = 'study'; more(); for (let i = 0; i < 100; i++) s.tiles[i] = 0; more();
+    rich(s); c.techs.push('fire', 'knap', 'cord'); c.knowledge = 5; expect(applyCommand(s, { type: 'advanceEra', civId: 0 })).toBeNull(); expect(c.knowledge).toBe(5 + STUDY.dawn); expect(c.stock.wood).toBeLessThan(5000);
+  });
+});
