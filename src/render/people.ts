@@ -4,12 +4,14 @@ import type { GameState, ResourceKind, Unit } from '../sim/types';
 import { paint } from './kit';
 import { PERSON } from './person';
 import { DETAIL } from './personDetail';
+import { shadowOnly } from './shadowOnly';
 import { heightAt } from './terrain';
 
 const CAP = 256;
 /** 카메라 가까이 있는 사람만 세밀하게 그린다. */
 const NEAR = 17, NEAR_MAX = 22, NEAR_CAP = NEAR_MAX * 2;
-const NO_SHADOW = new Set(['dEyes', 'dBrows', 'dTrim', 'dBracer', 'dBracerL', 'dHemF', 'dHemB']);
+/** 그림자만 드리우는 단순한 부품의 이름 앞에 붙인다. */
+const SHADE = 's:';
 const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
 const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
 const pick = <T>(list: readonly T[], id: number, salt: number): T => list[((id * 2654435761 + salt * 40503) >>> 7) % list.length];
@@ -30,6 +32,8 @@ export class People {
   private one = new THREE.Vector3(1, 1, 1);
   private c = new THREE.Color();
   private near = new Set<number>();
+  private frustum = new THREE.Frustum();
+  private ball = new THREE.Sphere(new THREE.Vector3(), 2.6);
   private clock = 0;
   private upper = new THREE.Matrix4();
   private a = new THREE.Matrix4();
@@ -37,15 +41,16 @@ export class People {
 
   constructor() {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
-    for (const [name, make] of Object.entries(PERSON)) this.add(name, make(), mat, true);
+    const simple = (name: string, geo: THREE.BufferGeometry) => { this.add(name, geo, mat, true); this.add(SHADE + name, geo, mat, true); shadowOnly(this.parts.get(SHADE + name)!); };
+    for (const [name, make] of Object.entries(PERSON)) simple(name, make());
     const fine = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
     const cloth = fine.clone(); cloth.side = THREE.DoubleSide; // 자락 안쪽도 보인다
     for (const [name, make] of Object.entries(DETAIL)) {
       const geo = make();
-      this.add(name, geo, /^(dSkirt|dHem|lap_)/.test(name) ? cloth : fine, !NO_SHADOW.has(name) && !name.startsWith('gear_'), 0, NEAR_CAP);
-      if (name === 'dForearm' || name === 'dBracer') this.add(name + 'L', mirrored(geo), fine, name === 'dForearm', 0, NEAR_CAP);
+      this.add(name, geo, /^(dSkirt|dHem|lap_)/.test(name) ? cloth : fine, false, 0, NEAR_CAP); // 그림자는 단순한 모델이 대신한다
+      if (name === 'dForearm' || name === 'dBracer') this.add(name + 'L', mirrored(geo), fine, false, 0, NEAR_CAP);
     }
-    this.add('cargo', paint(new THREE.BoxGeometry(0.46, 0.4, 0.36), '#ffffff'), mat, true);
+    simple('cargo', paint(new THREE.BoxGeometry(0.46, 0.4, 0.36), '#ffffff'));
     this.add('ring', new THREE.RingGeometry(0.5, 0.64, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, opacity: 0.9, depthWrite: false }), false);
     this.add('hpBack', new THREE.PlaneGeometry(0.96, 0.13), new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true }), false, 5);
     this.add('hpFill', new THREE.PlaneGeometry(0.9, 0.08).translate(0.45, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true }), false, 6);
@@ -76,6 +81,7 @@ export class People {
     this.counts.clear();
     this.clock += dt;
     this.chooseNear(state, camera);
+    this.frustum.setFromProjectionMatrix(this.a.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const k = 1 - Math.exp(-dt * 16), alive = new Set<number>();
     for (const u of state.units) {
       alive.add(u.id);
@@ -178,8 +184,11 @@ export class People {
     this.e.order = 'XYZ';
     this.root.compose(this.v.set(s.x, y + (down ? 0.25 : walk ? Math.abs(Math.sin(s.phase)) * 0.05 : 0), s.z), this.q, new THREE.Vector3(size, size, size));
     const color = FACTIONS[state.civs[u.civId].factionId].color;
-    if (this.near.has(u.id)) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
-    else this.simple(u, swing, strike, work, down, color);
+    this.ball.center.set(s.x, y + 1, s.z);
+    const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id);
+    this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);
+    if (!seen) return; // 화면 밖에 있으면 그림자만 남긴다
+    if (near) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
       this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);
     }
@@ -192,20 +201,20 @@ export class People {
     }
   }
 
-  /** 멀리 있는 사람 */
-  private simple(u: Unit, swing: number, strike: number, work: boolean, down: boolean, color: string): void {
-    this.put('body', this.root, color);
-    this.put('trim', this.root); this.put('head', this.root);
-    this.put(u.hero ? 'hero' : u.job, this.root);
-    this.joint('leg', -0.12, 0.73, 0, swing); this.joint('leg', 0.12, 0.73, 0, -swing);
+  /** 멀리 있는 사람. 가까운 사람의 그림자도 이 모습으로 만든다. */
+  private simple(u: Unit, swing: number, strike: number, work: boolean, down: boolean, color: string, to: string): void {
+    this.put(to + 'body', this.root, color);
+    this.put(to + 'trim', this.root); this.put(to + 'head', this.root);
+    this.put(to + (u.hero ? 'hero' : u.job), this.root);
+    this.joint(to + 'leg', -0.12, 0.73, 0, swing); this.joint(to + 'leg', 0.12, 0.73, 0, -swing);
     const carrying = !!u.carry && u.carry.amount >= 1 && !work;
-    this.joint('arm', 0.32, 1.3, 0, carrying ? -1.15 : swing);
-    if (u.job === 'soldier' && !u.hero && !carrying) this.joint('shield', 0.32, 1.3, 0, u.activity === 'fight' ? -0.5 : swing * 0.5);
-    this.joint('arm', -0.32, 1.3, 0, carrying ? -1.15 : strike);
-    if (carrying) this.joint('cargo', 0, 1.06, 0.45, 0, CARGO[u.carry!.kind]);
+    this.joint(to + 'arm', 0.32, 1.3, 0, carrying ? -1.15 : swing);
+    if (u.job === 'soldier' && !u.hero && !carrying) this.joint(to + 'shield', 0.32, 1.3, 0, u.activity === 'fight' ? -0.5 : swing * 0.5);
+    this.joint(to + 'arm', -0.32, 1.3, 0, carrying ? -1.15 : strike);
+    if (carrying) this.joint(to + 'cargo', 0, 1.06, 0.45, 0, CARGO[u.carry!.kind]);
     else if (!down) {
       const tool = u.activity === 'gather' ? 'pick' : u.activity === 'build' ? 'hammer' : u.job === 'soldier' || u.activity === 'fight' ? 'spear' : u.job === 'builder' ? 'hammer' : 'pick';
-      this.joint(tool, -0.32, 1.3, 0, strike);
+      this.joint(to + tool, -0.32, 1.3, 0, strike);
     }
   }
 }

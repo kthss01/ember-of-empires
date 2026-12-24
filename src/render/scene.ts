@@ -133,7 +133,8 @@ export class GameView {
     this.camera.position.set(this.look.x + Math.sin(this.yaw) * flat, this.look.y + Math.sin(this.pitch) * this.distance, this.look.z + Math.cos(this.yaw) * flat);
     this.camera.position.y = Math.max(this.camera.position.y, heightAt(this.camera.position.x, this.camera.position.z) + 0.6);
     this.camera.lookAt(this.look);
-    this.resources.update(state, this.look, this.clock);
+    this.camera.updateMatrixWorld();
+    this.resources.update(state, this.look, this.clock, this.camera);
     this.grass.update(state, this.look, this.clock);
     this.sun.target.position.copy(this.look);
     this.sun.position.set(this.look.x + 38, this.look.y + 46, this.look.z + 22);
