@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
 import type { BuildingType, Era, FactionId } from '../sim/types';
 import { Kit, type P2 } from './kit';
+import { landmark, type Style } from './landmarks';
 
 // 네 진영의 건축 양식은 이 게임을 위해 새로 만든 것이다. 특정 게임이나 실제 유적을 본뜨지 않는다.
-interface Style { wall: string; frame: string; base: string; pave: string; roof: string; roof2: string; trim: string; accent: string; leaf: string }
 const STYLE: Record<FactionId, Style> = {
   neoul: { wall: '#efe5cd', frame: '#74503b', base: '#b3ac9b', pave: '#cfc6b0', roof: '#2f8795', roof2: '#1f6578', trim: '#efc27c', accent: '#e07a55', leaf: '#3f6f78' },
   moru: { wall: '#b5a28d', frame: '#5b4339', base: '#81766d', pave: '#998d81', roof: '#a94b33', roof2: '#823728', trim: '#dc9042', accent: '#48403c', leaf: '#6b3a2b' },
@@ -129,7 +129,8 @@ export function buildingModel(type: BuildingType, f: FactionId, era: Era): Retur
   if (hit) return hit;
   const k = new Kit(), s = STYLE[f], cloth = FACTIONS[f].color, round = f === 'irang';
   const flat = (r: number, h = 0.16) => k.cyl(r, r + 0.12, h, 18, s.pave);
-  switch (type) {
+  const known = landmark(k, type, f, s, cloth, era, { body: (...a) => body(k, f, s, ...a), roof: (...a) => roof(k, f, s, ...a), clutter: (...a) => clutter(k, f, s, ...a) });
+  if (!known) switch (type) {
     case 'hall': {
       k.cyl(4.35, 4.6, 0.45, 20, s.base).cyl(3.95, 4.05, 0.4, 20, s.pave, 0, 0.45);
       k.stairs(2.3, 0.85, 1.5, 5, s.pave, 0, 3.35);

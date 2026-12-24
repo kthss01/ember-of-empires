@@ -188,9 +188,16 @@ export class Windows {
   private info(c: Ctx, b: Building): string {
     const spec = BUILDINGS[b.type], done = b.progress >= 1, can = UPGRADE.types.includes(b.type), max = UPGRADE.max[c.civ.era], cost = upgradeCost(b.type, b.level + 1), up = b.upgrade !== null;
     const why = !done ? '다 지은 뒤에 올려 지을 수 있습니다' : up ? '올려 짓는 중입니다' : b.level >= 3 ? '가장 높은 단계입니다' : b.level >= max ? `'${ERA_NAMES[Math.min(2, c.civ.era + 1) as Era]}' 시대에 더 올려 지을 수 있습니다` : null;
-    return `<div class="info"><section><p>${spec.desc}</p>${meter('체력', b.hp / b.maxHp, `${Math.ceil(b.hp)}/${Math.ceil(b.maxHp)}`)}${stageHtml(b, c.civ)}${b.braceUntil > c.state.time ? `<p class="dim">버팀목: ${Math.ceil(b.braceUntil - c.state.time)}초 동안 피해 절반</p>` : ''}<p class="dim">${done && b.hp < b.maxHp ? '곁에서 E를 누르고 있으면 고칩니다.' : ''}</p></section>
+    return `<div class="info"><section><p>${spec.desc}</p>${meter('체력', b.hp / b.maxHp, `${Math.ceil(b.hp)}/${Math.ceil(b.maxHp)}`)}${stageHtml(b, c.civ)}${done ? this.aimOf(c, b) : ''}${b.braceUntil > c.state.time ? `<p class="dim">버팀목: ${Math.ceil(b.braceUntil - c.state.time)}초 동안 피해 절반</p>` : ''}<p class="dim">${done && b.hp < b.maxHp ? '곁에서 E를 누르고 있으면 고칩니다.' : ''}</p></section>
       <section>${can ? `<h3>올려 짓기</h3><p>체력 +${Math.round(UPGRADE.hp * 100)}%, 하는 일 +${Math.round(UPGRADE.power * 100)}%</p>${why ? `<p class="dim">${why}</p>` : this.cost(c, cost)}${this.btn(`${uiIcon('up')} ${b.level + 1}단계로 올려 짓기`, () => this.hook.send({ type: 'upgrade', civId: c.civ.id, buildingId: b.id }), { cls: 'go', off: !!why || !canAfford(c.civ.stock, cost) })}` : '<p class="dim">올려 짓지 않는 건물입니다.</p>'}
       ${b.type === 'hall' ? '' : `<h3>허물기</h3><p class="dim">자재 절반을 돌려받습니다. 되돌릴 수 없습니다.</p>${this.twice(`raze${b.id}`, '허물기', '한 번 더 누르면 허뭅니다', () => { if (this.hook.send({ type: 'demolish', civId: c.civ.id, buildingId: b.id })) this.close(); })}`}</section></div>`;
+  }
+
+  /** 승리로 가는 건물이면 얼마나 왔고 다음에 무엇을 할지 보여 준다. */
+  private aimOf(c: Ctx, b: Building): string {
+    const kind = b.type === 'observatory' ? 'science' : b.type === 'wonder' || b.type === 'monument' || b.type === 'stage' ? 'culture' : null, v = kind && victories(c.state, c.civ.id).find(x => x.kind === kind);
+    if (!v) return '';
+    return `${meter(`${v.name} 승리`, v.share, `${Math.floor(v.share * 100)}%`)}<p>다음: ${v.need}</p>${kind === 'science' ? '<p class="dim">가까이 서서 <kbd>E</kbd>를 누르고 있으면 별을 더 빨리 읽습니다. 밤에는 더욱 빠릅니다.</p>' : ''}`;
   }
 
   // ---------- 벼림터 ----------

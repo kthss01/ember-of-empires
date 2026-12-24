@@ -4,7 +4,9 @@ import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
 import type { BuildingType, Era, GameState, Unit, Vec2 } from '../sim/types';
 import { buildingModel } from './architecture';
+import { Beasts } from './beasts';
 import { Rig } from './camera';
+import { Daylight } from './daylight';
 import { Effects } from './effects';
 import { merge, paint } from './kit';
 import { Grass } from './grass';
@@ -12,7 +14,9 @@ import { mountains } from './mountains';
 import { pebbles } from './nature';
 import { People } from './people';
 import { Resources } from './resources';
+import { Sites } from './sites';
 import { heightAt, Terrain } from './terrain';
+import { Vehicles } from './vehicles';
 
 const SKY = '#f3d9b8';
 
@@ -40,6 +44,11 @@ export class GameView {
   private solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
   private buildings = new Map<number, { root: THREE.Group; body: THREE.Mesh; glow: THREE.Mesh; era: Era; frame: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh }>();
   private glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private hemi = new THREE.HemisphereLight('#dcecff', '#8a7a52', 1.35);
+  private beasts = new Beasts(this.solid);
+  private vehicles = new Vehicles(this.solid);
+  private sites = new Sites(this.solid);
+  private day: Daylight;
   private grass = new Grass();
   private resources = new Resources(this.solid);
   private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
@@ -60,7 +69,8 @@ export class GameView {
     this.renderer.toneMappingExposure = 1.02;
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 85, 390);
-    this.scene.add(new THREE.HemisphereLight('#dcecff', '#8a7a52', 1.35));
+    this.day = new Daylight(this.scene, this.sun, this.hemi, this.renderer);
+    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
@@ -126,6 +136,8 @@ export class GameView {
     this.adapt(dt);
     this.terrain.update(state);
     this.people.update(state, dt, this.camera, selected, ahead);
+    this.beasts.update(state, this.people.shown, dt, state.time + ahead);
+    this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
     this.updateBuildings(state);
     const s = this.people.shown.get(hero.id)!;
     const target = new THREE.Vector3(s.x, heightAt(s.x, s.z), s.z);
@@ -135,8 +147,8 @@ export class GameView {
     this.effects.update(state, hero, this.people.shown, this.camera, dt, ahead);
     this.resources.update(state, this.look, this.clock, this.camera);
     this.grass.update(state, this.look, this.clock);
-    this.sun.target.position.copy(this.look);
-    this.sun.position.set(this.look.x + 38, this.look.y + 46, this.look.z + 22);
+    this.day.update(state.time + ahead, this.look, this.camera);
+    this.sites.update(state, this.clock, this.day.night);
     const left = this.markerUntil - this.clock;
     this.marker.visible = left > 0;
     if (left > 0) { this.marker.scale.setScalar(0.7 + left * 0.5); (this.marker.material as THREE.MeshBasicMaterial).opacity = Math.min(1, left * 1.6); }

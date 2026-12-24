@@ -23,6 +23,11 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
   if (state.time >= (bot.later?.chores ?? 0)) { putOff(state, bot, 'chores', 1); chores(c); }
   if (state.mode === 'duel') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
 
+  if (u.vehicleId !== null) { // 충차를 모는 동안에는 곁의 적을 용병에게 맡긴다.
+    if (atWar(state) && war(c)) return c.out;
+    press(c); if (ready(c, 'ride')) c.out.push({ type: 'ride', unitId: u.id });
+    return c.out;
+  }
   const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, camping || shot || bot.goal === 'defend' ? 24 : 12);
   if (state.time < (bot.fleeUntil ?? 0) || (foe && shouldFlee(c, foe))) { command(c, { type: 'follow', unitId: u.id }); flee(c); drop(c); return c.out; }
   if (foe) { command(c, camping || dist(u.pos, hall.pos) > 30 ? { type: 'follow', unitId: u.id } : { type: 'auto' }); duel(c, foe); bot.markAt = state.time; return c.out; }
@@ -97,7 +102,7 @@ function chase(c: Ctx): boolean {
 /** 습격과 공방전. 지키거나 쳐들어가는 중이면 true */
 function war(c: Ctx): boolean {
   const { state, u, bot, skill } = c, { phase, until, round } = state.siege, alarm = alarmAt(c);
-  if (alarm && dist(alarm, u.pos) < 95 && ready(c, 'alarm')) {
+  if (alarm && u.vehicleId === null && dist(alarm, u.pos) < 95 && ready(c, 'alarm')) {
     if (bot.goal !== 'defend') setGoal(c, 'defend');
     changeJob(c, 'soldier');
     command(c, phase === 'active' ? { type: 'guard', at: alarm } : { type: 'auto' });

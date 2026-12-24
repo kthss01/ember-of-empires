@@ -2,9 +2,9 @@ import { campReach, canClear } from './bot-fight';
 import { OBSERVE } from './victory';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
-import { BUILDINGS, ERAS, LAND, STAGES, UPGRADE } from './config';
+import { BUILDINGS, ERAS, LAND, SIEGE, STAGES, UPGRADE } from './config';
 import { costEntries, LOT, NODES, PRICES, RECIPES } from './goods';
-import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost, WEAPONS } from './items';
+import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
 import { mercCount, mercLimit, mercPrice, upkeepOf } from './merc';
 import { gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
@@ -121,7 +121,14 @@ const hire = (c: Ctx, n: number): Want | null => {
   const kind = civ.era >= 2 && knows(civ, 'gunpowder') && of('musketeer') < 2 ? 'musketeer' : civ.era >= 1 && of('bulwark') < 2 ? 'bulwark' : of('archer') < of('pikeman') ? 'archer' : 'pikeman';
   return may(c, { type: 'hire', unitId: u.id, kind }) ? { key: `hire:${kind}`, cost: { gold: mercPrice(civ, kind) + 12 }, act: () => setGoal(c, 'hire', kind) } : null;
 };
-/** 별바라기터의 단계마다 드는 재료 (victory.ts의 OBSERVE와 같다) */
+/** 다음 공방전이 곧 시작되거나 한창인가 */
+const warNear = (c: Ctx, seconds: number): boolean => { const { phase, until, round } = c.state.siege; return phase === 'peace' ? round < SIEGE.starts.length && until + SIEGE.warning - c.state.time < seconds : phase === 'warning' || until - c.state.time > 120; };
+/** 공방전을 앞두고 금이 닿는 만큼 용병을 채운다. */
+const muster = (c: Ctx, seconds: number): Want | null => { const w = warNear(c, seconds) ? hire(c, c.state.difficulty === 'easy' ? 3 + c.civ.era : 99) : null; return w && canAfford(c.civ.stock, w.cost) ? w : null; };
+/** 화톳마루를 무너뜨리는 데 쓸 충차. 공방전이 가까울 때 만든다. */
+const engine = (c: Ctx): Want | null =>
+  !has(c, 'siegeyard') || !knows(c.civ, VEHICLES.ram.tech) || !warNear(c, 300) || !ready(c, 'makeVehicle') || c.state.vehicles.some(v => v.civId === c.civ.id && v.type === 'ram') ? null : { key: 'engine', cost: VEHICLES.ram.cost, act: () => setGoal(c, 'engine', 'ram') };
+/** 별바라기터의 단계마다 드는 재료 */
 const STARS: Cost[] = OBSERVE.map(o => o.cost);
 const stars = (c: Ctx): Want | null => {
   if (!has(c, 'observatory')) return null;
@@ -154,7 +161,7 @@ function weapon(c: Ctx, tier: 1 | 2 | 3): Want | null {
 
 /** 갖고 싶은 것을 급한 순서로. 앞의 것이 막히면 뒤의 것을 한다. */
 function wants(c: Ctx): (Want | null)[] {
-  const { civ, state, bot, u } = c, era = civ.era, easy = state.difficulty === 'easy', aim = bot.aim ?? 'land', food = u.fed < 55 ? dish(c, 2) : null, n = (e: number, h: number) => (easy ? e : h);
+  const { civ, state, bot, u } = c, era = civ.era, easy = state.difficulty === 'easy', aim = bot.aim ?? 'land', food = u.fed < 55 ? dish(c, 2) : null, /** 상대가 걸작이나 별바라기터를 세우면 충차를 마련해 막으러 간다. */ stop = !easy && era > 0 && state.buildings.some(b => b.civId !== civ.id && (b.type === 'wonder' || b.type === 'observatory')), n = (e: number, h: number) => (easy ? e : h);
   const techsDone = era < 2 && techsOf(civ, era) >= ERAS[era].techs, dawn: Want | null = techsDone && may(c, { type: 'advanceEra', civId: civ.id }) ? { key: 'era', cost: ERAS[era].cost, act: () => c.out.push({ type: 'advanceEra', civId: civ.id }) } : null;
   if (era === 0) return [
     building(c, 'workshop'), item(c, 'axe1'), item(c, 'pick1'), food, building(c, 'storehouse'), weapon(c, 1), building(c, 'cookfire'), building(c, 'outpost'), building(c, 'house'), dawn,
@@ -162,18 +169,18 @@ function wants(c: Ctx): (Want | null)[] {
     building(c, 'house', 2), temper(c, 'axe', 1),
   ];
   const base = [
-    food, dawn, building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), item(c, 'cloak2'),
+    food, muster(c, 200), dawn, ...(stop ? [building(c, 'siegeyard'), engine(c)] : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), item(c, 'cloak2'),
     building(c, 'house', 2), building(c, 'mine', 1, era ? 'copper' : undefined), item(c, 'axe2'), weapon(c, 2), item(c, 'body2'), building(c, 'outpost', 5), dish(c, 2), item(c, 'body1'), item(c, 'head1'), item(c, 'feet1'),
   ];
   if (era === 1) return [
-    ...base, aim === 'culture' ? building(c, 'monument', 2) : aim === 'science' ? building(c, 'academy', 2) : null, building(c, 'tower', n(1, 2)), item(c, 'head2'), item(c, 'feet2'), item(c, 'hammer2'), potion(c, 2), building(c, 'farm', 2), building(c, 'market'),
+    ...base, ...(aim === 'conquest' ? [building(c, 'siegeyard'), engine(c)] : []), aim === 'culture' ? building(c, 'monument', 2) : aim === 'science' ? building(c, 'academy', 2) : null, building(c, 'tower', n(1, 2)), item(c, 'head2'), item(c, 'feet2'), item(c, 'hammer2'), potion(c, 2), building(c, 'farm', 2), building(c, 'market'),
     building(c, 'house', 3), building(c, 'storehouse', 2), hire(c, n(3, 6)), building(c, 'outpost', n(6, 9)), temper(c, 'weapon', n(1, 2)), building(c, 'monument', 1), raise(c, 'workshop', 2), raise(c, 'house', 2),
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 4)]), building(c, 'outpost', 20), raise(c, 'farm', 2), raise(c, 'tower', 2),
   ];
   const army = [weapon(c, 3), item(c, 'body3'), ammo(c), hire(c, n(4, 9)), item(c, 'head3'), item(c, 'feet3')], finish: (Want | null)[] =
     aim === 'culture' ? [building(c, 'stage'), building(c, 'wonder'), building(c, 'monument', 3), building(c, 'stage', 2), building(c, 'monument', 4)]
       : aim === 'science' ? [building(c, 'observatory'), stars(c), building(c, 'market'), building(c, 'academy', 3)]
-        : aim === 'conquest' ? [...army, building(c, 'barracks', 3), building(c, 'house', 5)]
+        : aim === 'conquest' ? [building(c, 'siegeyard'), engine(c), ...army, building(c, 'barracks', 3), building(c, 'house', 5)]
           : [building(c, 'outpost', 13), raise(c, 'outpost', 3), raise(c, 'outpost', 2)];
   return [
     ...base, item(c, 'pick3'), ...finish, ...army, building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
@@ -320,6 +327,13 @@ export function perform(c: Ctx): boolean {
       if (b.progress < 1 && !canAfford(civ.stock, stageNeeds(b)) && costEntries(stageNeeds(b)).some(([g, n]) => n - civ.stock[g] > 1e-6 && civ.stock[g] < 0.01)) return true; // 자재가 떨어졌으니 다시 마련한다.
       if (walkTo(c, b, 1.5)) { if (trick(c, 0)) press(c); else work(c); }
       return false;
+    }
+    case 'engine': {
+      const yard = station(c, 'siegeyard');
+      if (!yard) return true;
+      if (!walkTo(c, yard, 2.5)) return false;
+      press(c); c.out.push({ type: 'makeVehicle', unitId: u.id, vehicle: 'ram' }); putOff(state, bot, 'makeVehicle', 10);
+      return true;
     }
     case 'craft': case 'temper': case 'cook': case 'hire': case 'market': {
       const at = station(c, bot.goal === 'cook' ? 'cookfire' : bot.goal === 'hire' ? 'barracks' : bot.goal === 'market' ? 'market' : has(c, 'workshop') ? 'workshop' : 'cookfire');

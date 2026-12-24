@@ -35,7 +35,7 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .left { position: absolute; top: .8rem; left: .8rem; width: 20rem; display: grid; gap: .5rem; }
 .stock { display: grid; gap: .3rem; }
 .goods { display: grid; gap: .3rem; }
-.goods > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: .3rem .35rem; }
+.goods > div { display: grid; grid-template-columns: repeat(3, minmax(max-content, 1fr)); gap: .3rem .35rem; }
 .goods h3 { font-size: .85rem; color: var(--dim); font-weight: 400; }
 .res { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: .35rem; line-height: 1.12; }
 .res .ico { grid-row: 1 / 3; width: 1.45rem; height: 1.45rem; }

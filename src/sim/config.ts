@@ -60,6 +60,8 @@ export const SIEGE = {
   length: 6 * 60,
   /** 공방전이 시작되는 시각. 마지막은 판의 끝과 함께 끝난다. */
   starts: [13 * 60, 28 * 60, 42 * 60, 54 * 60],
+  /** 화톳마루가 입은 피해 가운데 고쳐지지 않는 비율과 그 한도. 공방전이 거듭될수록 정복에 가까워진다. */
+  scar: { share: 0.55, max: 0.7 },
 };
 
 /** 성벽과 성문의 충돌 모양 (길이, 두께의 절반) */
@@ -82,7 +84,7 @@ export interface BuildingSpec {
 }
 const per = (a: number, b: number, c: number): Record<Era, number> => ({ 0: a, 1: b, 2: c });
 export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
-  hall: { name: '화톳마루', desc: '문명의 중심. 직업을 바꾸고 다시 일어나는 곳', cost: {}, hp: 6000, work: 1, radius: 4.2, claim: 3, era: 0 },
+  hall: { name: '화톳마루', desc: '문명의 중심. 직업을 바꾸고 다시 일어나는 곳', cost: {}, hp: 5000, work: 1, radius: 4.2, claim: 3, era: 0 },
   storehouse: { name: '곳간', desc: '자원을 맡기는 곳', cost: { wood: 40, stone: 20 }, hp: 500, work: 16, radius: 2.6, claim: 0, era: 0, limit: per(2, 4, 6) },
   house: { name: '살림집', desc: '체력 +12, 용병 자리 +1', cost: { wood: 45, fiber: 20 }, hp: 450, work: 18, radius: 2.4, claim: 0, era: 0, limit: per(2, 4, 6) },
   workshop: { name: '벼림터', desc: '재료를 가공하고 장비를 만드는 곳', cost: { wood: 55, stone: 45 }, hp: 650, work: 24, radius: 3, claim: 0, era: 0, limit: per(1, 2, 2) },

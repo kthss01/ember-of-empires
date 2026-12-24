@@ -206,7 +206,86 @@ function berryBush(seed: number): THREE.BufferGeometry {
   return m.build();
 }
 
+/** 바위에 박힌 쇳덩이. 울퉁불퉁한 알갱이가 띠처럼 이어진다. */
+function nuggets(m: Mesh3, from: V, to: V, out: V, size: number, count: number, seed: number, low: string, high: string): void {
+  const rnd = randomizer(seed), a = hex(low), b = hex(high);
+  for (let i = 0; i < count; i++) {
+    const t = count > 1 ? i / (count - 1) : 0.5, r = size * (0.6 + rnd() * 0.75), at = from.clone().lerp(to, t).addScaledVector(out, Math.sin(Math.PI * t) * size * 1.2).add(vec(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(size * 1.3));
+    const g = new THREE.IcosahedronGeometry(r, 0).scale(1, 0.75 + rnd() * 0.4, 1).rotateX(rnd() * 3).rotateZ(rnd() * 3).translate(at.x, at.y, at.z);
+    m.shape(g, (_, n) => a.clone().lerp(b, Math.max(0, n.dot(vec(0.42, 0.8, 0.42))) ** 1.5));
+  }
+}
+interface Ore { tones: [string, string, string]; metal: [string, string]; moss?: number }
+const ORES: Record<'copper' | 'iron' | 'gold', Ore> = {
+  copper: { tones: ['#55695f', '#7f9a8a', '#b3c7ad'], metal: ['#8f4a26', '#ffb27a'], moss: 0 },
+  iron: { tones: ['#5a4038', '#8f6450', '#bd9074'], metal: ['#5c6672', '#e6eef6'], moss: 0 },
+  gold: { tones: ['#6c6a62', '#a39c8a', '#d4cab0'], metal: ['#a86a12', '#ffdf72'], moss: 0 },
+};
+function ore(kind: keyof typeof ORES, seed: number): THREE.BufferGeometry {
+  const m = new Mesh3(), rnd = randomizer(seed + 90), o = ORES[kind], tall = kind === 'iron';
+  boulder(m, vec(0, 0.5, 0), 0.95, tall ? vec(0.9, 1.25, 0.86) : vec(1.15, 0.85, 1), 6, 14, seed, o.tones, o.moss);
+  boulder(m, vec(0.82, 0.3, 0.28), 0.58, tall ? vec(0.85, 1.4, 0.85) : vec(1.1, 0.95, 1), 4, 13, seed + 2, o.tones, o.moss);
+  boulder(m, vec(-0.74, 0.24, 0.5), 0.5, vec(1, 0.95, 1), 4, 12, seed + 5, o.tones, o.moss);
+  for (let i = 0; i < 6; i++) { const a = i * 2.4 + seed, d = 1.15 + rnd() * 0.35; boulder(m, vec(Math.cos(a) * d, 0.04, Math.sin(a) * d), 0.09 + rnd() * 0.12, vec(1.1, 0.75, 1), 1, 9, seed + 10 + i, o.tones, 0); }
+  const top = tall ? 1.35 : 1;
+  // 네 면을 비스듬히 가로지르는 쇳줄
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.62 + seed, b = a + 0.75, r = tall ? 0.78 : 0.98, out = vec(Math.cos(a + 0.37), 0.25, Math.sin(a + 0.37)).normalize();
+    nuggets(m, vec(Math.cos(a) * r, 0.22, Math.sin(a) * r * 0.9), vec(Math.cos(b) * r * 0.72, top * 0.82, Math.sin(b) * r * 0.66), out, 0.175, 9, seed + i, ...o.metal);
+  }
+  nuggets(m, vec(-0.2, top + 0.17, 0.1), vec(0.25, top + 0.1, -0.12), UP, 0.16, 5, seed + 7, ...o.metal);
+  nuggets(m, vec(0.75, 0.75, 0.55), vec(1.12, 0.35, 0.6), vec(0.5, 0.3, 0.8), 0.1, 4, seed + 8, ...o.metal);
+  return m.build();
+}
+/** 어두운 바위를 뚫고 나온 큰 수정 */
+function gems(seed: number, low: string, high: string): THREE.BufferGeometry {
+  const m = new Mesh3(), tones: [string, string, string] = ['#3d3f4c', '#62657a', '#8d90a2'];
+  boulder(m, vec(0, 0.32, 0), 0.82, vec(1.15, 0.8, 1), 5, 13, seed, tones, 0);
+  boulder(m, vec(0.72, 0.2, 0.35), 0.45, vec(1, 0.9, 1), 3, 12, seed + 2, tones, 0); boulder(m, vec(-0.68, 0.18, -0.3), 0.42, vec(1, 0.9, 1), 3, 12, seed + 4, tones, 0);
+  crystals(m, vec(0, 0.75, 0), vec(0.05, 1, 0.05).normalize(), 1.05, 7, seed + 1, low, high);
+  crystals(m, vec(0.55, 0.5, 0.4), vec(0.7, 0.7, 0.45).normalize(), 0.6, 5, seed + 2, low, high);
+  crystals(m, vec(-0.55, 0.45, 0.35), vec(-0.7, 0.6, 0.5).normalize(), 0.55, 5, seed + 3, low, high);
+  crystals(m, vec(-0.1, 0.45, -0.6), vec(-0.1, 0.6, -0.8).normalize(), 0.55, 4, seed + 4, low, high);
+  return m.build();
+}
+/** 넓은 잎 사이로 꽃대가 올라온 약초 무더기 */
+function herbs(seed: number, petal: [string, string]): THREE.BufferGeometry {
+  const m = new Mesh3(), rnd = randomizer(seed + 120), low = hex('#2c6650'), high = hex('#8fd0a0'), stem = hex('#4f8a5c'), p0 = hex(petal[0]), p1 = hex(petal[1]);
+  for (let c = 0; c < 6; c++) {
+    const a = c * 2.4 + seed, d = c ? 0.3 + 0.13 * c * 0.8 : 0, at = vec(Math.cos(a) * d, 0, Math.sin(a) * d);
+    for (let i = 0; i < 11; i++) {
+      const b = i * 2.4 + c, h = 0.35 + rnd() * 0.55, dir = vec(Math.cos(b), h, Math.sin(b)).normalize(), len = 0.34 + rnd() * 0.2;
+      m.leaf(at.clone().add(vec(0, 0.03, 0)), dir.multiplyScalar(len), vec(-Math.sin(b) * 0.085, 0, Math.cos(b) * 0.085), UP, low, high);
+    }
+    for (let s = 0; s < 2; s++) {
+      const b = c * 1.9 + s * 3, lean = 0.1 + rnd() * 0.08, h = 0.62 + rnd() * 0.32, top = at.clone().add(vec(Math.cos(b) * lean, h, Math.sin(b) * lean));
+      m.limb([at.clone(), at.clone().lerp(top, 0.5).add(vec(0, 0.03, 0)), top], [0.018, 0.01], 3, stem, stem);
+      for (let i = 0; i < 14; i++) { const e = i * 2.4, k = i / 13, q = at.clone().lerp(top, 0.62 + 0.4 * k), w = 0.095 * (1.15 - k * 0.75); m.leaf(q, vec(Math.cos(e) * w, 0.045, Math.sin(e) * w), vec(-Math.sin(e) * w * 0.42, 0, Math.cos(e) * w * 0.42), UP, p0, p1); }
+    }
+  }
+  return m.build();
+}
+/** 솜털 이삭이 달린 키 큰 억새. 섬유를 얻는다. */
+function reeds(seed: number): THREE.BufferGeometry {
+  const m = new Mesh3(), rnd = randomizer(seed + 150), low = hex('#7b8a45'), high = hex('#d6cf7c'), stalk = hex('#b9ab62'), fluff = hex('#cbb592'), tip = hex('#fff3da');
+  for (let i = 0; i < 90; i++) {
+    const a = i * 2.4, d = Math.sqrt(i / 90) * 0.72, at = vec(Math.cos(a) * d, -0.03, Math.sin(a) * d), b = a + rnd() - 0.5, h = 0.75 + rnd() * 0.75, out = 0.18 + rnd() * 0.38, w = 0.026 + rnd() * 0.014, side = vec(-Math.sin(b) * w, 0, Math.cos(b) * w);
+    const mid = at.clone().add(vec(Math.cos(b) * out * 0.3, h * 0.7, Math.sin(b) * out * 0.3)), end = at.clone().add(vec(Math.cos(b) * out, h, Math.sin(b) * out)), half = low.clone().lerp(high, 0.6);
+    m.tri(at.clone().sub(side), at.clone().add(side), mid.clone().add(side), low, low, half, UP).tri(at.clone().sub(side), mid.clone().add(side), mid.clone().sub(side), low, half, half, UP).tri(mid.clone().sub(side), mid.clone().add(side), end, half, half, high, UP);
+  }
+  for (let i = 0; i < 13; i++) {
+    const a = i * 2.4 + seed, d = Math.sqrt(i / 13) * 0.55, h = 1.45 + rnd() * 0.5, at = vec(Math.cos(a) * d, 0, Math.sin(a) * d), top = vec(Math.cos(a) * (d + 0.24), h, Math.sin(a) * (d + 0.24));
+    m.limb([at, at.clone().lerp(top, 0.55).add(vec(-Math.cos(a) * 0.05, 0.05, -Math.sin(a) * 0.05)), top], [0.018, 0.009], 3, stalk, stalk);
+    for (let j = 0; j < 16; j++) { const e = j * 2.4, k = j / 15, q = top.clone().add(vec(Math.cos(a) * k * 0.1, k * 0.36 - 0.1, Math.sin(a) * k * 0.1)), w = 0.1 * (1.05 - k * 0.7); m.leaf(q, vec(Math.cos(e) * w, 0.13, Math.sin(e) * w), vec(-Math.sin(e) * 0.022, 0, Math.cos(e) * 0.022), UP, fluff, tip); }
+  }
+  return m.build();
+}
+
 export function detailedNodes(kind: ResourceKind): THREE.BufferGeometry[] {
+  if (kind === 'copper' || kind === 'iron' || kind === 'gold') return [ore(kind, 1), ore(kind, 4)];
+  if (kind === 'gem') return [gems(2, '#7a3fb0', '#f0c4ff'), gems(5, '#1f8d8b', '#c6fff0')];
+  if (kind === 'herb') return [herbs(1, ['#c9a6e8', '#ffffff']), herbs(4, ['#e8b23c', '#fff3b0'])];
+  if (kind === 'fiber') return [reeds(1), reeds(5)];
   if (kind === 'wood') return [broadleaf(1, ['#2f5c36', '#569047', '#a3c862'], ['#4b3427', '#8a6750']), layered(2), broadleaf(4, ['#55752f', '#8fae48', '#dbdc7d'], ['#7a7166', '#d9d0c0'])];
   if (kind === 'stone') return [rock(1, ['#6c6f73', '#a3a4a1', '#d0cec6'], ['#b98d4b', '#ffe5a6']), rock(6, ['#636a71', '#949a9d', '#c7ccca'], ['#5f9fb3', '#d6f5f7'])];
   return [berryBush(1), berryBush(5)];

@@ -18,7 +18,7 @@ export interface VictoryView { kind: VictoryKind; name: string; share: number; n
 /** 땅, 문화, 과학 승리의 마지막 단계는 공방전 시간에만 나아간다. 이만큼 지켜 내면 이긴다. */
 export const FINALE = 180;
 /** 문화 승리에 필요한 문화와 1분에 쌓이는 양. relic은 살펴본 옛터 하나마다 */
-export const CULTURE = { goal: 700, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
+export const CULTURE = { goal: 1000, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
 /** 별바라기터에서 거치는 네 단계. 재료를 넣어야 시작하고, 마지막 단계는 FINALE만큼 지켜야 한다. */
 export const OBSERVE: { name: string; cost: Cost; seconds: number }[] = [
   { name: '하늘 그림 그리기', cost: { cloth: 14, plank: 12 }, seconds: 150 },
@@ -143,7 +143,7 @@ export function victories(state: GameState, civId: number): VictoryView[] {
   const stage = OBSERVE[Math.max(0, civ.starStage - 1)], starNeed = !knows(civ, 'calendar') ? "'달력' 기술 배우기" : tower === 0 ? '별바라기터 터 닦기' : tower < 1 ? `별바라기터 짓기 (${pct(tower)})`
     : waiting(civ) ? starProblem(state, civId) ?? `별바라기터에서 '${OBSERVE[civ.starStage].name}' 시작하기` : civ.starStage === n ? `${waitWar}별바라기터를 ${starLeft}초 지키기` : `${stage.name} (${pct(civ.observation * n - civ.starStage + 1)})`;
   return [
-    { kind: 'conquest', name: '정복', share: foes.length ? halls.reduce((sum, h) => sum + (h ? 1 - h.hp / h.maxHp : 1), 0) / foes.length : 0, need: `공방전에서 상대 화톳마루 무너뜨리기 (${standing}곳 남음)`, steps: foes.map((c, i) => ({ text: `${civName(state, c.id)}의 화톳마루`, done: !halls[i] })) },
+    { kind: 'conquest', name: '정복', share: foes.length ? halls.reduce((sum, h) => sum + (h ? 1 - (h.hp / h.maxHp) * (1 - (h.scar ?? 0)) : 1), 0) / foes.length : 0, need: `공방전에서 상대 화톳마루 무너뜨리기 (${standing}곳 남음). 입힌 피해의 일부는 고쳐지지 않습니다`, steps: foes.map((c, i) => ({ text: `${civName(state, c.id)}의 화톳마루${halls[i]?.scar ? ` (상처 ${pct(halls[i]!.scar!)})` : ''}`, done: !halls[i] })) },
     {
       kind: 'land', name: '터전', share: Math.min(1, land / TERRITORY_WIN) * 0.85 + Math.min(1, civ.landHold / FINALE) * 0.15, ...(wide && { left: FINALE - civ.landHold }),
       need: wide ? `${waitWar}넓힌 땅을 ${FINALE - civ.landHold}초 지키기` : `땅의 ${Math.round(TERRITORY_WIN * 100)}% 차지하기 (지금 ${pct(land)})`,

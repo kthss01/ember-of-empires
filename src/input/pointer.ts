@@ -13,7 +13,8 @@ export interface PointerHooks {
 
 /**
  * 마우스. 붙잡은 상태에서는 움직임이 곧 시점이고, 붙잡지 않은 상태에서는
- * 오른쪽이나 가운데 버튼을 누른 채 끌어 시점을 돌린다.
+ * 오른쪽이나 가운데 버튼을 누른 채 끌어 시점을 돌린다. 브라우저가 붙잡지 못하게 하면
+ * 화면 위에서 움직이는 대로 시점을 돌리고, 가장자리에 대면 그쪽으로 계속 돈다.
  */
 export class Pointer {
   x = innerWidth / 2;
@@ -27,6 +28,16 @@ export class Pointer {
   private middle = false;
   private releasing = false;
   private asked = 0;
+
+  /** 마우스가 곧 시점인가. 붙잡았거나, 붙잡을 수 없어 대신하는 중이다. */
+  get steering(): boolean { return this.locked || (this.broken && this.inside && this.hooks.mayLock()); }
+  /** 붙잡지 못할 때 화면 가장자리에 댄 만큼 시점을 돌린다. 한 장면에 한 번 부른다. */
+  tick(dt: number): void {
+    if (this.locked || !this.steering) return;
+    const push = (v: number, size: number) => { const zone = size * 0.12, d = v < zone ? v / zone - 1 : v > size - zone ? 1 - (size - v) / zone : 0; return d * Math.abs(d); };
+    const x = push(this.x, innerWidth), y = push(this.y, innerHeight);
+    if (x || y) this.hooks.look(x * 700 * dt, y * 260 * dt);
+  }
 
   constructor(private canvas: HTMLElement, private hooks: PointerHooks) {
     canvas.addEventListener('pointerdown', e => {
@@ -50,7 +61,7 @@ export class Pointer {
       this.at(e);
       // 붙잡은 직후 브라우저가 한꺼번에 큰 값을 보낼 때가 있어 버린다.
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
-      if (this.locked || this.right || this.middle) hooks.look(e.movementX, e.movementY);
+      if (this.steering || this.right || this.middle) hooks.look(e.movementX, e.movementY);
     });
     canvas.addEventListener('pointerleave', () => { this.inside = false; });
     canvas.addEventListener('wheel', e => { e.preventDefault(); hooks.wheel(e.deltaY); }, { passive: false });
@@ -66,7 +77,7 @@ export class Pointer {
   lock(): void {
     if (this.broken || this.locked) return;
     this.asked = performance.now();
-    try { void Promise.resolve(this.canvas.requestPointerLock() as unknown).catch(() => this.fail()); } catch { this.fail(); }
+    try { void Promise.resolve(this.canvas.requestPointerLock() as unknown).catch((e: DOMException) => this.fail(e?.name)); } catch { this.fail(); }
   }
   /** 창을 열 때 스스로 푼다. */
   release(): void {
@@ -79,9 +90,9 @@ export class Pointer {
   private at(e: MouseEvent): void { if (!this.locked) { this.x = e.clientX; this.y = e.clientY; } this.inside = true; }
   /** 방금 Esc로 풀었으면 브라우저가 1초 남짓 거절한다. 그때는 다음 클릭을 기다린다. */
   private fails: number[] = [];
-  private fail(): void {
-    if (this.locked) return;
+  private fail(why?: string): void {
+    if (this.locked || this.broken) return;
     this.fails = [...this.fails.filter(t => this.asked - t < 15000), this.asked];
-    if (new Set(this.fails).size >= 3) { this.broken = true; this.hooks.refused(); }
+    if (why === 'WrongDocumentError' || why === 'NotSupportedError' || new Set(this.fails).size >= 3) { this.broken = true; this.hooks.refused(); }
   }
 }

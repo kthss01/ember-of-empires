@@ -42,6 +42,13 @@ describe('날아가는 것', () => {
     arrow(high.s, { speed: v, pitch: up }); run(high.s, 4); expect(high.b.hp).toBeLessThan(high.b.maxHp);
     const house = setup(14); done(house.s, 1, 'house', { x: 0, z: 7 }); arrow(house.s); run(house.s, 1); expect(house.b.hp).toBe(house.b.maxHp);
   });
+  it('나무 뒤에 숨으면 화살을 피하고, 바위는 낮게 나는 것만 막는다', () => {
+    const put = (s: GameState, kind: 'wood' | 'stone', x: number, z: number) => s.nodes.push({ id: s.nextId++, kind, pos: { x, z }, amount: 50, max: 50 });
+    const hid = setup(8); put(hid.s, 'wood', 0, 5); arrow(hid.s); run(hid.s, 1); expect(hid.b.hp).toBe(hid.b.maxHp); expect(hid.s.shots).toHaveLength(0);
+    const beside = setup(8); put(beside.s, 'wood', 0.6, 5); arrow(beside.s); run(beside.s, 1); expect(beside.b.hp).toBeLessThan(beside.b.maxHp);
+    const over = setup(6); put(over.s, 'stone', 0, 3); arrow(over.s); run(over.s, 1); expect(over.b.hp).toBeLessThan(over.b.maxHp);
+    const low = setup(6); put(low.s, 'stone', 0, 3); arrow(low.s, { y: 0.8 }); run(low.s, 1); expect(low.b.hp).toBe(low.b.maxHp);
+  });
   it('방패로 막으면 거의 안 다치고, 등 뒤에서 오면 막지 못한다', () => {
     const front = setup(8); dress(front.b, 'blade', 1); act(front.s, front.b, { block: true, aim: { x: 0, z: -1 } }); run(front.s, 0.5); arrow(front.s); run(front.s, 0.6);
     expect(front.s.hits.at(-1)?.kind).toBe('block'); expect(front.b.maxHp - front.b.hp).toBeLessThan(6);

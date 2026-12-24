@@ -106,6 +106,8 @@ export interface Bot {
   foeId?: number | null; fleeUntil?: number; side?: 1 | -1; beatAt?: number;
   /** 지금 일을 시작한 때와 이루려는 것, 같은 일이 헛돈 횟수 */
   beganAt?: number; want?: string; spin?: number; spinKey?: string;
+  /** 충차가 마지막으로 나아가거나 때린 자리와 시각 */
+  ramAt?: { x: number; z: number; time: number };
   /** 한 일의 수. 살림이 멈췄는지 볼 때 쓴다. */
   tally?: Record<string, number>;
 }
@@ -239,6 +241,8 @@ export interface Building {
   queue: Batch[];
   /** 버팀목 효과가 끝나는 시각 */
   braceUntil: number;
+  /** 공방전에서 입은 상처. 고쳐도 낫지 않는 체력의 비율. 화톳마루에만 남는다. */
+  scar?: number;
   /** 마무리 솜씨 0~1. 지붕을 올릴 때 박자를 잘 맞추면 더 튼튼해진다. */
   fine: number;
 }

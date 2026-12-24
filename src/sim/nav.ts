@@ -7,24 +7,25 @@ import { length } from './util';
 // 1칸이 1m인 격자에서 길을 찾는다. 격자는 건물에서 다시 만들 수 있으므로 상태에 저장하지 않는다.
 const N = WORLD, SIZE = N * N;
 const FREE = 0, SOLID = 1, WALL = 2, GATE = 3;
-interface Grid { key: number; kind: Uint8Array; owner: Uint8Array; empty: boolean }
+interface Grid { key: number; kind: Uint8Array; owner: Uint8Array; /** 건물에 가까워 탈것이 끼기 쉬운 칸 */ tight: Uint8Array; empty: boolean }
 /** 길을 찾는 쪽. breach는 막히면 적의 벽을 부수고 갈 수 있는지, climb은 문 없는 우리 성벽을 넘을 수 있는지를 뜻한다. */
-export interface Walker { civId: number; breach: boolean; climb?: boolean }
+export interface Walker { civId: number; breach: boolean; climb?: boolean; /** 충차처럼 몸이 넓어 건물 사이 좁은 틈을 피해야 하는가 */ wide?: boolean }
 
 const cache = new WeakMap<GameState, Grid>();
 
 export function navGrid(state: GameState, key = buildingKey(state)): Grid {
   const hit = cache.get(state);
   if (hit && hit.key === key) return hit;
-  const g: Grid = { key, kind: hit?.kind.fill(0) ?? new Uint8Array(SIZE), owner: hit?.owner ?? new Uint8Array(SIZE), empty: state.buildings.length === 0 };
+  const g: Grid = { key, kind: hit?.kind.fill(0) ?? new Uint8Array(SIZE), owner: hit?.owner ?? new Uint8Array(SIZE), tight: hit?.tight.fill(0) ?? new Uint8Array(SIZE), empty: state.buildings.length === 0 };
   for (const b of state.buildings) {
     const barrier = isBarrier(b.type);
     if (b.type === 'trap' || (barrier && b.progress < 1)) continue;
     const kind = !barrier ? SOLID : b.type === 'wall' ? WALL : GATE;
-    for (let z = Math.max(0, cell(b.pos.z - 6)); z <= Math.min(N - 1, cell(b.pos.z + 6)); z++) for (let x = Math.max(0, cell(b.pos.x - 6)); x <= Math.min(N - 1, cell(b.pos.x + 6)); x++) {
-      const i = z * N + x, old = g.kind[i];
+    for (let z = Math.max(0, cell(b.pos.z - 7)); z <= Math.min(N - 1, cell(b.pos.z + 7)); z++) for (let x = Math.max(0, cell(b.pos.x - 7)); x <= Math.min(N - 1, cell(b.pos.x + 7)); x++) {
+      const i = z * N + x, old = g.kind[i], away = gap(b, { x: x + 0.5 - N / 2, z: z + 0.5 - N / 2 });
+      if (away < 1.8 && b.type !== 'gate') g.tight[i] = 1;
       if (old !== FREE && old <= kind) continue; // 겹치면 건물, 성벽, 성문 순으로 남긴다.
-      if (gap(b, { x: x + 0.5 - N / 2, z: z + 0.5 - N / 2 }) >= 0.4) continue;
+      if (away >= 0.4) continue;
       g.kind[i] = kind; g.owner[i] = b.civId;
     }
   }
@@ -38,7 +39,7 @@ const at = (i: number): Vec2 => ({ x: (i % N) + 0.5 - N / 2, z: Math.floor(i / N
 /** 칸을 지날 때 더 드는 값. 0이면 그냥 지나간다. */
 function toll(g: Grid, i: number, who: Walker): number {
   const k = g.kind[i];
-  if (k === FREE) return 0;
+  if (k === FREE) return who.wide && g.tight[i] ? 10 : 0;
   if (k === SOLID) return 60;
   if (g.owner[i] === who.civId) return k === GATE ? 0 : who.climb === false ? 200 : 20;
   return who.breach ? (k === GATE ? 9 : 12) : 200;

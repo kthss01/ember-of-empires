@@ -7,11 +7,11 @@ import { heightAt } from './terrain';
 
 /** CLOSE 안은 세밀하게, SHADE 안은 화면 밖이어도 그림자를 남긴다. */
 const CAP = 200, CLOSE = 30, SHADE = 62;
-/** 전용 모델이 생기기 전까지 비슷한 모델로 보여 준다. 모델 세션이 자원마다 만든다. */
-const LOOK: Record<ResourceKind, 'wood' | 'stone' | 'food'> = { wood: 'wood', stone: 'stone', food: 'food', meat: 'food', hide: 'food', herb: 'food', fiber: 'food', copper: 'stone', iron: 'stone', gem: 'stone', gold: 'stone' };
+/** 땅에 놓이는 자원. 고기와 가죽은 짐승에게서 나온다. [바람을 타기 시작하는 높이, 흔들림]이 없으면 돌이다. */
+const KINDS: [ResourceKind, [number, number]?][] = [['wood', [1.4, 0.055]], ['stone'], ['food', [0.15, 0.03]], ['herb', [0.1, 0.05]], ['fiber', [0.25, 0.09]], ['copper'], ['iron'], ['gem'], ['gold']];
 interface Variant { fine: THREE.InstancedMesh; plain: THREE.InstancedMesh; shade: THREE.InstancedMesh; n: [number, number, number] }
 
-/** 나무, 바위, 열매 덤불. 가까운 것만 세밀하게 그린다. */
+/** 나무, 바위, 광석, 풀. 가까운 것만 세밀하게 그린다. */
 export class Resources {
   readonly group = new THREE.Group();
   private time = { value: 0 };
@@ -20,8 +20,8 @@ export class Resources {
   private kinds: { kind: ResourceKind; list: Variant[] }[] = [];
 
   constructor(solid: THREE.Material) {
-    for (const kind of ['wood', 'stone', 'food'] as const) {
-      const fineMat = kind === 'stone' ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }) : this.leafy(kind === 'wood' ? 1.4 : 0.15, kind === 'wood' ? 0.055 : 0.03);
+    for (const [kind, wind] of KINDS) {
+      const fineMat = wind ? this.leafy(...wind) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: kind === 'gem' ? 0.25 : kind === 'stone' ? 0.88 : 0.6 });
       const plain = nodeGeometries(kind), fine = detailedNodes(kind);
       this.kinds.push({ kind, list: plain.map((g, i) => {
         const add = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean) => {
@@ -59,7 +59,7 @@ export class Resources {
     for (const { kind, list } of this.kinds) {
       for (const v of list) v.n = [0, 0, 0];
       for (const node of state.nodes as ResourceNode[]) {
-        if (LOOK[node.kind] !== kind) continue;
+        if (node.kind !== kind) continue;
         const v = list[node.id % list.length], far = Math.hypot(node.pos.x - look.x, node.pos.z - look.z), y = heightAt(node.pos.x, node.pos.z) - 0.05;
         this.ball.center.set(node.pos.x, y + 2.4, node.pos.z);
         const seen = this.frustum.intersectsSphere(this.ball), close = far < CLOSE;
@@ -72,7 +72,7 @@ export class Resources {
       }
       for (const v of list) {
         v.fine.count = v.n[0]; v.plain.count = v.n[1]; v.shade.count = v.n[2];
-        for (const mesh of [v.fine, v.shade, v.plain]) mesh.instanceMatrix.needsUpdate = true;
+        for (const mesh of [v.fine, v.shade, v.plain]) { mesh.visible = mesh.count > 0; mesh.instanceMatrix.needsUpdate = true; }
       }
     }
   }
