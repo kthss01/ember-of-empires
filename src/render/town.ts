@@ -3,6 +3,7 @@ import { BUILDINGS } from '../sim/config';
 import { isBlocked } from '../sim/land';
 import { gap } from '../sim/shape';
 import type { Building, BuildingType, Civ, Era, GameState, Vec2 } from '../sim/types';
+import { MOOD } from './mood';
 import { heightAt, pathSpots, shownLand } from './terrain';
 import { townLook, type Banner, type PropKind, type Road } from './townKit';
 
@@ -23,8 +24,8 @@ const AT_DOOR: Partial<Record<BuildingType, [PropKind[], PropKind[]]>> = {
 const FENCED: Partial<Record<BuildingType, number>> = { house: 2, farm: 3, stable: 3, storehouse: 2 };
 /** 마을 가운데에서 이 거리 안의 건물까지만 돌을 깔고, 깐 길을 모두 더해 이 길이를 넘지 않는다. */
 const REACH = 60, PAVE_MAX = 260, LAMP_MAX = 22;
-/** 바람이 부는 쪽. 깃발은 모두 이쪽으로 나부낀다. */
-const WIND = 0.7;
+/** 바람이 부는 쪽. 구름과 나뭇잎(mood.ts, leaves.ts)과 같은 방향이다: +x로, +z로는 그 절반쯤. 깃발은 모두 이쪽으로 나부낀다. */
+const WIND = -Math.atan2(0.45, 1);
 
 const rnd = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
 const tone = new THREE.Color();
@@ -189,11 +190,13 @@ export class Town {
   /** 깃발의 천을 바람에 흔든다. */
   private wave(c: NonNullable<View['cloth']>, t: number): void {
     const p = c.mesh.geometry.getAttribute('position') as THREE.BufferAttribute, a = p.array as Float32Array;
+    // 바람이 세면 크게 펄럭이고, 잔잔하면 처진다.
+    const wind = MOOD.uWind.value, gust = 0.55 + wind * 1.3, droop = 1.25 - wind * 0.6;
     for (let i = 0, n = p.count; i < n; i++) {
       const f = c.free[i * 3], late = c.free[i * 3 + 1], sag = c.free[i * 3 + 2];
-      const off = f * (0.11 * Math.sin(t * 3.1 - late) + 0.05 * Math.sin(t * 5.3 - late * 1.7)) + f * f * 0.1 * Math.sin(t * 0.9 + late * 0.2);
+      const off = (f * (0.11 * Math.sin(t * 3.1 - late) + 0.05 * Math.sin(t * 5.3 - late * 1.7)) + f * f * 0.1 * Math.sin(t * 0.9 + late * 0.2)) * gust;
       a[i * 3] = c.rest[i * 3] + c.dir[i * 3] * off;
-      a[i * 3 + 1] = c.rest[i * 3 + 1] - sag * f * f * (0.75 + 0.25 * Math.sin(t * 1.3 + late));
+      a[i * 3 + 1] = c.rest[i * 3 + 1] - sag * droop * f * f * (0.75 + 0.25 * Math.sin(t * 1.3 + late));
       a[i * 3 + 2] = c.rest[i * 3 + 2] + c.dir[i * 3 + 2] * off;
     }
     p.needsUpdate = true;
