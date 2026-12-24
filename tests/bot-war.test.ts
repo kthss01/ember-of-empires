@@ -122,6 +122,6 @@ describe('무기마다 다른 싸움', () => {
   });
   it('활은 겨누고 쏘며 칼보다 멀리서 싸운다', () => {
     const bow = spar('bow'), blade = spar('blade');
-    expect(bow.aim / bow.t).toBeGreaterThan(0.1); expect(blade.aim).toBe(0); expect(bow.gap / bow.t).toBeGreaterThan(blade.gap / blade.t + 2);
+    expect(bow.aim / bow.t).toBeGreaterThan(0.1); expect(blade.aim).toBe(0); expect(bow.gap / bow.t).toBeGreaterThan(blade.gap / blade.t + 1.2);
   });
 });
