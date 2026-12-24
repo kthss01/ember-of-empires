@@ -5,6 +5,7 @@ import { NODES } from './goods';
 import { firstSiege } from './siege';
 import { maxHpOf } from './stats';
 import { recomputeTerritory } from './territory';
+import { fillBeasts, fillCamp } from './wild';
 import type { Building, BuildingType, Civ, Difficulty, FactionId, GameState, Mode, ResourceKind, Unit, UnitKind, Vec2 } from './types';
 import { dist, pushEvent, random } from './util';
 
@@ -42,11 +43,21 @@ function makeCiv(id: number, factionId: FactionId, wild: boolean): Civ {
     culture: 0, observation: 0, starStage: 0, hold: 0, landHold: 0, told: [], policy: 'labour', policyAt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, prices: {},
   };
 }
+/** 야영지와 옛터의 자리. 지도 한가운데를 두고 마주 보게 놓아 두 문명에게 공평하다. */
+const CAMP_SPOTS: { level: number; at: Vec2; raidAt: number }[] = [
+  { level: 3, at: { x: 0, z: 0 }, raidAt: 900 },
+  { level: 2, at: { x: 36, z: 15 }, raidAt: 600 }, { level: 2, at: { x: -36, z: -15 }, raidAt: 600 },
+  { level: 1, at: { x: -62, z: 4 }, raidAt: 330 }, { level: 1, at: { x: 62, z: -4 }, raidAt: 330 },
+  { level: 1, at: { x: 4, z: 62 }, raidAt: 450 }, { level: 1, at: { x: -4, z: -62 }, raidAt: 450 },
+];
+const RELIC_SPOTS: Vec2[] = [{ x: -40, z: 11 }, { x: 40, z: -11 }, { x: -4, z: 44 }, { x: 4, z: -44 }, { x: -70, z: -16 }, { x: 70, z: 16 }, { x: -16, z: 19 }, { x: 16, z: -19 }];
+
 function addPatch(state: GameState, kind: ResourceKind, center: Vec2, count: number, spread: number): void {
   const limit = WORLD / 2 - 4, amount = NODES[kind].amount;
   for (let i = 0, tries = 0; i < count && tries < count * 12; tries++) {
     const a = random(state) * Math.PI * 2, r = Math.sqrt(random(state)) * spread, pos = { x: center.x + Math.cos(a) * r, z: center.z + Math.sin(a) * r };
-    if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit || state.nodes.some(n => dist(n.pos, pos) < 2.1) || state.buildings.some(b => dist(b.pos, pos) < 9)) continue;
+    if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit || state.nodes.some(n => dist(n.pos, pos) < 2.1) || state.buildings.some(b => dist(b.pos, pos) < 9)
+      || state.camps.some(c => dist(c.pos, pos) < 5) || state.relics.some(r => dist(r.pos, pos) < 4)) continue;
     state.nodes.push({ id: state.nextId++, kind, pos, amount, max: amount });
     i++;
   }
@@ -68,6 +79,8 @@ export function createGame(setup: GameSetup): GameState {
       if (!c.heroes) u.bot = { thinkAt: 1, planAt: 0, goal: '', targetId: null, at: null, restUntil: 0, seenAct: 0, dodgeAt: 0 };
     }
   });
+  for (const c of CAMP_SPOTS) state.camps.push({ id: state.nextId++, pos: { ...c.at }, level: c.level, cleared: false, respawnAt: 0, raidAt: c.raidAt, strength: 0, foughtBy: null, raid: null });
+  for (const at of RELIC_SPOTS) state.relics.push({ id: state.nextId++, pos: { ...at }, found: null, progress: 0 });
   // 시작 지점마다 같은 양의 기본 자원을 두고, 귀한 자원은 두 문명 사이의 빈 땅에 둔다.
   for (const civ of state.civs) {
     const h = STARTS[civ.id], ix = -Math.sign(h.x), iz = -Math.sign(h.z);
@@ -82,8 +95,10 @@ export function createGame(setup: GameSetup): GameState {
   addPatch(state, 'gem', { x: 30, z: 24 }, 2, 6); addPatch(state, 'gem', { x: -30, z: -24 }, 2, 6);
   addPatch(state, 'wood', { x: -14, z: -30 }, 16, 13); addPatch(state, 'wood', { x: 14, z: 30 }, 16, 13);
   addPatch(state, 'food', { x: 34, z: 8 }, 6, 8); addPatch(state, 'food', { x: -34, z: -8 }, 6, 8);
-  // 야만인은 맨 끝 번호의 문명이다. 야영지와 옛터의 자리는 여기서 정하고 움직임은 wild.ts가 맡는다.
+  // 야만인은 맨 끝 번호의 문명이다. 움직임은 wild.ts가 맡는다.
   state.civs.push(makeCiv(state.civs.length, 'moru', true));
+  for (const c of state.camps) fillCamp(state, c);
+  fillBeasts(state);
   recomputeTerritory(state);
   pushEvent(state, '첫 불씨가 켜졌습니다. 자원을 모아 터전을 넓히세요.');
   return state;

@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { TICK } from '../src/sim/config';
+import { step } from '../src/sim/step';
+import type { Difficulty, Unit } from '../src/sim/types';
+import { createGame } from '../src/sim/world';
+
+/** AI끼리 한 판을 끝까지 둔다. idle은 저마다 가장 오래 멈춰 있던 초 */
+function match(seed: number, difficulty: Difficulty, civs: number) {
+  const s = createGame({ seed, difficulty, civs: (['neoul', 'moru', 'irang', 'seori'] as const).slice(0, civs).map(factionId => ({ factionId, heroes: 0 })) });
+  const us = s.units.filter(u => u.bot), idle = us.map(() => 0), still = us.map(() => 0), last = us.map(u => ({ ...u.pos })), mined: number[][] = [];
+  const busy = (u: Unit, i: number): boolean => u.activity === 'down' || !!u.act || s.time - u.workedAt < 1.5 || s.time - u.foughtAt < 3 || Math.abs(u.pos.x - last[i].x) + Math.abs(u.pos.z - last[i].z) > 0.3;
+  let ticks = 0;
+  while (s.winner === null && ticks < 3605 / TICK) {
+    step(s, TICK); ticks++;
+    if (ticks % 20 === 0) us.forEach((u, i) => { still[i] = busy(u, i) ? 0 : still[i] + 1; last[i] = { ...u.pos }; idle[i] = Math.max(idle[i], still[i]); });
+    if (ticks % (20 * 600) === 0) mined.push(us.map(u => Math.round(s.civs[u.civId].deeds.mined)));
+  }
+  return { s, us, idle, mined };
+}
+
+describe('AI끼리 한 판', () => {
+  it.each([[1, 'normal', 2], [2, 'easy', 2], [3, 'normal', 4]] as const)('씨앗 %i, %s, %i명: 멈추거나 갇히지 않고 끝까지 살림을 키운다', (seed, level, civs) => {
+    const { s, us, idle, mined } = match(seed, level, civs);
+    expect(s.winner).not.toBeNull(); expect(s.time).toBeGreaterThan(30 * 60);
+    for (const [i, u] of us.entries()) {
+      const c = s.civs[u.civId], note = `문명 ${c.id}`;
+      expect(idle[i], `${note} 멈춤`).toBeLessThan(75);
+      expect(c.era, `${note} 시대`).toBeGreaterThanOrEqual(1);
+      expect(s.buildings.filter(b => b.civId === c.id && b.progress >= 1).length, `${note} 건물`).toBeGreaterThanOrEqual(8);
+      // 10분마다 캔 양이 계속 늘어난다.
+      for (let k = 1; k < mined.length; k++) expect(mined[k][i], `${note} ${k * 10}~${k * 10 + 10}분`).toBeGreaterThan(mined[k - 1][i]);
+      for (const n of Object.values(c.stock)) expect(n).toBeGreaterThanOrEqual(-1e-6);
+    }
+  }, 120_000);
+});

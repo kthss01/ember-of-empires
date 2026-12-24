@@ -1,5 +1,5 @@
 import { HERO, POLICIES, POLICY_WAIT } from './config';
-import { thinkBot } from './bot';
+import { botHeard, thinkBot } from './bot';
 import { buildCommand } from './build';
 import { clearFallen, combatCommand, paceOf, pressAttack, revive, slide, stepAct, stepDefence, stepGuard, stepHands } from './combat';
 import { craftCommand, stepCraft } from './craft';
@@ -18,7 +18,7 @@ import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
 import { checkWinner } from './victory';
-import { stepWild } from './wild';
+import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
 import { makeBuilding } from './world';
 
@@ -80,7 +80,7 @@ export function step(state: GameState, dt: number): void {
   state.time += dt;
   const passed = Math.floor(state.time) - second; // 영토 비율처럼 천천히 변하는 것은 1초에 한 번만 센다.
   if (state.mode === 'match') stepSiege(state);
-  for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) applyCommand(state, cmd);
+  for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
   if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepWild(state); }
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
@@ -114,6 +114,6 @@ function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
   if ((h.aiming || guard) && length(h.aim.x, h.aim.z) > 0.01) u.facing = Math.atan2(h.aim.x, h.aim.z);
   if (u.act) u.facing = u.act.kind === 'dodge' ? u.facing : Math.atan2(u.act.dir.x, u.act.dir.z);
   deposit(state, L, u);
-  if (!stepHands(state, L, u, dt) && h.work && !u.act && !guard && !moving) heroWork(state, L, u, dt);
+  if (!stepHands(state, L, u, dt) && h.work && !u.act && !guard && !moving && !searchRelic(state, u, dt)) heroWork(state, L, u, dt);
   if (state.time - u.workedAt > 1.2) u.rhythm = 0;
 }

@@ -8,8 +8,8 @@ import { length } from './util';
 const N = WORLD, SIZE = N * N;
 const FREE = 0, SOLID = 1, WALL = 2, GATE = 3;
 interface Grid { key: number; kind: Uint8Array; owner: Uint8Array; empty: boolean }
-/** 길을 찾는 쪽. breach는 막히면 적의 벽을 부수고 갈 수 있는지를 뜻한다. */
-export interface Walker { civId: number; breach: boolean }
+/** 길을 찾는 쪽. breach는 막히면 적의 벽을 부수고 갈 수 있는지, climb은 문 없는 우리 성벽을 넘을 수 있는지를 뜻한다. */
+export interface Walker { civId: number; breach: boolean; climb?: boolean }
 
 const cache = new WeakMap<GameState, Grid>();
 
@@ -40,7 +40,7 @@ function toll(g: Grid, i: number, who: Walker): number {
   const k = g.kind[i];
   if (k === FREE) return 0;
   if (k === SOLID) return 60;
-  if (g.owner[i] === who.civId) return k === GATE ? 0 : 20;
+  if (g.owner[i] === who.civId) return k === GATE ? 0 : who.climb === false ? 200 : 20;
   return who.breach ? (k === GATE ? 9 : 12) : 200;
 }
 
