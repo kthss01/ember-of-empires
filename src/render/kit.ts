@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** 도형을 조합해 모델 하나를 만드는 도구. 색은 꼭짓점에 저장한다. */
-export function paint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation): THREE.BufferGeometry {
+export function paint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, smooth = false): THREE.BufferGeometry {
   const g = geo.index ? geo.toNonIndexed() : geo;
   g.deleteAttribute('uv');
   const c = new THREE.Color(color), n = g.getAttribute('position').count, a = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) c.toArray(a, i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  g.computeVertexNormals();
+  if (!smooth) g.computeVertexNormals();
   return g;
 }
 export const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts)!;
@@ -22,11 +22,14 @@ export class Kit {
   private stack = [new THREE.Matrix4()];
   private n = 0;
 
+  /** smooth면 둥근 면을 매끈하게 남긴다. 사람처럼 가까이서 보는 모델에 쓴다. */
+  constructor(private smooth = false) {}
+
   /** 부품마다 밝기를 조금씩 달리해 손으로 쌓은 느낌을 낸다. */
   add(geo: THREE.BufferGeometry, color: string, glow = false): this {
     const c = new THREE.Color(color);
     if (!glow) c.offsetHSL(0, 0, (((this.n++ * 7919) % 13) / 13 - 0.5) * 0.035);
-    (glow ? this.light : this.solid).push(paint(geo, c).applyMatrix4(this.stack[this.stack.length - 1]));
+    (glow ? this.light : this.solid).push(paint(geo, c, this.smooth).applyMatrix4(this.stack[this.stack.length - 1]));
     return this;
   }
   /** 안에서 만든 부품을 함께 옮기고 돌린다. */
@@ -133,6 +136,7 @@ export class Kit {
 
   build(): { solid: THREE.BufferGeometry; glow: THREE.BufferGeometry | null } {
     const solid = merge(this.solid.map(g => { if (!g.getAttribute('normal')) g.computeVertexNormals(); return g; }));
+    if (this.smooth) return { solid, glow: null };
     // 땅에 가까울수록 살짝 어둡게 해 무게감을 준다.
     const p = solid.getAttribute('position'), c = solid.getAttribute('color');
     for (let i = 0; i < p.count; i++) { const k = 0.78 + 0.22 * Math.min(1, Math.max(0, p.getY(i) / 1.6)); c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k); }

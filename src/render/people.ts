@@ -3,9 +3,16 @@ import { FACTIONS } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
 import { paint } from './kit';
 import { PERSON } from './person';
+import { DETAIL } from './personDetail';
 import { heightAt } from './terrain';
 
 const CAP = 256;
+/** 카메라 가까이 있는 사람만 세밀하게 그린다. */
+const NEAR = 17, NEAR_MAX = 22, NEAR_CAP = NEAR_MAX * 2;
+const NO_SHADOW = new Set(['dEyes', 'dBrows', 'dTrim', 'dBracer', 'dBracerL', 'dHemF', 'dHemB']);
+const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
+const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
+const pick = <T>(list: readonly T[], id: number, salt: number): T => list[((id * 2654435761 + salt * 40503) >>> 7) % list.length];
 const CARGO: Record<ResourceKind, string> = { wood: '#94663c', stone: '#9ba0a2', food: '#d5476a' };
 
 /** 모든 사람을 부품별로 한 번에 그린다. 사람이 늘어도 그리기 호출은 늘지 않는다. */
@@ -22,18 +29,30 @@ export class People {
   private v = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
   private c = new THREE.Color();
+  private near = new Set<number>();
+  private clock = 0;
+  private upper = new THREE.Matrix4();
+  private a = new THREE.Matrix4();
+  private b = new THREE.Matrix4();
 
   constructor() {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
     for (const [name, make] of Object.entries(PERSON)) this.add(name, make(), mat, true);
+    const fine = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+    const cloth = fine.clone(); cloth.side = THREE.DoubleSide; // 자락 안쪽도 보인다
+    for (const [name, make] of Object.entries(DETAIL)) {
+      const geo = make();
+      this.add(name, geo, /^(dSkirt|dHem|lap_)/.test(name) ? cloth : fine, !NO_SHADOW.has(name) && !name.startsWith('gear_'), 0, NEAR_CAP);
+      if (name === 'dForearm' || name === 'dBracer') this.add(name + 'L', mirrored(geo), fine, name === 'dForearm', 0, NEAR_CAP);
+    }
     this.add('cargo', paint(new THREE.BoxGeometry(0.46, 0.4, 0.36), '#ffffff'), mat, true);
     this.add('ring', new THREE.RingGeometry(0.5, 0.64, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, opacity: 0.9, depthWrite: false }), false);
     this.add('hpBack', new THREE.PlaneGeometry(0.96, 0.13), new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true }), false, 5);
     this.add('hpFill', new THREE.PlaneGeometry(0.9, 0.08).translate(0.45, 0, 0), new THREE.MeshBasicMaterial({ depthTest: false, transparent: true }), false, 6);
   }
 
-  private add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean, order = 0): void {
-    const mesh = new THREE.InstancedMesh(geo, mat, CAP);
+  private add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean, order = 0, cap = CAP): void {
+    const mesh = new THREE.InstancedMesh(geo, mat, cap);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.setColorAt(0, new THREE.Color('#ffffff'));
     mesh.frustumCulled = false; mesh.castShadow = shadow; mesh.renderOrder = order; mesh.count = 0;
@@ -41,9 +60,8 @@ export class People {
   }
 
   private put(name: string, m: THREE.Matrix4, color = '#ffffff'): void {
-    const i = this.counts.get(name) ?? 0;
-    if (i >= CAP) return;
-    const mesh = this.parts.get(name)!;
+    const i = this.counts.get(name) ?? 0, mesh = this.parts.get(name)!;
+    if (i >= mesh.instanceMatrix.count) return;
     mesh.setMatrixAt(i, m); mesh.setColorAt(i, this.c.set(color));
     this.counts.set(name, i + 1);
   }
@@ -56,6 +74,8 @@ export class People {
 
   update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>): void {
     this.counts.clear();
+    this.clock += dt;
+    this.chooseNear(state, camera);
     const k = 1 - Math.exp(-dt * 16), alive = new Set<number>();
     for (const u of state.units) {
       alive.add(u.id);
@@ -75,6 +95,79 @@ export class People {
     }
   }
 
+  private chooseNear(state: GameState, camera: THREE.Camera): void {
+    const c = camera.position, list: [number, number][] = [];
+    for (const u of state.units) {
+      const d = Math.hypot(u.pos.x - c.x, heightAt(u.pos.x, u.pos.z) + 1 - c.y, u.pos.z - c.z);
+      // 이미 세밀한 사람은 조금 더 멀어져야 바뀐다. 경계에서 깜박이지 않게 한다.
+      if (u.hero ? d < NEAR * 2 : d < NEAR + (this.near.has(u.id) ? 1.5 : 0)) list.push([u.hero ? -1 : d, u.id]);
+    }
+    list.sort((p, q) => p[0] - q[0]);
+    this.near = new Set(list.slice(0, NEAR_MAX).map(p => p[1]));
+  }
+
+  /** 부모 관절에 이어진 다음 관절의 위치 */
+  private bone(out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry = 0, rz = 0): THREE.Matrix4 {
+    this.q.setFromEuler(this.e.set(rx, ry, rz));
+    return out.compose(this.v.set(x, y, z), this.q, this.one).premultiply(parent);
+  }
+
+  private fine(u: Unit, phase: number, faction: string, color: string): void {
+    const act = u.activity, walk = act === 'walk', down = act === 'down', fight = act === 'fight';
+    const work = act === 'gather' || act === 'build', guard = u.job === 'soldier' && !u.hero;
+    const load = u.carry && u.carry.amount >= 1 && !work && !fight ? u.carry.kind : null;
+    const wave = Math.sin(phase), hit = (wave + 1) / 2, breath = Math.sin(this.clock * 1.8 + u.id) * 0.012;
+    const skin = pick(SKINS, u.id, 1), hair = pick(HAIRS, u.id, 2);
+
+    // 다리: 앞으로 내디딜 때 무릎을 굽힌다
+    const stride = u.hero ? 0.72 : 0.6;
+    for (const q of [-1, 1]) {
+      const thigh = walk ? wave * q * stride - 0.1 : work || fight ? (q < 0 ? 0.24 : -0.3) : down ? q * 0.08 : 0;
+      const knee = walk ? 0.14 + 0.95 * Math.max(0, -Math.cos(phase) * q) : work || fight ? (q < 0 ? 0.12 : 0.34) : 0.02;
+      this.bone(this.a, this.root, q * 0.105, 0.95, 0, thigh, 0, down ? q * 0.14 : q * 0.025); this.put('dThigh', this.a);
+      this.bone(this.b, this.a, 0, -0.45, 0, knee); this.put('dShin', this.b);
+    }
+
+    // 몸통: 허리를 축으로 숙이고 비튼다
+    const lean = walk ? (u.hero ? 0.12 : 0.07) : work ? 0.04 + hit * 0.2 : fight ? 0.05 + hit * 0.12 : breath;
+    const twist = walk ? wave * 0.09 : fight ? 0.25 - hit * 0.4 : 0;
+    this.bone(this.upper, this.root, 0, 0.95, 0, lean, twist);
+    this.upper.multiply(this.a.makeTranslation(0, -0.95, 0));
+    this.put('dTorso', this.upper, color); this.put('dTrim', this.upper); this.put('dHead', this.upper, skin);
+    const part = walk ? Math.abs(wave) * stride * 0.78 : work || fight ? 0.16 : 0;
+    this.bone(this.a, this.upper, 0, 0.97, 0, -part - lean * 0.5); this.a.multiply(this.b.makeTranslation(0, -0.97, 0));
+    this.put('dSkirtF', this.a, color); this.put('dHemF', this.a); if (!u.hero && u.job !== 'gatherer') this.put('lap_' + u.job, this.a);
+    this.bone(this.a, this.upper, 0, 0.97, 0, part * 0.8 - lean * 0.5); this.a.multiply(this.b.makeTranslation(0, -0.97, 0));
+    this.put('dSkirtB', this.a, color); this.put('dHemB', this.a);
+    if (!down && (this.clock + u.id * 1.37) % 4.1 > 0.13) this.put('dEyes', this.upper);
+    this.put('dBrows', this.upper, hair);
+    this.put(u.hero ? 'hair1' : pick(['hair0', 'hair2', 'hair3', 'hair4'], u.id, 3), this.upper, hair);
+    if (!guard) this.put('gear_' + faction, this.upper); // 병사는 갑옷이 대신한다
+    this.put(u.hero ? 'job_hero' : 'job_' + u.job, this.upper);
+
+    // 팔: [어깨, 팔꿈치, 손목]
+    let right = [walk ? wave * 0.55 : 0.04 + breath, walk ? -0.55 : -0.24, 0.42];
+    let left = [walk ? -wave * 0.55 : 0.04 - breath, walk ? -0.55 : -0.24, 0];
+    if (load) right = left = [-0.55, -1.0, 0];
+    else if (work) { right = [-2.1 + hit * 1.35, -1.1 + hit * 0.85, 0.2 + hit * 1.0]; left = [-0.75, -0.6, 0]; }
+    else if (fight) { const s = 0.45 - hit * 1.45, e = -1.5 + hit * 1.25; right = [s, e, -s - e - lean]; left = [-0.7, -1.0, 0]; }
+    else if (guard) { const s = walk ? wave * 0.15 - 0.2 : -0.2; right = [s, -0.95, -Math.PI / 2 + 0.95 - s]; }
+    for (const q of [-1, 1]) {
+      const [s, e] = q < 0 ? right : left;
+      this.bone(this.a, this.upper, q * 0.262, 1.36, 0, s, 0, q * (load ? -0.05 : down ? 0.5 : 0.1)); this.put('dUpperArm', this.a);
+      this.bone(this.b, this.a, 0, -0.25, 0, e);
+      this.put(q < 0 ? 'dForearm' : 'dForearmL', this.b, skin); this.put(q < 0 ? 'dBracer' : 'dBracerL', this.b);
+      if (q > 0 || down || load || (u.hero && !work && !fight)) continue; // 주인공은 평소에 빈손이다
+      const tool = act === 'gather' ? 't_pick' : act === 'build' ? 't_hammer' : guard || fight ? 't_spear' : u.job === 'builder' ? 't_hammer' : 't_pick';
+      this.bone(this.a, this.b, 0.022, -0.305, 0, right[2]); this.put(tool, this.a);
+    }
+    if (load) { this.bone(this.a, this.upper, 0, load === 'stone' ? 1.17 : 1.15, 0.43, 0); this.put('c_' + load, this.a); }
+    else if (guard && !down) {
+      if (fight) this.bone(this.a, this.upper, 0.2, 1.16, 0.46, 0, 0.25); else this.bone(this.a, this.upper, 0.4, 1.0, 0.1, 0, 1.15);
+      this.put('dShield', this.a, color);
+    }
+  }
+
   private person(state: GameState, u: Unit, s: { x: number; z: number; f: number; phase: number }, camera: THREE.Camera, selected: Set<number>): void {
     const y = heightAt(s.x, s.z), down = u.activity === 'down', walk = u.activity === 'walk';
     const work = u.activity === 'gather' || u.activity === 'build' || u.activity === 'fight';
@@ -85,19 +178,8 @@ export class People {
     this.e.order = 'XYZ';
     this.root.compose(this.v.set(s.x, y + (down ? 0.25 : walk ? Math.abs(Math.sin(s.phase)) * 0.05 : 0), s.z), this.q, new THREE.Vector3(size, size, size));
     const color = FACTIONS[state.civs[u.civId].factionId].color;
-    this.put('body', this.root, color);
-    this.put('trim', this.root); this.put('head', this.root);
-    this.put(u.hero ? 'hero' : u.job, this.root);
-    this.joint('leg', -0.12, 0.73, 0, swing); this.joint('leg', 0.12, 0.73, 0, -swing);
-    const carrying = !!u.carry && u.carry.amount >= 1 && !work;
-    this.joint('arm', -0.32, 1.3, 0, carrying ? -1.15 : swing);
-    if (u.job === 'soldier' && !u.hero && !carrying) this.joint('shield', -0.32, 1.3, 0, u.activity === 'fight' ? -0.5 : swing * 0.5);
-    this.joint('arm', 0.32, 1.3, 0, carrying ? -1.15 : strike);
-    if (carrying) this.joint('cargo', 0, 1.06, 0.45, 0, CARGO[u.carry!.kind]);
-    else if (!down) {
-      const tool = u.activity === 'gather' ? 'pick' : u.activity === 'build' ? 'hammer' : u.job === 'soldier' || u.activity === 'fight' ? 'spear' : u.job === 'builder' ? 'hammer' : 'pick';
-      this.joint(tool, 0.32, 1.3, 0, strike);
-    }
+    if (this.near.has(u.id)) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
+    else this.simple(u, swing, strike, work, down, color);
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
       this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);
     }
@@ -109,4 +191,32 @@ export class People {
       this.put('hpFill', this.m, u.civId === 0 ? '#8fd160' : '#ec6a4c');
     }
   }
+
+  /** 멀리 있는 사람 */
+  private simple(u: Unit, swing: number, strike: number, work: boolean, down: boolean, color: string): void {
+    this.put('body', this.root, color);
+    this.put('trim', this.root); this.put('head', this.root);
+    this.put(u.hero ? 'hero' : u.job, this.root);
+    this.joint('leg', -0.12, 0.73, 0, swing); this.joint('leg', 0.12, 0.73, 0, -swing);
+    const carrying = !!u.carry && u.carry.amount >= 1 && !work;
+    this.joint('arm', 0.32, 1.3, 0, carrying ? -1.15 : swing);
+    if (u.job === 'soldier' && !u.hero && !carrying) this.joint('shield', 0.32, 1.3, 0, u.activity === 'fight' ? -0.5 : swing * 0.5);
+    this.joint('arm', -0.32, 1.3, 0, carrying ? -1.15 : strike);
+    if (carrying) this.joint('cargo', 0, 1.06, 0.45, 0, CARGO[u.carry!.kind]);
+    else if (!down) {
+      const tool = u.activity === 'gather' ? 'pick' : u.activity === 'build' ? 'hammer' : u.job === 'soldier' || u.activity === 'fight' ? 'spear' : u.job === 'builder' ? 'hammer' : 'pick';
+      this.joint(tool, -0.32, 1.3, 0, strike);
+    }
+  }
+}
+
+/** 왼손처럼 좌우가 뒤집힌 부품. 면이 뒤집히지 않게 꼭짓점 순서도 바꾼다. */
+function mirrored(source: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = source.clone();
+  for (const name of ['position', 'normal', 'color']) {
+    const at = g.getAttribute(name), v = at.array as Float32Array;
+    for (let i = 0; i < v.length; i += 9) for (let j = 0; j < 3; j++) { const t = v[i + 3 + j]; v[i + 3 + j] = v[i + 6 + j]; v[i + 6 + j] = t; }
+    if (name !== 'color') for (let i = 0; i < v.length; i += 3) v[i] = -v[i];
+  }
+  return g;
 }
