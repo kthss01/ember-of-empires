@@ -108,6 +108,14 @@ export interface Bot {
   beganAt?: number; want?: string; spin?: number; spinKey?: string;
   /** 충차가 마지막으로 나아가거나 때린 자리와 시각 */
   ramAt?: { x: number; z: number; time: number };
+  /** 말로 들이받는 중: 시작한 때와, 지나친 뒤 돌아설 자리 */
+  charge?: { from: number; past: Vec2 | null } | null;
+  /** 투석기로 노리는 건물과 이번 돌이 빗나갈 각도와 거리, 지금까지 던진 수 */
+  lob?: { id: number; yaw: number; far: number; shots: number };
+  /** 싸우는 가락(몰아치기, 막기, 물러나기)과 바꿀 때, 막아 설 말 탄 적 */
+  mood?: { kind: 'press' | 'guard' | 'back'; until: number }; guardId?: number | null;
+  /** 활과 총: 이번에 어긋난 각도와 고쳐 겨눌 때, 이번에 시위를 당길 정도 */
+  sight?: { yaw: number; pitch: number; until: number }; pull?: number;
   /** 한 일의 수. 살림이 멈췄는지 볼 때 쓴다. */
   tally?: Record<string, number>;
 }
