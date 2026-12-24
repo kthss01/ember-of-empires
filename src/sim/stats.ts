@@ -1,4 +1,5 @@
 import { ERAS, HERO, MASTERY, POLICIES, SURVIVAL, TRAITS, UPGRADE } from './config';
+import { itemOf } from './arms';
 import { DISHES, gearPower, ITEMS, NPCS } from './items';
 import { landOf, paceAt } from './land';
 import { knows } from './techs';
@@ -35,7 +36,7 @@ export function damageOf(s: GameState, u: Unit): number {
   let k = 1 + (s.time < u.sharpUntil ? 0.25 : 0) + (c.policy === 'arms' && !c.wild ? 0.1 : 0);
   if (u.kind !== 'hero') return NPCS[u.kind].damage * (u.power ?? 1) * (k + (knows(c, 'drill') ? 0.2 : 0));
   k += (level(u, 'soldier') - 1) * 0.06 + (TRAITS[c.factionId].damage ?? 0) + (meal(u)?.damage ?? 0) + powerOf(s, u.civId, 'barracks') * 0.05 + charmPower(u, 'fang') * 0.06 + byComfort(u, 0.05, 0, -0.15);
-  return (w ? ITEMS[w.item].damage! * gearPower(w) : 8) * k * (u.job === 'soldier' ? 1.1 : 1);
+  return (w ? itemOf(w).damage! * gearPower(w) : 8) * k * (u.job === 'soldier' ? 1.1 : 1);
 }
 export function speedOf(s: GameState, u: Unit): number {
   let v = u.kind === 'hero' ? HERO.speed * (1 + sum(u, 'speed') + (TRAITS[s.civs[u.civId].factionId].speed ?? 0) + (knows(s.civs[u.civId], 'track') ? 0.06 : 0)) : NPCS[u.kind].speed;

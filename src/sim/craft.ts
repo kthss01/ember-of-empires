@@ -1,3 +1,4 @@
+import { itemOf, ownMark, specOfItem } from './arms';
 import { BEAT, ERA_NAMES, HERO, TRAITS } from './config';
 import { note } from './combat';
 import { costEntries, GOOD_NAMES, MATERIALS, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
@@ -10,7 +11,7 @@ import { cookCommand } from './survival';
 import { knows, TECHS } from './techs';
 import { canAfford, goldRate, landYield } from './territory';
 import { settle, tradeCommand } from './trade';
-import type { Building, BuildingType, Command, Cost, Era, GameState, Gear, Good, Grade, ItemId, Material, Unit } from './types';
+import type { Building, BuildingType, Command, Cost, Era, FactionId, GameState, Gear, Good, Grade, ItemId, Material, Unit } from './types';
 import { nearest, pushEvent, random } from './util';
 
 /** 손이 닿는 곳에 있는 다 지은 우리 건물 */
@@ -81,10 +82,10 @@ export function forge(state: GameState, u: Unit, b: Building, dt: number): void 
 // ---------- 장비 ----------
 
 /** 이 사람이 만들 때 드는 재료. 장인은 덜 든다. 별돌을 더 넣으면 하나가 늘어난다. */
-export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo', gem = false): Cost {
-  const cost = scaleCost(item === 'potion' ? POTION : item === 'ammo' ? AMMO.cost : ITEMS[item].cost, 1 - thrift(u));
+export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo', gem = false, own?: FactionId): Cost {
+  const cost = scaleCost(item === 'potion' ? POTION : item === 'ammo' ? AMMO.cost : specOfItem(item, own).cost, 1 - thrift(u));
   if (item !== 'potion' && item !== 'ammo') { // 별돌은 아끼지 못한다.
-    const gems = (ITEMS[item].cost.gem ?? 0) + (gem ? 1 : 0);
+    const gems = (specOfItem(item, own).cost.gem ?? 0) + (gem ? 1 : 0);
     if (gems) cost.gem = gems;
   }
   return cost;
@@ -121,7 +122,7 @@ export function craftProblem(state: GameState, u: Unit, item: ItemId | 'potion' 
     if (!stationNear(state, u, 'workshop')) return FAR;
     if (u.bag.length >= BAG && !wearNow(u, { item, plus: 0, grade: 0 })) return '가방이 가득 찼습니다';
   }
-  return canAfford(civ.stock, craftCost(u, item, gem)) ? null : SHORT;
+  return canAfford(civ.stock, craftCost(u, item, gem, civ.factionId)) ? null : SHORT;
 }
 /** 만들자마자 걸칠 것인가. 빈자리면 걸치고, 무기와 장신구가 아니면 더 좋은 것으로 갈아입는다. */
 function wearNow(u: Unit, g: Gear): boolean {
@@ -142,14 +143,14 @@ function wear(state: GameState, u: Unit, g: Gear): void {
 function craft(state: GameState, u: Unit, item: ItemId | 'potion' | 'ammo', gem: boolean): string | null {
   const problem = craftProblem(state, u, item, gem), civ = state.civs[u.civId];
   if (problem) return problem;
-  payCost(civ.stock, craftCost(u, item, gem));
+  payCost(civ.stock, craftCost(u, item, gem, civ.factionId));
   if (item === 'potion') { u.potions++; train(u, 'crafter', 3); return null; }
   if (item === 'ammo') { u.ammo = Math.min(AMMO.max, u.ammo + AMMO.count); train(u, 'crafter', 3); return null; }
-  const g: Gear = { item, plus: 0, grade: rollGrade(state, u, gem) };
+  const g: Gear = { item, plus: 0, grade: rollGrade(state, u, gem), ...ownMark(state, u.civId, item) };
   if (wearNow(u, g)) wear(state, u, g); else u.bag.push(g);
   civ.deeds.crafted++; train(u, 'crafter', 9 * ITEMS[item].tier);
   if (g.grade === 3) civ.culture += MASTERWORK;
-  pushEvent(state, `${GRADES[g.grade].name} ${ITEMS[item].name}을(를) 만들었습니다`, u.civId, u.pos, g.grade >= 2 ? 'reward' : undefined);
+  pushEvent(state, `${GRADES[g.grade].name} ${itemOf(g).name}을(를) 만들었습니다`, u.civId, u.pos, g.grade >= 2 ? 'reward' : undefined);
   return null;
 }
 /** 최고급 장비를 만들 때마다 쌓이는 문화 */
@@ -164,7 +165,7 @@ export function temperProblem(state: GameState, u: Unit, g: Gear | null): string
   return canAfford(state.civs[u.civId].stock, scaleCost(temperCost(g.item, g.plus), 1 - thrift(u))) ? null : SHORT;
 }
 /** 버릴 때 돌려받는 재료 */
-export const discardGain = (g: Gear): Cost => scaleCost(ITEMS[g.item].cost, 0.4, Math.floor);
+export const discardGain = (g: Gear): Cost => scaleCost(itemOf(g).cost, 0.4, Math.floor);
 
 /** 가공, 장비 제작과 등급, 벼리기, 장착, 장터, 요리. 다루지 않는 명령이면 undefined */
 export function craftCommand(state: GameState, u: Unit, cmd: Command): string | null | undefined {

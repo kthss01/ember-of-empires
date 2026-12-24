@@ -1,5 +1,6 @@
 import './style.css';
 import { titleHtml } from './title';
+import { itemOf } from '../sim/arms';
 import { BUILDINGS, DAY, DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, HERO, JOBS, MATCH_SECONDS, SURVIVAL, TERRITORY_WIN, TRAITS } from '../sim/config';
 import { eraProblem } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
@@ -335,7 +336,7 @@ export class Hud {
     };
     const g = u.gear.weapon, reload = kind === 'gun' ? Math.max(0, u.reloadAt - state.time) : 0, dish = quickDish(u), swap = otherWeapon(u);
     const weapon = ride ? slotHtml(vehicleIcon(ride.type), 'R', 'none', VEHICLES[ride.type].name, { count: `${Math.round((ride.hp / ride.maxHp) * 100)}%` })
-      : slotHtml(itemIcon(g?.item ?? 'blade1'), swap >= 0 ? 'Q' : '', 'swap', g ? ITEMS[g.item].name : '맨손', { cd: reload, total: w.reload, color: g ? gradeColor(g) : GRADES[0].color, count: kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
+      : slotHtml(itemIcon(g?.item ?? 'blade1'), swap >= 0 ? 'Q' : '', 'swap', g ? itemOf(g).name : '맨손', { cd: reload, total: w.reload, color: g ? gradeColor(g) : GRADES[0].color, count: kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
     void civ;
     patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < spec.stamina }); }).join('')}<i class="split"></i>${slotHtml(itemIcon('potion'), '4', 'drink', '물약', { count: String(u.potions), off: !u.potions })}${slotHtml(dishIcon(dish ?? 'stew'), '5', 'eat', dish ? DISHES[dish].name : '음식', { count: String(dish ? u.dishes[dish] : 0), off: !dish })}`);
   }

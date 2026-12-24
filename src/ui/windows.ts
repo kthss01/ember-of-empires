@@ -1,10 +1,11 @@
+import { itemOf, ownMark, specOfItem, useOf } from '../sim/arms';
 import { BUILDINGS, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, POLICIES, STAGES, TERRITORY_WIN, UPGRADE } from '../sim/config';
 import { landOf } from '../sim/land';
 import { stageOf, upgradeCost } from '../sim/build';
 import { gradeOdds } from '../sim/craft';
 import { eraProblem, studyRate } from '../sim/era';
 import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES } from '../sim/goods';
-import { AMMO, BAG, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SKILL_LEVEL, SKILLS, skillsFor, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS } from '../sim/items';
+import { AMMO, BAG, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SKILL_LEVEL, SKILLS, skillsFor, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS, type WeaponSpec } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap } from '../sim/shape';
 import { carryMax, damageOf, guardOf, speedOf, warmOf, weaponOf } from '../sim/stats';
@@ -165,7 +166,7 @@ export class Windows {
     if (g && this.hook.send({ type: 'equip', unitId: u.id, index })) this.picked = { from: 'gear', key: ITEMS[g.item].slot };
   }
   private gearDetail(g: Gear, other?: Gear | null): string {
-    const s = ITEMS[g.item], lines = gearStats(g, other);
+    const s = itemOf(g), lines = gearStats(g, other);
     return `<div class="item"><div class="big g${g.grade}">${itemIcon(g.item)}</div><div><b style="color:${gradeColor(g)}">${gearName(g)}</b><p class="dim">${GRADES[g.grade].name} ${SLOT_NAMES[s.slot]}, ${s.tier}단계</p></div></div>
       <ul class="lines">${lines.map(l => `<li><span>${l.name}</span><b>${l.text}</b>${l.diff === null ? '' : l.diff === 0 ? '<em>같음</em>' : `<em class="${l.diff > 0 ? 'good' : 'bad'}">${l.diff > 0 ? '▲' : '▼'} ${l.name === '피해' ? Math.abs(l.diff).toFixed(1) : l.name === '체력' ? Math.abs(l.diff).toFixed(0) : `${Math.round(Math.abs(l.diff) * 100)}%`}</em>`}</li>`).join('')}</ul>
       <p>${s.desc}</p>${other === undefined ? '' : `<p class="dim">지금: ${other ? `${GRADES[other.grade].name} ${gearName(other)}` : '없음'}</p>`}`;
@@ -214,9 +215,9 @@ export class Windows {
   private craft(c: Ctx, slots: Slot[]): string {
     const list = ITEM_IDS.filter(i => slots.includes(ITEMS[i].slot)), show = this.hovered && list.includes(this.hovered) ? this.hovered : list[0], s = ITEMS[show], odds = gradeOdds(c.state, c.hero, this.gem), full = c.hero.bag.length >= BAG;
     return `<div class="craft"><div class="grid three">${list.map((id, i) => {
-      const it = ITEMS[id], lock = itemLock(c.civ, id), cost = this.withGem(it.cost), worn = c.hero.gear[it.slot]?.item === id;
+      const it = specOfItem(id, c.civ.factionId), lock = itemLock(c.civ, id), cost = this.withGem(it.cost), worn = c.hero.gear[it.slot]?.item === id;
       return this.btn(`${itemIcon(id)}<span><b>${it.name}</b>${worn ? ' <small class="good">쓰는 중</small>' : ''}</span>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, cost)}`, () => this.hook.send({ type: 'craft', unitId: c.hero.id, item: id, ...(this.gem ? { gem: true } : {}) }), { cls: 'tile', off: !!lock || full || !canAfford(c.civ.stock, cost), item: id, n: i + 1 });
-    }).join('')}</div><aside class="detail">${this.gearDetail({ item: show, plus: 0, grade: 0 }, c.hero.gear[s.slot])}${s.weapon ? weaponNote(s.weapon) : ''}
+    }).join('')}</div><aside class="detail">${this.gearDetail({ item: show, plus: 0, grade: 0, ...ownMark(c.state, c.civ.id, show) }, c.hero.gear[s.slot])}${s.weapon ? weaponNote(useOf(show, c.civ.factionId)) : ''}
       <h3>나올 등급</h3><div class="odds">${odds.map((o, g) => `<span style="--c:${GRADES[g as 0].color};flex-grow:${Math.max(0.12, o)}"><b>${Math.round(o * 100)}%</b><small>${GRADES[g as 0].name}</small></span>`).join('')}</div>
       <p class="dim">${c.hero.job === 'crafter' ? `장인 ${masteryView(c.hero, 'crafter').level}단계` : '장인이 만들면 더 좋은 등급이 나옵니다.'}</p>${this.btn(`${goodIcon('gem')} 별돌 하나 더 넣기 <small>가진 것 ${Math.floor(c.civ.stock.gem)}</small>`, () => { this.gem = !this.gem; }, { on: this.gem })}${full ? '<p class="bad">가방이 가득 찼습니다.</p>' : ''}</aside></div>`;
   }
@@ -310,7 +311,7 @@ function winSteps(v: { need: string; steps?: { text: string; done: boolean }[]; 
 }
 /** 메뉴에서는 이유를 짧게 줄인다. */
 const shortLock = (text: string): string => text.replace(/ (기술을 먼저 배워야 합니다)$/, ' 기술 필요').replace('시대부터 지을 수 있습니다', '시대부터').replace(/^.*?은\(는\) 지금 /, '지금은 ').replace('까지 지을 수 있습니다', '까지');
-const weaponNote = (w: keyof typeof WEAPONS): string => { const s = WEAPONS[w]; return `<p class="dim">${s.range ? `사거리 ${s.range}m${s.reload ? `, 다시 재는 데 ${s.reload}초` : ''}` : `닿는 거리 ${s.reach}m, 연속 ${s.combo.length}번, 막으면 피해 ${Math.round(s.guard * 100)}% 감소`}</p>`; };
+const weaponNote = (s: WeaponSpec): string => { return `<p class="dim">${s.range ? `사거리 ${s.range}m${s.reload ? `, 다시 재는 데 ${s.reload}초` : ''}` : `닿는 거리 ${s.reach}m, 연속 ${s.combo.length}번, 막으면 피해 ${Math.round(s.guard * 100)}% 감소`}</p>`; };
 export const meter = (name: string, part: number, text: string): string => `<div class="meter"><span>${name}</span><div><i style="width:${(Math.min(1, Math.max(0, part)) * 100).toFixed(1)}%"></i></div><b>${text}</b></div>`;
 
 /** 네 단계 공사 상태와 모자란 자재 */
