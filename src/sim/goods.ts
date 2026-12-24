@@ -1,4 +1,5 @@
-import type { Cost, Era, Good, Material, ResourceKind, Stock, TechId } from './types';
+import { BUILDINGS, PARTS, PARTS_OTHER, STAGES } from './config';
+import type { BuildingType, Cost, Era, Good, Material, ResourceKind, Stock, TechId } from './types';
 
 export const RAW: ResourceKind[] = ['wood', 'stone', 'food', 'meat', 'hide', 'herb', 'fiber', 'copper', 'iron', 'gem', 'gold'];
 export const MATERIALS: Material[] = ['plank', 'brick', 'cloth', 'leather', 'bronze', 'steel', 'powder'];
@@ -60,3 +61,12 @@ export function addCost(a: Cost, b: Cost): Cost { const out = { ...a }; for (con
 /** 창고에서 k배만큼 뺀다. k가 음수면 돌려준다. 모자라는지는 먼저 살펴야 한다. */
 export function payCost(stock: Stock, c: Cost, k = 1): void { for (const [g, n] of costEntries(c)) stock[g] = Math.max(0, stock[g] - n * k); }
 export const costText = (c: Cost): string => costEntries(c).map(([g, n]) => `${GOOD_NAMES[g]} ${n}`).join(' ');
+
+/** stage번째 단계(0~3)를 마칠 때까지 들어가야 하는 자재의 비율 */
+export function partBy(good: Good, stage: number): number {
+  const parts = PARTS[good] ?? PARTS_OTHER; let sum = 0;
+  for (let i = 0; i <= stage; i++) sum += parts[i];
+  return stage >= STAGES.length - 1 ? 1 : sum;
+}
+/** 터를 닦는 데 드는 자재. 이만큼 있으면 놓을 수 있다. */
+export const startCost = (type: BuildingType): Cost => Object.fromEntries(costEntries(BUILDINGS[type].cost).map(([g, n]): [Good, number] => [g, n * partBy(g, 0)]).filter(([, n]) => n > 0));

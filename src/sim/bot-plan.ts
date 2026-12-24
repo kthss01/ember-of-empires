@@ -2,8 +2,9 @@ import { campReach, canClear } from './bot-fight';
 import { OBSERVE, starNear, starProblem } from './victory';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
-import { BUILDINGS, ERAS, LAND, SIEGE, STAGES, TILE, UPGRADE } from './config';
-import { costEntries, LOT, NODES, PRICES, RECIPES } from './goods';
+import { BUILDINGS, ERAS, LAND, SIEGE, TILE, UPGRADE } from './config';
+import { stageNeeds } from './build';
+import { costEntries, LOT, NODES, PRICES, RECIPES, startCost } from './goods';
 import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
 import { mercCount, mercLimit, mercPrice, upkeepOf } from './merc';
 import { gap, isBarrier } from './shape';
@@ -79,7 +80,7 @@ function buy(c: Ctx, good: Good): boolean {
 
 // ---------- 갖고 싶은 것 ----------
 
-interface Want { key: string; cost: Cost; /** 이만큼만 있어도 시작한다 */ part?: number; act(): void }
+interface Want { key: string; cost: Cost; /** 이만큼만 있어도 시작한다 */ start?: Cost; act(): void }
 const item = (c: Ctx, id: ItemId): Want | null => {
   const spec = ITEMS[id], now = c.u.gear[spec.slot];
   if (now && ITEMS[now.item].tier >= spec.tier) return null;
@@ -92,7 +93,7 @@ const building = (c: Ctx, type: BuildingType, n = 1, toward?: ResourceKind): Wan
   if (buildingCount(state, u.civId, type) >= n || buildingLock(state, u.civId, type) || !ready(c, `place:${type}`)) return null;
   const big = type === 'wonder' || type === 'observatory';
   return {
-    key: type, cost: BUILDINGS[type].cost, ...(big && { part: STAGES[0].mats }), act: () => {
+    key: type, cost: BUILDINGS[type].cost, ...(big && { start: startCost(type) }), act: () => {
       const spot = findSpot(c, type, toward);
       if (!spot) { putOff(state, c.bot, `place:${type}`, 25); return; }
       c.out.push({ type: 'place', civId: u.civId, building: type, at: spot.at, rot: spot.rot });
@@ -251,12 +252,6 @@ function wallSpot(c: Ctx, type: BuildingType): { at: Vec2; rot: number } | null 
 
 // ---------- 다음 일 고르기 ----------
 
-/** 지금 단계를 마치는 데 모자란 자재 */
-function stageNeeds(b: Building): Cost {
-  const stage = STAGES.find(s => b.progress < s.upto), out: Cost = {};
-  if (stage) for (const [g, n] of costEntries(BUILDINGS[b.type].cost)) { const left = n * stage.mats - (b.delivered[g] ?? 0); if (left > 1e-6) out[g] = left; }
-  return out;
-}
 /** 직업은 화톳마루 곁을 지날 때 일에 맞게 바꾼다. */
 const JOB: Record<string, Job> = { gather: 'gatherer', store: 'gatherer', build: 'builder', craft: 'crafter', refine: 'crafter', temper: 'crafter', camp: 'soldier', hunt: 'soldier' };
 export function changeJob(c: Ctx, job: Job | undefined): void {
@@ -294,7 +289,7 @@ export function choose(c: Ctx): void {
   if (!bot.goal && !outing(c) && !topUp(c)) {
     for (const w of wants(c)) {
       if (!w || !ready(c, `want:${w.key}`)) continue;
-      const cost: Cost = w.part ? Object.fromEntries(costEntries(w.cost).map(([g, n]) => [g, Math.ceil(n * w.part!)])) : w.cost, step = pursue(c, cost);
+      const step = pursue(c, w.start ?? w.cost);
       if (step === 'stuck') { putOff(state, bot, `want:${w.key}`, 30); continue; }
       if (step === 'ready') { w.act(); if (!bot.goal && bot.planAt <= state.time && !c.out.length) continue; }
       bot.want = w.key;

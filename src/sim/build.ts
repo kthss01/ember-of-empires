@@ -1,17 +1,19 @@
-import { BEAT, BUILDINGS, ERA_NAMES, SPACING, STAGES, UPGRADE } from './config';
-import { addCost, costEntries, GOOD_NAMES, NODES, payCost, RECIPES, scaleCost } from './goods';
+import { BEAT, BUILDINGS, ERA_NAMES, SIZE, SPACING, STAGES, TASK, TASKS, UPGRADE } from './config';
+import { addCost, costEntries, GOOD_NAMES, NODES, partBy, payCost, RECIPES, scaleCost } from './goods';
 import type { Lookup } from './lookup';
 import { atWar } from './law';
 import { hpFor } from './era';
-import { gap, isBarrier } from './shape';
+import { gap, isBarrier, toWorld } from './shape';
 import { buildRate, deliverRate, train } from './stats';
 import { canAfford, clearedBy, landGains, recomputeTerritory } from './territory';
-import type { Building, BuildingType, Command, Cost, Era, GameState, Good, Unit } from './types';
-import { dist, pushEvent } from './util';
+import type { Building, BuildingType, Command, Cost, Era, GameState, Good, Unit, Vec2 } from './types';
+import { dist, length, pushEvent } from './util';
 
+/** 겉면에서 이만큼 안이면 짓고 고칠 수 있다. */
+const NEAR = 2.4;
 /** 손댈 수 있는 가장 가까운 우리 건물: 짓는 중이거나, 올려 짓는 중이거나, 다친 곳 */
 export function buildNear(L: Lookup, u: Unit): Building | null {
-  let best: Building | null = null, bestD = 2.4;
+  let best: Building | null = null, bestD = NEAR;
   for (const b of L.buildings[u.civId]) {
     if (b.progress >= 1 && b.upgrade === null && b.hp >= b.maxHp) continue;
     const g = gap(b, u.pos);
@@ -20,14 +22,54 @@ export function buildNear(L: Lookup, u: Unit): Building | null {
   return best;
 }
 export const stageOf = (b: Building): number => { const i = STAGES.findIndex(s => b.progress < s.upto); return i < 0 ? STAGES.length - 1 : i; };
-/** 현장에 온 자재의 비율. 가장 모자란 자재를 기준으로 한다. */
-export const matsOf = (b: Building): number => costEntries(BUILDINGS[b.type].cost).reduce((m, [g, n]) => Math.min(m, (b.delivered[g] ?? 0) / n), 1);
 /** 지금 단계를 끝내려면 현장에 더 와야 하는 자재 */
 export function stageNeeds(b: Building): Cost {
-  const out: Cost = {}, mats = STAGES[stageOf(b)].mats;
-  if (b.progress < 1) for (const [g, n] of costEntries(BUILDINGS[b.type].cost)) { const left = n * mats - (b.delivered[g] ?? 0); if (left > 1e-6) out[g] = left; }
+  const out: Cost = {}, stage = stageOf(b);
+  if (b.progress < 1) for (const [g, n] of costEntries(BUILDINGS[b.type].cost)) { const left = n * partBy(g, stage) - (b.delivered[g] ?? 0); if (left > 1e-6) out[g] = left; }
   return out;
 }
+
+// ---------- 일감 ----------
+
+const fromOf = (stage: number): number => (stage ? STAGES[stage - 1].upto : 0);
+/** 둘레의 자리. 짝수는 귀퉁이, 홀수는 면의 가운데이고 1이 문 앞(+z)이다. */
+const SPOTS: readonly (readonly [number, number])[] = [[1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [1, 0]];
+/** 터와 기둥은 귀퉁이에서, 벽과 지붕은 면에서 한다. 둘뿐이면 마주 보는 곳에 둔다. */
+function spotsFor(stage: number, n: number): number[] {
+  if (n >= 8) return [0, 1, 2, 3, 4, 5, 6, 7];
+  if (stage < 2) return n >= 4 ? [0, 2, 4, 6] : n === 2 ? (stage ? [2, 6] : [0, 4]) : [0];
+  return n >= 4 ? [1, 3, 5, 7] : n === 2 ? [3, 7] : [1];
+}
+export interface Task { at: Vec2; /** 0~1 */ done: number }
+/** 지금 단계의 일감과 그 자리. 다 지은 건물에는 없다. */
+export function tasksOf(b: Building): Task[] {
+  if (b.progress >= 1) return [];
+  const stage = stageOf(b), done = shares(b, stage), { w, d, round } = SIZE[b.type];
+  return spotsFor(stage, done.length).map((k, i) => {
+    const [x, z] = SPOTS[k], l = round ? length(x, z) : 1;
+    return { at: toWorld(b.pos, b.rot, (x / l) * (w / 2 + 0.8), (z / l) * (d / 2 + 0.8)), done: done[i] };
+  });
+}
+/** 일감마다의 몫. 다른 까닭으로 progress가 바뀌었으면 고르게 나눠 다시 맞춘다. */
+function shares(b: Building, stage: number): number[] {
+  const n = TASKS[b.type][stage], part = (b.progress - fromOf(stage)) / (STAGES[stage].upto - fromOf(stage));
+  return b.tasks?.length === n && Math.abs(b.tasks.reduce((x, y) => x + y, 0) / n - part) < 1e-6 ? b.tasks : Array.from({ length: n }, () => part);
+}
+/** 이 사람이 맡을 일감: 끝나지 않은 것 가운데 가장 가까운 것. near면 손이 닿는다. */
+export function taskFor(tasks: Task[], at: Vec2): { index: number; near: boolean } | null {
+  let index = -1, best = Infinity;
+  tasks.forEach((t, i) => { const d = dist(t.at, at); if (t.done < 1 && d < best) { best = d; index = i; } });
+  return index < 0 ? null : { index, near: tasks.length === 1 || best <= TASK.reach };
+}
+/** 자리와 함께 짓는 사람에 따라 일이 나아가는 비율 */
+function teamwork(state: GameState, u: Unit, b: Building, tasks: Task[], mine: { index: number; near: boolean }): number {
+  let same = false, apart = 0;
+  for (const o of state.units) if (o !== u && o.hero && o.civId === u.civId && o.activity === 'build' && state.time - o.workedAt < 0.3 && gap(b, o.pos) < NEAR) {
+    if (taskFor(tasks, o.pos)?.index !== mine.index) apart++; else if (o.id < u.id) same = true;
+  }
+  return (mine.near ? 1 : TASK.off) * (same ? TASK.same : 1) * (1 + apart * TASK.crew);
+}
+
 /** 자재가 없어 공사가 멈췄으면 그 이유. by를 주면 그 사람이 들고 온 것까지 센다. */
 export function buildProblem(state: GameState, b: Building, by?: Unit): string | null {
   const stock = { ...state.civs[b.civId].stock };
@@ -48,19 +90,26 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
     } else { b.hp = Math.min(b.maxHp, b.hp + rate * (atWar(state) ? 11 : 26) * dt); train(u, 'builder', dt * 0.5); }
     return;
   }
-  const stage = STAGES[stageOf(b)], stock = state.civs[u.civId].stock;
+  const at = stageOf(b), stage = STAGES[at], stock = state.civs[u.civId].stock;
   let room = deliverRate(state, u) * dt;
   for (const [g, n] of costEntries(BUILDINGS[b.type].cost)) {
-    const have = b.delivered[g] ?? 0, held = u.carry?.kind === g ? u.carry.amount : 0, put = Math.min(room, n * stage.mats - have, stock[g] + held);
+    const have = b.delivered[g] ?? 0, held = u.carry?.kind === g ? u.carry.amount : 0, put = Math.min(room, n * partBy(g, at) - have, stock[g] + held);
     if (put <= 1e-9) continue;
     const hand = Math.min(held, put);
     if (hand > 0) { u.carry!.amount -= hand; if (u.carry!.amount < 1e-6) u.carry = null; }
     stock[g] = Math.max(0, stock[g] - (put - hand)); b.delivered[g] = have + put; room -= put;
   }
-  if (matsOf(b) < stage.mats - 1e-6) return;
+  if (costEntries(stageNeeds(b)).length) return;
   const before = b.progress;
-  b.progress = Math.min(stage.upto, b.progress + (buildRate(state, u, stage.by) * lilt * dt) / BUILDINGS[b.type].work);
-  if (stage.upto - b.progress < 1e-6) b.progress = stage.upto;
+  const tasks = tasksOf(b), n = tasks.length, unit = (stage.upto - fromOf(at)) / n;
+  let mine = taskFor(tasks, u.pos), left = mine ? (buildRate(state, u, stage.by) * lilt * dt * teamwork(state, u, b, tasks, mine)) / (BUILDINGS[b.type].work * (TASKS[b.type][1] > 1 ? TASK.walk : 1)) : 0;
+  for (; mine && left > 1e-12; mine = taskFor(tasks, u.pos)) { // 하나가 끝나고 남은 힘은 다음 일감에 쓴다.
+    const t = tasks[mine.index], put = Math.min(left, (1 - t.done) * unit);
+    t.done += put / unit; left -= put;
+    if (1 - t.done < 1e-6) t.done = 1;
+  }
+  if (mine) { b.tasks = tasks.map(t => t.done); b.progress = fromOf(at) + unit * b.tasks.reduce((x, y) => x + y, 0); }
+  else { b.progress = stage.upto; delete b.tasks; }
   if (before < STAGES[0].upto && b.progress >= STAGES[0].upto) clearSite(state, b);
   const gain = b.progress - before;
   b.hp = Math.min(b.maxHp, b.hp + gain * b.maxHp * 0.9);

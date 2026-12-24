@@ -1,4 +1,4 @@
-import type { BuildingType, Cost, Difficulty, Era, FactionId, Job, Policy, ResourceKind, Stock, UnitKind } from './types';
+import type { BuildingType, Cost, Difficulty, Era, FactionId, Job, Policy, ResourceKind, Stock, UnitKind, Good } from './types';
 
 export const TICK = 1 / 20;
 /** 칸 하나의 한 변(m). 맵의 크기를 바꿀 때 칸의 수(GRID)를 그대로 두면 땅에 관한 수치를 다시 맞추지 않아도 된다. */
@@ -140,6 +140,21 @@ export const STAGES = [
   { name: '터 닦기', upto: 0.2, mats: 0.25, by: 'pick' }, { name: '뼈대 세우기', upto: 0.5, mats: 0.55, by: 'axe' },
   { name: '벽 올리기', upto: 0.8, mats: 0.85, by: 'pick' }, { name: '지붕과 마무리', upto: 1, mats: 1, by: 'hammer' },
 ] as const;
+
+/** 자재가 터, 뼈대, 벽, 지붕에 들어가는 몫. 적지 않은 것은 OTHER를 따른다. */
+export const PARTS: Partial<Record<Good, readonly number[]>> = {
+  wood: [0.15, 0.55, 0, 0.3], plank: [0.15, 0.4, 0, 0.45], stone: [0.5, 0, 0.5, 0], brick: [0.2, 0, 0.8, 0], fiber: [0, 0, 0.4, 0.6],
+  bronze: [0, 1, 0, 0], steel: [0, 1, 0, 0], cloth: [0, 0, 0, 1], gem: [0, 0, 0, 1],
+};
+export const PARTS_OTHER = [0.25, 0.3, 0.3, 0.15];
+const SMALL = [1, 1, 1, 1], USUAL = [2, 2, 2, 1], LARGE = [2, 4, 4, 1], GRAND = [4, 8, 8, 4];
+/** 단계마다 건물 둘레에 생기는 일감의 수 */
+export const TASKS: Record<BuildingType, readonly number[]> = {
+  hall: LARGE, storehouse: USUAL, house: USUAL, workshop: LARGE, barracks: LARGE, outpost: USUAL, wall: SMALL, gate: LARGE, cookfire: SMALL, farm: USUAL, trap: SMALL, mine: USUAL,
+  stable: LARGE, siegeyard: LARGE, slingtower: USUAL, stage: LARGE, tower: USUAL, academy: LARGE, market: LARGE, monument: USUAL, wonder: GRAND, observatory: GRAND,
+};
+/** 일감 곁(reach m)을 벗어나 건물 옆에서 하면 off만큼만, 남이 하던 일감에 붙으면 same만큼만 나아간다. 서로 다른 일감을 하면 한 사람마다 crew를 더한다. walk는 걷는 몫으로 뺀 일의 비율 */
+export const TASK = { reach: 2.8, off: 0.7, same: 0.4, crew: 0.1, walk: 0.85 };
 
 export const HERO = {
   speed: 5.6, sprint: 1.5, hp: 150, stamina: 100, staminaRegen: 24, sprintDrain: 9,

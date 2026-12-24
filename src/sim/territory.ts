@@ -1,7 +1,7 @@
-import { BUILDINGS, ERA_NAMES, ERAS, GRID, LAND, LINE_MAX, RUIN, SIZE, SPACING, STAGES, TILE, UPGRADE, WORLD } from './config';
+import { BUILDINGS, ERA_NAMES, ERAS, GRID, LAND, LINE_MAX, RUIN, SIZE, SPACING, TILE, UPGRADE, WORLD } from './config';
 import { heightOf, landOf, sample, siteProblem, type Land } from './land';
 import { along, between, corners, gapTo, isBarrier, toLocal, toWorld } from './shape';
-import { costEntries, GOOD_NAMES, NODES, PRODUCE, TITHE } from './goods';
+import { costEntries, GOOD_NAMES, NODES, PRODUCE, startCost, TITHE } from './goods';
 import { powerOf } from './stats';
 import { knows, NEEDS, TECHS } from './techs';
 import type { Building, BuildingType, Cost, Era, GameState, ResourceKind, ResourceNode, Ruin, Stock, Vec2 } from './types';
@@ -128,7 +128,7 @@ export function placementIssue(state: GameState, civId: number, type: BuildingTy
   if (stuck.length) return { text: `${GOOD_NAMES[stuck[0].kind]}이(가) 자리를 막고 있습니다. 캐면 지을 수 있습니다`, nodes: stuck.map(n => n.id) };
   if (type === 'mine' && ![...state.nodes, ...state.regrowth].some(n => PRODUCE.mine.kinds.includes(n.kind) && dist(n.pos, at) < PRODUCE.mine.range)) return only('가까이에 돌이나 광석이 있어야 합니다');
   // 자재는 짓는 동안 단계마다 들어간다. 놓을 때는 첫 단계만큼만 있으면 된다.
-  if (!costEntries(spec.cost).every(([g, n]) => state.civs[civId].stock[g] >= n * STAGES[0].mats)) return only('터를 닦을 자재가 부족합니다');
+  if (!canAfford(state.civs[civId].stock, startCost(type))) return only('터를 닦을 자재가 부족합니다');
   return null;
 }
 

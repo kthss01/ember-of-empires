@@ -237,6 +237,8 @@ export interface Building {
   delivered: Cost;
   /** 0~1. 1이면 완성 */
   progress: number;
+  /** 지금 단계의 일감마다 0~1. 아직 손대지 않았거나 단계가 바뀌면 없다. progress는 여기서 셈한다. */
+  tasks?: number[];
   /** 1~3. 올려 짓는 동안에는 upgrade가 0~1로 찬다. */
   level: number;
   upgrade: number | null;

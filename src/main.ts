@@ -8,7 +8,7 @@ import { ramView } from './render/engineAim';
 import type { PlaceSpot } from './render/placing';
 import { GameView } from './render/scene';
 import { weatherOf } from './render/weather';
-import { buildNear, stageOf } from './sim/build';
+import { buildNear, buildProblem, stageOf } from './sim/build';
 import { BUILDINGS, FACTIONS, HERO, JOBS, SPACING, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
 import { GRADES, SKILL_LEVEL, VEHICLES, WEAPONS } from './sim/items';
@@ -588,8 +588,8 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
   const busy = working(h), max = carryMax(state, h), full = !!h.carry && h.carry.amount >= max - 0.01, node = site ? null : nodeNear(state, h);
   if (busy && h.activity === 'gather' && !full) out.push({ html: `${k('클릭')} 막대 끝에서 박자 맞추기` });
   else if (site) {
-    const short = site.progress < 1 ? costEntries(BUILDINGS[site.type].cost).find(([g, n]) => (site.delivered[g] ?? 0) < n && state.civs[h.civId].stock[g] < 1) : undefined;
-    if (short && busy) out.push({ html: `${josa(GOOD_NAMES[short[0]], '이가')} 모자랍니다`, bad: true });
+    const short = site.progress < 1 ? buildProblem(state, site, h) : null;
+    if (short && busy) out.push({ html: short, bad: true });
     else out.push({ html: busy ? `${k('클릭')} 막대 끝에서 박자 맞추기` : `${k('E')} ${press} ${site.progress < 1 || site.upgrade !== null ? '짓습니다' : '고칩니다'}` });
   } else if (node) {
     const problem = nodeProblem(state, h, node), other = h.carry && h.carry.kind !== node.kind;
