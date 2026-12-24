@@ -169,11 +169,11 @@ function survey(s: Shape, x: number, z: number, out: Spot): void {
   let bed = h, deck = false;
   if (wall < 1.2) for (const side of [0, 1] as const) {
     const u = side ? p.z : p.x, m = course(s, u), v = side ? p.x + m : p.z - m;
-    if (u < middle + 3 || Math.abs(v) > 18) continue;
+    if (u < middle + 3 || Math.abs(v) > 26) continue;
     const slope = course(s, u + 0.5) - course(s, u - 0.5), d = Math.abs(v) / length(1, slope) - riverHalf(u) - fine * 0.5; // 물가에서의 거리. 물속은 음수
-    if (d > 7) continue;
+    if (d > 14) continue;
     const shallow = 1 - smooth(6.5, 10, Math.abs(u - s.ford)), deep = mix(-2, WATER - 0.2 + fine * 0.13, shallow);
-    h = d > 0 ? mix(WATER + 0.12, h, smooth(0, 7, d)) : mix(WATER + 0.12, deep, smooth(0, -2.6, d));
+    h = d > 0 ? mix(WATER + 0.12, h, smooth(-1.5, 14, d)) : mix(WATER + 0.12, deep, smooth(0, -2.6, d));
     bed = h;
     if (d < 1.6 && kind !== G.road) kind = G.shore;
     if (d < -0.2) { kind = shallow > 0.5 ? G.ford : G.water; cliff = -9; }
@@ -184,7 +184,12 @@ function survey(s: Shape, x: number, z: number, out: Spot): void {
       else if (across >= long - 0.5 && along < 5) { h = mix(h, rise, (1 - smooth(long, long + 6, across)) * (1 - smooth(3, 5, along))); bed = h; }
     }
   }
-  if (cliff > 0) kind = G.cliff;
+  if (cliff > 0) {
+    kind = G.cliff;
+    // 아무도 오르지 못하는 곳이라 바위 턱과 모난 면을 마음껏 만든다.
+    const step = 2.3, k = (h + swirl(x, z, 0.12, s.seed + 10)) / step, f = k - Math.floor(k), rough = smooth(0, 1.6, cliff);
+    h += rough * ((Math.floor(k) + smooth(0.15, 0.6, f) - k) * step * 0.8 + wave(x * 0.37, z * 0.37, s.seed + 11) * 1.8 + (hash(Math.floor(x), Math.floor(z), s.seed + 12) - 0.5) * 1.5); bed = h;
+  }
 
   // 바다: 모서리는 둥글고 물가는 들쭉날쭉하다.
   if (coast < 9) {
@@ -377,5 +382,8 @@ export function siteProblem(land: Land, at: Vec2, r: number): string | null {
   if (land.flat) return null;
   const k = groundAt(land, at);
   if (k === G.bridge || k === G.ford) return '물길 위에는 지을 수 없습니다';
-  return sample(land, at) < Math.min(NEAR - 0.1, r) ? '물이나 벼랑에 너무 가깝습니다' : null;
+  if (sample(land, at) < Math.min(NEAR - 0.1, r)) return '물이나 벼랑에 너무 가깝습니다';
+  if (r < 1) return null; // 성벽은 비탈에도 선다.
+  const around = [[r, 0], [-r, 0], [0, r], [0, -r]].map(([x, z]) => heightOf(land, at.x + x, at.z + z));
+  return Math.max(...around) - Math.min(...around) > 1.1 + r * 0.12 ? '땅이 너무 비탈졌습니다' : null;
 }
