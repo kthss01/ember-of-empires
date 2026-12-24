@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { FACTIONS } from '../sim/config';
 import type { Era, FactionId, Job } from '../sim/types';
 import { blend, ramp, shaded, SkinKit, type Paint, type Side } from './rig';
 import { ball, ease, lerp, sweep, TAU, type P3 } from './sculpt';
@@ -19,19 +18,6 @@ export interface Pal {
   metal: string; metal2: string; /** 쇠붙이가 들어갈 재질 묶음. 첫불 시대에는 빛나지 않는다. */ shiny: number;
   scarf: string; gold: string;
 }
-const ACCENT: Record<FactionId, [string, string]> = { neoul: ['#e07a55', '#f1e4c4'], moru: ['#dc9042', '#4d4441'], irang: ['#b64a31', '#4f7d4b'], seori: ['#8cc0d6', '#e8eef5'] };
-
-export function palette(f: FactionId, era: Era): Pal {
-  const color = FACTIONS[f].color, rich = '#' + new THREE.Color(color).offsetHSL(0, 0.08, -0.03).getHexString();
-  const main = era === 0 ? blend(color, '#8a745c', 0.4) : era === 1 ? color : rich;
-  return {
-    main, deep: blend(main, '#1d1a22', 0.42), accent: ACCENT[f][0], accent2: ACCENT[f][1],
-    linen: era === 0 ? '#d8c6a4' : '#efe4cb', hide: '#a47c56', fur: f === 'seori' ? '#e6e9ee' : '#cdb89a', leather: era === 2 ? '#5e3b29' : '#6f4a33', strap: '#8c6242', wood: '#80593a',
-    metal: ['#e6dabd', '#c98a48', '#b9c3ca'][era], metal2: ['#8d9093', '#a36c35', '#e6b450'][era], shiny: era === 0 ? 0 : 1,
-    scarf: '#a83a33', gold: '#e6b450',
-  };
-}
-
 const HEAD = new THREE.Vector3(0, 1.7, 0);
 /** 머리 중심에서 본 방향으로 점을 찍는다. az는 앞에서 왼쪽으로 도는 각, el은 위로 드는 각 */
 const onHead = (az: number, el: number, r = 0.178): P3 => [Math.sin(az) * Math.cos(el) * r * 0.97, 1.705 + Math.sin(el) * r * 1.12, Math.cos(az) * Math.cos(el) * r - 0.004];

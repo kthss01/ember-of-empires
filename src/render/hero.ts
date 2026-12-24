@@ -4,8 +4,9 @@ import { BEAT } from '../sim/config';
 import { ITEMS, WEAPONS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
 import type { GameState, Job, ResourceKind, Slot, Unit } from '../sim/types';
-import { HAIRS, lookKey, SKINS, type Look } from './heroBody';
+import { lookKey, type Look } from './heroBody';
 import { heroModel } from './heroDress';
+import { CIVS } from './looks';
 import { Motion, type Drive } from './heroMotion';
 import { BOW, loadModel, sackModel, shieldModel, toolModel, type ToolKind } from './heroTools';
 import { makeRig, type BoneName, type Rig } from './rig';
@@ -19,7 +20,7 @@ const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? ITEMS[u.gear[slo
 /** 유닛의 겉모습. 진영, 직업, 시대, 입은 장비가 모두 드러난다. */
 export function lookOf(state: GameState, u: Unit): Look {
   const civ = state.civs[u.civId];
-  return { faction: civ.factionId, job: u.job, era: civ.era, skin: pick(SKINS, u.id, 1), hair: pick(HAIRS, u.id, 2), head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
+  return { faction: civ.factionId, job: u.job, era: civ.era, skin: pick(CIVS[civ.factionId].skins, u.id, 1), hair: pick(CIVS[civ.factionId].hairs, u.id, 2), head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
 }
 
 /** 쇠붙이에 비치는 하늘. 해가 있는 쪽이 밝다. */

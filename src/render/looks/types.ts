@@ -1,0 +1,38 @@
+import type * as THREE from 'three';
+import type { Look, Pal } from '../heroBody';
+import type { SkinKit } from '../rig';
+import type { ToolKind, ToolModel } from '../toolKit';
+
+/** 사람 모델에 부품 한 벌을 보탠다. k에 도형을 더하고, l에서 시대와 장비 단계를 읽고, p에서 색을 고른다. false를 돌려주면 공통 모습으로 대신 그린다. */
+export type Part = (k: SkinKit, l: Look, p: Pal) => void | false;
+/** 한 시대의 옷 색 */
+export interface Tones { main: string; accent: string; accent2: string; linen: string; hide: string; /** 목수건과 머리끈의 색. 없으면 공통 붉은색 */ scarf?: string }
+
+/** 한 문명의 주인공 차림. 비워 둔 것은 heroDress.ts와 heroTools.ts의 공통 모습으로 그린다. */
+export interface CivLook {
+  name: string;
+  /** 시대별 옷 색: 첫불, 돌터, 큰길 */
+  tones: [Tones, Tones, Tones];
+  skins: string[];
+  hairs: string[];
+  /** 시대별 자락 끝의 높이. 없으면 공통 값(HEM) */
+  hem?: [number, number, number];
+  /** 머리카락. 시대는 l.era */
+  hair?: Part;
+  /** 소매와 바지. 팔다리의 살은 공통으로 먼저 입힌다. */
+  sleeves?: Part;
+  /** 윗옷, 자락, 허리띠, 어깨와 목. 이것을 만들면 공통 목도리는 두르지 않는다. */
+  clothes?: Part;
+  /** 신. l.feet는 0(시대에 맞는 가벼운 신)~3 */
+  shoes?: Part;
+  /** 머리 장비. l.head는 1~3 */
+  hat?: Part;
+  /** 몸 장비. l.body는 1~3 */
+  armor?: Part;
+  /** 겉옷. l.cloak은 1~3 */
+  cloak?: Part;
+  /** 방패. 왼팔 바깥에 붙고 x+가 바깥을 본다. null이면 공통 방패 */
+  shield?: (tier: number) => THREE.BufferGeometry | null;
+  /** 손에 드는 도구와 무기. 손아귀가 원점, 자루는 z+, 날은 y- 쪽. null이면 공통 모양 */
+  tool?: (kind: ToolKind, tier: number, grade: number) => ToolModel | null;
+}
