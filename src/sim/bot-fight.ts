@@ -72,7 +72,7 @@ function escapeDanger(c: Ctx): boolean {
 function react(c: Ctx, foe: Unit): void {
   const { state, u, bot, skill } = c, canBlock = WEAPONS[weaponOf(u)].guard > 0 && u.stamina > 25, free = !u.act || u.act.kind === 'swing';
   const roll = (from: Unit, d: number): void => {
-    const to = { x: (from.pos.x - u.pos.x) / (d || 1), z: (from.pos.z - u.pos.z) / (d || 1) }, side = bot.side ?? 1, r = random(state);
+    const to = { x: (from.pos.x - u.pos.x) / (d || 1), z: (from.pos.z - u.pos.z) / (d || 1) }, side = bot.side ?? 1, shy = !!WEAPONS[weaponOf(u)].range || !WEAPONS[weaponOf(from)].range || !skill.charge, r = shy ? random(state) : 1;
     // 옆으로 돌거나, 뒤로 빠지거나, 휘두르는 틈으로 파고든다.
     const dir = r < 0.55 ? { x: -to.z * side, z: to.x * side } : r < 0.8 || !skill.charge ? { x: -to.x, z: -to.z } : { x: to.x * 0.6 - to.z * side, z: to.z * 0.6 + to.x * side };
     c.out.push({ type: 'dodge', unitId: u.id, dir });
@@ -153,7 +153,10 @@ const TEMPO: Record<string, { press: number; guard: number; back: number; hold: 
 };
 /** 이어서 때리기만 하지 않고, 몇 번 때린 뒤에는 막거나 물러나 틈을 본다. */
 function mood(c: Ctx, foe: Unit): 'press' | 'guard' | 'back' {
-  const { state, u, bot, skill } = c, open = foe.act?.kind === 'stagger' || (!!foe.act && foe.act.done && foe.act.until - state.time > 0.15), t = TEMPO[weaponOf(u)] ?? TEMPO.blade;
+  const { state, u, bot, skill } = c;
+  // 쏘는 상대에게 틈을 주면 안 된다. 눈치챈 봇은 붙은 뒤 떨어지지 않고 몰아친다.
+  if (skill.charge && foe.hero && WEAPONS[weaponOf(foe)].range && u.stamina >= 20) return 'press';
+  const open = foe.act?.kind === 'stagger' || (!!foe.act && foe.act.done && foe.act.until - state.time > 0.15), t = TEMPO[weaponOf(u)] ?? TEMPO.blade;
   // 짐승과 졸개 하나를 상대로는 재지 않는다. 상대가 비었으면 곧바로 몰아친다.
   if (bot.mood && open && bot.mood.kind !== 'press' && random(state) < skill.cast * 2) bot.mood = { kind: 'press', until: state.time + 0.9 };
   if (bot.mood && state.time < bot.mood.until) return bot.mood.kind;

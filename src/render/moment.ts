@@ -17,12 +17,13 @@ export function ageTint(step: number, last: number): string {
   return `#${AGES[i].clone().lerp(AGES[i + 1], v - i).getHexString()}`;
 }
 
-/** 순간이 이어지는 시간(초). 처음 HUSH초는 빛이 숨을 죽이고, 어둑한 땅 위로 빛고리가 번진 뒤 천천히 밝아진다. */
-export const MOMENT_SECONDS = 9, HUSH = 1.1;
+/** 순간이 이어지는 시간(초). 처음 HUSH초는 빛이 숨을 죽이고, 어둑한 땅 위로 빛고리가 번진 뒤 천천히 밝아진다.
+ * 시작과 빠르기는 pageant.ts의 TIDE(0.6초 뒤, 초속 22m)와 같아야 땅의 물결과 하늘의 고리가 함께 퍼진다. */
+export const MOMENT_SECONDS = 8.5, HUSH = 0.6;
 const ease = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** 시작한 뒤 t초의 모습. hush는 어두워진 정도, glow는 빛의 세기, ring은 빛고리의 반지름(m) */
 export function momentAt(t: number): { hush: number; glow: number; ring: number } {
   if (t < 0 || t >= MOMENT_SECONDS) return { hush: 0, glow: 0, ring: 0 };
   const after = t - HUSH;
-  return { hush: ease(0, HUSH * 0.8, t) * (1 - ease(HUSH + 1.6, HUSH + 4.2, t)), glow: after < 0 ? 0 : ease(0, 0.35, after) * (1 - ease(2, MOMENT_SECONDS - HUSH, after)), ring: after < 0 ? 0 : 6 + after * 34 };
+  return { hush: ease(0, HUSH * 0.8, t) * (1 - ease(HUSH + 1.6, HUSH + 4.2, t)), glow: after < 0 ? 0 : ease(0, 0.35, after) * (1 - ease(2, MOMENT_SECONDS - HUSH, after)), ring: after < 0 ? 0 : after * 22 };
 }

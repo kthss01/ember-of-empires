@@ -3,6 +3,7 @@ import { FACTIONS, WILD } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
 import { isBeast } from './beasts';
 import { Heroes } from './hero';
+import { sendInstances } from './instances';
 import { paint } from './kit';
 import { PERSON } from './person';
 import { DETAIL } from './personDetail';
@@ -108,11 +109,7 @@ export class People {
     }
     for (const id of this.shown.keys()) if (!alive.has(id)) this.shown.delete(id);
     this.heroes.sweep(alive);
-    for (const [name, mesh] of this.parts) {
-      mesh.count = this.counts.get(name) ?? 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+    for (const [name, mesh] of this.parts) sendInstances(mesh, this.counts.get(name) ?? 0);
   }
 
   private chooseNear(state: GameState, camera: THREE.Camera): void {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DAY, MATCH_SECONDS } from '../src/sim/config';
-import { createGame } from '../src/sim/game';
+import { createGame } from '../src/sim/world';
 import { hourOf, seasonOf } from '../src/render/hours';
 import { ageTint, momentAt, MOMENT_SECONDS } from '../src/render/moment';
 
@@ -11,7 +11,7 @@ describe('하루의 때와 계절', () => {
     expect(seen).toEqual(['morning', 'noon', 'afternoon', 'dusk', 'night', 'dawn']);
   });
   it('계절은 뚝 끊기지 않고 봄에서 늦가을로 간다', () => {
-    const s = createGame({ difficulty: 'normal', mode: 'standard', seed: 3, civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'moru', heroes: 0 }] }), seen: string[] = [];
+    const s = createGame({ difficulty: 'normal', mode: 'match', seed: 3, civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'moru', heroes: 0 }] }), seen: string[] = [];
     let last = seasonOf(s, 0).turn;
     for (let t = 0; t <= MATCH_SECONDS; t += 10) { const n = seasonOf(s, t); n.turn.forEach((v, i) => expect(Math.abs(v - last[i])).toBeLessThan(0.02)); last = n.turn; if (seen.at(-1) !== n.season) seen.push(n.season); }
     expect(seen).toEqual(['spring', 'summer', 'autumn', 'late']);

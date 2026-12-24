@@ -66,7 +66,7 @@ export const MOOD_GLSL = /* glsl */`${SEASON_GLSL}
   uniform vec3 uMoment, uRing; uniform float uGlow;
   vec3 season(vec3 c) { return turnLeaf(c, uSeason); }
   // 시대가 바뀌는 순간 땅 위를 훑고 지나가는 빛고리. 지나간 자리에는 빛이 잠깐 남는다.
-  vec3 momentLight(vec2 p) { if (uGlow <= 0.0) return vec3(1.0); float d = distance(p, uRing.xy) - uRing.z; return vec3(1.0) + uMoment * uGlow * (3.2 * exp(-d * d * 0.045) + 0.7 * smoothstep(0.0, -4.0, d) * smoothstep(-46.0, -4.0, d)); }
+  vec3 momentLight(vec2 p) { if (uGlow <= 0.0) return vec3(1.0); float d = distance(p, uRing.xy) - uRing.z; return vec3(1.0) + uMoment * uGlow * (1.3 * exp(-d * d * 0.045) + 0.6 * smoothstep(0.0, -4.0, d) * smoothstep(-46.0, -4.0, d)); }
   uniform float uTime, uDrift, uCloud, uRain, uMist, uWind, uWet, uNight, uWar, uShade; uniform vec3 uSunDir, uSunTint, uSky, uTop; uniform sampler2D uNoise;
   // 들판을 지나가는 구름 그림자. 땅과 풀이 같은 식을 쓴다.
   float cloudShade(vec2 p) { vec2 q = p * 0.017 - vec2(uDrift, uDrift * 0.45) * 0.09; return 1.0 - uShade * smoothstep(0.1, 0.75, sin(q.x + 1.3 * sin(q.y * 0.8)) * sin(q.y * 1.2 + 1.6 * sin(q.x * 0.6 + 1.0))); }`;
