@@ -35,8 +35,8 @@ describe('스킬을 쓸 수 있는 때', () => {
     expect(skillWait(a, 'whirl')).toBeCloseTo(SKILLS.whirl.cooldown * 0.88);
   });
   it('휘두르는 중에 누르면 기억했다가 이어서 쓴다', () => {
-    const { s, a } = ring('blade', 30); act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.25); act(s, a, { aim: { x: 0, z: 1 } });
-    expect(use(s, a, 0)).toBeNull(); run(s, 0.3); expect(a.act?.skill).toBe('dash');
+    const { s, a } = ring('blade', 30); act(s, a, { attack: true, aim: { x: 0, z: 1 } }); run(s, 0.3); act(s, a, { aim: { x: 0, z: 1 } });
+    expect(use(s, a, 0)).toBeNull(); run(s, 0.4); expect(a.act?.skill).toBe('dash');
   });
   it('비틀거리면 스킬도 끊긴다', () => {
     const { s, a, b } = ring('maul', 2.5); use(s, a, 0); run(s, 0.1); a.act = { ...a.act!, kind: 'stagger', done: true }; run(s, 1); expect(lost(b)).toBe(0);
@@ -65,7 +65,7 @@ describe('검과 창', () => {
 });
 describe('싸움도끼와 큰메', () => {
   it('가로베기는 막은 적도 멀리 밀어낸다', () => { const { s, a, b } = ring('cleaver', 2); act(s, b, { block: true, aim: { x: 0, z: -1 } }); run(s, 0.4); use(s, a, 0); run(s, 0.8); expect(b.pos.z).toBeGreaterThan(2.7); expect(b.stamina).toBeLessThan(60); });
-  it('걸어당기기는 적을 코앞으로 끌어온다', () => { const { s, a, b } = ring('cleaver', 4.6); use(s, a, 1); run(s, 1); expect(b.pos.z).toBeLessThan(2.4); expect(b.pos.z).toBeGreaterThan(0.5); expect(lost(b)).toBeGreaterThan(3); });
+  it('걸어당기기는 적을 코앞으로 끌어온다', () => { const { s, a, b } = ring('cleaver', 4.6); use(s, a, 1); run(s, 1); expect(b.pos.z - a.pos.z).toBeLessThan(1.7); expect(b.pos.z - a.pos.z).toBeGreaterThan(0.7); expect(lost(b)).toBeGreaterThan(3); });
   it('몰아베기는 네 번 때린다', () => { const { s, a, b } = ring('cleaver', 2); b.gear.body = { item: 'body3', plus: 0, grade: 3 }; b.staggerAt = 1e9; const seen = new Set<number>(); use(s, a, 2); for (let i = 0; i < 26; i++) { step(s, TICK); for (const h of s.hits) if (h.by === a.id && h.to === b.id) seen.add(h.id); } expect(seen.size).toBe(4); });
   it('무너뜨리기는 막기를 깨고 건물에 세 배로 아프다', () => {
     const { s, a, b } = ring('maul', 3); act(s, b, { block: true, aim: { x: 0, z: -1 } }); run(s, 0.4); use(s, a, 0); run(s, 0.6); expect(s.hits.some(h => h.kind === 'break')).toBe(true);

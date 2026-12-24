@@ -1,4 +1,4 @@
-import { MATCH_SECONDS, SIEGE, TERRITORY_WIN } from './config';
+import { LAND, MATCH_SECONDS, SIEGE, TERRITORY_WIN } from './config';
 import { isNight } from './clock';
 import { civName } from './combat';
 import { costEntries, GOOD_NAMES, payCost } from './goods';
@@ -18,7 +18,7 @@ export interface VictoryView { kind: VictoryKind; name: string; share: number; n
 /** 땅, 문화, 과학 승리의 마지막 단계는 공방전 시간에만 나아간다. 이만큼 지켜 내면 이긴다. */
 export const FINALE = 180;
 /** 문화 승리에 필요한 문화와 1분에 쌓이는 양. relic은 살펴본 옛터 하나마다 */
-export const CULTURE = { goal: 1000, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
+export const CULTURE = { goal: 1150, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
 /** 별바라기터에서 거치는 네 단계. 재료를 넣어야 시작하고, 마지막 단계는 FINALE만큼 지켜야 한다. */
 export const OBSERVE: { name: string; cost: Cost; seconds: number }[] = [
   { name: '하늘 그림 그리기', cost: { cloth: 14, plank: 12 }, seconds: 150 },
@@ -32,10 +32,10 @@ export const STARGAZE = { night: 1.6, reading: 1.8, academy: 0.1 };
 const built = (state: GameState, civId: number, type: BuildingType): Building | undefined => state.buildings.find(b => b.civId === civId && b.type === type && b.progress >= 1);
 const site = (state: GameState, civId: number, type: BuildingType): number => state.buildings.reduce((m, b) => (b.civId === civId && b.type === type ? Math.max(m, b.progress) : m), 0);
 
-/** 1분에 쌓이는 문화 */
+/** 1분에 쌓이는 문화. 넓은 땅일수록 멀리 퍼진다. */
 export function cultureRate(state: GameState, civ: Civ): number {
   const power = (t: BuildingType) => powerOf(state, civ.id, t);
-  return (power('monument') * CULTURE.monument + power('stage') * CULTURE.stage + power('wonder') * CULTURE.wonder + civ.deeds.relics * CULTURE.relic) * (1 + (knows(civ, 'arts') ? CULTURE.arts : 0));
+  return (power('monument') * CULTURE.monument + power('stage') * CULTURE.stage + power('wonder') * CULTURE.wonder + civ.deeds.relics * CULTURE.relic) * (1 + (knows(civ, 'arts') ? CULTURE.arts : 0) + LAND.culture * tileShare(state, civ.id));
 }
 
 // ---------- 별 읽기 ----------

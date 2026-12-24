@@ -43,18 +43,19 @@ export function takeFrom(state: GameState, u: Unit, node: ResourceNode, amount: 
   return n;
 }
 
-/** 일하기를 누르고 있는 동안. 짓기, 캐기, 별 읽기, 가공 돕기 차례로 가까운 일을 한다. */
+/** 일하기를 누르고 있는 동안. 짓기, 캐기, 별 읽기, 가공 돕기 차례로 가까운 일을 한다. 손이 가득 차 캘 수 없으면 다음 일로 넘어간다. */
 export function heroWork(state: GameState, L: Lookup, u: Unit, dt: number): void {
   const site = buildNear(L, u);
   if (site) { face(u, site.pos); u.activity = 'build'; u.workedAt = state.time; workOn(state, u, site, dt); beat(u, dt); return; }
   const node = nodeNear(state, u);
   if (node) {
     const n = takeFrom(state, u, node, gatherRate(state, u, node.kind) * (1 + u.rhythm * BEAT.bonus) * dt);
-    if (n <= 0) return;
-    face(u, node.pos); u.activity = 'gather'; u.workedAt = state.time;
-    const hit = u.struck;
-    if (beat(u, dt)) bonus(state, u, node, hit);
-    return;
+    if (n > 0) {
+      face(u, node.pos); u.activity = 'gather'; u.workedAt = state.time;
+      const hit = u.struck;
+      if (beat(u, dt)) bonus(state, u, node, hit);
+      return;
+    }
   }
   const star = starNear(L, u), bench = star ? null : forgeNear(L, u);
   if (star ? !tendStars(state, u, star, dt) : !bench) return;
@@ -93,20 +94,22 @@ export function beatHit(state: GameState, u: Unit): string | null {
   return null;
 }
 
+/** 이 자원을 지금 손에 담을 수 없는 이유 */
+function takeProblem(state: GameState, u: Unit, n: ResourceNode): string | null {
+  const problem = nodeProblem(state, u, n);
+  if (problem) return problem;
+  if (u.carry && u.carry.kind !== n.kind) return `들고 있는 ${GOOD_NAMES[u.carry.kind]}부터 곳간에 맡기세요`;
+  return u.carry && u.carry.amount >= carryMax(state, u) - 1e-6 ? '손이 가득 찼습니다. 곳간이나 화톳마루에 맡기세요' : null;
+}
 /** 여기서 일하기를 눌러도 일이 되지 않는 이유. 할 수 있으면 null. 화면의 도움말에 쓴다. */
 export function workProblem(state: GameState, L: Lookup, u: Unit): string | null {
   const site = buildNear(L, u);
-  if (site) return buildProblem(state, site);
-  const node = nodeNear(state, u);
-  if (node) {
-    const problem = nodeProblem(state, u, node);
-    if (problem) return problem;
-    if (u.carry && u.carry.kind !== node.kind) return `들고 있는 ${GOOD_NAMES[u.carry.kind]}부터 곳간에 맡기세요`;
-    return u.carry && u.carry.amount >= carryMax(state, u) - 1e-6 ? '손이 가득 찼습니다. 곳간이나 화톳마루에 맡기세요' : null;
-  }
+  if (site) return buildProblem(state, site, u);
+  const node = nodeNear(state, u), blocked = node && takeProblem(state, u, node);
+  if (node && !blocked) return null;
   const star = starNear(L, u);
   if (star) return starProblem(state, u.civId);
-  return forgeNear(L, u) ? null : '가까이에 할 일이 없습니다';
+  return forgeNear(L, u) ? null : blocked || '가까이에 할 일이 없습니다';
 }
 /** 바닥난 자원을 치우고, 때가 되면 같은 자리에 다시 자라게 한다. 사냥으로 생긴 고기는 다시 자라지 않는다. */
 export function stepNodes(state: GameState): void {

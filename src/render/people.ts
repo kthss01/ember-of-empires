@@ -104,7 +104,7 @@ export class People {
       s.x += (u.pos.x - s.x) * k; s.z += (u.pos.z - s.z) * k;
       s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
-      this.person(state, u, s, camera, selected);
+      if (Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 170) this.person(state, u, s, camera, selected);
     }
     for (const id of this.shown.keys()) if (!alive.has(id)) this.shown.delete(id);
     this.heroes.sweep(alive);

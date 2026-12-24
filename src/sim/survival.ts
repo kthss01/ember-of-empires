@@ -31,6 +31,8 @@ export function stepSurvival(state: GameState, L: Lookup): void {
     if (u.bot) continue;
     if (fed >= SURVIVAL.weak && u.fed < SURVIVAL.weak) pushEvent(state, '배가 고파 느려집니다. 화덕에서 요리해 드세요.', u.civId);
     if (warmth >= SURVIVAL.weak && u.warmth < SURVIVAL.weak) pushEvent(state, '몸이 얼어 느려집니다. 불 곁으로 가세요.', u.civId);
+    if (fed > 0 && u.fed <= 0) pushEvent(state, '굶주려 힘이 빠졌습니다. 상처도 낫지 않습니다.', u.civId);
+    if (warmth > 0 && u.warmth <= 0) pushEvent(state, '온몸이 얼어붙었습니다. 상처도 낫지 않습니다.', u.civId);
   }
 }
 export function cookCommand(state: GameState, u: Unit, cmd: Extract<Command, { type: 'cook' | 'eat' }>): string | null {

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BEAT, BUILDINGS, HERO, SURVIVAL, TICK } from '../src/sim/config';
 import { hpFor } from '../src/sim/era';
+import { PRODUCE, TITHE } from '../src/sim/goods';
 import { upgradeCost } from '../src/sim/build';
 import { lookup } from '../src/sim/lookup';
-import { comfortOf, gatherRate, refineRate, speedOf, upkeepRate, warmOf } from '../src/sim/stats';
+import { comfortOf, gatherRate, refineRate, regenOf, speedOf, upkeepRate, warmOf } from '../src/sim/stats';
 import { applyCommand, step } from '../src/sim/step';
-import { buildingLimit, goldRate, landGains, mercLimit, placementProblem } from '../src/sim/territory';
+import { buildingLimit, goldRate, landGains, landYield, mercLimit, placementProblem, recomputeTerritory } from '../src/sim/territory';
 import type { BuildingType, Command, GameState, Good, ResourceKind, Unit, Vec2 } from '../src/sim/types';
 import { stepNodes, takeFrom, workProblem } from '../src/sim/work';
 import { arena, done, hall, hero, input, rich, run, startSiege } from './helpers';
@@ -127,18 +128,36 @@ describe('건설', () => {
     expect(drop(b.id)).toBeNull(); expect(stock.wood).toBe(wood + 22); expect(s.buildings).not.toContain(b);
     expect(drop(b.id)).toMatch('우리'); expect(drop(hall(s).id)).toMatch('화톳마루'); expect(drop(hall(s, 1).id)).toMatch('우리');
   });
+  it('손이 가득 차 옆의 자원을 못 캐도 벼림터 일은 도울 수 있다', () => {
+    const s = arena(), u = hero(s); rich(s); beside(s, 'workshop'); node(s, 'fiber', { x: u.pos.x + 1.5, z: u.pos.z }, 40); u.carry = { kind: 'fiber', amount: 999 };
+    expect(workProblem(s, lookup(s), u)).toMatch('가득');
+    s.civs[0].techs.push('frame'); expect(applyCommand(s, { type: 'refine', unitId: u.id, good: 'plank', count: 9 })).toBeNull(); run(s, 1.1); expect(workProblem(s, lookup(s), u)).toBeNull();
+    work(s, u); run(s, 1); expect(s.time - u.workedAt).toBeLessThan(0.2); expect(u.activity).toBe('build');
+  });
+  it('손에 들고 온 자재는 곳간에 들르지 않아도 공사에 쓰인다', () => {
+    const { s, u, b } = site(), stock = s.civs[0].stock; stock.wood = 0; stock.fiber = 100; u.carry = { kind: 'wood', amount: 30 };
+    expect(workProblem(s, lookup(s), u)).toBeNull(); run(s, 12);
+    expect(b.delivered.wood).toBeCloseTo(30); expect(u.carry).toBeNull(); expect(stock.wood).toBe(0);
+    expect(workProblem(s, lookup(s), u)).toMatch('나무');
+  });
   it('터만 닦은 곳은 넣은 자재를 모두 돌려받는다', () => {
     const { s, b } = site(); run(s, 0.4); expect(s.civs[0].stock.wood).toBeLessThan(5000);
     applyCommand(s, { type: 'demolish', civId: 0, buildingId: b.id }); expect(s.civs[0].stock.wood).toBeCloseTo(5000);
   });
   it('밭과 채굴장은 저절로 자원을 모은다', () => {
     const s = arena(), stock = s.civs[0].stock; done(s, 0, 'farm', { x: -30, z: 48 });
-    const food = stock.food; run(s, 60); expect(stock.food).toBeCloseTo(food + 12, 0);
+    const food = stock.food; run(s, 60); expect(stock.food).toBeCloseTo(food + PRODUCE.farm.food!, 0);
     s.civs[0].era = 1; s.civs[0].techs.push('mining'); for (const g of ['plank', 'stone'] as Good[]) stock[g] = 500;
     const at = { x: -30, z: 38 }; expect(placementProblem(s, 0, 'mine', at)).toMatch('광석');
     const n = node(s, 'copper', { x: -26, z: 32 }, 70); expect(placementProblem(s, 0, 'mine', at)).toBeNull();
     done(s, 0, 'mine', at); run(s, 60);
-    expect(stock.copper).toBeCloseTo(16, 0); expect(n.amount).toBeCloseTo(62, 0);
+    expect(stock.copper).toBeCloseTo(PRODUCE.mine.rate + TITHE.copper, 0); expect(n.amount).toBeCloseTo(62, 0);
+  });
+  it('채굴장은 창고에 모자란 것부터 캔다', () => {
+    const s = arena(), stock = s.civs[0].stock; s.civs[0].techs.push('mining');
+    node(s, 'copper', { x: -26, z: 32 }, 70); node(s, 'stone', { x: -34, z: 32 }, 90); done(s, 0, 'mine', { x: -30, z: 38 });
+    stock.copper = 300; stock.stone = 0; run(s, 60); expect(stock.stone).toBeGreaterThan(12); expect(stock.copper).toBeLessThan(302);
+    stock.copper = 0; run(s, 60); expect(stock.copper).toBeGreaterThan(10);
   });
 });
 
@@ -149,12 +168,14 @@ describe('살기', () => {
     const cozy = at(90, 90), plain = at(40, 90), weak = at(5, 90);
     expect([cozy[0], plain[0], weak[0]]).toEqual(['cozy', 'plain', 'weak']);
     expect(cozy[2]).toBeGreaterThan(plain[2]); expect(plain[2]).toBeGreaterThan(weak[2]); expect(weak[1]).toBeLessThan(plain[1]);
+    const spent = at(0, 90); expect(spent[0]).toBe('spent'); expect(spent[1]).toBeLessThan(weak[1]); expect(spent[2]).toBeLessThan(weak[2]); expect(regenOf(s, u)).toBe(0);
     u.fed = 0; u.warmth = 0; const hp = u.hp; s.time = 430; run(s, 60); expect(u.hp).toBeGreaterThanOrEqual(hp);
   });
   it('밤에는 식고, 겉옷과 불이 막아 준다', () => {
     const night = (set: (s: GameState, u: Unit) => void) => { const s = arena(), u = hero(s); s.time = 421; u.pos = { x: 0, z: 0 }; set(s, u); run(s, 100); return u.warmth; };
     const bare = night(() => {}), cloak = night((_, u) => { u.gear.cloak = { item: 'cloak1', plus: 0, grade: 0 }; }), fire = night(s => { beside(s, 'cookfire', { x: 6, z: 0 }); });
-    expect(bare).toBeLessThan(SURVIVAL.weak); expect(cloak).toBeGreaterThan(bare + 30); expect(fire).toBe(100);
+    const both = night((_, u) => { u.gear.cloak = { item: 'cloak1', plus: 0, grade: 0 }; u.meal = { dish: 'stew', until: 1e9 }; }), tea = night((_, u) => { u.meal = { dish: 'tea', until: 1e9 }; });
+    expect(bare).toBe(0); expect(cloak).toBeGreaterThan(0); expect(cloak).toBeLessThan(SURVIVAL.weak); expect([fire, both, tea]).toEqual([100, 100, 100]);
   });
   it('좋은 등급의 겉옷이 더 따뜻하다', () => {
     const s = arena(), u = hero(s); u.gear.cloak = { item: 'cloak1', plus: 0, grade: 0 }; const a = warmOf(s, u);
@@ -184,6 +205,15 @@ describe('땅의 이득', () => {
     expect(b.gold).toBeGreaterThan(a.gold * 2); expect(b.study).toBeGreaterThan(a.study); expect(b.limit).toBeGreaterThan(a.limit);
     expect(mercLimit(s, 0)).toBeGreaterThan(mercs + 2); expect(b.next).toBeGreaterThan(0); expect(b.next).toBeLessThanOrEqual(40);
     expect(buildingLimit('house', 0, 160)).toBe(buildingLimit('house', 0) + 4); expect(buildingLimit('outpost', 0, 160)).toBe(buildingLimit('outpost', 0));
+  });
+  it('땅 안의 자원은 캐지 않아도 조금씩 모이고 줄지 않는다. 모르는 광석과 남의 땅은 빼고 센다', () => {
+    const s = arena(), n = node(s, 'wood', { x: -40, z: 40 }, 60), wood = s.civs[0].stock.wood; node(s, 'copper', { x: -44, z: 38 }, 70); node(s, 'wood', { x: 0, z: 0 }, 60); node(s, 'wood', { x: 48, z: -40 }, 60);
+    expect(landYield(s, 0)).toEqual({ wood: TITHE.wood }); s.civs[0].techs.push('mining'); expect(landYield(s, 0).copper).toBe(TITHE.copper);
+    run(s, 60); expect(s.civs[0].stock.wood - wood).toBeCloseTo(TITHE.wood, 1); expect(n.amount).toBe(60);
+  });
+  it('봉화대를 다 지으면 넓어진 땅과 더 모이는 것을 알려 준다', () => {
+    const s = arena(), b = beside(s, 'outpost', { x: -20, z: 40 }); node(s, 'stone', { x: -10, z: 34 }, 90); b.progress = 0.999; b.level = 1; recomputeTerritory(s); work(s, hero(s)); run(s, 2);
+    expect(b.progress).toBe(1); expect(s.events.map(e => e.text).join()).toMatch(/땅이 \d+칸 넓어졌습니다. 1분마다 돌 1/);
   });
   it('살림집, 진법이 용병 자리를, 정책과 놀이마당이 유지비를 바꾼다', () => {
     const s = arena(), n = mercLimit(s, 0); done(s, 0, 'house', { x: -30, z: 48 }); s.civs[0].techs.push('drill');

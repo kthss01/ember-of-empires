@@ -1,4 +1,5 @@
 import { BUILDINGS, GRID, TILE, WORLD } from './config';
+import { landOf, type Land } from './land';
 import { isBarrier } from './shape';
 import type { Building, GameState, ResourceNode, Squad, Unit, Vec2 } from './types';
 
@@ -18,6 +19,8 @@ export interface Lookup {
   key: number;
   /** 칸마다 몸이 닿을 수 있는 건물 */
   near: Building[][];
+  /** 맵의 땅 */
+  land: Land;
 }
 
 export function buildingKey(state: GameState): number {
@@ -47,7 +50,7 @@ export function lookup(state: GameState): Lookup {
   const lists = <T>(): T[][] => state.civs.map(() => []);
   const L: Lookup = {
     units: lists(), buildings: lists(), stores: lists(), halls: state.civs.map(() => undefined), heroes: [],
-    squads: new Map(state.squads.map(s => [s.id, s])), nodes: new Map(state.nodes.map(n => [n.id, n])), key, near: nearTiles(state),
+    squads: new Map(state.squads.map(s => [s.id, s])), nodes: new Map(state.nodes.map(n => [n.id, n])), key, near: nearTiles(state), land: landOf(state),
     walled: state.civs.map(c => state.buildings.some(b => b.civId === c.id && b.type === 'wall' && b.progress >= 1)),
   };
   for (const u of state.units) { L.units[u.civId].push(u); if (u.hero) L.heroes.push(u); }
