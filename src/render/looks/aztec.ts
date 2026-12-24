@@ -4,6 +4,7 @@ import { hairPaint, type Look, type Pal } from '../heroBody';
 import { ARM, BASKET, BODY, BONE, dark, fur, LEG, loop, mantleBind, pt, radial, REED, SB, sideOf, soft, STRAW, UP } from '../heroForm';
 import { armBind, blend, legBind, METAL, shaded, TORSO, type Bind, type Paint, type SkinKit } from '../rig';
 import { band, ease, lerp, lid, shell, sweep, TAU, type P3, type Surface } from '../sculpt';
+import { shield, tool } from './aztecArms';
 import { armor, cloak, hat } from './aztecGear';
 import { around, bare, CAPELET, cellOf, coarse, COPPER, DOWN, draped, DROP, FRET, fringe, grid, HEMS, HIP, LOCKS, NICK, nub, plume, QUETZAL, RED, ribbon, ring, sym, tape, tiles, TILMA, TURQUOISE, twisted, WRAP, wrap, type At } from './aztecKit';
 import type { CivLook, Part } from './types';
@@ -314,5 +315,5 @@ export const aztec: CivLook = {
   hairs: ['#16110f', '#241a17'],
   hem: HEMS,
   cell: cellOf,
-  hair, sleeves, clothes, shoes, job, hat, armor, cloak,
+  hair, sleeves, clothes, shoes, job, hat, armor, cloak, shield, tool,
 };
