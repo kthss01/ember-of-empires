@@ -7,13 +7,18 @@
     {"name":"game-ui","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5176","--strictPort"],"port":5176},
     {"name":"game-combat","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5177","--strictPort"],"port":5177},
     {"name":"game-npc","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5178","--strictPort"],"port":5178},
+    {"name":"game-sound","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5185","--strictPort"],"port":5185},
     {"name":"game-art-2","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5181","--strictPort"],"port":5181},
-    {"name":"game-art-3","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5182","--strictPort"],"port":5182},
+    {"name":"game-art-3","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5182","--strictPort","--bypass-lock"],"port":5182},
     {"name":"game-art-4","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5183","--strictPort"],"port":5183},
-    {"name":"game-art-5","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5184","--strictPort"],"port":5184},
-    {"name":"game-art-6","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5185","--strictPort"],"port":5185},
-    {"name":"game-art-7","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5186","--strictPort"],"port":5186},
-    {"name":"game-art-8","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5187","--strictPort"],"port":5187},
-    {"name":"game-map","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5179","--strictPort"],"port":5179}
+    {"name":"game-map","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5179","--strictPort"],"port":5179},
+    {"name":"game-cards","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5186","--strictPort"],"port":5186},
+    {"name":"game-bag","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5187","--strictPort"],"port":5187},
+    {"name":"game-vehicles","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5188","--strictPort"],"port":5188},
+    {"name":"game-scenery","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5184","--strictPort"],"port":5184},
+    {"name":"game-art-5","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5191","--strictPort","--bypass-lock"],"port":5191},
+    {"name":"game-art-6","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5192","--strictPort","--bypass-lock"],"port":5192},
+    {"name":"game-art-7","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5193","--strictPort","--bypass-lock"],"port":5193},
+    {"name":"game-art-8","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5194","--strictPort","--bypass-lock"],"port":5194}
   ]
 }

@@ -3,7 +3,7 @@ import { upgradeCost } from '../sim/build';
 import { BARRIER, BUILDINGS, FACTIONS, STAGES } from '../sim/config';
 import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
-import type { Building, BuildingType, Cost, GameState, Good } from '../sim/types';
+import type { Building, BuildingType, Civ, Cost, Era, GameState, Good, Vec2 } from '../sim/types';
 import { buildingModel } from './architecture';
 import { merge, paint, type P3 } from './kit';
 import { heightAt } from './terrain';
@@ -324,6 +324,10 @@ export class Buildings {
   private cut: THREE.Material;
   private warm: THREE.Group | null;
   private frames = 0;
+  /** 그릴 시대. 시대가 바뀔 때 새 모습이 화톳마루에서 물결처럼 퍼지도록 장면이 갈아 끼운다. */
+  eraAt: (civ: Civ, at: Vec2) => Era = civ => civ.era;
+  /** 다 지은 건물이 사라질 때 그 몸을 넘겨준다. 장면이 무너지는 모습을 잇는다. */
+  onGone: ((body: THREE.Mesh, at: THREE.Vector3, state: GameState) => void) | null = null;
 
   /** 장면의 renderer.localClippingEnabled가 켜져 있어야 한다. */
   constructor(private solid: THREE.Material) {
@@ -343,13 +347,13 @@ export class Buildings {
     live.clear();
     for (const b of state.buildings) {
       live.add(b.id);
-      const civ = state.civs[b.civId], look = FACTION_IDS.indexOf(civ.factionId) * 64 + civ.era * 8 + b.level, old = this.seen.get(b.id);
+      const civ = state.civs[b.civId], era = this.eraAt(civ, b.pos), look = FACTION_IDS.indexOf(civ.factionId) * 64 + era * 8 + b.level, old = this.seen.get(b.id);
       // 새 판을 시작하면 같은 번호가 다른 건물일 수 있다.
       if (old && (old.type !== b.type || old.x !== b.pos.x || old.z !== b.pos.z || old.rot !== b.rot)) this.drop(b.id, old);
       const v = this.seen.get(b.id) ?? this.add(b);
       if (v.look !== look) { // 시대가 오르거나 올려 지으면 건물도 새 모습이 된다. 새 판에서 진영이 바뀌어도 그렇다.
-        const model = buildingModel(b.type, civ.factionId, civ.era, b.level);
-        v.look = look; v.key = `${b.type}|${civ.factionId}|${civ.era}|${b.level}`;
+        const model = buildingModel(b.type, civ.factionId, era, b.level);
+        v.look = look; v.key = `${b.type}|${civ.factionId}|${era}|${b.level}`;
         v.body.geometry = model.solid; v.glow.geometry = model.glow ?? EMPTY; v.lit = !!model.glow;
         v.shape = shapeOf(v.key, b.type, model.solid);
         v.bar.position.y = b.type === 'wall' ? 3.4 : v.shape.top + 0.6;
@@ -366,9 +370,15 @@ export class Buildings {
         v.tint.color.set(done ? FACTIONS[civ.factionId].color : '#ffc860');
       }
     }
-    for (const [id, v] of this.seen) if (!live.has(id)) this.drop(id, v);
+    for (const [id, v] of this.seen) if (!live.has(id)) this.drop(id, v, state);
   }
-  private drop(id: number, v: Seen): void { this.clear(v); v.tint.dispose(); this.group.remove(v.root); this.seen.delete(id); }
+  /** gone을 주면 부서지거나 헌 건물이다. 다 지은 것만 몸을 넘겨 무너지게 한다. 짓던 것은 그대로 사라진다. */
+  private drop(id: number, v: Seen, gone?: GameState): void {
+    const whole = v.mode === WHOLE || v.mode === RAISE;
+    this.clear(v);
+    if (gone && whole) this.onGone?.(v.body, v.root.position, gone);
+    v.tint.dispose(); this.group.remove(v.root); this.seen.delete(id);
+  }
   /** 새 판을 열어 땅이 바뀌면 모두 치운다. 다음 장면에 새 땅 높이에 맞춰 다시 놓인다. */
   reset(): void { for (const [id, v] of [...this.seen]) this.drop(id, v); }
 

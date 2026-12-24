@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { WORLD } from '../sim/config';
+import { FACTIONS, WORLD } from '../sim/config';
 import { landOf } from '../sim/land';
 import type { BuildingType, GameState, Unit, Vec2 } from '../sim/types';
+import { Ambience } from './ambience';
 import { buildingModel } from './architecture';
 import { Beasts } from './beasts';
 import { Buildings, roofOf } from './buildings';
@@ -11,6 +12,7 @@ import { EngineAim } from './engineAim';
 import { Effects } from './effects';
 import { Grass } from './grass';
 import { mountains } from './mountains';
+import { Pageant } from './pageant';
 import { People } from './people';
 import { Resources } from './resources';
 import { Sites } from './sites';
@@ -26,6 +28,8 @@ export class GameView {
   readonly people = new People();
   readonly effects = new Effects();
   readonly rig = new Rig(roofOf);
+  /** 시대가 바뀔 때와 불가사의가 완공될 때의 연출 */
+  readonly pageant = new Pageant(this.effects, roofOf, civ => FACTIONS[civ.factionId].color);
   private scene = new THREE.Scene();
   private terrain = new Terrain();
   private sun = new THREE.DirectionalLight('#ffe2b8', 3.1);
@@ -38,7 +42,8 @@ export class GameView {
   private sites = new Sites(this.solid);
   private town = new Town(this.solid);
   private day: Daylight;
-  private grass = new Grass(this.solid);
+  private grass = new Grass();
+  private ambience = new Ambience();
   private resources = new Resources(this.solid);
   private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
   private marker: THREE.Mesh;
@@ -66,11 +71,14 @@ export class GameView {
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
     Object.assign(this.sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 150 });
     this.scene.add(this.sun, this.sun.target, this.terrain.group, this.people.group);
-    this.scene.add(this.resources.group, this.grass.group, mountains());
+    this.scene.add(this.resources.group, this.grass.group, mountains(), this.ambience.group);
     this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
-    this.scene.add(this.ghost, this.marker, this.effects.group);
+    this.scene.add(this.ghost, this.marker, this.effects.group, this.pageant.group);
+    // 새 시대의 모습은 화톳마루에서 물결처럼 퍼지고, 사라지는 건물은 기울며 가라앉는다(pageant.ts).
+    this.buildings.eraAt = (civ, at) => this.pageant.eraAt(civ, at);
+    this.buildings.onGone = (body, at, state) => this.pageant.topple(body, at, state);
     // 휘두른 자국과 총구 불빛이 뼈대 모델의 실제 칼끝과 총구에서 나오게 한다.
     this.effects.bladeOf = (id, out) => this.people.heroes.bladeOf(id, out);
     addEventListener('resize', () => this.resize());
@@ -128,21 +136,24 @@ export class GameView {
     this.clock += dt;
     this.adapt(dt);
     this.settle(state);
-    this.terrain.update(state, this.look, this.clock);
+    this.terrain.update(state, this.look);
     this.people.update(state, dt, this.camera, selected, ahead);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
     this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
+    this.pageant.update(state, this.look, this.camera, dt, this.day.night);
     this.buildings.update(state, this.camera);
     const s = this.people.shown.get(hero.id)!;
     const target = new THREE.Vector3(s.x, heightAt(s.x, s.z), s.z);
     this.look.lerp(target, this.ready ? 1 - Math.exp(-dt * 20) : 1);
     this.ready = true;
     this.rig.update(this.camera, this.look, dt, state);
+    const rich = this.sun.castShadow && this.ratio > 0.8 ? 1 : 0.5; // 그림자를 끄거나 해상도가 내려가면 배경도 가볍게 그린다.
     this.engineAim.update(state, hero);
     this.effects.update(state, hero, this.people.shown, this.camera, dt, ahead);
     this.resources.update(state, this.look, this.clock, this.camera);
-    this.grass.update(state, this.look, this.clock);
-    this.day.update(state.time + ahead, this.look, this.camera);
+    this.grass.update(state, this.look, this.camera, rich);
+    this.day.update(state, state.time + ahead, this.clock, this.look);
+    this.ambience.update(state, hero, this.people.shown, this.look, this.clock, dt, rich);
     this.sites.update(state, this.clock, this.day.night);
     this.town.update(state, this.look, this.camera, this.clock, this.day.night);
     const left = this.markerUntil - this.clock;
