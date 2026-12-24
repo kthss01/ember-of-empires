@@ -1,11 +1,12 @@
 import { MATCH_SECONDS, SIEGE, TERRITORY_WIN } from './config';
 import { isNight } from './clock';
+import { ageOf } from './civs';
 import { civName } from './combat';
 import { costEntries, GOOD_NAMES, payCost } from './goods';
 import { atWar } from './law';
 import type { Lookup } from './lookup';
 import { gap } from './shape';
-import { powerOf, train } from './stats';
+import { levelPower, powerOf, train } from './stats';
 import { knows } from './techs';
 import { tileShare } from './territory';
 import type { Building, BuildingType, Civ, Cost, GameState, Unit } from './types';
@@ -34,7 +35,7 @@ const site = (state: GameState, civId: number, type: BuildingType): number => st
 
 /** 1분에 쌓이는 문화 */
 export function cultureRate(state: GameState, civ: Civ): number {
-  const power = (t: BuildingType) => powerOf(state, civ.id, t);
+  const power = (t: BuildingType) => state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === t && b.progress >= 1 ? levelPower(b) * ageOf(state, b) : 0), 0);
   return (power('monument') * CULTURE.monument + power('stage') * CULTURE.stage + power('wonder') * CULTURE.wonder + civ.deeds.relics * CULTURE.relic) * (1 + (knows(civ, 'arts') ? CULTURE.arts : 0));
 }
 

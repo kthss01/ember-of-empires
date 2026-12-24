@@ -1,4 +1,5 @@
-import { BEAT, ERA_NAMES, HERO, TRAITS } from './config';
+import { BEAT, ERA_NAMES, HERO } from './config';
+import { farmYield, stepTribute, tellFlood, traitOf } from './civs';
 import { note } from './combat';
 import { costEntries, GOOD_NAMES, MATERIALS, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
 import { AMMO, BAG, GEM_LUCK, gearPower, GRADE_ODDS, GRADES, ITEMS, POTION, SLOT_NAMES, TEMPER, temperCost } from './items';
@@ -92,7 +93,7 @@ export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo', gem = false
 /** 등급별 확률 [일반, 고급, 희귀, 최고급]. 장인 숙련, 진영 버릇, 벼림터 단계, 별돌이 좋은 쪽으로 민다. */
 export function gradeOdds(state: GameState, u: Unit, gem = false): [number, number, number, number] {
   const odds = GRADE_ODDS[(u.job === 'crafter' ? level(u, 'crafter') : 1) - 1], bench = stationNear(state, u, 'workshop');
-  const luck = (1 + (TRAITS[state.civs[u.civId].factionId].craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0)) * (gem ? GEM_LUCK : 1);
+  const luck = (1 + (traitOf(state.civs[u.civId]).craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0)) * (gem ? GEM_LUCK : 1);
   const best = Math.min(0.5, odds[2] * luck), rare = Math.min(1 - best, odds[1] * luck), fine = Math.min(1 - best - rare, odds[0] * luck);
   return [1 - best - rare - fine, fine, rare, best];
 }
@@ -210,11 +211,13 @@ function oreFor(state: GameState, b: Building) {
 const oreYield = (g: Good): number => (g === 'gem' ? 0.06 : g === 'gold' ? 0.5 : 1);
 /** 벼림터의 가공 줄, 밭과 채굴장의 생산, 땅과 장터의 금 (1초에 한 번) */
 export function stepCraft(state: GameState, L: Lookup): void {
+  stepTribute(state);
   for (const c of state.civs) if (!c.wild && L.halls[c.id]) {
     c.stock.gold += goldRate(state, c.id) / 60;
+    const crop = farmYield(state, c), got: Cost = {};
     for (const b of L.buildings[c.id]) if (b.progress >= 1) {
       if (b.type === 'workshop') hastenRefine(state, b, refineRate(state, b));
-      else if (b.type === 'farm') for (const [g, n] of costEntries(PRODUCE.farm)) c.stock[g] += (n * levelPower(b)) / 60;
+      else if (b.type === 'farm') for (const [g, n] of costEntries(crop)) { c.stock[g] += n * levelPower(b); got[g] = (got[g] ?? 0) + n * levelPower(b); }
       else if (b.type === 'mine') {
         const node = oreFor(state, b);
         if (!node) continue;
@@ -223,6 +226,7 @@ export function stepCraft(state: GameState, L: Lookup): void {
         if (node.amount < 1e-9) node.amount = 0;
       }
     }
+    tellFlood(state, c, got);
     for (const [g, p] of Object.entries(c.prices) as [Good, number][]) c.prices[g] = settle(g, p);
   }
 }

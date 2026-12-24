@@ -1,4 +1,5 @@
 import { BEASTS, BUILDINGS, CAMP, CAMPS, MATCH_SECONDS, NPC, RAID, RELIC, WORLD } from './config';
+import { holdCamp } from './civs';
 import { isNight } from './clock';
 import { hurtUnit, note, startSwing } from './combat';
 import { costEntries, GOOD_NAMES } from './goods';
@@ -34,7 +35,7 @@ export function fillCamp(state: GameState, camp: Camp): void {
     const u = makeNpc(state, civ, kind, { x: camp.pos.x + Math.cos(a) * r, z: camp.pos.z + Math.sin(a) * r }, power * (kind === 'chief' && camp.level === 1 ? 0.7 : 1));
     u.campId = camp.id; u.facing = Math.atan2(Math.cos(a), Math.sin(a));
   });
-  camp.cleared = false; camp.foughtBy = null;
+  camp.cleared = false; camp.foughtBy = null; camp.heldBy = null;
 }
 
 /** 등급에 맞는 보상. 넉넉함은 되살아난 횟수만큼 커진다. */
@@ -88,7 +89,7 @@ function stepCamp(state: GameState, camp: Camp): void {
     const winner = camp.foughtBy ?? nearest(people(state), camp.pos, 40)?.civId ?? null;
     if (camp.raid) pushEvent(state, '습격해 온 야만인을 모두 물리쳤습니다', camp.raid.civId, undefined, 'reward');
     camp.cleared = true; camp.raid = null; camp.respawnAt = state.time + CAMPS[camp.level].back;
-    if (winner !== null) reward(state, camp, winner);
+    if (winner !== null) { reward(state, camp, winner); holdCamp(state, camp, winner); }
     return;
   }
   stepRaid(state, camp, crew);

@@ -1,4 +1,5 @@
 import { BARRIER, BUILDINGS, ERA_NAMES, ERAS, GRID, LAND, RUIN, STAGES, UPGRADE } from './config';
+import { extraLimit, mayCamp } from './civs';
 import { along, gapTo, isBarrier, toLocal } from './shape';
 import { costEntries, PRODUCE } from './goods';
 import { powerOf } from './stats';
@@ -66,9 +67,9 @@ export function buildingLock(state: GameState, civId: number, type: BuildingType
   if (civ.era < spec.era) return `'${ERA_NAMES[spec.era]}' 시대부터 지을 수 있습니다`;
   const tech = NEEDS[type];
   if (tech && !knows(civ, tech)) return `'${TECHS[tech].name}' 기술을 먼저 배워야 합니다`;
-  const land = tileCount(state, civId), limit = buildingLimit(type, civ.era, land);
+  const land = tileCount(state, civId), more = extraLimit(civ, type), limit = buildingLimit(type, civ.era, land) + more;
   if (buildingCount(state, civId, type) < limit) return null;
-  const later = ([1, 2] as Era[]).find(e => e > civ.era && buildingLimit(type, e, land) > limit);
+  const later = ([1, 2] as Era[]).find(e => e > civ.era && buildingLimit(type, e, land) + more > limit);
   return `${spec.name}은(는) 지금 ${limit}개까지 지을 수 있습니다` + (later ? `. '${ERA_NAMES[later]}' 시대에 늘어납니다` : '');
 }
 
@@ -84,7 +85,7 @@ export function placementProblem(state: GameState, civId: number, type: Building
   const i = tileIndex(at);
   if (!(i >= 0) || !Number.isFinite(rot)) return '지도 밖입니다';
   const owner = state.tiles[i];
-  if (owner !== civId && !(type === 'outpost' && ruinFor(state, civId, at))) {
+  if (owner !== civId && !(type === 'outpost' && ruinFor(state, civId, at)) && !mayCamp(state, civId, type, at)) {
     if (owner !== -1) return '다른 문명의 영토입니다';
     if (type !== 'outpost') return '우리 영토에만 지을 수 있습니다';
     const near = state.tiles.some((t, j) => t === civId && dist(tileCenter(j), tileCenter(i)) <= 17);

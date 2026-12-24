@@ -446,7 +446,7 @@ function targetOf(h: Unit): Target | null {
   if (unit) return { kind: 'unit', unit, safe: unit.civId === h.civId || !mayHurt(state, h.civId, unit) };
   const b = look.buildingId === null ? undefined : state.buildings.find(x => x.id === look!.buildingId);
   const near = ranged(weaponOf(h)) ? 24 : 9; // 멀리 보이는 건물까지 안내하면 조준이 어지럽다
-  return b && b.civId !== h.civId && look.distance < near ? { kind: 'building', building: b, safe: !mayBreak(state, h.civId, b.civId) } : null;
+  return b && b.civId !== h.civId && look.distance < near ? { kind: 'building', building: b, safe: !mayBreak(state, h.civId, b.civId, b) } : null;
 }
 const attackHeld = (h: Unit): boolean => h.draw > 0;
 function reticleFor(h: Unit, target: Target | null, sx: number, sy: number): Reticle {

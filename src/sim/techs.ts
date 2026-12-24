@@ -1,10 +1,11 @@
+import { insightOff } from './civs';
 import type { Civ, Era, GameState, TechId } from './types';
 
 export interface TechSpec {
   name: string; era: Era; cost: number;
   /** 배우면 달라지는 것 */
   desc: string;
-  /** 이 일을 해내면 지식이 40% 덜 든다. */
+  /** 이 일을 해내면 지식이 40% 덜 든다. 중국은 절반만 든다. */
   hint: string;
   met(s: GameState, c: Civ): boolean;
 }
@@ -35,5 +36,5 @@ export const TECHS: Record<TechId, TechSpec> = {
 export const NEEDS: Partial<Record<string, TechId>> = { academy: 'writing', market: 'trade', stable: 'tame', mine: 'mining', siegeyard: 'bronze', tower: 'kiln', monument: 'kiln', slingtower: 'siegecraft', stage: 'arts', wonder: 'arts', observatory: 'calendar' };
 export const TECH_IDS = Object.keys(TECHS) as TechId[];
 export const knows = (c: Civ, t: TechId): boolean => c.techs.includes(t);
-export const techCost = (c: Civ, t: TechId): number => Math.round(TECHS[t].cost * (c.insights.includes(t) ? 0.6 : 1));
+export const techCost = (c: Civ, t: TechId): number => Math.round(TECHS[t].cost * (c.insights.includes(t) ? 1 - insightOff(c) : 1));
 export const techsOf = (c: Civ, era: Era): number => c.techs.filter(t => TECHS[t].era === era).length;

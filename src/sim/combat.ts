@@ -1,4 +1,5 @@
 import { ALARM, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
+import { feelMomentum, wallOfShields } from './civs';
 import { FINISH, isBeast, NPCS, VEHICLES, WEAPONS, type Stroke } from './items';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
@@ -92,7 +93,7 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
     if (kind === 'hit' && by?.hero && !blow.sure && random(state) < COMBAT.luck.chance) { k *= COMBAT.luck.power; kind = 'crit'; }
     damage *= k;
   }
-  damage *= (1 - guardOf(foe)) * (state.time < foe.tough.until ? 1 - foe.tough.power : 1);
+  damage *= (1 - guardOf(foe)) * (state.time < foe.tough.until ? 1 - foe.tough.power : 1) * wallOfShields(state, foe);
   if (d > 0.05) { foe.push.x -= (dx / d) * push; foe.push.z -= (dz / d) * push; }
   foe.hp -= damage; foe.hurtAt = state.time;
   if (by) {
@@ -118,7 +119,7 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
   if (foe.vehicleId !== null) dismount(state, foe);
   foe.reviveAt = state.time + (foe.kind === 'hero' ? HERO.revive : state.civs[foe.civId].wild ? 4 : NPC.revive);
   const killer = state.civs[blow.civId];
-  if (blow.by) blow.by.kills++;
+  if (blow.by) { blow.by.kills++; feelMomentum(state, blow.by, HERO.stamina); }
   if (!killer.wild) {
     killer.deeds.kills++;
     if (state.civs[foe.civId].wild && foe.kind !== 'hero') killer.stock.gold += NPCS[foe.kind].gold;
@@ -128,7 +129,7 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
 }
 /** 건물이 다치는 유일한 길 */
 export function hurtBuilding(state: GameState, b: Building, damage: number, civId: number, by: Unit | null = null, at: Vec2 = b.pos): void {
-  if (!mayBreak(state, civId, b.civId) || (state.civs[civId].wild && b.type === 'hall')) return;
+  if (!mayBreak(state, civId, b.civId, b) || (state.civs[civId].wild && b.type === 'hall')) return;
   alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
   const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * (state.civs[civId].techs.includes('siegecraft') ? 1.5 : 1);
   b.hp -= dealt; b.hurtBy = civId; b.hurtAt = state.time;
