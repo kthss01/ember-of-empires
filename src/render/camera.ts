@@ -261,7 +261,7 @@ export class Rig {
     }
     for (const b of this.blocks) { const h = hitBlock(o, d, b); if (h > start && h < t) { t = h; buildingId = b.id; air = false; } }
     for (const u of state.units) {
-      if (u.id === hero.id || u.activity === 'down' || u.inside !== undefined) continue;
+      if (u.id === hero.id || u.activity === 'down' || u.inside !== undefined || (hero.vehicleId !== null && u.vehicleId === hero.vehicleId)) continue; // 함께 탄 사람은 겨누지 않는다.
       const p = shown.get(u.id) ?? u.pos, base = heightAt(p.x, p.z);
       if (o.y + d.y * t > base + 40) continue;
       const h = hitBlock(o, d, { id: u.id, pos: p, top: base + BODY.height, radius: BODY.radius + 0.12, rot: null });
