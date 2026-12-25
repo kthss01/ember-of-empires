@@ -4,7 +4,7 @@ import type { Lookup } from './lookup';
 import { route } from './move';
 import { gap } from './shape';
 import { canter, horseOf, mountUp } from './bot-ride';
-import type { Bot, Building, Civ, Command, Difficulty, GameState, HeroInput, Unit, Vec2 } from './types';
+import type { Bot, Building, Civ, Command, Cost, Difficulty, GameState, HeroInput, Unit, Vec2 } from './types';
 import { dist, length, random } from './util';
 
 /** 난이도는 손놀림과 부지런함만 바꾼다. 자원이나 규칙은 사람과 같다. */
@@ -30,7 +30,7 @@ export const SKILLS: Record<Difficulty, Skill> = {
 };
 
 /** 한 번 생각하는 동안 쓰는 것. 봇은 out에 명령을 넣기만 하고 상태는 고치지 않는다. */
-export interface Ctx { state: GameState; L: Lookup; u: Unit; bot: Bot; civ: Civ; skill: Skill; hall: Building; out: Command[] }
+export interface Ctx { state: GameState; L: Lookup; u: Unit; bot: Bot; civ: Civ; skill: Skill; hall: Building; out: Command[]; /** 승리의 마지막 걸음에 쓸 몫. 다른 데 쓰지 않는다. */ keep?: Cost }
 
 const REST: HeroInput = { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false, block: false, aiming: false, aim: { x: 0, z: 0 }, pitch: 0 };
 /** 누르고 있는 단추와 방향. 달라졌을 때만 보낸다. */
