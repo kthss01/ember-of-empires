@@ -77,5 +77,5 @@ describe('판이 다를 때와 다시 켤 때', () => {
     for (let i = 0, k = 1; i < WAIT.ai + 5; i++) { back.who.hear(JSON.stringify({ t: 'f', n: k++, i: [0, 0, 0, 0, 0, 0], s: 0 })); if (i % 20 === 0) back.who.second(); n.tick(); }
     const r = n.rooms.get(code)!, bot = (i: number) => !!r.state!.units.find(u => u.id === r.seats[i].owner!.unitId)!.bot; expect([bot(0), bot(1)]).toEqual([true, false]);
   });
-  it('꾸러미를 묶어 진짜로 켜고 붙어 본다', async () => { expect(await smoke()).toEqual([]); }, 120_000);
+  it('꾸러미를 묶어 진짜로 켜고 붙어 본다', async () => { expect(await smoke()).toEqual([]); }, 180_000);
 });

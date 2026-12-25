@@ -14,8 +14,8 @@ const URL_ = playAddress(import.meta.env.VITE_PLAY_URL as string | undefined, lo
 /** 이 화면의 판 도장. 묶을 때 vite.config.ts가 넣고, 개발 때는 비어 있다. */
 const STAMP = import.meta.env.VITE_STAMP as string | undefined;
 const STORE = 'ember-net', NAME = 'ember-net-name';
-/** 끊긴 뒤 다시 잇는 간격(ms) */
-const RETRY = 1500;
+/** 끊긴 뒤 다시 잇는 간격(ms). 첫 번은 바로 잇는다. 어떤 서버는 한 시간마다 길을 끊는다. */
+const RETRY = 1500, FIRST = 150;
 /** 돌아올 자리. 창마다 따로 둔다. 열쇠가 있어야만 그 자리로 돌아갈 수 있다. */
 interface Ticket { code: string; key: string }
 
@@ -37,7 +37,7 @@ export class Online {
   private say = '';
   private busy = false;
   private menu_ = false;
-  private rtt = 0; private pinger = 0; private retry = 0;
+  private rtt = 0; private pinger = 0; private retry = 0; private tries = 0;
   /** 첫 말. 길이 열리면 보낸다. */
   private hello: ToServer | null = null;
 
@@ -78,7 +78,7 @@ export class Online {
   private back(): void { const t = this.ticket; if (t) this.connect({ t: 'join', v: PROTOCOL, name: this.name, code: t.code, key: t.key }); }
   private lost(): void {
     clearInterval(this.pinger); this.line = null; this.busy = false;
-    if (this.ticket) { this.say = '연결이 끊겼습니다. 다시 잇고 있습니다'; clearTimeout(this.retry); this.retry = window.setTimeout(() => this.back(), RETRY); }
+    if (this.ticket) { this.say = '연결이 끊겼습니다. 다시 잇고 있습니다'; clearTimeout(this.retry); this.retry = window.setTimeout(() => this.back(), this.tries++ ? RETRY : FIRST); }
     else this.say = URL_?.startsWith('wss:') ? '서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요' : '서버에 닿지 못했습니다. 멀티 서버가 켜져 있는지 확인해 주세요';
     this.draw();
   }
@@ -90,7 +90,7 @@ export class Online {
     this.busy = false;
     switch (m.t) {
       case 'room':
-        this.room = m.room; this.say = ''; this.ticket = { code: m.room.code, key: m.key }; sessionStorage.setItem(STORE, JSON.stringify(this.ticket));
+        this.room = m.room; this.say = ''; this.tries = 0; this.ticket = { code: m.room.code, key: m.key }; sessionStorage.setItem(STORE, JSON.stringify(this.ticket));
         if (m.room.phase !== 'playing' && !this.game) this.open();
         break;
       case 'full':

@@ -37,7 +37,7 @@ export function readSettings(env: Env): Settings | string[] {
   const header = text('CLIENT_IP_HEADER')?.toLowerCase() ?? null;
   if (header && !/^[a-z0-9-]+$/.test(header)) wrong.push('CLIENT_IP_HEADER에는 머리말의 이름만 적어 주세요 (예: x-forwarded-for)');
   const rooms = whole('MAX_ROOMS', 20, 1, 500);
-  const s: Settings = { host, port: whole('PORT', 5190, 0, 65535), pages, rooms, people: whole('MAX_PEOPLE', rooms * 5, 1, 5000), perAddress: whole('MAX_PER_ADDRESS', 8, 1, 1000), addressHeader: header, saveDir: text('SAVE_DIR'), stopSeconds: whole('STOP_SECONDS', 10, 0, 280) };
+  const s: Settings = { host, port: whole('PORT', 5190, 0, 65535), pages, rooms, people: whole('MAX_PEOPLE', rooms * 5, 1, 5000), perAddress: whole('MAX_PER_ADDRESS', 8, 1, 1000), addressHeader: header, saveDir: text('SAVE_DIR'), stopSeconds: whole('STOP_SECONDS', 6, 0, 280) };
   return wrong.length ? wrong : s;
 }
 

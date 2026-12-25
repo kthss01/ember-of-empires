@@ -45,6 +45,11 @@ if (file) {
     rmSync(file, { force: true });
   }
 }
+/** 방들을 적어 둔다. 쓰다가 꺼져도 앞의 것이 남게 새로 쓴 뒤 바꾼다. */
+function keep() {
+  if (!lobby.rooms.size) { rmSync(file, { force: true }); return; }
+  writeFileSync(`${file}.new`, JSON.stringify(lobby.save(Date.now())), { mode: 0o600 }); renameSync(`${file}.new`, file);
+}
 
 // ---------- 문 ----------
 
@@ -88,8 +93,11 @@ setInterval(() => { for (const s of wss.clients) { if (!s.alive) { s.terminate()
 // ---------- 시계 ----------
 
 // 늦어진 만큼 따라잡되, 한 번에 다섯 틱을 넘기지 않는다.
+/** 마지막 인사를 하는 동안에는 판을 더 돌리지 않는다. */
+let ended = false;
 let next = performance.now(), busy = 0, longest = 0, skipped = 0, cpu = process.cpuUsage(), since = performance.now();
 const loop = () => {
+  if (ended) return;
   const now = performance.now();
   if (now - next > TICK * 5) { skipped += Math.floor((now - next) / TICK) - 5; next = now - TICK * 5; }
   while (next <= now) { const a = performance.now(); lobby.tick(); const took = performance.now() - a; busy += took; longest = Math.max(longest, took); next += TICK; }
@@ -98,6 +106,8 @@ const loop = () => {
 /** 1분마다 서버의 형편을 적는다. 누가 있는지는 적지 않고 수만 적는다. */
 setInterval(() => {
   gate.sweep();
+  // 갑자기 꺼져도 1분 전의 판으로 돌아올 수 있게 한다.
+  if (file && !stopping) try { keep(); } catch (e) { say(`판을 적어 두지 못했습니다: ${e.message}`); }
   const c = lobby.count(), used = process.cpuUsage(cpu), span = performance.now() - since;
   if (c.people) say(`방 ${c.rooms} (판 ${c.playing}), 사람 ${c.people}, CPU ${((used.user + used.system) / span / 10).toFixed(0)}%, 틱 평균 ${((busy / span) * TICK).toFixed(1)}ms 최대 ${longest.toFixed(0)}ms, 놓친 틱 ${skipped}, 메모리 ${(process.memoryUsage().rss / 2 ** 20).toFixed(0)}MB`);
   busy = longest = skipped = 0; cpu = process.cpuUsage(); since = performance.now();
@@ -113,11 +123,14 @@ async function stop() {
   const { rooms, playing } = lobby.count();
   if (file && rooms) {
     // 끊긴 화면은 저마다 다시 잇는다. 켜지면 같은 자리로 돌아온다.
-    try { writeFileSync(`${file}.new`, JSON.stringify(lobby.save(Date.now())), { mode: 0o600 }); renameSync(`${file}.new`, file); say(`방 ${rooms}개를 적어 두고 끕니다`); process.exit(0); } catch (e) { say(`판을 적어 두지 못했습니다: ${e.message}`); }
+    try { keep(); say(`방 ${rooms}개를 적어 두고 끕니다`); process.exit(0); } catch (e) { say(`판을 적어 두지 못했습니다: ${e.message}`); }
   }
   if (playing && set.stopSeconds) { say(`판 ${playing}개에 알리고 ${set.stopSeconds}초 뒤에 끕니다`); lobby.notice(`서버가 ${set.stopSeconds}초 뒤에 꺼집니다. 이 판은 이어 갈 수 없습니다`); await new Promise(ok => setTimeout(ok, set.stopSeconds * 1000)); }
+  ended = true;
   for (const s of wss.clients) { if (s.readyState === 1) s.send(JSON.stringify({ t: 'bye', why: '서버가 꺼졌습니다. 잠시 뒤에 다시 해 주세요' })); s.close(1001); }
-  say('끕니다'); setTimeout(() => process.exit(0), 300);
+  // 마지막 말이 다 나갈 때까지만 기다린다.
+  for (const end = Date.now() + 3000; wss.clients.size && Date.now() < end;) await new Promise(ok => setTimeout(ok, 20));
+  say('끕니다'); process.exit(0);
 }
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, stop);
 // 이 서버를 켠 프로그램만 할 수 있는 말. Windows에는 부드럽게 끄라는 신호가 없어 시험에서는 이것으로 끄고, 힘을 잴 때도 쓴다.

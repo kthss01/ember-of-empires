@@ -40,6 +40,7 @@ npm run server
 | `npm test` | 테스트만 |
 | `npm run build` | `dist/`에 배포용 파일 만들기 |
 | `npm run check:net` | 멀티 판을 길게 돌려 서버와 화면이 같은지 확인 (4~8분 걸림) |
+| `npm run check:server` | 서버를 꾸러미로 묶어 진짜로 켜고 확인 (10초쯤) |
 
 Windows에서 폴더 경로가 아주 길면(약 260자) 타입 검사가 시작하다 멈춥니다. 짧은 경로에 내려받으세요.
 
@@ -147,6 +148,7 @@ Windows에서 폴더 경로가 아주 길면(약 260자) 타입 검사가 시작
 | [15. NPC](docs/15-npc.md) | 주민과 용병의 규칙, 그다음에 할 NPC 제안 |
 | [13. 가방과 장비](docs/13-inventory.md), [14. 탈것](docs/14-vehicles.md), [16. 건물 짓기](docs/16-building.md) | 규칙과 설계. 일부만 게임에 들어 있고, 된 것과 아직인 것을 문서 안에 나눠 적었습니다 |
 | [17. 멀티플레이](docs/17-multiplayer.md) | 서버, 방, 지연, 숨길 것 |
+| [20. 멀티 서버 올리기](docs/20-server.md) | 어디에 올릴지 견준 표, 따라 하는 차례, 서버의 설정 |
 | [17. 배경](docs/17-scenery.md), [19. 소리](docs/19-sound.md) | 하늘, 계절, 날씨와 소리를 만드는 법 |
 | [01. 원작 분석](docs/01-original-analysis.md), [02. 구현 가능성](docs/02-feasibility.md), [04. 시스템별 분석](docs/04-system-detail.md) | 처음 조사한 자료 |
 | [05. 문명 편성과 NPC 명령](docs/05-teams-and-npc.md) | 예전 설계. 일꾼과 병사 NPC 부분은 더 쓰지 않습니다 |

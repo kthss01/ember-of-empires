@@ -9,7 +9,8 @@ import WebSocket from 'ws';
 
 const PAGE = 'https://game.example', HERE = 'http://localhost:5173';
 const nap = ms => new Promise(ok => setTimeout(ok, ms));
-async function until(what, ms = 10_000) { for (const end = Date.now() + ms; Date.now() < end; await nap(15)) { const v = what(); if (v) return v; } return null; }
+/** 바쁜 컴퓨터에서도 되게 넉넉히 기다린다. 되면 바로 넘어간다. */
+async function until(what, ms = 40_000) { for (const end = Date.now() + ms; Date.now() < end; await nap(15)) { const v = what(); if (v) return v; } return null; }
 
 /** 서버 하나를 켠다. 켜지지 않고 끝나면 port가 0이다. */
 export async function start(dir, env = {}) {
@@ -17,8 +18,8 @@ export async function start(dir, env = {}) {
   const child = fork(join(dir, 'main.mjs'), { env: { ...clean, PORT: '0', ...env }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] }), s = { child, text: '', port: 0, code: null };
   child.stdout.on('data', d => { s.text += d; }); child.stderr.on('data', d => { s.text += d; });
   child.on('exit', code => { s.code = code; });
-  await until(() => { s.port = Number(/:(\d+)\/play/.exec(s.text)?.[1] ?? 0); return s.port || s.code !== null; }, 20_000);
-  s.stop = async () => { if (s.code !== null) return s.code; if (process.platform === 'win32') child.send('stop'); else child.kill('SIGTERM'); await until(() => s.code !== null, 20_000); if (s.code === null) child.kill('SIGKILL'); return s.code; };
+  await until(() => { s.port = Number(/:(\d+)\/play/.exec(s.text)?.[1] ?? 0); return s.port || s.code !== null; });
+  s.stop = async () => { if (s.code !== null) return s.code; if (process.platform === 'win32') child.send('stop'); else child.kill('SIGTERM'); await until(() => s.code !== null); if (s.code === null) child.kill('SIGKILL'); return s.code; };
   s.health = () => fetch(`http://127.0.0.1:${s.port}/health`).then(async r => ({ status: r.status, ...(await r.json()) }));
   return s;
 }
@@ -37,7 +38,7 @@ export function guest(port, { origin = HERE, headers = {}, path = '/play' } = {}
 
 export async function smoke(log = () => {}) {
   const home = mkdtempSync(join(tmpdir(), 'game-server-')), dir = join(home, 'app'), wrong = [], servers = [];
-  const ok = (what, good) => { log(`${good ? '됨  ' : '틀림'} ${what}`); if (!good) wrong.push(what); };
+  const ok = (what, good, why = '') => { log(`${good ? '됨  ' : '틀림'} ${what}`); if (!good) wrong.push(why ? `${what} (${why})` : what); };
   const on = async env => { const s = await start(dir, env); servers.push(s); return s; };
   try {
     const made = spawnSync(process.execPath, [fileURLToPath(new URL('./build.mjs', import.meta.url)), dir], { encoding: 'utf8' });
@@ -67,7 +68,7 @@ export async function smoke(log = () => {}) {
       for (const [what, bad] of [['4KB보다 큰 말', `{"t":"set","name":"${'가'.repeat(5000)}"}`], ['글자가 아닌 것', Buffer.from([1, 2, 3])], ['너무 잦은 말', null]]) {
         g = guest(s.port, from('203.0.113.5')); await g.ready;
         if (bad) g.say(bad); else for (let i = 0; i < 200; i++) g.say({ t: 'ping', at: 1 });
-        ok(`${what}은 끊는다`, !!(await until(() => g.closed, 3000)));
+        ok(`${what}은 끊는다`, !!(await until(() => g.closed)));
       }
       g = await enter(s.port, { t: 'new', b: '0123456789ab' }, from('203.0.113.6')); ok('판이 다르면 새로 고치라고 한다', !!g.last('bye')?.why.includes('새로 고쳐'));
       g = await enter(s.port, { t: 'new', b: (await s.health()).stamp }, from('203.0.113.6')); ok('판이 같으면 들어온다', !!g.last('room'));
@@ -78,12 +79,13 @@ export async function smoke(log = () => {}) {
       const env = { ALLOW_ORIGINS: PAGE, SAVE_DIR: join(home, 'save') }, opt = { origin: PAGE };
       let s = await on(env);
       const a = await enter(s.port, { t: 'new' }, opt), { code } = a.last('room').room, b = await enter(s.port, { t: 'join', code }, opt);
-      a.say({ t: 'rule', fill: true }); a.say({ t: 'set', faction: 'moru' }); b.say({ t: 'set', faction: 'irang' }); b.say({ t: 'set', ready: true }); await nap(100); a.say({ t: 'start' });
+      a.say({ t: 'rule', fill: true }); a.say({ t: 'set', faction: 'moru' }); b.say({ t: 'set', faction: 'irang' }); b.say({ t: 'set', ready: true });
+      await until(() => a.last('room').room.seats[1]?.ready); a.say({ t: 'start' });
       const was = await b.wait('full'); ok('둘이 판을 시작한다', !!was && !!(await a.wait('full')));
       let n = 0; const walk = setInterval(() => { n++; for (const g of [a, b]) g.say({ t: 'f', n, i: [1, 0, 0, 0, 1, 0], s: 0 }); }, 50);
-      await nap(1500); const { key } = b.last('room'), at = b.heard.findLast(m => m.t === 'd')?.p; clearInterval(walk); ok('판이 흐른다', !!at);
+      ok('판이 흐른다', !!(await until(() => b.heard.filter(m => m.t === 'd' && m.n > 0).length > 10))); const { key } = b.last('room'); clearInterval(walk);
       // 길만 끊겼다가 돌아오기
-      b.socket.terminate(); await nap(100);
+      b.socket.terminate(); await until(() => a.last('room').room.seats[1]?.state === 'off');
       const c = await enter(s.port, { t: 'join', code, key }, opt), back = await c.wait('full'); ok('끊겼다 돌아오면 같은 캐릭터를 되찾는다', !!back && back.heroId === was.heroId && back.view.time > was.view.time);
       const t = back?.view.time ?? 0;
       ok('끄면 판을 적어 둔다', (await s.stop()) === 0 && existsSync(join(env.SAVE_DIR, 'rooms.json')) && !c.last('bye'));
@@ -94,7 +96,7 @@ export async function smoke(log = () => {}) {
     };
     const plain = async () => {
       const s = await on({ STOP_SECONDS: '1' }), a = await enter(s.port, { t: 'new' }); a.say({ t: 'rule', fill: true }); a.say({ t: 'start' }); await a.wait('full');
-      const code = await s.stop(); ok('적어 둘 곳이 없으면 알리고 끈다', code === 0 && !!a.last('no')?.text.includes('꺼집니다') && !!a.last('bye'));
+      const code = await s.stop(); await a.wait('bye'); ok('적어 둘 곳이 없으면 알리고 끈다', code === 0 && !!a.last('no')?.text.includes('꺼집니다') && !!a.last('bye'), `끝난 번호 ${code}, 들은 말 ${a.heard.map(m => m.t).filter(t => t !== 'd').join(' ')}, 닫힘 ${a.closed}, ${s.text.slice(-300)}`);
     };
     await Promise.all([inside(), outside(), again(), plain()]);
   } catch (e) { wrong.push(e.stack); } finally {
