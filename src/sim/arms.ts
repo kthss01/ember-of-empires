@@ -16,6 +16,12 @@ export const UNIQUE: Partial<Record<FactionId, Partial<Record<ItemId, Unique>>>>
       use: { name: '군단검과 큰 방패', guard: 0.92, guardPace: 0.65, strokes: [WEAPONS.blade.strokes[0], WEAPONS.blade.strokes[1], thrust(1.29, 1.4)] },
     },
   },
+  irang: {
+    blade3: {
+      item: { name: '코페시와 방패', damage: 33, cost: { steel: 9, plank: 6, leather: 2 }, desc: '낫처럼 휜 칼입니다. 세 번째 공격을 막은 적의 방패를 걸어 내려 잠깐 막지 못하게 합니다' },
+      use: { name: '코페시와 방패', unhook: 0.9, breaks: 1.15 },
+    },
+  },
   seori: {
     spear2: { item: { name: '청동극', damage: 37, cost: { bronze: 7, plank: 6 }, desc: '마지막 찌르기를 거두며 옆날로 적을 끌어당겨 느리게 합니다' }, use: HALBERD },
     spear3: { item: { name: '강철극', damage: 42, cost: { steel: 9, plank: 8, cloth: 2 }, desc: '마지막 찌르기를 거두며 옆날로 적을 끌어당겨 느리게 합니다' }, use: HALBERD },

@@ -225,6 +225,8 @@ export interface Unit {
   bombs?: number;
   /** 탄창을 채우는 중. 끝나는 때는 reloadAt */
   filling?: boolean;
+  /** 방패가 걸려 내려가 이때까지 막지 못한다. */
+  openUntil?: number;
   /** 낮은 것 뒤에 몸을 숙인 시각. 총을 들고 멈춰 서면 저절로 숙이고, 움직이거나 겨누면 선다. */
   low?: number;
   /** 마지막으로 총을 쏜 시각과 다음 알을 쏠 수 있는 시각 */
