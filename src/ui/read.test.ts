@@ -3,7 +3,7 @@ import { BUILDINGS, DAY } from '../sim/config';
 import { PRICES } from '../sim/goods';
 import { game, hero } from '../../tests/helpers';
 import type { Building, BuildingType, Gear } from '../sim/types';
-import { BUILD_GROUPS, dayView, dropAngle, gearStats, josa, landView, marketPrice, masteryView, needs, otherWeapon, quickDish, usefulGoods } from './read';
+import { BUILD_GROUPS, dayView, dropAngle, fitJosa, gearStats, josa, landView, marketPrice, masteryView, needs, otherWeapon, quickDish, usefulGoods } from './read';
 import { upgradeCost } from '../sim/build';
 import { gradeOdds } from '../sim/craft';
 import { readSettings } from './settings';
@@ -14,6 +14,7 @@ const gear = (item: Gear['item'], grade: Gear['grade'] = 0): Gear => ({ item, pl
 describe('말과 숫자', () => {
   it('받침에 맞춰 조사를 붙인다', () => {
     expect(josa('나무', '을를')).toBe('나무를'); expect(josa('돌', '을를')).toBe('돌을');
+    expect(fitJosa("깨달음: '불 다루기'을(를) 배우고 돌칼이(가) 부서졌습니다")).toBe("깨달음: '불 다루기'를 배우고 돌칼이 부서졌습니다");
     expect(josa('돌', '으로로')).toBe('돌로'); expect(josa('천', '으로로')).toBe('천으로'); expect(josa('벼림터', '이가')).toBe('벼림터가');
   });
   it('하루는 낮, 해 질 녘, 밤, 새벽 순서이고 남은 시간은 늘 양수다', () => {

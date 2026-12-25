@@ -5,7 +5,7 @@ import { isNight } from './clock';
 import { BUILDINGS, ERAS, LAND, SIEGE, STAGES, TILE, UPGRADE } from './config';
 import { costEntries, LOT, NODES, PRICES, RECIPES } from './goods';
 import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
-import { mercCount, mercLimit, mercPrice, upkeepOf } from './merc';
+import { mercCount, mercLimit, mercPrice, upkeepPay } from './merc';
 import { gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf } from './techs';
@@ -47,7 +47,17 @@ function needOf(c: Ctx, cost: Cost): Need {
 // ---------- 자원 찾기 ----------
 
 /** 잠들지 않은 야영지 곁은 혼자 일하러 가지 않는다. */
-const risky = (c: Ctx, at: Vec2): boolean => c.state.camps.some(x => !x.cleared && dist(x.pos, at) < campReach(x));
+const risky = (c: Ctx, at: Vec2): boolean => c.state.camps.some(x => !x.cleared && dist(x.pos, at) < campReach(x)) || shunned(c, at);
+/** 물러난 목적지에서 이만큼 안쪽은 같은 길로 가게 된다고 본다. */
+const SHUN = { near: 20, wait: 80, most: 3, keep: 6 };
+const shunned = (c: Ctx, at: Vec2): boolean => !!c.bot.shun?.some(x => c.state.time < x.until && dist(x.at, at) < SHUN.near);
+/** 가던 곳을 한동안 접는다. 기억하지 않으면 길을 막은 적에게 물러났다 다시 가기를 되풀이한다. 거푸 막히면 더 오래 접는다. */
+export function shun(c: Ctx): void {
+  const { bot, state } = c;
+  if (!bot.at || (bot.goal !== 'build' && bot.goal !== 'gather' && bot.goal !== 'relic') || dist(bot.at, c.hall.pos) < 30) return;
+  const at = bot.at, old = bot.shun?.find(x => dist(x.at, at) < SHUN.near), times = Math.min(SHUN.most, (old?.times ?? 0) + 1);
+  bot.shun = [...(bot.shun ?? []).filter(x => x !== old), { at: { ...at }, until: state.time + SHUN.wait * times, times }].slice(-SHUN.keep);
+}
 export function findNode(c: Ctx, kind: ResourceKind, from: Vec2 = c.u.pos): ResourceNode | null {
   let best: ResourceNode | null = null, bestScore = Infinity;
   const stores = c.L.stores[c.u.civId];
@@ -130,7 +140,7 @@ const hire = (c: Ctx, n: number): Want | null => {
   // 유지비를 감당할 수 있을 때만 늘린다.
   const land = state.tiles.reduce((k, t) => k + (t === u.civId ? 1 : 0), 0);
   if (c.bot.aim === 'science' && has(c, 'observatory') && civ.stock.gold < STARS[3].gold! + 60) return null;
-  if (civ.debt || upkeepOf(state, u.civId) > land * LAND.gold + civ.stock.gold / 8) return null;
+  if (civ.debt || upkeepPay(state, u.civId).gold > land * LAND.gold + civ.stock.gold / 8) return null;
   const mix = state.units.filter(x => x.civId === u.civId && x.squadId !== null && x.activity !== 'down').map(x => x.kind), of = (k: UnitKind) => mix.filter(x => x === k).length;
   const kind = civ.era >= 2 && knows(civ, 'gunpowder') && of('musketeer') < 2 ? 'musketeer' : civ.era >= 1 && of('bulwark') < 2 ? 'bulwark' : of('archer') < of('pikeman') ? 'archer' : 'pikeman';
   return may(c, { type: 'hire', unitId: u.id, kind }) ? { key: `hire:${kind}`, cost: { gold: mercPrice(civ, kind) + 12 }, act: () => setGoal(c, 'hire', kind) } : null;
@@ -229,7 +239,7 @@ function findSpot(c: Ctx, type: BuildingType, toward?: ResourceKind): { at: Vec2
     let score = -dist(at, hall.pos) * 0.1;
     if (wide) {
       const gain = claimedTiles(type, at).filter(t => state.tiles[t] === -1).length;
-      if (gain < 3 || state.camps.some(x => !x.cleared && dist(x.pos, at) < campReach(x) + 1)) continue;
+      if (gain < 3 || shunned(c, at) || state.camps.some(x => !x.cleared && dist(x.pos, at) < campReach(x) + 1)) continue;
       const later = greedy ? claimedTiles(type, at, UPGRADE.reach).filter(t => state.tiles[t] === -1).length : 0;
       score = gain + later - dist(at, hall.pos) * (greedy ? 0.03 : 0.09) + state.nodes.reduce((k, x) => k + (dist(x.pos, at) < 14 && !mine(c, x.pos) ? rich[x.kind] ?? 0 : 0), 0) * 0.35;
     } else if (type === 'storehouse') score = state.nodes.reduce((k, x) => k + (dist(x.pos, at) < 13 ? 1 : 0), 0) - (nearest(c.L.stores[civ.id], at, 20) ? 20 : 0);

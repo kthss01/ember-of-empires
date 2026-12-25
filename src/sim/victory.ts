@@ -1,11 +1,12 @@
 import { LAND, MATCH_SECONDS, SIEGE, TERRITORY_WIN } from './config';
 import { isNight } from './clock';
+import { ageOf } from './civs';
 import { civName } from './combat';
 import { costEntries, GOOD_NAMES, payCost } from './goods';
 import { atWar } from './law';
 import type { Lookup } from './lookup';
 import { gap } from './shape';
-import { powerOf, train } from './stats';
+import { levelPower, powerOf, train } from './stats';
 import { knows } from './techs';
 import { tileShare } from './territory';
 import type { Building, BuildingType, Civ, Cost, GameState, Unit } from './types';
@@ -34,7 +35,7 @@ const site = (state: GameState, civId: number, type: BuildingType): number => st
 
 /** 1분에 쌓이는 문화. 넓은 땅일수록 멀리 퍼진다. */
 export function cultureRate(state: GameState, civ: Civ): number {
-  const power = (t: BuildingType) => powerOf(state, civ.id, t);
+  const power = (t: BuildingType) => state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === t && b.progress >= 1 ? levelPower(b) * ageOf(state, b) : 0), 0);
   return (power('monument') * CULTURE.monument + power('stage') * CULTURE.stage + power('wonder') * CULTURE.wonder + civ.deeds.relics * CULTURE.relic) * (1 + (knows(civ, 'arts') ? CULTURE.arts : 0) + LAND.culture * tileShare(state, civ.id));
 }
 
@@ -47,7 +48,7 @@ const waiting = (civ: Civ): boolean => civ.starStage < OBSERVE.length && civ.obs
 export function starProblem(state: GameState, civId: number): string | null {
   const civ = state.civs[civId];
   if (!waiting(civ)) return null;
-  const next = OBSERVE[civ.starStage], short = costEntries(next.cost).filter(([g, n]) => civ.stock[g] < n);
+  const next = OBSERVE[civ.starStage], short = costEntries(next.cost).filter(([g, n]) => civ.stock[g] < n - 1e-6);
   return short.length ? `${next.name}: ${short.map(([g, n]) => `${GOOD_NAMES[g]} ${Math.ceil(n - civ.stock[g])}`).join(', ')} 더 필요합니다` : null;
 }
 /** 별바라기터에서 일하기를 누르는 동안. 다음 단계의 재료를 넣고 별을 읽는다. 할 일이 없으면 false */

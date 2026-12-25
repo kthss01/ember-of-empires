@@ -70,8 +70,8 @@ describe('장비 만들기', () => {
   it('등급 확률은 숙련, 별돌, 진영 버릇으로 좋아지고 합이 1이다', () => {
     const { s, u } = bench(); u.job = 'crafter';
     const good = (gem = false) => { const o = gradeOdds(s, u, gem); expect(o.reduce((a, b) => a + b)).toBeCloseTo(1); expect(Math.min(...o)).toBeGreaterThanOrEqual(0); return o[2] + o[3]; };
-    const a = good(), withGem = good(true); u.mastery.crafter = 700; const master = good(); s.civs[0].factionId = 'moru'; const moru = good(); good(true);
-    expect(withGem).toBeGreaterThan(a); expect(master).toBeGreaterThan(withGem); expect(moru).toBeGreaterThan(master);
+    const a = good(), withGem = good(true); u.mastery.crafter = 700; const master = good(); s.civs[0].factionId = 'seori'; const china = good(); good(true);
+    expect(withGem).toBeGreaterThan(a); expect(master).toBeGreaterThan(withGem); expect(china).toBeGreaterThan(master);
   });
   it('많이 만들면 실제로 나온 등급이 확률과 비슷하고, 같은 씨앗이면 같다', () => {
     const roll = () => { const { s, u, craft } = bench(); u.job = 'crafter'; u.mastery.crafter = 700; const n = [0, 0, 0, 0], want = gradeOdds(s, u); for (let i = 0; i < 600; i++) { u.bag = []; u.gear.axe = null; craft('axe1'); n[u.gear.axe!.grade]++; s.civs[0].stock.wood = s.civs[0].stock.stone = 500; } return { n, want }; };

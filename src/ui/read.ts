@@ -1,3 +1,4 @@
+import { itemOf } from '../sim/arms';
 import { BODY, DAY, ERAS, HERO, MASTERY } from '../sim/config';
 import { costEntries, GOOD_NAMES, LOT, PRICES } from '../sim/goods';
 import { DISHES, gearPower, GRADES, ITEMS, WEAPONS } from '../sim/items';
@@ -16,6 +17,9 @@ export function josa(word: string, pair: '을를' | '이가' | '은는' | '과�
   if (pair === '으로로') return word + (tail && tail !== 8 ? '으로' : '로');
   return word + (tail ? pair[0] : pair[1]);
 }
+
+/** 규칙이 적은 글의 '을(를)' 같은 자리를 앞말의 받침에 맞춰 하나로 고른다. */
+export const fitJosa = (text: string): string => (text.includes('(') ? text.replace(/([가-힣])(['’"]?)(을\(를\)|이\(가\)|은\(는\)|과\(와\)|와\(과\))/g, (_, last: string, quote: string, pair: string) => last + quote + josa(last, ({ 을: '을를', 이: '이가', 은: '은는', 과: '과와', 와: '과와' } as const)[pair[0] as '을']).slice(1)) : text);
 
 // ---------- 하루와 땅 ----------
 
@@ -59,7 +63,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 export function gearStats(g: Gear, other?: Gear | null): StatLine[] {
   const read = (x: Gear | null | undefined): Record<string, number> => {
     if (!x) return {};
-    const s = ITEMS[x.item], p = gearPower(x);
+    const s = itemOf(x), p = gearPower(x);
     return { damage: (s.damage ?? 0) * p, hp: (s.hp ?? 0) * p, guard: (s.guard ?? 0) * p, work: (s.work ?? 0) * p, speed: s.speed ?? 0, warm: s.warm ?? 0 };
   };
   const mine = read(g), was = read(other), names: Record<string, string> = { damage: '피해', hp: '체력', guard: '받는 피해 감소', work: '일 빠르기', speed: '이동', warm: '추위 막기' };
@@ -68,7 +72,7 @@ export function gearStats(g: Gear, other?: Gear | null): StatLine[] {
     return { name: names[k], value: mine[k] ?? 0, text: show(mine[k] ?? 0), diff: other === undefined ? null : Math.abs(d) < (share ? 0.005 : 0.05) ? 0 : d };
   });
 }
-export const gearName = (g: Gear): string => ITEMS[g.item].name + (g.plus ? ` +${g.plus}` : '');
+export const gearName = (g: Gear): string => itemOf(g).name + (g.plus ? ` +${g.plus}` : '');
 /** 아직 만들 수 없는 이유 */
 export const itemLock = (civ: Civ, item: ItemId): string | null => { const t = ITEMS[item].tech; return t && !knows(civ, t) ? `'${TECHS[t].name}' 기술 필요` : null; };
 /** 가방에서 바꿔 들 무기의 번호. 지금과 다른 종류 가운데 가장 센 것 */

@@ -5,6 +5,7 @@ import { Bank } from '../bank';
 import { dB, loudness, peakOf, RATE } from '../dsp';
 import { CALLS, callLoud } from '../nature';
 import { Mixer } from '../mixer';
+import { Motors, type MotorKind } from '../motor';
 import { CUES, type Cue, type Mode, type Scene } from '../score';
 import { recipe, sfxNames, type Sfx } from '../sfx';
 import { STYLES, type Tribe } from '../styles';
@@ -19,7 +20,7 @@ const CUE_NAMES: Record<Cue, string> = { goal: '할 일 완료', made1: '고급 
 const AIR: [keyof Surround, string][] = [['wind', '바람'], ['leaves', '나뭇잎'], ['wood', '숲(새, 부엉이)'], ['river', '강'], ['ford', '여울'], ['sea', '바다'], ['fire', '모닥불'], ['rain', '비'], ['storm', '천둥'], ['night', '밤'], ['dawn', '새벽'], ['rock', '바위와 언덕'], ['shore', '바닷가'], ['home', '마을'], ['hush', '곁에서 싸움']];
 const level = { sfx: 0.7, nature: 0.6, music: 0.45 }, spot = { far: 0, turn: 0 };
 let tribe: Tribe = 'moru', scene: Scene = { mode: 'calm', heat: 0, era: 1 }, air: Surround = { ...STILL }, fighters = 0;
-let live: { ctx: AudioContext; mixer: Mixer; band: Band; air: Air; music: boolean } | null = null;
+let live: { ctx: AudioContext; mixer: Mixer; band: Band; air: Air; motors: Motors; music: boolean } | null = null;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; }
 function button(text: string, act: () => void, cls = ''): HTMLButtonElement { const b = el('button', text, cls); b.type = 'button'; b.onclick = act; return b; }
@@ -30,7 +31,7 @@ function choices<T extends string>(list: [T, string][], now: () => T, put: (v: T
 function open(): NonNullable<typeof live> {
   if (!live) {
     const ctx = new AudioContext(), mixer = new Mixer(ctx, bank); mixer.out.connect(ctx.destination);
-    live = { ctx, mixer, band: new Band(ctx, bank, mixer.music, mixer.self, tribe), air: new Air(ctx, bank, mixer.nature), music: false };
+    live = { ctx, mixer, band: new Band(ctx, bank, mixer.music, mixer.self, tribe), air: new Air(ctx, bank, mixer.nature), motors: new Motors(ctx, bank, mixer.world), music: false };
     live.air.set(air); mix();
   }
   void live.ctx.resume();
@@ -48,7 +49,7 @@ const volumes = section('크기'); volumes.append(slider('음악', level.music, 
 
 const music = section('음악', '상황을 바꾸면 게임에서처럼 다음 박이나 다음 마디에서 이어집니다. 낮과 밤에는 일부러 쉬는 때가 있습니다.');
 music.append(choices((Object.keys(STYLES) as Tribe[]).map(id => [id, STYLES[id].name]), () => tribe, v => { tribe = v; bank.want(v); live?.band.use(v); }), choices(Object.entries(MODES) as [Mode, string][], () => scene.mode, v => { scene = { ...scene, mode: v }; open().music = true; live!.band.set(scene); }),
-  choices([['0', '첫불'], ['1', '돌터'], ['2', '큰길'], ['3', '넷째'], ['4', '다섯째']], () => String(scene.era), v => { scene = { ...scene, era: Number(v) }; live?.band.set(scene); }), slider('싸움의 열기', scene.heat, v => { scene = { ...scene, heat: v }; live?.band.set(scene); }));
+  choices([['0', '첫불'], ['1', '돌터'], ['2', '큰길'], ['3', '굴뚝'], ['4', '번갯불']], () => String(scene.era), v => { scene = { ...scene, era: Number(v) }; live?.band.set(scene); }), slider('싸움의 열기', scene.heat, v => { scene = { ...scene, heat: v }; live?.band.set(scene); }));
 const now = el('p', '', 'state'), row = el('div', '', 'row');
 row.append(button('틀기', () => { const l = open(); l.music = true; l.band.set(scene); }, 'go'), button('멈추기', () => { if (live) live.music = false; }), button('지금 고른 음악 60초를 WAV로 받기', () => void render(bank, { tribe, seconds: 60, scene, volume: [0, 0, 0.9], seed: (Math.random() * 1e6) | 0 }).then(r => save([r.left, r.right], r.rate, `${STYLES[tribe].name}-${MODES[scene.mode]}`))));
 music.append(row, now);
@@ -68,6 +69,11 @@ effects.append(slider('거리 (m)', 0, v => { spot.far = v; }, 60), slider('방�
 const kinds = new Map<string, HTMLElement>();
 for (const n of sfxNames()) { const k = recipe(n).kind; let box = kinds.get(k); if (!box) { box = el('div', '', 'row'); kinds.set(k, box); effects.append(el('h3', k), box); } box.append(button(n, () => sfx(n))); }
 
+const TOPS: Record<MotorKind, [string, number]> = { cart: ['짐수레', 5.4], chariot: ['전차(말)', 10.5], pushed: ['파성추와 투석기', 2.8], cannon: ['대포', 2.6], steam: ['증기', 6.5], truck: ['짐차', 12], armour: ['장갑차', 10], tank: ['전차(궤도)', 7] };
+const ride = { kind: 'cart' as MotorKind, speed: 0, turret: 0, on: false };
+const wheels = section('바퀴와 엔진', '빠르기를 천천히, 또 갑자기 움직여 보세요. 끊기지 않고 높이와 크기가 따라가야 합니다.');
+wheels.append(choices((Object.keys(TOPS) as MotorKind[]).map(k => [k, TOPS[k][0]]), () => ride.kind, v => { ride.kind = v; }), slider('빠르기 (가장 빠를 때 1)', 0, v => { ride.speed = v; ride.on = true; open(); }), slider('포탑 도는 빠르기', 0, v => { ride.turret = v; ride.on = true; open(); }), button('멈추기', () => { ride.on = false; }));
+
 const check = section('재기', '귀로 듣지 않고 숫자로 확인합니다. 최고가 1을 넘으면 찢어집니다.'), report = el('pre'), tools = el('div', '', 'row');
 export const TRIALS: Record<string, Trial> = {
   '평화로운 낮': { tribe: 'moru', seconds: 40, scene: { mode: 'calm', heat: 0, era: 2 }, air: DAY_FIELD },
@@ -83,6 +89,7 @@ setInterval(() => {
   state.textContent = bank.left ? `소리를 굽는 중입니다. ${bank.count}개 완성` : `준비됐습니다. 소리 ${bank.count}개`;
   if (!live || live.ctx.state !== 'running') return;
   if (live.music) live.band.tick();
+  live.motors.set(ride.on ? [{ id: Object.keys(TOPS).indexOf(ride.kind), kind: ride.kind, motion: { speed: ride.speed * TOPS[ride.kind][1], top: TOPS[ride.kind][1], on: true, turret: ride.turret }, spot: { gain: 1, pan: 0, dull: 16000 } }] : []);
   live.air.tick(); now.textContent = live.music ? `지금: ${live.band.part}` : '';
   if (fighters) brawl((name, gain, pan, dull) => live!.mixer.play(name, { gain, pan, dull, lane: 'world' }), fighters, 0.05);
 }, 50);

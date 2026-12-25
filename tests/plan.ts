@@ -47,7 +47,7 @@ export function play(p: Player, goal: Goal): void {
     p.wants = ['ironwork'];
     while (!p.over && p.build('outpost')) { p.mark(`봉화대 ${count('outpost')}`); if (count('outpost') % 3 === 0) p.cook(); }
     until('ironwork'); p.craft('pick3');
-    for (let i = 0; i < 16 && !p.over; i++) { p.upgrade('outpost'); p.mark(`봉화대 올리기 ${i + 1}`); if (i % 5 === 4) p.cook(); }
+    for (let i = 0; i < 20 && !p.over; i++) { p.upgrade('outpost'); p.mark(`봉화대 올리기 ${i + 1}`); if (i % 5 === 4) p.cook(); }
   }
   while (!p.over) { p.cook(1); p.gather('food', 40); p.gather('wood', 40); }
 }
