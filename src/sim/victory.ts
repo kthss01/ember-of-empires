@@ -5,6 +5,7 @@ import { civName } from './combat';
 import { costEntries, GOOD_NAMES, payCost } from './goods';
 import { feastFor, feastProblem, holdFor, launchProblem, ROCKET, rocketProblem, stepFeast, stepRocket } from './finale';
 import { atWar } from './law';
+import { linkPower } from './links';
 import type { Lookup } from './lookup';
 import { gap } from './shape';
 import { callSiege } from './siege';
@@ -22,7 +23,7 @@ export type VictoryKind = 'conquest' | 'land' | 'culture' | 'science';
 export interface VictoryView { kind: VictoryKind; name: string; share: number; need: string; steps: { text: string; done: boolean }[]; left?: number }
 
 /** 문화 승리에 필요한 문화와 1분에 쌓이는 양. relic은 살펴본 옛터 하나마다. arts부터 shell까지는 기술과 불가사의가 더하는 비율 */
-export const CULTURE = { goal: 3200, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, press: 0.2, broadcast: 0.25, tower: 0.2, shell: 0.15, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
+export const CULTURE = { goal: 2900, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, press: 0.2, broadcast: 0.25, tower: 0.2, shell: 0.15, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
 /** 지금 이기는 데 필요한 땅의 비율과 문화. 막바지에는 낮아진다. */
 export const landGoal = (time: number): number => TERRITORY_WIN * (1 - lateness(time) * (1 - LATE.land));
 export const cultureGoal = (time: number): number => Math.round(CULTURE.goal * (1 - lateness(time) * (1 - LATE.culture)));
@@ -41,7 +42,7 @@ const site = (state: GameState, civId: number, type: BuildingType): number => st
 
 /** 1분에 쌓이는 문화. 넓은 땅일수록 멀리 퍼진다. */
 export function cultureRate(state: GameState, civ: Civ): number {
-  const power = (t: BuildingType) => state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === t && b.progress >= 1 ? levelPower(b) * ageOf(state, b) : 0), 0);
+  const power = (t: BuildingType) => state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === t && b.progress >= 1 ? levelPower(b) * ageOf(state, b) * (1 + linkPower(state, b, 'culture')) : 0), 0);
   const more = (['arts', 'press', 'broadcast'] as const).reduce((n, t) => n + (knows(civ, t) ? CULTURE[t] : 0), 0) + (power('irontower') ? CULTURE.tower : 0) + (power('shellhouse') ? CULTURE.shell : 0);
   return (power('monument') * CULTURE.monument + power('stage') * CULTURE.stage + power('wonder') * CULTURE.wonder + civ.deeds.relics * CULTURE.relic + wonderRate(state, civ.id)) * (1 + more + LAND.culture * tileShare(state, civ.id));
 }
@@ -49,7 +50,7 @@ export function cultureRate(state: GameState, civ: Civ): number {
 // ---------- 별 읽기 ----------
 
 /** 손이 닿는 별바라기터. 별을 다 읽었으면 없음 */
-export const starNear = (L: Lookup, u: Unit): Building | null => nearest(L.buildings[u.civId], u.pos, 10, b => b.type === 'observatory' && b.progress >= 1 && gap(b, u.pos) < 2.4);
+export const starNear = (L: Lookup, u: Unit): Building | null => nearest(L.buildings[u.civId], u.pos, 18, b => b.type === 'observatory' && b.progress >= 1 && gap(b, u.pos) < 2.4);
 const waiting = (civ: Civ): boolean => civ.starStage < OBSERVE.length && civ.observation >= civ.starStage / OBSERVE.length - 1e-9;
 /** 별을 읽을 수 없는 이유. 다음 단계의 재료가 모자랄 때 알려 준다. */
 export function starProblem(state: GameState, civId: number): string | null {
@@ -166,7 +167,7 @@ const LAND_NEWS = [0.35, 0.45];
 export const standingOf = (state: GameState, civId: number): VictoryView => victories(state, civId).reduce((a, b) => (b.share > a.share ? b : a));
 
 export function checkWinner(state: GameState, second: boolean): void {
-  if (state.mode === 'duel') return;
+  if (state.mode === 'duel' || state.mode === 'sandbox') return;
   const alive = state.civs.filter(c => !c.wild && state.buildings.some(b => b.civId === c.id && b.type === 'hall'));
   const win = (id: number, why: string) => { state.winner = id; state.winReason = why; pushEvent(state, `${civName(state, id)}의 승리`, null, undefined, 'victory', id); };
   if (alive.length === 1) return win(alive[0].id, '마지막까지 불씨를 지켰습니다');

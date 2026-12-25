@@ -46,7 +46,7 @@ export class StartScreen {
     // 제목
     const menu = el('nav', 'menu');
     this.first = button(`${uiIcon('auto')}<b>문명 한 판</b><small>AI 문명과 겨루는 ${Math.round(MATCH_SECONDS / 60)}분</small>`, () => this.open('match'), 'big-go');
-    menu.append(this.first, button(`${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`, () => this.open('duel')), button(`${uiIcon('gear')}<b>설정과 조작</b><small>소리, 화면, 키 안내</small>`, () => hook.settings()));
+    menu.append(this.first, button(`${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`, () => this.open('duel')), button(`${uiIcon('auto')}<b>시험 모드</b><small>시대와 탈것을 마음대로 바꿔 보기</small>`, () => this.open('sandbox')), button(`${uiIcon('gear')}<b>설정과 조작</b><small>소리, 화면, 키 안내</small>`, () => hook.settings()));
     this.title.append(el('div', 'name', `${titleHtml()}<p>작은 불씨 하나로 시작해 문명을 키웁니다.<br>직접 캐고, 만들고, 짓고, 싸우세요.</p>`), menu);
     // 화면 아래에서 피어오르는 불티. 자리와 때는 번호로 흩어 놓는다.
     const sparks = el('div', 'sparks', Array.from({ length: 16 }, (_, i) => `<i style="left:${(i * 61.8) % 100}%;--s:${(6 + ((i * 37) % 50) / 10).toFixed(1)}s;--d:-${((i * 53) % 90) / 10}s;--x:${((i * 29) % 90) - 30}px;--z:${(0.5 + ((i * 17) % 10) / 12).toFixed(2)}"></i>`).join(''));
@@ -61,7 +61,7 @@ export class StartScreen {
       civs.append(b);
     }
     const head = el('header', 'row', '<h2></h2>'), back = button('<kbd>Esc</kbd> 처음으로', () => this.go('title'), 'quiet');
-    this.paint.push(() => set(head.querySelector('h2')!, this.choice.mode === 'duel' ? '누구로 연습할까요?' : '어느 문명을 이끌까요?'));
+    this.paint.push(() => set(head.querySelector('h2')!, this.choice.mode === 'sandbox' ? '누구로 시험할까요?' : this.choice.mode === 'duel' ? '누구로 연습할까요?' : '어느 문명을 이끌까요?'));
     head.append(back);
     const eras = el('div', 'seg eras');
     eras.setAttribute('role', 'group'); eras.setAttribute('aria-label', '시대별 모습');
@@ -80,7 +80,7 @@ export class StartScreen {
     foot.append(set1, set2, guide, go);
     this.choose.append(head, civs, this.about, turn, look, foot);
     this.choose.hidden = true;
-    this.paint.push(() => { guide.hidden = this.choice.mode === 'duel'; });
+    this.paint.push(() => { guide.hidden = this.choice.mode !== 'match'; });
     this.root.append(this.title, this.choose);
     this.root.addEventListener('keydown', e => { if (e.code === 'Escape' && this.step === 'choose' && !this.busy) this.go('title'); });
     this.refresh();
@@ -113,7 +113,7 @@ export class StartScreen {
     this.busy = true;
     const { faction, difficulty, mode } = this.choice, others = IDS.filter(id => id !== faction), rival = this.choice.rival ?? others[Math.floor(Math.random() * others.length)];
     remember(this.choice);
-    const veil = veilFor(faction, mode === 'duel' ? '연습터로 갑니다' : `${FACTIONS[rival].name}${josaWa(FACTIONS[rival].name)} 겨룹니다`);
+    const veil = veilFor(faction, mode === 'sandbox' ? '시험 땅으로 갑니다' : mode === 'duel' ? '연습터로 갑니다' : `${FACTIONS[rival].name}${josaWa(FACTIONS[rival].name)} 겨룹니다`);
     this.root.after(veil);
     await pause(520);
     const from = performance.now();

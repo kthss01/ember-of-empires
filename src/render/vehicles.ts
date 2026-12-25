@@ -1,16 +1,22 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
 import type { FactionId, GameState, VehicleType } from '../sim/types';
-import { Kit, type P3 } from './kit';
-import { sweep } from './sculpt';
+import { barrelOf } from '../sim/ride-gun';
+import { floating } from '../sim/ride-move';
+import { baseOf, GUNS, RIDES, VEHICLES } from '../sim/rides';
+import { WATER } from '../sim/land';
+import { reloadOf } from '../sim/vehicle';
+import { Kit } from './kit';
+import { ENGINES, type Part } from './engines';
+import { horseBody, horseLegs } from './horse';
+import { CARRY, OWN_RIDES } from './own-rides';
 import { heightAt } from './terrain';
 
 // 탈것과 공성병기. 앞은 z+이고, 타는 사람은 가운데(0, 0)에 선다.
-interface Part { geo: THREE.BufferGeometry; at: P3 }
 interface Model { body: THREE.BufferGeometry; parts: Record<string, Part>; top: number }
-interface Seen { root: THREE.Group; body: THREE.Mesh; parts: Record<string, THREE.Mesh>; bar: THREE.Group; fill: THREE.Mesh; x: number; z: number; f: number; roll: number; gait: number; speed: number; tilt: number; type: VehicleType }
+interface Seen { root: THREE.Group; body: THREE.Mesh; parts: Record<string, THREE.Mesh>; bar: THREE.Group; fill: THREE.Mesh; x: number; z: number; f: number; roll: number; gait: number; speed: number; tilt: number; lean: number; aim: number; /** 땅에서 배를 멘 정도 0~1 */ carry: number; type: VehicleType; civId: number; whole: boolean }
 
-const WOOD = '#9a6f42', DARK = '#6d4c30', PALE = '#c49a65', IRON = '#5a5f63', ROPE = '#c9b07a', BRONZE = '#b8823c', COAT = '#8a5a34', MANE = '#3a2a20', HOOF = '#2c2420', HIDE = '#a5805a';
+const WOOD = '#9a6f42', DARK = '#6d4c30', PALE = '#c49a65', IRON = '#5a5f63', ROPE = '#c9b07a', BRONZE = '#b8823c', HIDE = '#a5805a';
 const make = (f: (k: Kit) => void) => { const k = new Kit(); f(k); return k.build().solid; };
 
 function wheel(r: number, w: number): THREE.BufferGeometry {
@@ -21,35 +27,7 @@ function wheel(r: number, w: number): THREE.BufferGeometry {
   });
 }
 
-function horse(cloth: string, trim: string): Model {
-  const body = make(k => {
-    // 몸통, 목, 머리
-    k.add(sweep([[0, 1.02, -0.92], [0, 1.06, -0.62], [0, 1.0, -0.1], [0, 1.0, 0.42], [0, 1.08, 0.74]], t => [0.2 + 0.13 * Math.sin(Math.PI * (0.18 + t * 0.7)), 0.2 + 0.14 * Math.sin(Math.PI * (0.16 + t * 0.72))], 10, 12), COAT);
-    k.add(sweep([[0, 1.08, 0.6], [0, 1.4, 0.9], [0, 1.74, 1.1]], t => [0.17 - 0.06 * t, 0.25 - 0.1 * t], 8, 6), COAT);
-    k.add(sweep([[0, 1.8, 1.02], [0, 1.74, 1.22], [0, 1.54, 1.52]], t => [0.115 - 0.035 * t, 0.15 - 0.055 * t], 8, 5), COAT);
-    k.box(0.15, 0.1, 0.1, '#4a3226', 0, 1.45, 1.5);
-    for (const s of [-1, 1]) {
-      k.add(new THREE.ConeGeometry(0.045, 0.17, 4).translate(s * 0.07, 1.97, 1.02), COAT);
-      k.add(new THREE.IcosahedronGeometry(0.026, 0).translate(s * 0.108, 1.76, 1.2), '#17120f');
-    }
-    // 갈기
-    for (let i = 0; i < 7; i++) { const t = i / 6; k.add(new THREE.BoxGeometry(0.06, 0.2, 0.17).rotateX(0.55).translate(0, 1.36 + t * 0.52, 0.62 + t * 0.34), MANE); }
-    // 깔개와 안장
-    k.add(new THREE.CylinderGeometry(0.375, 0.375, 0.78, 12, 1, true, -1.75, 3.5).rotateX(-Math.PI / 2).rotateZ(Math.PI).translate(0, 0.99, 0), cloth);
-    for (const z of [-0.38, 0.38]) k.add(new THREE.CylinderGeometry(0.382, 0.382, 0.06, 12, 1, true, -1.75, 3.5).rotateX(-Math.PI / 2).rotateZ(Math.PI).translate(0, 0.99, z), trim);
-    k.box(0.36, 0.08, 0.5, DARK, 0, 1.31, -0.02); k.box(0.34, 0.16, 0.08, DARK, 0, 1.33, -0.27); k.box(0.12, 0.14, 0.07, DARK, 0, 1.35, 0.24);
-    // 굴레와 고삐
-    k.box(0.2, 0.035, 0.14, trim, 0, 1.63, 1.4); k.box(0.25, 0.035, 0.2, trim, 0, 1.83, 1.08);
-    for (const s of [-1, 1]) { k.beam([s * 0.1, 1.62, 1.4], [s * 0.17, 1.48, 0.6], 0.022, DARK); k.beam([s * 0.17, 1.48, 0.6], [s * 0.1, 1.5, 0.3], 0.022, DARK); k.beam([s * 0.36, 1.1, 0.08], [s * 0.4, 0.84, 0.24], 0.03, DARK); k.box(0.12, 0.04, 0.14, IRON, s * 0.4, 0.8, 0.26); }
-  });
-  const leg = (front: boolean) => make(k => {
-    k.add(sweep([[0, 0.14, front ? 0 : 0.03], [0, -0.3, front ? 0 : 0.05], [0, -0.42, front ? 0.01 : -0.06], [0, -0.78, front ? 0 : -0.03]], t => (front ? 0.13 : 0.155) * (1 - t) ** 1.2 + 0.052, 7, 8), COAT);
-    k.cyl(0.062, 0.085, 0.12, 7, HOOF, 0, -0.9, front ? 0.01 : -0.02);
-  });
-  const tail = make(k => k.add(sweep([[0, 0, 0], [0, -0.12, -0.16], [0, -0.5, -0.24], [0, -0.78, -0.2]], t => 0.035 + 0.06 * Math.sin(Math.PI * Math.min(1, t * 0.95)), 6, 7), MANE));
-  const fore = leg(true), hind = leg(false);
-  return { body, top: 2.3, parts: { legFL: { geo: fore, at: [0.17, 0.9, 0.58] }, legFR: { geo: fore, at: [-0.17, 0.9, 0.58] }, legBL: { geo: hind, at: [0.17, 0.9, -0.68] }, legBR: { geo: hind, at: [-0.17, 0.9, -0.68] }, tail: { geo: tail, at: [0, 1.16, -0.94] } } };
-}
+const horse = (cloth: string, trim: string): Model => ({ body: horseBody(cloth, trim, true), top: 2.3, parts: horseLegs() });
 
 function cart(cloth: string, trim: string): Model {
   const body = make(k => {
@@ -121,7 +99,7 @@ function catapult(cloth: string, trim: string): Model {
   return { body, top: 2.9, parts };
 }
 
-const MAKE: Record<VehicleType, (cloth: string, trim: string) => Model> = { horse, cart, ram, catapult };
+const MAKE: Record<VehicleType, (cloth: string, trim: string) => Model> = { horse, cart, ram, catapult, ...ENGINES, ...OWN_RIDES };
 const cache = new Map<string, Model>();
 export function vehicleModel(type: VehicleType, faction: FactionId): Model {
   const key = `${type}:${faction}`;
@@ -133,6 +111,9 @@ export function vehicleModel(type: VehicleType, faction: FactionId): Model {
 /** 말의 네 다리가 땅을 딛는 차례. 걸을 때는 하나씩, 달릴 때는 앞뒤가 둘씩 모인다. */
 const LEGS = [['legFL', 0, 0], ['legFR', Math.PI, 0.7], ['legBL', Math.PI * 1.5, Math.PI], ['legBR', Math.PI * 0.5, Math.PI + 0.7]] as const;
 
+/** 탈것이 놓이는 바닥의 높이. 배는 물 위에 뜬다. */
+export const floorOf = (type: VehicleType, x: number, z: number): number => (RIDES[type].body === 'boat' ? Math.max(WATER, heightAt(x, z)) : heightAt(x, z));
+
 export class Vehicles {
   readonly group = new THREE.Group();
   private seen = new Map<number, Seen>();
@@ -140,33 +121,48 @@ export class Vehicles {
 
   constructor(private solid: THREE.Material) {}
 
-  /** shown은 사람이 화면에 보이는 자리. 탄 사람과 어긋나지 않게 그 자리를 따른다. now는 규칙 계산 사이까지 이은 시각 */
-  update(state: GameState, shown: Map<number, { x: number; z: number; f: number }>, camera: THREE.Camera, dt: number, now: number): void {
+  /** 사람(people.ts)과 같은 빠르기로 제자리를 따라간다. 그래서 탄 사람과 겹치고, 올라탈 때는 사람만 움직인다. now는 규칙 계산 사이까지 이은 시각 */
+  update(state: GameState, camera: THREE.Camera, dt: number, now: number): void {
     const live = new Set<number>(), k = 1 - Math.exp(-dt * 16);
     for (const v of state.vehicles) {
       live.add(v.id);
-      const s = this.seen.get(v.id) ?? this.build(state, v.id, v.type, v.civId, v.pos, v.facing), rider = v.rider === null ? undefined : shown.get(v.rider);
+      let old = this.seen.get(v.id);
+      if (old && old.civId !== v.civId) { this.drop(v.id, old); old = undefined; } // 빼앗은 쪽의 빛깔로 다시 만든다.
+      const s = old ?? this.build(state, v.id, v.type, v.civId, v.pos, v.facing), rider = v.rider !== null;
       const wasX = s.x, wasZ = s.z;
-      if (rider) { s.x = rider.x; s.z = rider.z; }
-      else if (Math.abs(v.pos.x - s.x) + Math.abs(v.pos.z - s.z) > 6) { s.x = v.pos.x; s.z = v.pos.z; }
+      if (Math.abs(v.pos.x - s.x) + Math.abs(v.pos.z - s.z) > 6) { s.x = v.pos.x; s.z = v.pos.z; }
       else { s.x += (v.pos.x - s.x) * k; s.z += (v.pos.z - s.z) * k; }
-      // 말은 탄 사람이 보는 쪽, 나머지는 바퀴가 향한 쪽을 본다.
       s.f += Math.atan2(Math.sin(v.facing - s.f), Math.cos(v.facing - s.f)) * k;
       const sin = Math.sin(s.f), cos = Math.cos(s.f), ahead = (s.x - wasX) * sin + (s.z - wasZ) * cos, move = Math.abs(ahead) > 3 ? 0 : ahead;
       s.speed += (move / Math.max(dt, 1e-3) - s.speed) * (1 - Math.exp(-dt * 8));
-      const reach = v.type === 'horse' ? 0.7 : 1.2, front = heightAt(s.x + sin * reach, s.z + cos * reach), rear = heightAt(s.x - sin * reach, s.z - cos * reach);
+      const reach = v.type === 'horse' ? 0.7 : 1.2, front = floorOf(v.type, s.x + sin * reach, s.z + cos * reach), rear = floorOf(v.type, s.x - sin * reach, s.z - cos * reach);
       s.tilt += (Math.atan2(rear - front, reach * 2) - s.tilt) * (1 - Math.exp(-dt * 10));
-      s.root.position.set(s.x, heightAt(s.x, s.z), s.z);
-      s.root.rotation.set(rider && v.type === 'horse' ? s.tilt * 0.4 : s.tilt, s.f, 0, 'YXZ');
+      s.root.position.set(s.x, floorOf(v.type, s.x, s.z), s.z);
+      if (v.type === 'canoe') this.boat(s, rider, floating(state, v), now, dt);
+      // 달리는 말은 도는 쪽으로 몸을 기울인다.
+      s.lean += ((v.type === 'horse' ? -(v.steer ?? 0) * Math.min(0.09, Math.abs(s.speed) * 0.01) : 0) - s.lean) * (1 - Math.exp(-dt * 6));
+      s.root.rotation.set(rider && v.type === 'horse' ? s.tilt * 0.4 : s.tilt, s.f, s.lean, 'YXZ');
       s.roll += move;
-      this.pose(s, v.type, now, v.strikeAt, v.cooldown, Object.values(v.load).reduce((n, x) => n + (x ?? 0), 0), dt);
+      if (v.type === 'puller') this.sling(s, now, v.strikeAt, v.cooldown, reloadOf(v));
+      else if (v.type !== 'canoe') this.pose(s, v.type, now, v.strikeAt, v.cooldown, Object.values(v.load).reduce((n, x) => n + (x ?? 0), 0), dt);
+      if (GUNS[v.type]) this.gun(s, barrelOf(v), v.firedAt === undefined ? 9 : now - v.firedAt, k);
+      this.assemble(s, v.readyAt === undefined ? 1 : THREE.MathUtils.clamp(1 - (v.readyAt - now) / RIDES[v.type].build, 0, 1));
       s.bar.visible = v.hp < v.maxHp * 0.98 && v.hurtAt !== undefined && now - v.hurtAt < 8;
       if (s.bar.visible) {
         s.bar.quaternion.copy(s.root.quaternion).invert().multiply(camera.quaternion);
         s.fill.scale.x = Math.max(0.01, v.hp / v.maxHp);
       }
     }
-    for (const [id, s] of this.seen) if (!live.has(id)) { this.group.remove(s.root); (s.fill.material as THREE.Material).dispose(); this.seen.delete(id); }
+    for (const [id, s] of this.seen) if (!live.has(id)) this.drop(id, s);
+  }
+  private drop(id: number, s: Seen): void { this.group.remove(s.root); (s.fill.material as THREE.Material).dispose(); this.seen.delete(id); }
+  /** 짜 맞추는 동안 몸통이 먼저 서고, 바퀴와 나머지가 하나씩 붙는다. */
+  private assemble(s: Seen, p: number): void {
+    if (p >= 1 && s.whole) return;
+    const names = Object.keys(s.parts), each = 0.75 / names.length;
+    s.body.scale.y = 0.35 + 0.65 * THREE.MathUtils.smoothstep(p, 0, 0.25);
+    names.forEach((n, i) => s.parts[n].scale.setScalar(Math.max(0.001, THREE.MathUtils.smoothstep(p, 0.25 + each * i, 0.25 + each * (i + 1)))));
+    s.whole = p >= 1;
   }
 
   private build(state: GameState, id: number, type: VehicleType, civId: number, pos: { x: number; z: number }, f: number): Seen {
@@ -178,27 +174,62 @@ export class Vehicles {
     fill.position.set(-0.8, 0, 0.01); back.renderOrder = 5; fill.renderOrder = 6;
     bar.add(back, fill); bar.position.y = model.top; root.add(bar);
     this.group.add(root);
-    const s: Seen = { root, body, parts, bar, fill, x: pos.x, z: pos.z, f, roll: 0, gait: id, speed: 0, tilt: 0, type };
+    const s: Seen = { root, body, parts, bar, fill, x: pos.x, z: pos.z, f, roll: 0, gait: id, speed: 0, tilt: 0, lean: 0, aim: f, carry: 0, type, civId, whole: true };
     this.seen.set(id, s);
     return s;
   }
 
+  /** 포탑과 포신을 돌리고, 쏜 뒤 포신이 물러났다 돌아온다. */
+  private gun(s: Seen, way: number, ago: number, k: number): void {
+    s.aim += Math.atan2(Math.sin(way - s.aim), Math.cos(way - s.aim)) * k;
+    const g = GUNS[s.type]!, off = g.turret ? s.aim - s.f : 0, b = s.parts.barrel, kick = ago < 0 || ago > 1.2 ? 0 : (g.shell ? 0.42 : 0.07) * Math.min(1, ago / 0.04) * Math.exp(-Math.max(0, ago - 0.04) * (g.shell ? 5 : 30)), [, , z0] = vehicleModelAt(s.type);
+    if (s.parts.turret) s.parts.turret.rotation.y = off;
+    b.rotation.y = off; b.position.x = -Math.sin(off) * kick; b.position.z = z0 - Math.cos(off) * kick;
+    s.body.position.z = g.shell ? -kick * 0.12 : 0; s.body.rotation.x = g.shell ? -kick * 0.05 : 0;
+  }
+
+  /** 배: 물에서는 떠서 흔들리며 노를 젓고, 땅에서는 탄 사람들이 어깨에 멘다. */
+  private boat(s: Seen, rider: boolean, afloat: boolean, now: number, dt: number): void {
+    s.carry += ((rider && !afloat ? 1 : 0) - s.carry) * (1 - Math.exp(-dt * 7));
+    const y = s.carry * CARRY + (afloat ? 0.02 + Math.sin(now * 1.6 + s.gait) * 0.03 : 0.05), P = s.parts, row = afloat && rider ? Math.min(1, Math.abs(s.speed) / 2) : 0;
+    s.body.position.y = y; s.body.rotation.z = afloat ? Math.sin(now * 1.1 + s.gait) * 0.025 : 0;
+    P.load.position.y = 0.05 + y; P.paddle.visible = row > 0.05; P.paddle.position.y = 0.95 + y;
+    P.paddle.rotation.set(Math.sin(now * 4.2) * 0.6 * row, 0, 0.18 + Math.max(0, Math.cos(now * 4.2)) * 0.25 * row);
+  }
+  /** 줄당김 투석기: 앞의 줄을 당기면 뒤의 긴 팔이 치솟고, 던진 뒤 다시 눕는다. */
+  private sling(s: Seen, now: number, strikeAt: number | undefined, cooldown: number, whole: number): void {
+    const P = s.parts, REST = -0.72, UP = 1.15, left = strikeAt === undefined ? -1 : strikeAt - now, since = whole - cooldown - 0.35, down = THREE.MathUtils.smoothstep(since, 0.5, 1.6);
+    const a = left >= 0 ? (left < 0.16 ? REST + (UP - REST) * (1 - left / 0.16) : REST - 0.05) : cooldown > 0 ? UP + (REST - UP) * down : REST;
+    for (const n of ['wheelL', 'wheelR', 'wheelBL', 'wheelBR']) P[n].rotation.x = s.roll / 0.44;
+    P.arm.rotation.x = P.stone.rotation.x = a; P.stone.visible = left >= 0.03 || (left < 0 && (cooldown <= 0 || down > 0.98));
+    P.ropes.position.set(0, P.arm.position.y - Math.sin(a) * 0.84, Math.cos(a) * 0.84);
+  }
   private pose(s: Seen, type: VehicleType, now: number, strikeAt: number | undefined, cooldown: number, load: number, dt: number): void {
     const P = s.parts;
-    if (type === 'horse') {
+    if (baseOf(type) === 'horse') {
       const v = Math.abs(s.speed), run = THREE.MathUtils.smoothstep(v, 5, 9), go = Math.min(1, v / 1.6);
       s.gait += dt * Math.sign(s.speed || 1) * (v * (1.9 - run * 0.75));
-      for (const [name, walk, gallop] of LEGS) P[name].rotation.x = -Math.sin(s.gait + walk + (gallop - walk) * run) * (0.42 + 0.34 * run) * go;
+      for (const [name, walk, gallop] of LEGS) for (const [n, late] of [['', 0], ['2', 0.5]] as const) if (P[name + n]) P[name + n].rotation.x = -Math.sin(s.gait - late + walk + (gallop - walk) * run) * (0.42 + 0.34 * run) * go;
       const bob = Math.sin(s.gait * (2 - run)) * (0.018 + 0.05 * run) * go;
+      if (type === 'chariot') { // 말은 뛰고 몸체는 바퀴를 따라 조금만 튄다.
+        for (const n of ['', '2']) { P[`team${n}`].position.y = bob; P[`tail${n}`].rotation.set(-0.7 * run * go, 0, Math.sin(now * 1.7 + s.gait * 0.2 + (n ? 2 : 0)) * 0.14); }
+        P.wheelL.rotation.x = P.wheelR.rotation.x = s.roll / 0.5; s.body.position.y = Math.sin(s.roll * 2.3) * 0.012 * go;
+        return;
+      }
       s.body.position.y = bob; P.tail.position.y = 1.16 + bob;
       s.body.rotation.x = Math.sin(s.gait + 1) * 0.05 * run;
       P.tail.rotation.set(-0.7 * run * go, 0, Math.sin(now * 1.7 + s.gait * 0.2) * 0.14);
       return;
     }
-    const r = type === 'cart' ? 0.56 : type === 'ram' ? 0.5 : 0.52;
+    if (type in ENGINES) {
+      for (const n in P) if (n.startsWith('wheel')) P[n].rotation.x = s.roll / Math.max(0.3, P[n].position.y);
+      if (P.load) { P.load.visible = load > 0.5; P.load.scale.setScalar(0.62 + 0.38 * Math.min(1, load / VEHICLES[type].load)); }
+      return;
+    }
+    const r = type === 'cart' ? 0.56 : type === 'ram' ? 0.5 : type === 'tortoise' ? 0.46 : 0.52;
     for (const n of ['wheelL', 'wheelR', 'wheelBL', 'wheelBR']) if (P[n]) P[n].rotation.x = s.roll / r;
     if (type === 'cart') { P.load.visible = load > 0.5; P.load.scale.setScalar(0.62 + 0.38 * Math.min(1, load / 200)); return; }
-    if (type === 'ram') {
+    if (baseOf(type) === 'ram') {
       // 뒤로 당겼다가(0.55초) 들이받고, 흔들리며 멎는다.
       const left = strikeAt === undefined ? -1 : strikeAt - now, since = 2.6 - 0.55 - cooldown;
       P.log.position.z = left > 0.12 ? -0.85 * THREE.MathUtils.smoothstep(0.55 - left, 0, 0.36) : left >= 0 ? -0.85 + 1.5 * (1 - left / 0.12) : cooldown > 0 && since < 2 ? 0.65 * Math.cos(since * 4.6) * Math.exp(-Math.max(0, since) * 2.4) : 0;
@@ -211,4 +242,5 @@ export class Vehicles {
     P.stone.visible = left >= 0.02 || (left < 0 && wound > 0.96);
   }
 }
+const vehicleModelAt = (type: VehicleType) => vehicleModel(type, 'moru').parts.barrel.at;
 const BACK = new THREE.PlaneGeometry(1.68, 0.2), FILL = new THREE.PlaneGeometry(1.6, 0.12).translate(0.8, 0, 0);

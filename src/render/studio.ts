@@ -1,13 +1,17 @@
 import * as THREE from 'three';
+import { TICK } from '../sim/config';
 import { FINISH, ITEMS, SKILLS, WEAPONS } from '../sim/items';
 import { weaponOf } from '../sim/stats';
 import type { Era, FactionId, GameState, ItemId, Job, ResourceKind, SkillId, Unit } from '../sim/types';
 import { createGame, makeUnit } from '../sim/world';
+import { SPAN } from '../sim/land';
+import { follow, FOLLOW, type Followed } from './follow';
+import { cadence } from './gait';
 import { Heroes, lookOf } from './hero';
 import { heroModel } from './heroDress';
 import { Motion } from './heroMotion';
 import type { PoseDef } from './heroPoses';
-import { heightAt, Terrain } from './terrain';
+import { heightAt, shownLand, Terrain } from './terrain';
 
 // 모델만 가까이서 돌려 보는 개발용 화면(studio.html). 게임에는 들어가지 않는다.
 // 브라우저 콘솔에서 __studio로 차림과 동작, 카메라를 바꾼다.
@@ -30,8 +34,11 @@ const ORDER: FactionId[] = ['neoul', 'moru', 'irang', 'seori'];
 const state: GameState = createGame({ seed: 7, civs: ORDER.map(factionId => ({ factionId, heroes: 1 })) });
 state.units.length = 0; state.buildings.length = 0; state.nodes.length = 0;
 const HOME = { x: 0, z: 0 };
-const shown = new Map<number, { x: number; z: number; f: number }>();
+const shown = new Map<number, Followed & { f: number }>();
 const failed = new Set<number>();
+/** 걸음을 볼 때 까는 땅과, 이 화면의 땅이 처음에 있던 높이 */
+let floor: THREE.Group | null = null;
+const FLAT = heightAt(0, 0);
 
 const S = {
   state, heroes, scene, camera, renderer, Motion, units: [] as Unit[], time: 0,
@@ -41,7 +48,9 @@ const S = {
   cam: { yaw: 0.5, pitch: 0.12, dist: 4.2, x: 0, y: 1, z: 0 },
   /** 프레임마다 유닛의 상태를 바꾸는 함수 */
   tick: null as null | ((time: number, dt: number) => void),
-  clear(): void { state.units.length = 0; S.units = []; shown.clear(); failed.clear(); state.civs.forEach((c, i) => (c.factionId = ORDER[i])); },
+  /** 규칙이 마지막으로 돈 시각. 게임처럼 규칙이 1초에 20번만 사람을 옮기는 장면(play.path)이 쓴다. null이면 프레임마다 규칙이 도는 것으로 친다. */
+  rule: null as number | null,
+  clear(): void { state.units.length = 0; S.units = []; S.rule = null; shown.clear(); failed.clear(); state.civs.forEach((c, i) => (c.factionId = ORDER[i])); },
   /** 사람을 하나 세운다. gear는 아이템 이름들. */
   spawn(civ: number, x: number, z: number, o: { job?: Job; era?: Era; gear?: ItemId[]; grade?: number; facing?: number } = {}): Unit {
     const u = makeUnit(state, civ, 'hero', { x: HOME.x + x, z: HOME.z + z });
@@ -72,6 +81,59 @@ const S = {
   heightAt,
   /** 정해진 수의 프레임을 한꺼번에 보낸다. 화면이 가려져 있어도 같은 결과가 나온다. */
   run(frames: number, dt = 1 / 60): void { S.rate = 0; for (let i = 0; i < frames; i++) update(dt); },
+  /**
+   * 1m 눈금을 그린 땅을 깐다. 발이 땅에 붙는지, 얼마나 가는지 보려고 쓴다.
+   * shape(x, z)를 주면 이 화면의 땅을 그 높이만큼 올린다(비탈을 볼 때). false를 주면 땅을 치우고 평평하게 되돌린다.
+   * 예: __studio.ground((x) => x * 0.25)
+   */
+  ground(shape: false | null | ((x: number, z: number) => number) = null, size = 60): void {
+    if (floor) { scene.remove(floor); floor.traverse(o => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose(); }); floor = null; }
+    const land = shownLand(), mid = (SPAN - 1) / 2, h = size / 2;
+    for (let z = -h - 2; z <= h + 2; z++) for (let x = -h - 2; x <= h + 2; x++) land.height[(z + mid) * SPAN + x + mid] = FLAT + (shape ? shape(x, z) : 0);
+    if (shape === false) return;
+    const g = new THREE.PlaneGeometry(size, size, size, size).rotateX(-Math.PI / 2), p = g.getAttribute('position'), lines: number[] = [];
+    for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)));
+    g.computeVertexNormals();
+    for (let a = -h; a <= h; a++) for (let b = -h; b < h; b++) lines.push(a, heightAt(a, b) + 0.004, b, a, heightAt(a, b + 1) + 0.004, b + 1, b, heightAt(b, a) + 0.004, a, b + 1, heightAt(b + 1, a) + 0.004, a);
+    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: '#cfd3a4' }));
+    mesh.receiveShadow = true;
+    floor = new THREE.Group().add(mesh, new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lines, 3)), new THREE.LineBasicMaterial({ color: '#8f9a6c' })));
+    scene.add(floor);
+  },
+  /**
+   * frames 프레임을 보내며 디딘 발이 땅에서 미끄러진 거리를 잰다(m).
+   * 발볼이나 뒤꿈치가 땅에 닿아 있는 동안 그 점이 땅 위에서 움직인 길이를 한 번 디딜 때마다 더한다. sink는 발이 땅속으로 가장 깊이 들어간 깊이다.
+   */
+  slip(frames: number, who?: Unit, touch = 0.012): { steps: number; mean: number; max: number; sink: number } {
+    const u = who ?? state.units[0], v = new THREE.Vector3(), size = holderOf(u).scale.x, was = [[0, 0, 9, 0], [0, 0, 9, 0]], now = [0, 0, 9, 0], open = [-1, -1], paths: number[][] = [[], []];
+    let sink = 0;
+    const read = (i: number, out: number[]) => {
+      const foot = heroes.bone(u.id, i ? 'footR' : 'footL')!, toe = heroes.bone(u.id, i ? 'toeR' : 'toeL')!;
+      foot.updateWorldMatrix(true, true);
+      v.setFromMatrixPosition(toe.matrixWorld);
+      const bx = v.x, bz = v.z, ball = v.y - heightAt(v.x, v.z) - 0.03 * size;
+      foot.localToWorld(v.set(0, -0.1, -0.045));
+      const heel = v.y - heightAt(v.x, v.z);
+      // 둘 가운데 더 낮은 쪽이 땅에 닿은 점이다
+      if (ball <= heel) { out[0] = bx; out[1] = bz; out[2] = ball; out[3] = 0; } else { out[0] = v.x; out[1] = v.z; out[2] = heel; out[3] = 1; }
+    };
+    for (let i = 0; i < 2; i++) read(i, was[i]);
+    for (let k = 0; k < frames; k++) {
+      S.run(1);
+      for (let i = 0; i < 2; i++) {
+        read(i, now);
+        const w = was[i], on = now[2] < touch;
+        if (on) {
+          if (open[i] < 0) open[i] = 0;
+          if (w[2] < touch && w[3] === now[3]) open[i] += Math.hypot(now[0] - w[0], now[1] - w[1]);
+          sink = Math.min(sink, now[2]);
+        } else if (open[i] >= 0) { paths[i].push(open[i]); open[i] = -1; }
+        w[0] = now[0]; w[1] = now[1]; w[2] = now[2]; w[3] = now[3];
+      }
+    }
+    const all = [...paths[0].slice(1), ...paths[1].slice(1)], r = (n: number) => Math.round(n * 1000) / 1000; // 재기 시작할 때 걸쳐 있던 걸음은 뺀다
+    return { steps: all.length, mean: r(all.reduce((a, b) => a + b, 0) / Math.max(1, all.length)), max: r(Math.max(0, ...all)), sink: r(-sink) };
+  },
 };
 type V = [number, number, number];
 interface Aim { name: string; /** 손아귀가 갈 자리 */ grip: V; /** 도구의 자루가 가리킬 방향 */ dir?: V; /** 날이 향할 방향 */ edge?: V; /** 아래팔 바깥면(방패)이 향할 방향 */ plate?: V; side?: 'L' | 'R'; base?: string[] }
@@ -148,6 +210,8 @@ if (saved) {
 }
 
 interface Cast { n?: number; gap?: number; civ?: number; job?: Job; era?: Era; gear?: ItemId[]; grade?: number; yaw?: number; dist?: number; pitch?: number; y?: number; space?: number }
+/** 걸음을 보는 장면에 더 줄 수 있는 것: 진 짐, 무기를 든 채로, 프레임마다 사람을 더 바꾸는 함수 */
+interface Going extends Cast { carry?: ResourceKind; fought?: boolean; each?: (u: Unit, t: number) => void }
 /** 같은 사람을 n명 나란히 세운다. 오른쪽 사람일수록 gap초씩 앞선 순간을 보여 줘서, 한 장면에 동작의 흐름이 다 보인다. */
 function cast(o: Cast, drive: (u: Unit, local: number, shift: number) => void): Unit[] {
   const n = o.n ?? 1, gap = o.gap ?? 0, space = o.space ?? 1.3;
@@ -164,6 +228,58 @@ const play = {
     list.forEach(u => (u.facing = Math.PI / 2));
     const tick = S.tick!;
     S.tick = (t, dt) => { tick(t, dt); for (const u of list) { u.pos.x += v * dt; u.pos.z -= (o.side ?? 0) * dt; u.activity = 'walk'; } S.cam.x += v * dt; S.cam.z -= (o.side ?? 0) * dt; };
+  },
+  /**
+   * 한 사람을 fn(t)가 준 빠르기로 움직인다. vx와 vz는 세계 기준 빠르기(m/s), face는 몸이 볼 쪽이다(없으면 가는 쪽을 본다).
+   * 게임에서처럼 규칙이 1초에 20번 사람을 옮기고, 보이는 자리와 방향이 그것을 부드럽게 따라간다. 멈춤과 출발, 방향 바꾸기, 비탈을 볼 때 쓴다.
+   * ticks: false를 주면 프레임마다 옮긴다.
+   * 예: __play.path(t => ({ vx: t > 1 && t < 3 ? 5.6 : 0, vz: 0 }))
+   */
+  path(fn: (t: number) => { vx: number; vz: number; face?: number }, o: Going & { follow?: boolean; facing?: number; x?: number; z?: number; ticks?: boolean } = {}): Unit {
+    const u = cast({ yaw: 0, n: 1, ...o }, () => {})[0];
+    u.pos.x += o.x ?? 0; u.pos.z += o.z ?? 0; u.facing = o.facing ?? Math.PI / 2;
+    S.cam.x = u.pos.x - HOME.x; S.cam.z = u.pos.z - HOME.z;
+    const move = (at: number, dt: number) => {
+      const c = fn(at), moving = Math.hypot(c.vx, c.vz) > 0.01;
+      u.pos.x += c.vx * dt; u.pos.z += c.vz * dt; u.facing = c.face ?? (moving ? Math.atan2(c.vx, c.vz) : u.facing);
+      u.activity = moving ? 'walk' : 'idle';
+    };
+    let debt = 0;
+    if (o.ticks !== false) S.rule = 0;
+    S.tick = (t, dt) => {
+      if (S.rule === null) move(t, dt);
+      else for (debt += dt; debt >= TICK - 1e-9; debt -= TICK) { S.rule += TICK; move(S.rule, TICK); }
+      if (o.carry) u.carry = { kind: o.carry, amount: 30 };
+      if (o.fought) u.foughtAt = t;
+      o.each?.(u, t);
+      if (o.follow !== false) { const s = shown.get(u.id) ?? u.pos; S.cam.x = s.x - HOME.x; S.cam.z = s.z - HOME.z; }
+    };
+    return u;
+  },
+  /**
+   * 걸음 한 바퀴를 n장으로 나눠 나란히 세운다. 모두 같은 빠르기로 가고(v는 앞으로, side는 왼쪽으로. 몸은 +x를 본다) 오른쪽 사람일수록 걸음이 앞서 있다.
+   * across를 주면 가는 쪽과 엇갈리게 줄을 세운다(앞이나 뒤에서 볼 때). cycle은 보여 줄 걸음 바퀴 수다.
+   * 예: __play.strip(5.6, { n: 8 })  __play.strip(1.4, { n: 6, across: true, yaw: Math.PI / 2 })
+   */
+  strip(v: number, o: Going & { side?: number; across?: boolean; cycle?: number; secs?: number } = {}): Unit[] {
+    const side = o.side ?? 0, n = o.n ?? 8, space = o.space ?? 1.2, T = o.secs ?? 4, speed = Math.hypot(v, side), gap = o.gap ?? (o.cycle ?? 1) / (n * cadence(speed / 1.02));
+    const ux = speed > 0 ? v / speed : 1, uz = speed > 0 ? -side / speed : 0, ax = o.across ? -uz : ux, az = o.across ? ux : uz;
+    const list = cast({ yaw: 0, pitch: 0.04, dist: 2.2 + n * 0.62, y: 0.9, ...o, n, gap: 0 }, () => {});
+    list.forEach((u, i) => {
+      // 늦게 떠난 사람일수록 덜 가므로, 다 가고 났을 때 나란히 서도록 그만큼 앞에 세운다
+      const wait = (n - 1 - i) * gap, at = (i - (n - 1) / 2) * space, back = speed * (T - wait);
+      u.pos.x = HOME.x + at * ax - back * ux; u.pos.z = HOME.z + at * az - back * uz; u.facing = Math.PI / 2;
+    });
+    S.tick = (t, dt) => list.forEach((u, i) => {
+      const moving = t >= (n - 1 - i) * gap;
+      if (moving) { u.pos.x += v * dt; u.pos.z -= side * dt; }
+      u.activity = moving ? 'walk' : 'idle';
+      if (o.carry) u.carry = { kind: o.carry, amount: 30 };
+      if (o.fought) u.foughtAt = t;
+      o.each?.(u, t);
+    });
+    S.run(Math.round(T * 60));
+    return list;
   },
   work(kind: 'gather' | 'build', good: ResourceKind | null, o: Cast = {}): void {
     cast(o, (u, t) => { u.activity = kind; u.carry = good ? { kind: good, amount: 6 } : null; u.beat = (t / 0.78) % 1; u.workedAt = S.time; });
@@ -220,15 +336,19 @@ addEventListener('resize', resize); resize();
 /** 한 프레임만큼 시간을 보내고 그린다. dt가 0이면 그대로 두고 카메라만 다시 잡는다. */
 function update(dt: number): void {
   S.time += dt;
-  state.time = S.time;
+  state.time = S.rule ?? S.time;
   if (dt > 0) {
     S.tick?.(S.time, dt);
+    state.time = S.rule ?? S.time;
+    const k = 1 - Math.exp(-dt * FOLLOW);
     const alive = new Set<number>();
     for (const u of state.units) {
       alive.add(u.id);
       let s = shown.get(u.id);
       if (!s) shown.set(u.id, (s = { x: u.pos.x, z: u.pos.z, f: u.facing }));
-      s.x = u.pos.x; s.z = u.pos.z; s.f = u.facing;
+      // 게임(people.ts)과 같은 식으로, 보이는 자리와 방향이 규칙의 자리를 늦게 따라간다
+      follow(s, u.pos.x, u.pos.z, state.time, S.time - state.time, dt);
+      s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       // 한 문명의 차림이 고쳐지는 중이라 오류가 나도 다른 사람은 그대로 보이게 한다.
       try { heroes.show(state, u, s, true, dt, S.time); } catch (e) { if (!failed.has(u.id)) { failed.add(u.id); console.error(`사람 ${u.id}(${state.civs[u.civId].factionId})을 그리지 못했다`, e); } }
     }

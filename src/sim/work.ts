@@ -1,15 +1,18 @@
 import { BEAT, HERO } from './config';
 import { GOOD_NAMES, NODES } from './goods';
+import { cardSum } from './cards';
 import { gatherProblem } from './law';
 import { lookup, type Lookup } from './lookup';
 import { face } from './move';
 import { note } from './combat';
 import { buildNear, buildProblem, workOn } from './build';
 import { forge, forgeNear } from './craft';
+import { nookNear, read, reap, rest } from './nook';
+import { perkOf } from './perks';
 import { gap } from './shape';
 import { carryMax, gatherRate, toolTier, train } from './stats';
 import { knows, TECHS } from './techs';
-import type { Building, GameState, ResourceNode, Unit } from './types';
+import type { Building, GameState, ResourceKind, ResourceNode, Unit } from './types';
 import { dist, nearest, random } from './util';
 import { padNear, rocketProblem, tendRocket, tendYard, yardNear, yardProblem } from './finale';
 import { starNear, starProblem, tendStars } from './victory';
@@ -26,6 +29,18 @@ const REACH = 3.2;
 export const nodeNear = (state: GameState, u: Unit): ResourceNode | null =>
   nearest(state.nodes, u.pos, REACH, n => n.amount > 0 && (!u.carry || u.carry.kind === n.kind) && !nodeProblem(state, u, n)) ?? nearest(state.nodes, u.pos, REACH, n => n.amount > 0);
 
+/** 하나가 다했을 때 손을 떼지 않고 이어서 캘 만한 거리 */
+export const HOP = 9;
+/** 지금 캘 수 있는 가장 가까운 kind */
+export const sourceNear = (state: GameState, u: Unit, kind: ResourceKind, range = Infinity): ResourceNode | null =>
+  nearest(state.nodes, u.pos, range, n => n.kind === kind && n.amount > 0 && !nodeProblem(state, u, n));
+/** 짐을 맡길 가장 가까운 곳. 큰 건물은 가운데가 아니라 겉면까지의 거리로 고른다. */
+export function storeNear(L: Lookup, u: Unit): Building | null {
+  let best: Building | null = null, near = Infinity;
+  for (const b of L.stores[u.civId]) { const d = gap(b, u.pos); if (d < near) { near = d; best = b; } }
+  return best;
+}
+
 export function deposit(state: GameState, L: Lookup, u: Unit): void {
   if (!u.carry || !L.stores[u.civId].some(b => gap(b, u.pos) < HERO.near)) return;
   state.civs[u.civId].stock[u.carry.kind] += u.carry.amount;
@@ -41,6 +56,7 @@ export function takeFrom(state: GameState, u: Unit, node: ResourceNode, amount: 
   if (home) civ.stock[node.kind] += n; else u.carry = { kind: node.kind, amount: have + n };
   civ.deeds.mined += n;
   train(u, 'gatherer', n * 0.22);
+  civ.stock.gold += n * cardSum(u, 'gold');
   return n;
 }
 
@@ -59,8 +75,17 @@ export function heroWork(state: GameState, L: Lookup, u: Unit, dt: number): void
     }
   }
   const at = tend(state, L, u, dt);
-  if (!at) return;
+  if (!at) { linger(state, L, u, dt); return; }
   face(u, at.pos); u.activity = 'build'; u.workedAt = state.time; beat(u, dt);
+}
+/** 거두고 읽고 쉬는 일. 쉬는 동안에는 몸짓이 없어 박자도 없다. 했으면 true */
+function linger(state: GameState, L: Lookup, u: Unit, dt: number): boolean {
+  const n = nookNear(state, L, u);
+  if (!n || n.wait > 0) return false;
+  if (n.kind === 'rest') { face(u, n.b.pos); rest(state, u, n.b, dt); return true; }
+  face(u, n.b.pos); u.activity = 'gather'; u.workedAt = state.time;
+  if (n.kind === 'read') { read(state, u, n.b, dt); beat(u, dt); } else if (beat(u, dt)) reap(state, u, n.b);
+  return true;
 }
 /** 별 읽기, 우주선 만들기, 마당 잔치, 가공 돕기 가운데 지금 할 수 있는 가까운 일. 일한 건물을 돌려준다. */
 function tend(state: GameState, L: Lookup, u: Unit, dt: number): Building | null {
@@ -75,7 +100,7 @@ function tend(state: GameState, L: Lookup, u: Unit, dt: number): Building | null
 /** 자원마다 곁들여 나오는 것. 박자를 맞혔고 가락이 이어질수록 잘 나온다. */
 function bonus(state: GameState, u: Unit, node: ResourceNode, hit: boolean): void {
   const extra = NODES[node.kind].extra;
-  if (!extra || random(state) >= extra.chance * (hit ? 1.3 + u.rhythm * 0.15 : 1)) return;
+  if (!extra || random(state) >= extra.chance * (1 + perkOf(u.gear[NODES[node.kind].by], 'thrifty')) * (hit ? 1.3 + u.rhythm * 0.15 : 1)) return;
   state.civs[u.civId].stock[extra.good] += extra.amount;
   note(state, { at: node.pos, kind: 'gain', amount: extra.amount, by: u.id, to: u.id, good: extra.good });
 }
@@ -119,6 +144,7 @@ export function workProblem(state: GameState, L: Lookup, u: Unit): string | null
   if (node && !blocked) return null;
   // 여러 일이 겹친 자리에서는 할 수 있는 것이 하나라도 있으면 된다.
   const jobs = [starNear(L, u) && starProblem(state, u.civId), padNear(L, u) && rocketProblem(state, u.civId), yardNear(L, u) && yardProblem(state, u.civId)], here = [starNear(L, u), padNear(L, u), yardNear(L, u)];
+  if (nookNear(state, L, u)?.wait === 0 && !blocked) return null;
   if (forgeNear(L, u) || here.some((b, i) => b && jobs[i] === null)) return null;
   return jobs.find(p => p) || blocked || '가까이에 할 일이 없습니다';
 }

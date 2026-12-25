@@ -4,7 +4,8 @@ import type { Lookup } from './lookup';
 import { route } from './move';
 import { gap } from './shape';
 import { canter, horseOf, mountUp } from './bot-ride';
-import type { Bot, Building, Civ, Command, Difficulty, GameState, HeroInput, Unit, Vec2 } from './types';
+import { rideFor } from './rides';
+import type { Bot, Building, Civ, Command, Cost, Difficulty, GameState, HeroInput, Unit, Vec2, VehicleType } from './types';
 import { dist, length, random } from './util';
 
 /** 난이도는 손놀림과 부지런함만 바꾼다. 자원이나 규칙은 사람과 같다. */
@@ -30,7 +31,7 @@ export const SKILLS: Record<Difficulty, Skill> = {
 };
 
 /** 한 번 생각하는 동안 쓰는 것. 봇은 out에 명령을 넣기만 하고 상태는 고치지 않는다. */
-export interface Ctx { state: GameState; L: Lookup; u: Unit; bot: Bot; civ: Civ; skill: Skill; hall: Building; out: Command[] }
+export interface Ctx { state: GameState; L: Lookup; u: Unit; bot: Bot; civ: Civ; skill: Skill; hall: Building; out: Command[]; /** 승리의 마지막 걸음에 쓸 몫. 다른 데 쓰지 않는다. */ keep?: Cost }
 
 const REST: HeroInput = { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false, block: false, aiming: false, aim: { x: 0, z: 0 }, pitch: 0 };
 /** 누르고 있는 단추와 방향. 달라졌을 때만 보낸다. */
@@ -83,8 +84,10 @@ export function keyOf(cmd: Command): string {
     default: return cmd.type;
   }
 }
+/** 문명의 고유 탈것이 있으면 그 바탕을 또 만들러 가지 않는다. */
+const owned = (c: Ctx, type: VehicleType): boolean => { const own = rideFor(c.civ.factionId, type); return own !== type && c.state.vehicles.some(v => v.civId === c.civ.id && v.type === own); };
 /** 이 명령을 내려도 되는가. 종류 전체가 막혔거나 같은 것이 방금 거절당했으면 아니다. */
-export const may = (c: Ctx, cmd: Command): boolean => ready(c, `*${cmd.type}`) && ready(c, keyOf(cmd));
+export const may = (c: Ctx, cmd: Command): boolean => (cmd.type !== 'makeVehicle' || !owned(c, cmd.vehicle)) && ready(c, `*${cmd.type}`) && ready(c, keyOf(cmd));
 /** 사람이 화면의 글을 읽듯, 명령이 거절된 이유를 듣는다. */
 export function botHeard(state: GameState, u: Unit, cmd: Command, reply: string | null): void {
   const bot = u.bot;

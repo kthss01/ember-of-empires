@@ -1,17 +1,21 @@
-import { BEASTS, BUILDINGS, CAMP, CAMPS, MATCH_SECONDS, NPC, RAID, RELIC, WORLD } from './config';
+import { BEASTS, BUILDINGS, CAMP, CAMPS, MATCH_SECONDS, NPC, RAID, RELIC, SPOILS, WORLD } from './config';
+import { campCards, relicCards } from './cards';
 import { holdCamp } from './civs';
 import { isNight } from './clock';
 import { hurtUnit, note, startSwing } from './combat';
 import { costEntries, GOOD_NAMES } from './goods';
-import { BAG, isBeast, ITEMS } from './items';
+import { giveGear } from './bag';
+import { isBeast, ITEMS, WEAPONS } from './items';
+import { rollPerks } from './perks';
 import { ownerAt } from './law';
 import { landOf, sample } from './land';
 import type { Lookup } from './lookup';
 import { face, goTo, sidle } from './move';
-import { batter, brawl, circle, leaveDanger, makeNpc, mindOf, seek, skirmish, unitById } from './npc';
+import { batter, brawl, circle, endTurn, isRanged, leaveDanger, makeNpc, mindOf, seek, skirmish, takeTurn, unitById } from './npc';
 import { gap, isBarrier } from './shape';
-import { damageOf } from './stats';
-import type { Building, Camp, Cost, GameState, Grade, ItemId, Mind, Unit, UnitKind, Vec2 } from './types';
+import { STONE } from './shots';
+import { damageOf, maxHpOf, weaponOf } from './stats';
+import type { Building, Camp, Cost, Era, GameState, Grade, ItemId, Mind, Unit, UnitKind, Vec2 } from './types';
 import { clamp, dist, length, nearest, pushEvent, random } from './util';
 
 // 야만인과 짐승은 civs의 맨 끝에 있는 wild 문명이다. 1초마다 하는 일은 stepWild, 한 틱의 몸놀림은 wildMove가 맡는다.
@@ -22,18 +26,32 @@ const people = (state: GameState): Unit[] => state.units.filter(u => u.activity 
 
 // ---------- 야영지 ----------
 
+/**
+ * 새로 모이는 야만인의 시대. 살아 있는 문명들의 시대를 줄 세운 가운데(짝수면 낮은 쪽)를 따른다.
+ * 둘이면 뒤처진 쪽, 셋이면 가운데, 넷이면 뒤에서 둘째다. 앞선 한 문명이 혼자 끌어올리지 못하고, 꼴찌 하나가 멈춰 세우지도 못한다.
+ */
+export function wildEra(state: GameState): Era {
+  const eras = state.civs.filter(c => !c.wild && state.buildings.some(b => b.civId === c.id && b.type === 'hall')).map(c => c.era).sort((a, b) => a - b);
+  return eras[(eras.length - 1) >> 1] ?? 0;
+}
+export const campName = (camp: Camp): string => CAMPS[camp.level].names[camp.era ?? 0];
+
 /** 야영지의 세기. 되살아난 횟수와 흐른 시간만큼 강해진다. */
 export const campPower = (state: GameState, camp: Camp): number =>
   CAMPS[camp.level].power * (1 + Math.min(CAMP.growMax, (camp.strength ?? 0) * CAMP.grow) + (state.time / MATCH_SECONDS) * CAMP.late);
 
 /** 야영지에 무리를 채운다. 우두머리는 가운데, 나머지는 둘레에 앉는다. */
 export function fillCamp(state: GameState, camp: Camp): void {
-  const spec = CAMPS[camp.level], civ = wildId(state), power = campPower(state, camp), crew = [...spec.crew];
+  const spec = CAMPS[camp.level], civ = wildId(state), power = campPower(state, camp), crew = [...spec.crew], era = camp.era = Math.max(camp.era ?? 0, wildEra(state)) as Era;
+  delete camp.shiftAt;
+  // 총의 시대에는 앞에 서던 사람 하나가 총을 든다.
+  if (era >= 3) crew[crew.indexOf('raider')] = 'slinger';
   // 두 번 넘게 되살아난 곳에는 한 명이 더 온다.
   if ((camp.strength ?? 0) >= 2) crew.push(camp.level === 1 ? 'chief' : 'slinger');
   crew.forEach((kind, i) => {
     const a = (i / crew.length) * Math.PI * 2 + camp.id, r = kind === 'chief' ? 1.8 : 3.4;
     const u = makeNpc(state, civ, kind, { x: camp.pos.x + Math.cos(a) * r, z: camp.pos.z + Math.sin(a) * r }, power * (kind === 'chief' && camp.level === 1 ? 0.7 : 1));
+    u.garb = era; u.maxHp = u.hp = maxHpOf(state, u);
     u.campId = camp.id; u.facing = Math.atan2(Math.cos(a), Math.sin(a));
   });
   camp.cleared = false; camp.foughtBy = null; camp.heldBy = null;
@@ -41,30 +59,31 @@ export function fillCamp(state: GameState, camp: Camp): void {
 
 /** 등급에 맞는 보상. 넉넉함은 되살아난 횟수만큼 커진다. */
 function reward(state: GameState, camp: Camp, civId: number): void {
-  const spec = CAMPS[camp.level], civ = state.civs[civId], k = 1 + 0.2 * Math.min(5, camp.strength ?? 0), got: Cost = {};
-  got.gold = Math.round(spec.gold * k);
+  // 앞선 문명이 뒤처진 무리를 몰아내도 제 시대의 것을 얻고, 뒤처진 문명이 앞선 무리를 몰아내면 그 무리의 것을 얻는다.
+  const spec = CAMPS[camp.level], civ = state.civs[civId], era = Math.max(civ.era, camp.era ?? 0) as Era, k = 1 + 0.2 * Math.min(5, camp.strength ?? 0), got: Cost = {};
+  got.gold = Math.round(spec.gold * k * (1 + 0.1 * (camp.era ?? 0)));
   for (const [g, n] of costEntries(spec.loot)) got[g] = g === 'gem' ? n : Math.round(n * k);
   if (camp.level === 1 && random(state) < 0.35) got.gem = 1;
-  if (civ.era >= 1 && camp.level >= 2) got.bronze = 2 * camp.level;
-  if (civ.era >= 2 && camp.level === 3) got.steel = 6;
+  if (camp.level > 1 || camp.era) for (const [g, n] of costEntries(SPOILS[era])) got[g] = (got[g] ?? 0) + n * camp.level;
   for (const [g, n] of costEntries(got)) civ.stock[g] += n;
   civ.deeds.camps++;
+  campCards(state, camp.level, civId, camp.pos);
   const near = people(state).filter(u => u.hero && u.civId === civId && dist(u.pos, camp.pos) < 32);
   let gear = '';
   if (near.length && random(state) < spec.gear) {
-    const u = near[Math.floor(random(state) * near.length)], item = lootItem(state, u, civ.era);
-    if (item && u.bag.length < BAG) {
+    const u = near[Math.floor(random(state) * near.length)], item = lootItem(state, u, era);
+    if (item) {
       const luck = random(state) * (0.7 + camp.level * 0.3), grade: Grade = luck > 1.25 ? 3 : luck > 0.8 ? 2 : 1;
-      u.bag.push({ item, plus: 0, grade }); gear = `, ${ITEMS[item].name}`;
+      giveGear(state, u, { item, plus: 0, grade, ...(grade >= 2 && { perks: rollPerks(state, item, grade) }) }); gear = `, ${ITEMS[item].name}`;
     }
   }
   for (const u of near) note(state, { at: u.pos, kind: 'gain', amount: got.gold, by: u.id, to: u.id, good: 'gold' });
-  pushEvent(state, `야만인을 몰아냈습니다. ${spec.name}에서 얻은 것: ${costEntries(got).map(([g, n]) => `${GOOD_NAMES[g]} ${n}`).join(', ')}${gear}`, civId, camp.pos, 'reward');
+  pushEvent(state, `야만인을 몰아냈습니다. ${campName(camp)}에서 얻은 것: ${costEntries(got).map(([g, n]) => `${GOOD_NAMES[g]} ${n}`).join(', ')}${gear}`, civId, camp.pos, 'reward');
 }
-/** 지금 시대에 쓸 만한 무기나 옷, 가끔 장신구 */
+/** 그 시대에 쓸 만한 무기나 옷, 가끔 장신구 */
 function lootItem(state: GameState, u: Unit, era: number): ItemId | null {
   if (random(state) < 0.25) return (['fang', 'shell', 'ember', 'feather'] as ItemId[])[Math.floor(random(state) * 4)];
-  const tier = Math.min(3, era + 1), slots = ['weapon', 'head', 'body', 'feet', 'cloak'] as const, slot = slots[Math.floor(random(state) * slots.length)];
+  const tier = era + 1, slots = ['weapon', 'head', 'body', 'feet', 'cloak'] as const, slot = slots[Math.floor(random(state) * slots.length)];
   const all = (Object.keys(ITEMS) as ItemId[]).filter(i => ITEMS[i].slot === slot && ITEMS[i].tier === tier), mine = u.gear.weapon && ITEMS[u.gear.weapon.item].weapon;
   const pick = slot === 'weapon' && mine ? all.filter(i => ITEMS[i].weapon === mine) : all;
   return pick.length ? pick[Math.floor(random(state) * pick.length)] : null;
@@ -94,6 +113,15 @@ function stepCamp(state: GameState, camp: Camp): void {
     return;
   }
   stepRaid(state, camp, crew);
+  if (!camp.raid && (camp.era ?? 0) < wildEra(state)) shift(state, camp, crew);
+}
+/** 아무도 몰아내지 않은 무리도 시대에 뒤처지면 떠나고, 그 자리에 새 무리가 온다. 보는 앞에서는 바뀌지 않는다. */
+function shift(state: GameState, camp: Camp, crew: Unit[]): void {
+  camp.shiftAt ??= state.time + CAMP.shift.wait + random(state) * CAMP.shift.spread;
+  if (state.time < camp.shiftAt || ownerAt(state, camp.pos) !== -1 || crew.some(u => mindOf(u).mode !== 'rest')) return;
+  if (people(state).some(u => u.hero && dist(u.pos, camp.pos) < CAMP.shift.unseen)) return;
+  state.units = state.units.filter(u => u.campId !== camp.id);
+  fillCamp(state, camp);
 }
 
 // ---------- 습격 ----------
@@ -175,6 +203,7 @@ export function searchRelic(state: GameState, u: Unit, dt: number): boolean {
   if (r.progress < 1) return true;
   const civ = state.civs[u.civId], late = 1 + state.time / MATCH_SECONDS, gold = Math.round(RELIC.gold * late), know = Math.round(RELIC.knowledge * late);
   r.found = u.civId; civ.deeds.relics++;
+  relicCards(state, u.civId, r.pos);
   civ.stock.gold += gold; civ.stock.gem += RELIC.gem; civ.knowledge += know;
   note(state, { at: r.pos, kind: 'gain', amount: gold, by: u.id, to: u.id, good: 'gold' });
   pushEvent(state, `옛터에서 찾은 것: 금 ${gold}, 별돌 ${RELIC.gem}, 지식 ${know}`, u.civId, r.pos, 'reward');
@@ -195,7 +224,7 @@ export function wildMove(state: GameState, L: Lookup, u: Unit, dt: number): void
   const m = mindOf(u);
   if (m.slams.length) stepSlams(state, L, u, m, dt);
   if (u.act) return;
-  u.activity = 'idle';
+  u.activity = 'idle'; u.blocking = false;
   switch (u.kind) {
     case 'deer': return deer(state, L, u, m, dt);
     case 'boar': return boar(state, L, u, m, dt);
@@ -242,7 +271,7 @@ function wake(state: GameState, L: Lookup, campId: number): void {
   for (const x of L.units[wildId(state)]) if (x.campId === campId && x.activity !== 'down') {
     const m = mindOf(x);
     if (m.mode !== 'rest') continue;
-    m.mode = 'alert'; m.until = state.time + 0.45 + (x.id % 5) * 0.17; m.heavyAt = x.kind === 'chief' ? state.time + 3 : 0;
+    m.mode = 'alert'; m.until = state.time + 0.45 + (x.id % 5) * 0.17; m.heavyAt = x.kind === 'chief' ? state.time + ((x.garb ?? 0) >= 3 ? 0.6 : 3) : 0; // 화약을 쓰는 두목은 다가오기 전에 먼저 던진다.
     x.nav = null; x.target = null; x.thinkAt = 0;
   }
 }
@@ -283,16 +312,37 @@ function raider(state: GameState, L: Lookup, u: Unit, m: Mind, dt: number): void
     return;
   }
   m.until = state.time;
-  if (u.kind === 'slinger') return skirmish(state, L, u, foe, 0.9, dt, 11.5);
+  const era = u.garb ?? 0, shield = era >= 2 && weaponOf(u) === 'blade';
+  if (isRanged(u)) return skirmish(state, L, u, foe, 0.9, dt, WEAPONS[weaponOf(u)].draw ? 11.5 : CAMP.gun);
   if (u.kind === 'chief') {
     const angry = u.hp < u.maxHp * 0.5, radius = spec?.slam || 2.3;
-    if (state.time >= m.heavyAt && dist(foe.pos, u.pos) < 7.5) return startSlam(state, u, m, foe.pos, radius, angry && camp?.level === 3 ? 3 : 1, angry ? 6 : 9);
+    const far = dist(foe.pos, u.pos);
+    if (era >= 3 && state.time >= m.heavyAt && far > CAMP.bomb.from && far < CAMP.bomb.to) return hurlBomb(state, u, m, foe.pos, angry ? 6 : 9);
+    if (state.time >= m.heavyAt && far < 7.5) return startSlam(state, u, m, foe.pos, radius, angry && camp?.level === 3 ? 3 : 1, angry ? 6 : 9);
     m.turnUntil = Math.max(m.turnUntil, state.time < m.turnAt ? 0 : state.time + 0.1); // 우두머리는 차례를 기다리지 않는다.
     return brawl(state, L, u, foe, { rest: angry ? 0.4 : 0.9, ring: 3, rush: angry ? 1.25 : 1.05 }, dt);
   }
   // 크게 다치면 잠깐 달아났다가 돌아온다. 같은 사람이 되풀이하지는 않는다.
   if (u.hp < u.maxHp * 0.28 && state.time >= m.heavyAt) { m.heavyAt = state.time + 30; return runFrom(state, u, m, foe.pos, 3, 11); }
-  brawl(state, L, u, foe, { rest: 0.9, ring: 3.9, dart: true, rush: 1.1 }, dt);
+  // 첫불의 떠돌이는 멀어지는 사람에게 돌을 던진다. 누구나 쓰는 돌던지기(throwStone) 그대로이고, 더 뜸하게 던진다.
+  if (!era && !u.act && state.time >= (u.stoneAt ?? 0) && dist(foe.pos, u.pos) > CAMP.stone.from && dist(foe.pos, u.pos) < CAMP.stone.to && takeTurn(state, L, u, foe)) return hurlStone(state, u, foe.pos);
+  // 몽둥이는 때리고 빠지고, 창은 조금 떨어져 찌르고, 방패는 막으며 버티고, 도끼는 쉬지 않고 달려든다.
+  const spear = weaponOf(u) === 'spear', axe = weaponOf(u) === 'cleaver';
+  brawl(state, L, u, foe, shield ? { rest: 1, ring: 3.4, shield } : { rest: axe ? 0.75 : 0.9, ring: spear ? 4.6 : 3.9, dart: true, rush: axe ? 1.2 : 1.1 }, dt);
+}
+
+function hurlStone(state: GameState, u: Unit, at: Vec2): void {
+  const d = dist(at, u.pos) || 1, dir = { x: (at.x - u.pos.x) / d, z: (at.z - u.pos.z) / d };
+  face(u, at); u.nav = null; u.stoneAt = state.time + CAMP.stone.wait * (0.8 + random(state) * 0.4);
+  u.act = { kind: 'throw', skill: null, step: 0, at: state.time, hitAt: state.time + CAMP.stone.windup, until: state.time + CAMP.stone.windup + STONE.rest, dir, done: false, hit: [], stone: { aimed: false } };
+  endTurn(state, u, 0.9);
+}
+/** 화약을 쓰는 두목은 멀리 있는 사람의 발밑으로 화약 단지를 던진다. 떨어질 자리는 던지는 순간 땅에 표시된다(throwBomb). */
+function hurlBomb(state: GameState, u: Unit, m: Mind, at: Vec2, wait: number): void {
+  const d = dist(at, u.pos) || 1, dir = { x: (at.x - u.pos.x) / d, z: (at.z - u.pos.z) / d };
+  face(u, at); u.nav = null; u.bombs = 1; u.blocking = false;
+  u.act = { kind: 'throw', skill: null, step: 0, at: state.time, hitAt: state.time + 0.8, until: state.time + 1.3, dir, done: false, hit: [] };
+  m.heavyAt = state.time + wait; m.turnUntil = 0;
 }
 
 /** 우두머리의 큰 공격. 노리는 자리를 먼저 땅에 표시하고, 그 자리로 뛰어들어 내려찍는다. */

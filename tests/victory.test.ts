@@ -20,7 +20,7 @@ describe('문화 승리', () => {
   it('기념비, 놀이마당, 걸작, 옛터, 예술이 문화를 쌓는다', () => {
     const s = arena(), c = s.civs[0], land = 1 + LAND.culture * tileShare(s, 0); expect(cultureRate(s, c)).toBe(0);
     done(s, 0, 'monument', { x: -30, z: 48 }); expect(cultureRate(s, c)).toBeCloseTo(CULTURE.monument * land);
-    done(s, 0, 'stage', { x: -30, z: 58 }); c.deeds.relics = 2; const rate = cultureRate(s, c); expect(rate).toBeCloseTo((CULTURE.monument + CULTURE.stage + CULTURE.relic * 2) * land);
+    done(s, 0, 'stage', { x: -58, z: 48 }); c.deeds.relics = 2; const rate = cultureRate(s, c); expect(rate).toBeCloseTo((CULTURE.monument + CULTURE.stage + CULTURE.relic * 2) * land);
     c.techs.push('arts'); const more = cultureRate(s, c); expect(more).toBeCloseTo(rate * (land + CULTURE.arts) / land); run(s, 60); expect(c.culture).toBeCloseTo(more, 0);
     s.tiles.fill(0, 0, 200); expect(cultureRate(s, c)).toBeGreaterThan(more);
   });
@@ -93,12 +93,12 @@ describe('터전과 정복', () => {
   const share = (s: GameState, want: number) => { for (let n = 1; n <= s.tiles.length; n++) { wide(s, n); if (tileShare(s, 0) >= want) return n; } return s.tiles.length; };
   it('땅이 넓어지면 미리 알리고, 공방전에서 지켜야 이긴다', () => {
     const { s, civ } = late('house'); civ.techs.push('electric'); wide(s, share(s, 0.37)); run(s, 2); expect(news(s)).toMatch('35%'); expect(s.siege.phase).toBe('peace');
-    wide(s, share(s, 0.505)); run(s, 2); expect(s.siege.phase).toBe('warning'); expect(view(s, 'land').left).toBe(FINALE);
-    run(s, 80); expect(civ.landHold).toBeGreaterThan(5); wide(s, share(s, 0.49)); run(s, 2); expect(civ.landHold).toBe(0);
-    wide(s, share(s, 0.505)); run(s, FINALE + 3); expect(s.winner).toBe(0); expect(s.winReason).toMatch('대지');
+    wide(s, share(s, TERRITORY_WIN + 0.005)); run(s, 2); expect(s.siege.phase).toBe('warning'); expect(view(s, 'land').left).toBe(FINALE);
+    run(s, 80); expect(civ.landHold).toBeGreaterThan(5); wide(s, share(s, TERRITORY_WIN - 0.01)); run(s, 2); expect(civ.landHold).toBe(0);
+    wide(s, share(s, TERRITORY_WIN + 0.005)); run(s, FINALE + 3); expect(s.winner).toBe(0); expect(s.winReason).toMatch('대지');
   });
   it('전기를 배우기 전에는 땅이 넓어도 버티기가 시작되지 않는다', () => {
-    const { s, civ } = late('house'); wide(s, share(s, 0.55)); startSiege(s); run(s, 5); expect(civ.landHold).toBe(0); expect(view(s, 'land').need).toMatch('전기'); civ.techs.push('electric'); run(s, 5); expect(civ.landHold).toBeGreaterThan(2);
+    const { s, civ } = late('house'); wide(s, share(s, TERRITORY_WIN + 0.05)); startSiege(s); run(s, 5); expect(civ.landHold).toBe(0); expect(view(s, 'land').need).toMatch('전기'); civ.techs.push('electric'); run(s, 5); expect(civ.landHold).toBeGreaterThan(2);
   });
   it('상대 화톳마루가 모두 무너지면 이긴다', () => {
     const { s } = late('house'); startSiege(s); hall(s, 1).hp *= 0.5; expect(view(s, 'conquest').share).toBeCloseTo(0.5);

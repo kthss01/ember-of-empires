@@ -1,7 +1,8 @@
 import { ERA_NAMES, FIRES, HERO, SURVIVAL } from './config';
 import { isNight } from './clock';
 import { note } from './combat';
-import { payCost } from './goods';
+import { payCost, scaleCost } from './goods';
+import { linkPower } from './links';
 import { DISHES } from './items';
 import type { Lookup } from './lookup';
 import { stationNear } from './craft';
@@ -9,7 +10,7 @@ import { gap } from './shape';
 import { powerOf, warmOf } from './stats';
 import { knows } from './techs';
 import { canAfford } from './territory';
-import type { Command, GameState, Unit } from './types';
+import type { Command, Cost, DishId, GameState, Unit } from './types';
 import { pushEvent } from './util';
 
 /** 몸을 녹일 수 있는 우리 불 곁인가 */
@@ -36,6 +37,11 @@ export function stepSurvival(state: GameState, L: Lookup): void {
     if (warmth > 0 && u.warmth <= 0) pushEvent(state, '온몸이 얼어붙었습니다. 상처도 낫지 않습니다.', u.civId);
   }
 }
+/** 이 화덕에서 드는 재료. 밭 곁의 화덕은 덜 든다. */
+export function cookCost(state: GameState, u: Unit, dish: DishId): Cost {
+  const fire = stationNear(state, u, 'cookfire'), off = fire ? linkPower(state, fire, 'cook') : 0;
+  return off ? scaleCost(DISHES[dish].cost, 1 - off) : DISHES[dish].cost;
+}
 export function cookCommand(state: GameState, u: Unit, cmd: Extract<Command, { type: 'cook' | 'eat' }>): string | null {
   const dish = DISHES[cmd.dish], stock = state.civs[u.civId].stock, have = u.dishes[cmd.dish] ?? 0;
   if (!dish) return '없는 요리입니다';
@@ -43,8 +49,9 @@ export function cookCommand(state: GameState, u: Unit, cmd: Extract<Command, { t
     if (state.civs[u.civId].era < dish.era) return `'${ERA_NAMES[dish.era]}' 시대부터 만들 수 있습니다`;
     if (!stationNear(state, u, 'cookfire')) return '화덕 가까이에서 요리할 수 있습니다';
     if (have >= SURVIVAL.dishes) return '이 요리를 더 들 수 없습니다';
-    if (!canAfford(stock, dish.cost)) return '재료가 모자랍니다';
-    payCost(stock, dish.cost); u.dishes[cmd.dish] = have + 1;
+    const cost = cookCost(state, u, cmd.dish);
+    if (!canAfford(stock, cost)) return '재료가 모자랍니다';
+    payCost(stock, cost); u.dishes[cmd.dish] = have + 1;
     return null;
   }
   if (have < 1) return '들고 있는 요리가 없습니다';

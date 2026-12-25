@@ -37,9 +37,14 @@ export interface BlockOpt {
   from?: number;
   /** 앞면에서 창과 벽 꾸밈을 비우는 자리 [가운데 x, 너비, 층수(없으면 1)]. 문 대신 현관이나 아치가 설 때 쓴다. */
   gap?: [number, number, number?];
+  /**
+   * 여럿이 함께 쓰는 긴 집(수련터의 뒤채). 첫불 시대에 살림집과 윤곽이 달라지도록 문명마다 지붕을 달리 얹는다:
+   * 로마는 한 점이 아니라 긴 마루로 모이는 가파른 이엉에 엇건 나무를 줄지어 올리고, 이집트는 칸마다 둥근 지붕을 따로 얹는다. 뒤 시대에는 달라지지 않는다.
+   */
+  long?: boolean;
 }
-/** wall: 벽 꼭대기, top: 지붕 꼭대기, face: 앞면의 z */
-export interface Block { wall: number; top: number; face: number }
+/** wall: 벽 꼭대기, top: 지붕 꼭대기, face: 앞면(벽 밑)의 z. slope는 벽이 높이 1마다 안으로 드는 길이(곧은 벽이면 없다) */
+export interface Block { wall: number; top: number; face: number; slope?: number }
 
 /**
  * 문명 하나의 건물 부품. 사람 키 1.8m에 맞춘다: 문은 높이 2.4m 너비 1.4m 이상, 한 층은 3m쯤, 난간 1m, 계단 한 단 0.2m.
@@ -70,6 +75,10 @@ export interface Civ {
   drill?(c: Site, x0: number, x1: number, z0: number, z1: number, y: number): void;
   /** 성문의 뚫린 길 위(너비 pw, 높이 ph, 두께 t)를 막는 것. 없으면 곧은 인방을 건다. 막은 것의 꼭대기 높이를 돌려준다. */
   portal?(c: Site, pw: number, ph: number, t: number, y: number): number;
-  /** 이 문명만의 모습으로 그리는 건물 */
-  special?: Partial<Record<BuildingType, (c: Site) => void>>;
+  /** 가마 덮개와 굴뚝 머리처럼 불에 닿는 돌의 색. 없으면 꾸밈 색(trim)을 쓴다. 꾸밈 색이 물감 색인 문명이 정한다. */
+  hot?(c: Site): string;
+  /** 마당을 두르는 울 한 줄: (x0, z0)에서 (x1, z1)까지, 높이 h. 그렸으면 true를 돌려준다. 없거나 false면 공통 담(fenceWall)을 쓴다. */
+  fence?(c: Site, x0: number, z0: number, x1: number, z1: number, y: number, h: number): boolean;
+  /** 이 문명만의 모습으로 그리는 건물. false를 돌려주면(아무것도 그리지 않고) 공통 짜임으로 그린다: 한 시대에만 모습이 다를 때 쓴다. */
+  special?: Partial<Record<BuildingType, (c: Site) => void | false>>;
 }

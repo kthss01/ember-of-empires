@@ -5,10 +5,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+/** stamp를 주면 판 도장을 새긴다. 개발 때는 새기지 않아 서로 다른 판도 붙는다. */
+export async function bundle(entry, stamp = '') {
+  const made = await build({ root: ROOT, configFile: false, logLevel: 'error', define: { 'import.meta.env.VITE_STAMP': JSON.stringify(stamp) }, build: { ssr: join(ROOT, entry), write: false, minify: false, target: 'esnext' } });
+  return (Array.isArray(made) ? made[0] : made).output[0].code;
+}
 export async function load(entry) {
-  const made = await build({ root: ROOT, configFile: false, logLevel: 'error', build: { ssr: join(ROOT, entry), write: false, minify: false, target: 'esnext' } });
-  const out = join(ROOT, 'node_modules', '.server', `${entry.replace(/\W+/g, '-')}-${process.pid}.mjs`);
+  const code = await bundle(entry), out = join(ROOT, 'node_modules', '.server', `${entry.replace(/\W+/g, '-')}-${process.pid}.mjs`);
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, (Array.isArray(made) ? made[0] : made).output[0].code);
+  writeFileSync(out, code);
   return import(pathToFileURL(out).href);
 }

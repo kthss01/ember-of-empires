@@ -1,5 +1,6 @@
 import { TICK } from '../sim/config';
 import { applyCommand } from '../sim/step';
+import { gunnerOf } from '../sim/ride-crew';
 import type { Command, GameState, HeroInput, Unit, Vec2 } from '../sim/types';
 import { Predictor } from './predict';
 import { FRAME_COMMANDS, pressed, type Frame, type ToClient, type ToServer } from './protocol';
@@ -9,9 +10,13 @@ import { patchView, type View } from './view';
 /** 상대를 이만큼(초) 지난 모습으로 보여 준다. 늦게 오는 소식이 있어도 끊기지 않게 하는 여유이고, 길이 들쭉날쭉하면 스스로 늘린다. */
 const DELAY = { least: 0.075, most: 0.3 };
 /** 어긋난 자리를 이만큼씩 줄이며 바로잡는다. 이보다 멀면 바로 옮긴다(m). */
-const HEAL = 0.8, JUMP = 3;
+const HEAL = 0.8, JUMP = 3, /** 자리를 바꾼 뒤에는 더 천천히 */ EASE = 0.88;
+const folded = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 /** 이만큼(틱) 답이 없으면 더 미리 움직이지 않는다. */
 const PATIENCE = 40;
+
+/** 자리 x, z와 보는 쪽, 포탑이 보는 쪽 */
+type Spot = [number, number, number, number?];
 
 export interface NetStats { /** 아직 답이 오지 않은 내 틱 수 */ pending: number; /** 상대를 보여 주는 늦춤(초) */ delay: number; /** 상대가 지금보다 얼마나 늦게 보이는가(초) */ behind: number; /** 이번에 어긋난 거리(m) */ slip: number; bytes: number; messages: number }
 
@@ -28,12 +33,17 @@ export class NetGame {
   private pending: Frame[] = [];
   private queue: Command[] = [];
   private seq: number;
-  private past: { time: number; at: Map<number, [number, number, number]>; view: View }[] = [];
+  private past: { time: number; at: Map<number, Spot>; view: View }[] = [];
   /** 상대를 보여 주는 시각 */
   private shownTime: number;
   private late = 0;
   private stale = false;
   private slip: Vec2 = { x: 0, z: 0 };
+  /** 내가 탄 탈것의 몸과 포탑이 어긋난 각도. 자리처럼 조금씩 바로잡는다. */
+  private turn = { body: 0, gun: 0 };
+  /** 마지막으로 그린 내 탈것. 모는 자리와 쏘는 자리를 바꾸면 보여 주는 시각이 달라지므로, 여기서부터 부드럽게 옮겨 간다. */
+  private seat: { id: number; drives: boolean; pos: Vec2; facing: number; gun: number } | null = null;
+  private ease = { x: 0, z: 0, body: 0, gun: 0 };
   private held: HeroInput = { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false, block: false, aiming: false, aim: { x: 0, z: 0 }, pitch: 0 };
 
   constructor(first: Extract<ToClient, { t: 'full' }>, private readonly send: (m: ToServer) => void, private readonly refuse: (text: string) => void) {
@@ -56,11 +66,15 @@ export class NetGame {
   private settle(): void {
     if (!this.stale) return;
     this.stale = false;
-    const was = this.predictor.me.pos, before = { x: was.x + this.slip.x, z: was.z + this.slip.z };
+    const was = this.predictor.me.pos, old = this.predictor.vehicle, mine = (v: typeof old) => (v ? `${v.id} ${v.rider === this.heroId}` : ''), role = mine(old);
     this.predictor.reset(this.view, this.heroId, this.pending);
-    const now = this.predictor.me.pos, dx = before.x - now.x, dz = before.z - now.z, d = Math.hypot(dx, dz);
+    const now = this.predictor.me.pos, ride = this.predictor.vehicle, same = mine(ride) === role;
+    if (ride && old && same) this.turn = { body: folded(old.facing + this.turn.body - ride.facing), gun: folded((old.turret ?? old.facing) + this.turn.gun - (ride.turret ?? ride.facing)) }; else this.turn = { body: 0, gun: 0 };
+    // 남이 모는 차에 앉아 있으면 자리는 서버가 보낸 것을 따르므로 어긋날 것이 없다.
+    if (ride && (!same || ride.rider !== this.heroId)) { this.slip = { x: 0, z: 0 }; this.stats.slip = 0; return; }
+    const dx = was.x + this.slip.x - now.x, dz = was.z + this.slip.z - now.z;
     this.stats.slip = Math.hypot(was.x - now.x, was.z - now.z);
-    this.slip = d < JUMP ? { x: dx, z: dz } : { x: 0, z: 0 };
+    this.slip = Math.hypot(dx, dz) < JUMP ? { x: dx, z: dz } : { x: 0, z: 0 };
   }
   /** 이번 틱에 누르고 있는 것 */
   hold(input: HeroInput): void { this.held = input; }
@@ -81,6 +95,8 @@ export class NetGame {
     this.send(f);
     this.pending.push(f); this.predictor.run(f);
     this.slip = { x: this.slip.x * HEAL, z: this.slip.z * HEAL };
+    this.turn = { body: this.turn.body * HEAL, gun: this.turn.gun * HEAL };
+    const e = this.ease; this.ease = { x: e.x * EASE, z: e.z * EASE, body: e.body * EASE, gun: e.gun * EASE };
     this.flow();
     this.state = this.compose();
   }
@@ -88,9 +104,9 @@ export class NetGame {
   // ---------- 상대를 부드럽게 ----------
 
   private keep(): void {
-    const at = new Map<number, [number, number, number]>();
+    const at = new Map<number, Spot>();
     for (const u of this.view.units) at.set(u.id, [u.pos.x, u.pos.z, u.facing]);
-    for (const v of this.view.vehicles) at.set(v.id, [v.pos.x, v.pos.z, v.facing]);
+    for (const v of this.view.vehicles) at.set(v.id, [v.pos.x, v.pos.z, v.facing, v.turret]);
     this.past.push({ time: this.view.time, at, view: this.view });
     if (this.past.length > 24) this.past.shift();
   }
@@ -105,29 +121,39 @@ export class NetGame {
     this.stats.delay = goal; this.stats.pending = this.pending.length;
     this.stats.behind = Math.max(0, this.predictor.time - Math.min(this.shownTime, newest));
   }
-  private place(id: number, pos: Vec2, facing: number): { pos: Vec2; facing: number } {
-    const t = this.shownTime, list = this.past;
+  private place(id: number, pos: Vec2, facing: number, turret?: number): { pos: Vec2; facing: number; turret?: number } {
+    const t = this.shownTime, list = this.past, put = (s: Spot) => ({ pos: { x: s[0], z: s[1] }, facing: s[2], ...(s[3] !== undefined && { turret: s[3] }) });
     let i = list.length - 1;
     while (i > 0 && list[i].time > t) i--;
     const a = list[i], b = list[i + 1], p = a?.at.get(id), q = b?.at.get(id);
-    if (!p || !b || !q) return p && !b ? { pos: { x: p[0], z: p[1] }, facing: p[2] } : q ? { pos: { x: q[0], z: q[1] }, facing: q[2] } : { pos, facing };
-    if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 8) return { pos: { x: q[0], z: q[1] }, facing: q[2] };
-    const k = Math.min(1, Math.max(0, (t - a.time) / (b.time - a.time))), turn = Math.atan2(Math.sin(q[2] - p[2]), Math.cos(q[2] - p[2]));
-    return { pos: { x: p[0] + (q[0] - p[0]) * k, z: p[1] + (q[1] - p[1]) * k }, facing: p[2] + turn * k };
+    if (!p || !b || !q) return p && !b ? put(p) : q ? put(q) : { pos, facing, ...(turret !== undefined && { turret }) };
+    if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 8) return put(q);
+    const k = Math.min(1, Math.max(0, (t - a.time) / (b.time - a.time))), mix = (x: number, y: number) => x + folded(y - x) * k;
+    return put([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, mix(p[2], q[2]), q[3] === undefined ? undefined : mix(p[3] ?? p[2], q[3])]);
   }
   /** 화면이 읽을 모습 하나로 합친다. */
   private compose(): GameState {
     const v = this.view, mine = v.units.find(u => u.id === this.heroId)!, me = this.predictor.me, ride = this.predictor.vehicle, pos = { x: me.pos.x + this.slip.x, z: me.pos.z + this.slip.z };
     // 몸이 닿은 뒤의 일(체력, 가방, 쓰러짐)은 서버의 것을, 움직임과 동작은 미리 움직인 내 몸의 것을 쓴다.
     const hero: Unit = mine.activity === 'down' ? mine : {
-      ...mine, pos, facing: me.facing, act: me.act, push: me.push, stamina: me.stamina, draw: me.draw, blocking: me.blocking, blockAt: me.blockAt, combo: me.combo, comboUntil: me.comboUntil, reloadAt: me.reloadAt, queued: me.queued,
+      ...mine, pos, facing: me.facing, act: me.act, push: me.push, stamina: me.stamina, draw: me.draw, blocking: me.blocking, blockAt: me.blockAt, combo: me.combo, comboUntil: me.comboUntil, reloadAt: me.reloadAt, filling: me.filling, low: me.low, openUntil: me.openUntil, slip: me.slip, flow: me.flow, fireAt: me.fireAt, firedAt: me.firedAt, heat: me.heat, heatAt: me.heatAt, set: me.set, ammo: me.ammo, gear: { ...mine.gear, weapon: me.gear.weapon }, spare: me.spare, swapAt: me.swapAt, swapNext: me.swapNext, queued: me.queued, bag: me.bag,
       activity: me.activity, beat: me.beat, rhythm: me.rhythm, struck: me.struck, idleBeats: me.idleBeats, workedAt: me.workedAt, ready: me.ready, hero: me.hero,
     };
-    const riders = new Map<number, Vec2>();
+    const riders = new Map<number, Vec2>(); let seat: typeof this.seat = null;
     const vehicles = v.vehicles.map(x => {
-      if (ride && x.id === ride.id) { riders.set(x.id, pos); return { ...x, pos: { ...pos }, facing: ride.facing, speed: ride.speed, cooldown: ride.cooldown, strikeAt: ride.strikeAt }; }
-      const p = this.place(x.id, x.pos, x.facing); riders.set(x.id, p.pos); return { ...x, ...p };
+      const p = this.place(x.id, x.pos, x.facing, x.turret);
+      if (!ride || x.id !== ride.id || hero === mine) { riders.set(x.id, p.pos); return { ...x, ...p }; }
+      // 모는 사람은 몸을, 쏘는 사람은 포탑을 먼저 움직인다. 남이 맡은 쪽은 서버가 보낸 것을 부드럽게 잇는다.
+      const drives = ride.rider === this.heroId, shoots = gunnerOf(ride) === this.heroId, was = this.seat;
+      const to = { pos: drives ? { ...pos } : p.pos, facing: drives ? ride.facing + this.turn.body : p.facing, gun: shoots ? (ride.turret ?? ride.facing) + this.turn.gun : p.turret ?? p.facing };
+      if (was?.id === x.id && was.drives !== drives) this.ease = { x: was.pos.x - to.pos.x, z: was.pos.z - to.pos.z, body: folded(was.facing - to.facing), gun: folded(was.gun - to.gun) };
+      else if (was?.id !== x.id) this.ease = { x: 0, z: 0, body: 0, gun: 0 };
+      const at = { x: to.pos.x + this.ease.x, z: to.pos.z + this.ease.z }, facing = to.facing + this.ease.body, gun = to.gun + this.ease.gun;
+      seat = { id: x.id, drives, pos: at, facing, gun };
+      riders.set(x.id, at); hero.pos = { ...at };
+      return { ...x, pos: at, facing, ...(x.turret !== undefined || ride.turret !== undefined ? { turret: gun } : {}), ...(shoots && { heat: ride.heat, cooldown: ride.cooldown }), ...(drives && { speed: ride.speed, cooldown: ride.cooldown, strikeAt: ride.strikeAt, steer: ride.steer, breath: ride.breath }) };
     });
+    this.seat = seat;
     const units = v.units.map(u => {
       if (u.id === this.heroId) return hero;
       const p = this.place(u.id, u.pos, u.facing), on = u.vehicleId === null ? undefined : riders.get(u.vehicleId);

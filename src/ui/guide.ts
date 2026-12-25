@@ -2,6 +2,8 @@ import { JOBS } from '../sim/config';
 import { ITEMS } from '../sim/items';
 import type { Building, BuildingType, GameState, Unit, Vec2 } from '../sim/types';
 import { dist, nearest } from '../sim/util';
+import { clock } from './dom';
+import { eraTodo, nextStep, todoLine } from './era-coach';
 import { nextEra } from './flow';
 
 export interface GoalView { n: number; total: number; title: string; html: string; progress: number; at: Vec2 | null }
@@ -63,7 +65,7 @@ export class Guide {
       default: return c.era > this.era || nextEra(c) === null;
     }
   }
-  private owns(u: Unit, slots: string[]): boolean { return slots.some(s => u.gear[s as 'axe']) || u.bag.some(g => slots.includes(ITEMS[g.item].slot)); }
+  private owns(u: Unit, slots: string[]): boolean { return slots.some(s => u.gear[s as 'axe']) || [...u.bag, ...(u.spare?.weapon ? [u.spare.weapon] : [])].some(g => slots.includes(ITEMS[g.item].slot)); }
   private mine(state: GameState, civId: number, type: BuildingType): Building[] {
     return state.buildings.filter(b => b.civId === civId && b.type === type && !this.before.has(b.id));
   }
@@ -81,10 +83,17 @@ export class Guide {
       case 2: v.html = '화톳마루 곁으로 가면 저절로 맡깁니다'; v.at = hall; break;
       case 3: this.site(state, u, v, 'workshop', '벼림터를 고르고 우리 땅에 놓으세요. 나무와 돌이 듭니다'); break;
       case 4: case 5: v.at = shop; v.html = shop ? `벼림터 곁에서 ${k('F')}를 눌러 ${this.step === 4 ? '<b>도구</b> 탭에서 도끼나 곡괭이를' : '<b>무기</b> 탭에서 무기를'} 만드세요. ${k('I')} 가방에서 바꿔 듭니다` : '벼림터를 먼저 지으세요'; break;
-      case 6: v.progress = Math.min(BLOWS, this.blows) / (BLOWS + 1) + (this.dodged ? 1 / (BLOWS + 1) : 0); v.html = `${k('왼쪽 클릭')}으로 ${BLOWS}번 휘두르고 ${k('Space')}로 피해 보세요. ${k('오른쪽')}은 막기나 겨누기, ${k('1')}은 ${JOBS[u.job].name} 스킬입니다`; break;
-      case 7: v.html = `${k('T')}를 눌러 기술 하나를 배우세요. 지식은 저절로 쌓입니다`; v.progress = Math.min(1, c.knowledge / 70); break;
+      case 6: v.progress = Math.min(BLOWS, this.blows) / (BLOWS + 1) + (this.dodged ? 1 / (BLOWS + 1) : 0); v.html = `${k('왼쪽 클릭')}으로 ${BLOWS}번 휘두르고 ${k('Space')}로 피해 보세요. ${k('오른쪽')}은 막기나 겨누기, ${k('1')}은 ${JOBS[u.job].name} 스킬, ${k('7')}은 돌던지기입니다`; break;
+      case 7: {
+        const learn = eraTodo(state, c)?.learn;
+        v.html = learn?.wait ? `지식은 저절로 쌓입니다. ${clock(learn.wait)} 뒤에 ${k('T')}에서 첫 기술을 배울 수 있습니다` : `지식이 모였습니다. ${k('T')}를 눌러 밝게 빛나는 기술 하나를 배우세요`;
+        v.progress = learn ? Math.min(1, c.knowledge / learn.price) : 1; break;
+      }
       case 8: this.site(state, u, v, 'outpost', '<b>봉화대</b>를 골라 영토 가장자리에 놓으세요'); break;
-      default: v.html = `기술을 더 배우고 자재를 모아 ${k('T')}에서 다음 시대를 여세요`; v.progress = c.research;
+      default: {
+        const t = eraTodo(state, c);
+        if (t) { v.html = `${t.ready ? '' : `<span class="toward">${todoLine(t)}</span>`}${nextStep(state, c, t)}`; v.progress = t.part; }
+      }
     }
     return v;
   }

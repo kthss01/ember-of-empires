@@ -8,16 +8,10 @@ import type { ModeId } from '../src/net/modes';
 import type { View } from '../src/net/view';
 import type { Read } from '../src/net/guard';
 import { Room } from './room';
-import { alike, borrowed, Trial } from './trial';
+import { borrowed, differs, Trial } from './trial';
 
 export interface Soak { minutes: number; matches: number; ended: string[]; /** 견준 횟수와 그 가운데 다른 것 */ compared: number; wrong: string[]; /** 받은 말을 되풀이한 판이 같은가 */ replayed: boolean; /** 저장했다가 연 판이 이어서도 같은가 */ saved: boolean; refused: Record<string, number>; seen: Record<string, number> }
 
-/** 어디가 다른지 첫 자리를 찾는다. */
-export function differs(a: unknown, b: unknown, at = ''): string {
-  if (alike(a, b)) return '';
-  if (typeof a === 'object' && a && typeof b === 'object' && b) for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = differs((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${at}.${k}`); if (d) return d; }
-  return `${at}: ${JSON.stringify(a)?.slice(0, 80)} / ${JSON.stringify(b)?.slice(0, 80)}`;
-}
 /**
  * 두 화면이 나쁜 길로 붙은 판을 minutes분 동안 빨리 돌린다. 먼저 끝나면 새 판을 이어서 한다.
  * 화면이 풀어낸 모습이 서버가 보낸 모습과 같은지 보낼 때마다 견주고, 받은 말을 다시 넣어 서버의 판이 되풀이되는지 본다.

@@ -6,9 +6,11 @@ import { tileIndex } from './util';
 export const atWar = (state: GameState): boolean => state.siege.phase === 'active';
 export const ownerAt = (state: GameState, at: Vec2): number => state.tiles[tileIndex(at)] ?? -1;
 
+/** 시험 모드에서 '다치지 않기'를 켠 사람인가. 탈것은 탄 사람을 따른다. */
+export const unharmed = (state: GameState, id: number): boolean => !!state.sandbox?.safe && state.sandbox.by === id;
 /** by 문명이 이 유닛을 다치게 할 수 있는가 */
 export function mayHurt(state: GameState, by: number, foe: Unit): boolean {
-  if (by === foe.civId || foe.activity === 'down') return false;
+  if (by === foe.civId || foe.activity === 'down' || foe.inside !== undefined) return false;
   if (state.mode === 'duel' || state.civs[by].wild || state.civs[foe.civId].wild || atWar(state)) return true;
   // 우리 땅에 들어온 침입자는 우리가 때릴 수 있고, 침입자는 땅 주인을 때릴 수 없다.
   return ownerAt(state, foe.pos) !== foe.civId;

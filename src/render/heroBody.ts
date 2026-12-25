@@ -13,8 +13,8 @@ export const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8
  * era는 옛 세 시대 안의 값이다(굴뚝과 번갯불에서는 2). late는 그 뒤의 시대로, 1이 굴뚝이고 2가 번갯불이다.
  * late는 그 문명이 새 시대의 차림을 만들어 둔 때에만 켜진다(looks/types.ts의 tones). 없거나 0이면 큰길까지의 모습으로 그린다.
  */
-export interface Look { faction: FactionId; job: Job; era: LookEra; late?: 0 | 1 | 2; skin: string; hair: string; head: number; body: number; feet: number; cloak: number; charm: string }
-export const lookKey = (l: Look) => `${l.faction}|${l.job}|${l.era + (l.late ?? 0)}|${l.skin}|${l.hair}|${l.head}${l.body}${l.feet}${l.cloak}|${l.charm}`;
+export interface Look { faction: FactionId; job: Job; era: LookEra; late?: 0 | 1 | 2; skin: string; hair: string; head: number; body: number; feet: number; cloak: number; charm: string; /** 물들인 옷감의 색 */ dye?: string }
+export const lookKey = (l: Look) => `${l.faction}|${l.job}|${l.era + (l.late ?? 0)}|${l.skin}|${l.hair}|${l.head}${l.body}${l.feet}${l.cloak}|${l.charm}|${l.dye ?? ''}`;
 
 /** 옷과 장신구에 쓰는 색. 시대가 오르면 옷감은 선명해지고 쇠붙이는 뼈와 돌에서 청동, 강철로 바뀐다. */
 export interface Pal {

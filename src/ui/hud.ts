@@ -1,29 +1,40 @@
 import './style.css';
-import { itemOf } from '../sim/arms';
+import { armsOf, itemOf, roundsOf, spearsOf } from '../sim/arms';
+import { BELT, SWAP } from '../sim/bag';
+import { STONE } from '../sim/shots';
 import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
-import { eraProblem, studyRate } from '../sim/era';
+import { studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
-import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, skillsFor, VEHICLES, WEAPONS } from '../sim/items';
+import { AMMO, BOMBS, DISHES, GRADES, ITEMS, npcOf, SKILL_LEVEL, SKILLS, VEHICLES } from '../sim/items';
+import { breathOf } from '../sim/ride-move';
+import { heroLevel } from '../sim/cards';
+import { skillAt, skillStamina } from '../sim/skills';
 import { carryMax, weaponOf } from '../sim/stats';
-import { techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
+import { knows, TECH_IDS, techsOf } from '../sim/techs';
 import { landGains, tileShare } from '../sim/territory';
 import type { Building, BuildingType, Civ, Cost, Era, FactionId, GameState, Good, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
 import { cultureRate, landGoal } from '../sim/victory';
+import { levelRing } from './cards-window';
 import type { SquadView } from './command';
 import { button, clock, el, patch, set } from './dom';
 import { drawMap, type MapView, type Ping } from './draw-map';
 import { EraCard } from './era-card';
-import { ERA_LIST, eraCost, flowOf, JUMP, lacks, nextEra, rateText, shortName, type ClaimView } from './flow';
+import { eraTodo, todoLine } from './era-coach';
+import { ERA_LIST, flowOf, JUMP, lacks, nextEra, rateText, shortName, type ClaimView } from './flow';
+import { FolkPanel } from './folk-panel';
+import type { FolkChoice } from './folk-read';
 import type { GoalView } from './guide';
 import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, uiIcon, unitIcon, vehicleIcon, type IconName } from './icons';
 import { MapSheet } from './map-sheet';
 import { canTurn } from './overlay';
 import { PauseSheet } from './pause-sheet';
-import { dayView, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
+import { dayView, fallText, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
 import type { Settings } from './settings';
+import { techMood } from './tech-window';
 import type { WinId } from './windows';
-import { stageHtml } from './windows';
+import { meter, stageHtml } from './windows';
+import { RIDES } from '../sim/rides';
 
 export interface HudActions {
   /** add면 이미 고른 조에 더하거나 뺀다. */
@@ -31,6 +42,8 @@ export interface HudActions {
   selectAll(): void;
   orderSelected(kind: 'follow' | 'auto'): void;
   orderAt(at: Vec2): void;
+  /** 주민에게 명령한다. */
+  orderFolk(c: FolkChoice): void;
   /** 지도 위에서 가리킨 곳. 벗어나면 null */
   hoverMap(at: Vec2 | null, x: number, y: number): void;
   toggleWindow(id: WinId): void;
@@ -39,27 +52,36 @@ export interface HudActions {
   change(patch: Partial<Settings>): void;
   restartGuide(): void;
   skill(slot: number): void;
-  drink(): void;
-  eat(): void;
+  /** 4~7 키의 빠른 칸 */
+  belt(index: number): void;
   swap(): void;
 }
 
 /** 화면 가운데가 가리키는 것 */
 export type Target = { kind: 'unit'; unit: Unit; safe: boolean } | { kind: 'building'; building: Building; safe: boolean };
 export interface Prompt { html: string; bad?: boolean }
+/** 탈것을 짜 맞추거나 고치거나 빼앗는 일의 진행 */
+export interface RideJob { name: string; what: string; part: number; text: string }
 export interface HudView {
   selected: Set<number>;
   squads: SquadView[];
   placing: BuildingType | null;
   placeProblem: string | null;
+  /** 새로 놓지 않고 옮기는 중 */
+  moving?: boolean;
+  /** 놓기 전에 덧붙일 말 */
+  placeNote?: string;
   /** 지으려는 것과 아직 더 드는 자재 */
   pinned: { name: string; cost: Cost } | null;
   /** 봉화대를 놓으려는 자리에서 새로 얻는 땅 */
   claim: ClaimView | null;
   window: WinId | null;
+  /** 아직 살펴보지 않은 새 장비의 수 */
+  news: number;
   map: boolean;
   paused: boolean;
   prompts: Prompt[];
+  rideJob?: RideJob | null;
   site: Building | null;
   target: Target | null;
   goal: GoalView | null;
@@ -74,8 +96,8 @@ export interface HudView {
 const WAR_NEAR = 180;
 
 const TOOLS: [string, IconName, string, (a: HudActions) => void][] = [
-  ['B', 'auto', '짓기', a => a.toggleWindow('build')], ['I', 'bag', '가방', a => a.toggleWindow('bag')], ['T', 'book', '기술', a => a.toggleWindow('tech')], ['J', 'follow', '직업', a => a.toggleWindow('job')],
-  ['L', 'trophy', '승리', a => a.toggleWindow('victory')], ['M', 'map', '지도', a => a.toggleMap(true)], ['P', 'gear', '멈춤', a => a.togglePause(true)],
+  ['B', 'auto', '짓기', a => a.toggleWindow('build')], ['I', 'bag', '가방', a => a.toggleWindow('bag')], ['K', 'card', '카드', a => a.toggleWindow('card')], ['T', 'book', '기술', a => a.toggleWindow('tech')], ['J', 'follow', '직업', a => a.toggleWindow('job')],
+  ['O', 'hand', '시험', a => a.toggleWindow('test')], ['L', 'trophy', '승리', a => a.toggleWindow('victory')], ['M', 'map', '지도', a => a.toggleMap(true)], ['P', 'gear', '멈춤', a => a.togglePause(true)],
 ];
 
 export class Hud {
@@ -102,6 +124,7 @@ export class Hud {
   private self = el('div', 'panel self');
   private squads = el('section', 'panel squads');
   private squadButtons: HTMLButtonElement[] = [];
+  private folk: FolkPanel;
   private deck = el('div', 'panel deck');
   private slots = el('div', 'slots');
   private hpFill!: HTMLElement; private hpLag!: HTMLElement; private hpText!: HTMLElement; private stFill!: HTMLElement;
@@ -146,12 +169,14 @@ export class Hud {
     row.append(button('<kbd>Z</kbd> 고르기', () => act.selectAll()), button('<kbd>C</kbd> 따라와', () => act.orderSelected('follow')), button('<kbd>V</kbd> 알아서', () => act.orderSelected('auto')));
     this.squads.append(list, row, el('p', 'dim', '<kbd>X</kbd> 가리킨 곳으로 보내기'));
 
+    this.folk = new FolkPanel(act.orderFolk);
+
     this.deck.innerHTML = '<div class="bars"><div class="hp" role="img"><u></u><i></i><span></span></div><div class="stamina"><i></i></div></div>';
     this.hpFill = this.deck.querySelector('.hp i')!; this.hpLag = this.deck.querySelector('.hp u')!; this.hpText = this.deck.querySelector('.hp span')!; this.stFill = this.deck.querySelector('.stamina i')!;
     this.deck.append(this.slots);
     this.slots.addEventListener('click', e => {
       const what = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-do]')?.dataset.do : undefined;
-      if (what === 'drink') act.drink(); else if (what === 'eat') act.eat(); else if (what === 'swap') act.swap(); else if (what) act.skill(Number(what));
+      if (what?.startsWith('belt')) act.belt(Number(what.slice(4))); else if (what === 'swap') act.swap(); else if (what) act.skill(Number(what));
     });
 
     for (const [key, icon, name, run] of TOOLS) { const b = button(`${uiIcon(icon)}<kbd>${key}</kbd><span>${name}</span>`, () => run(act)); b.dataset.key = key; this.toolRow.append(b); }
@@ -160,7 +185,7 @@ export class Hud {
     this.goal.setAttribute('aria-label', '처음 안내'); this.goal.append(this.goalBody, hide); this.goalBody.className = 'goal-body';
     const left = el('div', 'left'), middle = el('div', 'middle'), low = el('div', 'low'), corner = el('div', 'corner'), top = el('div', 'panel stock');
     top.append(this.stock, this.lack, this.more);
-    left.append(top, this.goal); middle.append(this.age, this.siege, this.eras.brief, this.target, this.eras.root, this.banner); low.append(this.scout, this.site, this.tip, this.deck); corner.append(this.squads, this.self);
+    left.append(top, this.goal); middle.append(this.age, this.siege, this.eras.brief, this.target, this.eras.root, this.banner); low.append(this.scout, this.site, this.tip, this.deck); corner.append(this.squads, this.folk.root, this.self);
     this.game.append(this.eras.light, left, middle, side, corner, low, this.gains, this.toolRow);
     this.map = new MapSheet(act); this.pause = new PauseSheet(act);
     root.append(this.game, this.map.root, this.pause.root);
@@ -216,20 +241,23 @@ export class Hud {
     this.updateWhere(state, hero);
     // 공방전과 우리 시대 소식은 가운데에 크게 띄우므로 목록에서는 뺀다.
     const news = state.events.filter(e => (e.civId === null || e.civId === civ.id) && state.time - e.time < 9 && e.kind !== 'siege' && e.kind !== 'era').slice(-3);
-    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.fall && e.fall.who !== hero.id ? '우리 편이 쓰러졌습니다' : e.text}</div>`).join(''));
+    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.fall ? fallText(state, e, hero) : e.text}</div>`).join(''));
     this.squads.hidden = !v.squads.length;
     this.squadButtons.forEach((b, i) => this.updateSquad(b, i, v));
+    this.folk.update(state, hero);
     this.updateSelf(state, hero);
     this.updateDeck(state, hero, civ);
     this.updateTarget(state, v);
-    this.updateTools(state, civ, hero);
+    this.updateTools(state, civ, hero, v.news);
 
     this.scout.hidden = !v.claim;
     if (v.claim) set(this.scout, claimHtml(v.claim));
-    this.site.hidden = !v.site || !!v.window || !!v.claim;
+    const job = v.site ? null : v.rideJob;
+    this.site.hidden = (!v.site && !job) || !!v.window || !!v.claim;
+    if (job && !this.site.hidden) patch(this.site, `<div class="row"><b>${job.name}</b></div>${meter(job.what, job.part, job.text)}`);
     if (v.site && !this.site.hidden) patch(this.site, `<div class="row"><b>${BUILDINGS[v.site.type].name}</b><span>${v.site.progress < 1 ? `${Math.round(v.site.progress * 100)}%` : v.site.upgrade !== null ? '올려 짓는 중' : `체력 ${Math.round((v.site.hp / v.site.maxHp) * 100)}%`}</span></div>${stageHtml(v.site, civ)}`);
     const live = now < this.toast.until ? this.toast : null;
-    const place = v.placing && (v.placeProblem ?? `<kbd>클릭</kbd> ${BUILDINGS[v.placing].name} 놓기${canTurn(v.placing) ? ' <kbd>R</kbd> 돌리기' : ''} <kbd>Esc</kbd> 그만두기`);
+    const place = v.placing && (v.placeProblem ?? `<kbd>클릭</kbd> ${BUILDINGS[v.placing].name} ${v.moving ? '옮기기' : '놓기'}${canTurn(v.placing) ? ' <kbd>R</kbd> 돌리기' : ''}${v.moving ? '' : ' <kbd>Shift</kbd> 이어 놓기'} <kbd>Esc</kbd> 취소${v.placeNote ? ` · ${v.placeNote}` : ''}`);
     const text = place || live?.text || (v.loose ? '화면을 누르면 다시 조종합니다' : v.prompts.map(p => `<span class="${p.bad ? 'bad' : ''}">${p.html}</span>`).join(''));
     this.tip.hidden = !text || (!!v.window && !live && !place); set(this.tip, text);
     this.tip.classList.toggle('bad', place ? !!v.placeProblem : !!live?.bad);
@@ -265,7 +293,7 @@ export class Hud {
     this.changed = this.changed.filter(c => now - c.at < 25000);
     const key = `${state.tileVersion}:${civ.techs.length}:${civ.policy}:${state.buildings.length}`;
     if (now - this.flow.at > 2500 || key !== this.flow.key) this.flow = { at: now, key, rate: flowOf(state, civ.id) };
-    const pinned = v.pinned?.cost ?? {}, next = nextEra(civ), ripe = next !== null && techsOf(civ, civ.era) >= ERAS[civ.era].techs;
+    const pinned = v.pinned?.cost ?? {};
     const row = (g: Good) => {
       const need = pinned[g] ?? 0, have = Math.floor(civ.stock[g]), rate = this.flow.rate[g] ?? 0, jump = this.jumps.get(g);
       const side = jump ? `<u class="${jump.amount > 0 ? 'got' : 'paid'}">${rateText(jump.amount)}</u>` : Math.abs(rate) >= 0.05 ? `<small class="${rate > 0 ? 'up' : 'down'}">${rateText(rate)}</small>` : '<small></small>';
@@ -274,8 +302,8 @@ export class Hud {
     // 접었을 때는 여섯 가지만. 자리가 자꾸 바뀌지 않게 늘 같은 순서로 놓는다.
     const few = new Set(usefulGoods(civ, v.pinned?.cost ?? null, this.changed.map(c => c.good), 6));
     patch(this.stock, this.wide ? `<h3>원재료</h3><div>${RAW.map(row).join('')}</div><h3>만든 재료</h3><div>${MATERIALS.map(row).join('')}</div>${this.landHtml(state, civ)}` : `<div>${order.filter(g => few.has(g)).map(row).join('')}</div>`);
-    // 지으려는 것이 먼저, 없으면 기술을 다 배운 다음 시대에 모자란 것을 알린다.
-    const want = v.pinned ? { name: v.pinned.name, cost: v.pinned.cost } : ripe ? { name: `'${ERA_NAMES[next]}' 시대`, cost: eraCost(state, civ) } : null, short = want ? lacks(civ, want.cost) : [];
+    // 다음 시대에 모자란 것은 가운데 위의 시대 표시가 알린다.
+    const want = v.pinned, short = want ? lacks(civ, want.cost) : [];
     this.lack.hidden = !short.length;
     if (want && short.length) set(this.lack, `<span>${want.name}에 모자란 것</span>${short.map(x => `<b>${goodIcon(x.good)}${x.name} ${x.left}</b>`).join('')}`);
     set(this.more, `<span>${this.wide ? '작은 숫자는 1분에 늘고 주는 양' : ''}</span><b><kbd>Y</kbd> ${this.wide ? '접기' : '모두 보기'}</b>`);
@@ -303,10 +331,10 @@ export class Hud {
     const next = nextEra(civ), at = ERA_LIST.indexOf(civ.era), done = next === null ? 100 : Math.floor(Math.min(1, techsOf(civ, civ.era) / ERAS[civ.era].techs) * 100);
     // 시대가 많아져도 줄이 길어지지 않게 지금과 다음 시대만 이름을 적고 나머지는 불씨로만 둔다.
     const track = ERA_LIST.map((e, i) => `${i === at + 1 ? `<li class="way"><i style="width:${done}%"></i></li>` : ''}<li class="fire${i <= at ? ' lit' : ''}${i === at ? ' now' : ''}" title="${ERA_NAMES[e]}">${i === at || i === at + 1 ? ERA_NAMES[e] : ''}</li>`).join('');
-    const ready = TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs)), open = next !== null && !eraProblem(state, civ);
-    const left = next === null ? 0 : Math.max(0, ERAS[civ.era].techs - techsOf(civ, civ.era)), study = `<span>지식 <b>${Math.floor(civ.knowledge)}</b> <small class="up">${rateText(studyRate(state, civ) * 60)}</small></span>`;
-    const say = open ? `<kbd>T</kbd> '${ERA_NAMES[next]}' 시대를 열 수 있습니다` : ready ? '<kbd>T</kbd> 배울 수 있는 기술이 있습니다' : next === null ? '' : left ? `다음 시대까지 기술 ${left}개` : '자재를 모으면 새 시대를 엽니다';
-    set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready || open ? 'ready' : ''}">${say}</span></p></div><div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`);
+    const ready = learnable(state, civ), todo = eraTodo(state, civ), study = `<span>지식 <b>${Math.floor(civ.knowledge)}</b> <small class="up">${rateText(studyRate(state, civ) * 60)}</small></span>`;
+    const say = ready ? `<kbd>T</kbd> 배울 기술 ${ready}개` : todo?.learn ? `다음 기술까지 ${clock(todo.learn.wait)}` : '';
+    const test = state.mode === 'sandbox', time = test ? '<b>시험 모드</b><span><kbd>O</kbd> 시험 창</span>' : `<b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span>`;
+    set(this.age, `<div class="time">${time}</div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready ? 'ready' : ''}">${say}</span></p>${todo ? `<p class="toward">${todoLine(todo)}</p>` : ''}</div>${test ? '' : `<div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`}`);
   }
   /** 한 판의 흐름: 지난 시간과 공방전이 열리는 때 */
   private reel(state: GameState): string {
@@ -324,7 +352,7 @@ export class Hud {
     const { phase, until, round } = state.siege, left = until - state.time, key = `${phase}:${round}:${until}`;
     if (this.siegeSeen.key !== key) this.siegeSeen = { key, from: state.time };
     const calm = phase === 'peace' && (SIEGE.starts[round] === undefined || SIEGE.starts[round] - state.time > WAR_NEAR);
-    this.siege.hidden = left <= 0 || calm;
+    this.siege.hidden = left <= 0 || calm || state.mode === 'sandbox';
     if (this.siege.hidden) return;
     this.siege.dataset.phase = phase;
     // 평화로울 때는 예고가 아니라 공방전이 열리는 때까지를 센다. 사람이 궁금한 것은 그 시각이다.
@@ -341,8 +369,8 @@ export class Hud {
       const b = t.building;
       return patch(this.target, `<div class="row">${buildingIcon(b.type)}<b>${BUILDINGS[b.type].name}</b><span class="dim">${FACTIONS[state.civs[b.civId].factionId].name} ${b.level}단계</span></div><div class="hp foe"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(1)}%"></i></div>`);
     }
-    const u = t.unit, c = state.civs[u.civId], hero = u.kind === 'hero', name = u.kind === 'hero' ? (u.name || `${FACTIONS[c.factionId].name} ${JOBS[u.job].name}`) : NPCS[u.kind].name;
-    patch(this.target, `<div class="row">${hero ? itemIcon(u.gear.weapon?.item ?? 'blade1') : unitIcon(u.kind)}<b>${name}</b><span class="dim">${c.wild ? '' : FACTIONS[c.factionId].name}${hero && u.gear.weapon ? ` ${ITEMS[u.gear.weapon.item].name}` : ''}${u.blocking ? ' 막는 중' : ''}</span></div><div class="hp foe"><i style="width:${((u.hp / u.maxHp) * 100).toFixed(1)}%"></i></div>`);
+    const u = t.unit, c = state.civs[u.civId], hero = u.kind === 'hero', name = u.kind === 'hero' ? (u.name || `${FACTIONS[c.factionId].name} ${JOBS[u.job].name}`) : npcOf(u).name;
+    patch(this.target, `<div class="row">${hero ? itemIcon(u.gear.weapon?.item ?? 'blade1') : unitIcon(u.kind)}<b>${name}</b>${u.cards ? `<small class="foelv">${heroLevel(u)}레벨</small>` : ''}<span class="dim">${c.wild ? '' : FACTIONS[c.factionId].name}${hero && u.gear.weapon ? ` ${ITEMS[u.gear.weapon.item].name}` : ''}${u.blocking ? ' 막는 중' : ''}</span></div><div class="hp foe"><i style="width:${((u.hp / u.maxHp) * 100).toFixed(1)}%"></i></div>`);
   }
 
   // ---------- 오른쪽 위 ----------
@@ -377,14 +405,17 @@ export class Hud {
   private updateSelf(state: GameState, u: Unit): void {
     const m = masteryView(u, u.job), max = carryMax(state, u), load = u.carry, full = !!load && load.amount >= max - 0.01, meal = u.meal && u.meal.until > state.time ? u.meal : null;
     const gauge = (icon: IconName, name: string, value: number, low: number) => `<div class="gauge${value <= low ? ' low' : ''}" role="img" aria-label="${name} ${Math.round(value)}">${uiIcon(icon)}<div><i style="width:${Math.max(0, Math.min(100, value)).toFixed(0)}%"></i></div></div>`;
-    patch(this.self, `<div class="job">${jobIcon(u.job)}<b>${JOBS[u.job].name}</b><small>${m.level}단계</small><div class="xp"><i style="width:${(m.part * 100).toFixed(0)}%"></i></div></div>
+    patch(this.self, `<div class="job leveled">${levelRing(u)}${jobIcon(u.job)}<b>${JOBS[u.job].name}</b><small>${m.level}단계</small><div class="xp"><i style="width:${(m.part * 100).toFixed(0)}%"></i></div></div>
       ${state.mode === 'duel' ? '' : `<div class="needs">${gauge('fed', '배부름', u.fed, SURVIVAL.weak)}${gauge('warm', '온기', u.warmth, SURVIVAL.weak)}</div>
       <div class="load${full ? ' full' : ''}">${load ? `${goodIcon(load.kind)}<span>${GOOD_NAMES[load.kind]} <b>${Math.floor(load.amount)}</b>/${max}</span>` : `${uiIcon('bag')}<span class="dim">빈손</span>`}<div><i style="width:${load ? Math.min(100, (load.amount / max) * 100).toFixed(0) : 0}%"></i></div></div>`}
       ${meal ? `<div class="meal">${dishIcon(meal.dish)}<span>${DISHES[meal.dish].name}</span><small>${clock(meal.until - state.time)}</small></div>` : ''}
       ${this.effects(state, u)}`);
   }
   private effects(state: GameState, u: Unit): string {
-    const t = state.time, out: string[] = [];
+    const t = state.time, out: string[] = [], ride = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), burn = ride && RIDES[ride.type].burn;
+    if (ride && burn) { const left = state.civs[u.civId].stock[burn[0]]; out.push(`<span class="${left > burn[1] ? '' : 'bad'}">${GOOD_NAMES[burn[0]]} ${left <= 0 ? '떨어짐' : Math.floor(left)}</span>`); }
+    if (ride?.stuckUntil && ride.stuckUntil > t) out.push(`<span class="bad">${ride.type === 'tank' ? '궤도' : '바퀴'} 걸림 ${Math.ceil(ride.stuckUntil - t)}</span>`);
+    if (ride?.heat && ride.heat > 0.5) out.push(`<span class="${ride.heat > 0.8 ? 'bad' : ''}">총열 ${Math.round(ride.heat * 100)}%</span>`);
     if (u.haste.until > t) out.push(`<span class="good">빨라짐 ${Math.ceil(u.haste.until - t)}</span>`);
     // 전투 규칙이 더하는 효과. 아직 없는 판에서도 그대로 돌아간다.
     const { tough, focus } = u as Unit & { tough?: Unit['haste']; focus?: Unit['haste'] };
@@ -397,26 +428,40 @@ export class Hud {
     return out.length ? `<div class="effects">${out.join('')}</div>` : '';
   }
   private updateDeck(state: GameState, u: Unit, civ: Civ): void {
-    const part = Math.max(0, u.hp / u.maxHp), down = u.activity === 'down', kind = weaponOf(u), w = WEAPONS[kind], ride = state.vehicles.find(x => x.id === u.vehicleId);
+    const part = Math.max(0, u.hp / u.maxHp), down = u.activity === 'down', kind = weaponOf(u), arms = armsOf(u), ride = state.vehicles.find(x => x.id === u.vehicleId);
     this.hpFill.style.width = this.hpLag.style.width = `${(part * 100).toFixed(1)}%`;
     this.hpText.textContent = down ? `${Math.max(0, Math.ceil(u.reviveAt - state.time))}초 뒤 일어남` : `${Math.ceil(u.hp)} / ${u.maxHp}`;
     this.deck.classList.toggle('low', !down && part < 0.3);
-    this.stFill.style.width = `${((u.stamina / HERO.stamina) * 100).toFixed(1)}%`;
-    this.stFill.parentElement!.classList.toggle('low', u.stamina < HERO.dodge.cost);
-    const skills = skillsFor(u.job, kind), rank = masteryView(u, u.job).level, slotHtml = (body: string, key: string, what: string, name: string, o: { cd?: number; total?: number; off?: boolean; count?: string; color?: string } = {}) => {
+    // 말을 타면 기력 막대가 말의 숨을 보여 준다.
+    const wind = ride && RIDES[ride.type].body === 'beast' ? breathOf(ride) : null;
+    this.stFill.style.width = `${(wind ?? (u.stamina / HERO.stamina) * 100).toFixed(1)}%`;
+    this.stFill.parentElement!.classList.toggle('low', wind === null ? u.stamina < HERO.dodge.cost : wind < 15);
+    const skills = [0, 1, 2].map(i => skillAt(u, i)!), rank = masteryView(u, u.job).level, slotHtml = (body: string, key: string, what: string, name: string, o: { cd?: number; total?: number; off?: boolean; count?: string; color?: string } = {}) => {
       const cd = o.cd ?? 0;
       return `<button type="button" class="slot${o.off || cd > 0 ? ' off' : ''}" data-do="${what}" title="${name}"${o.color ? ` style="--g:${o.color}"` : ''}>${body}<kbd>${key}</kbd>${o.count !== undefined ? `<b>${o.count}</b>` : ''}${cd > 0 ? `<i class="cool" style="--c:${((cd / (o.total || 1)) * 360).toFixed(0)}deg"></i><em>${cd >= 1 ? Math.ceil(cd) : cd.toFixed(1)}</em>` : ''}<span>${name}</span></button>`;
     };
-    const g = u.gear.weapon, reload = kind === 'gun' ? Math.max(0, u.reloadAt - state.time) : 0, dish = quickDish(u), swap = otherWeapon(u);
+    const g = u.gear.weapon, reload = arms.reload && (!arms.mag || u.filling) ? Math.max(0, u.reloadAt - state.time) : 0, other = u.spare?.weapon ?? otherWeapon(u), swapping = Math.max(0, (u.swapAt ?? 0) - state.time);
     const weapon = ride ? slotHtml(vehicleIcon(ride.type), 'R', 'none', VEHICLES[ride.type].name, { count: `${Math.round((ride.hp / ride.maxHp) * 100)}%` })
-      : slotHtml(itemIcon(g?.item ?? 'blade1'), swap >= 0 ? 'Q' : '', 'swap', g ? itemOf(g).name : '맨손', { cd: reload, total: w.reload, color: g ? gradeColor(g) : GRADES[0].color, count: kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
-    void civ;
-    patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < spec.stamina }); }).join('')}<i class="split"></i>${slotHtml(itemIcon('potion'), '4', 'drink', '물약', { count: String(u.potions), off: !u.potions })}${slotHtml(dishIcon(dish ?? 'stew'), '5', 'eat', dish ? DISHES[dish].name : '음식', { count: String(dish ? u.dishes[dish] : 0), off: !dish })}`);
+      : slotHtml(`${itemIcon(g?.item ?? 'blade1')}${other ? `<i class="other">${itemIcon(other.item)}</i>` : ''}`, other ? 'Q' : '', 'swap', g ? itemOf(g).name : '맨손', { cd: swapping || reload, total: swapping ? SWAP : arms.each ?? arms.reload, color: g ? gradeColor(g) : GRADES[0].color, count: arms.toss ? `${spearsOf(u)}/${arms.toss.count}` : arms.mag && g ? `${roundsOf(u)}/${u.ammo}` : kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
+    patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < skillStamina(u, s) }); }).join('')}<i class="split"></i>${(u.belt ?? BELT).map((b, i) => {
+      if (!b || (b === 'bomb' && !u.bombs && !knows(civ, BOMBS.tech))) return '';
+      if (b === 'bomb') return slotHtml(itemIcon('bomb'), String(i + 4), `belt${i}`, '수류탄', { count: String(u.bombs ?? 0), off: !u.bombs });
+      if (b === 'stone') return slotHtml(itemIcon('pebble'), String(i + 4), `belt${i}`, '돌던지기', { cd: Math.max(0, (u.stoneAt ?? 0) - state.time), total: STONE.wait, off: u.vehicleId !== null });
+      const dish = b === 'meal' ? quickDish(u) : b === 'potion' ? null : b, n = b === 'potion' ? u.potions : dish ? u.dishes[dish] ?? 0 : 0;
+      return slotHtml(b === 'potion' ? itemIcon('potion') : dishIcon(dish ?? 'stew'), String(i + 4), `belt${i}`, b === 'potion' ? '물약' : dish ? DISHES[dish].name : '음식', { count: String(n), off: !n });
+    }).join('')}`);
   }
-  private updateTools(state: GameState, civ: Civ, hero: Unit): void {
-    const ready = nextEra(civ) !== null && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs));
+  private updateTools(state: GameState, civ: Civ, hero: Unit, news: number): void {
+    const ready = learnable(state, civ) > 0 || !!eraTodo(state, civ)?.ready;
     const hall = state.buildings.find(b => b.civId === civ.id && b.type === 'hall');
-    for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
+    const picks = hero.cards?.offers.length ?? 0;
+    for (const [key, n] of [['K', picks], ['I', news]] as const) {
+      const tag = this.toolRow.querySelector<HTMLElement>(`[data-key="${key}"]`)!, many = tag.querySelector('.many') ?? tag.appendChild(el('i', 'many'));
+      set(many, n ? String(n) : ''); (many as HTMLElement).hidden = !n;
+    }
+    // 시험 모드에는 승패가 없어 그 자리에 시험 창을 둔다. 단추 수가 같아야 좁은 화면에서 무기 칸을 덮지 않는다.
+    this.toolRow.querySelector<HTMLElement>('[data-key="O"]')!.hidden = state.mode !== 'sandbox'; this.toolRow.querySelector<HTMLElement>('[data-key="L"]')!.hidden = state.mode === 'sandbox';
+    for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'K' && picks > 0) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
   }
 
   // ---------- 시작과 끝 ----------
@@ -438,6 +483,9 @@ export class Hud {
   /** 시작 화면에도 놓는 '처음이에요' 칸 */
   guideCheck(): HTMLElement { return this.pause.check('guide', '처음이에요. 하나씩 알려 주세요'); }
 }
+
+/** 지금 가진 지식으로 배울 수 있는 기술의 수 */
+const learnable = (state: GameState, civ: Civ): number => TECH_IDS.filter(t => techMood(state, civ, t) === 'can').length;
 
 /** 봉화대를 놓으면 얻는 것. 아직 캘 줄 모르는 자원은 흐리게 적는다. */
 function claimHtml(c: ClaimView): string {

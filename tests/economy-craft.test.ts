@@ -53,14 +53,14 @@ describe('장비 만들기', () => {
   it('재료를 쓰고 만들며 빈자리에는 바로 찬다. 무기는 가방에 넣는다', () => {
     const { u, craft, stock, send, s } = bench();
     expect(craft('blade1')).toBeNull(); expect(u.gear.weapon!.item).toBe('blade1'); expect(stock.wood).toBe(4990);
-    expect(craft('spear1')).toBeNull(); expect(u.gear.weapon!.item).toBe('blade1'); expect(u.bag).toHaveLength(1);
-    expect(send({ type: 'equip', index: 0 })).toBeNull(); expect(u.gear.weapon!.item).toBe('spear1'); expect(u.bag[0].item).toBe('blade1');
-    craft('body1'); craft('body2'); expect(u.gear.body!.item).toBe('body2'); expect(u.bag.at(-1)!.item).toBe('body1');
-    expect(s.civs[0].deeds.crafted).toBe(4); expect(send({ type: 'equip', index: 9 })).toMatch('가방');
+    expect(craft('spear1')).toBeNull(); expect(u.gear.weapon!.item).toBe('blade1'); expect(u.spare!.weapon!.item).toBe('spear1'); // 다른 종류의 무기는 둘째 자리로 간다.
+    expect(craft('maul1')).toBeNull(); expect(u.bag).toHaveLength(1);
+    expect(send({ type: 'equip', index: 0, slot: 'weapon' })).toBeNull(); expect(u.gear.weapon!.item).toBe('maul1'); expect(u.bag[0].item).toBe('blade1');
+    expect(s.civs[0].deeds.crafted).toBe(3); expect(send({ type: 'equip', index: 9 })).toMatch('가방');
   });
   it('갈아입어도 체력 비율은 그대로다', () => {
-    const { s, u, craft, send } = bench(); craft('body1'); craft('body3'); run(s, 0.1); u.hp = u.maxHp / 2; u.foughtAt = s.time;
-    for (let i = 0; i < 6; i++) { send({ type: 'equip', index: 0 }); run(s, 0.05); u.foughtAt = s.time; }
+    const { s, u, craft, send } = bench(); u.keepOld = true; craft('body1'); craft('body3'); run(s, 0.1); u.hp = u.maxHp / 2; u.foughtAt = s.time - 4.5;
+    for (let i = 0; i < 6; i++) { expect(send({ type: 'equip', index: 0 })).toBeNull(); run(s, 0.05); u.foughtAt = s.time - 4.5; }
     expect(u.hp / u.maxHp).toBeCloseTo(0.5, 5);
   });
   it('장인은 재료를 덜 쓴다. 별돌은 아끼지 못한다', () => {
@@ -74,7 +74,7 @@ describe('장비 만들기', () => {
     expect(withGem).toBeGreaterThan(a); expect(master).toBeGreaterThan(withGem); expect(china).toBeGreaterThan(master);
   });
   it('많이 만들면 실제로 나온 등급이 확률과 비슷하고, 같은 씨앗이면 같다', () => {
-    const roll = () => { const { s, u, craft } = bench(); u.job = 'crafter'; u.mastery.crafter = 700; const n = [0, 0, 0, 0], want = gradeOdds(s, u); for (let i = 0; i < 600; i++) { u.bag = []; u.gear.axe = null; craft('axe1'); n[u.gear.axe!.grade]++; s.civs[0].stock.wood = s.civs[0].stock.stone = 500; } return { n, want }; };
+    const roll = () => { const { s, u, craft } = bench(); u.job = 'crafter'; u.mastery.crafter = 900; const n = [0, 0, 0, 0], want = gradeOdds(s, u); for (let i = 0; i < 600; i++) { u.bag = []; u.gear.axe = null; craft('axe1'); n[u.gear.axe!.grade]++; s.civs[0].stock.wood = s.civs[0].stock.stone = 500; } return { n, want }; };
     const { n, want } = roll(); expect(roll().n).toEqual(n);
     want.forEach((p, i) => expect(Math.abs(n[i] / 600 - p)).toBeLessThan(0.07));
   });
@@ -85,7 +85,7 @@ describe('장비 만들기', () => {
   });
   it('기술, 시대, 자리, 가방을 살핀다', () => {
     const a = bench(0, []); expect(a.craft('blade2')).toMatch('돌터'); expect(a.craft('bow1')).toMatch('매듭'); expect(a.craft('potion')).toMatch('불 다루기');
-    const b = bench(); b.craft('blade1'); b.u.bag = Array.from({ length: BAG }, () => ({ item: 'spear1', plus: 0, grade: 0 as const })); const wood = b.stock.wood;
+    const b = bench(); b.craft('blade1'); b.craft('bow1'); b.u.bag = Array.from({ length: BAG }, () => ({ item: 'spear1', plus: 0, grade: 0 as const })); const wood = b.stock.wood;
     expect(b.craft('maul1')).toMatch('가방'); expect(b.stock.wood).toBe(wood); expect(b.craft('axe1')).toBeNull();
     b.u.pos = { x: 0, z: 0 }; expect(b.craft('pick1')).toMatch('벼림터'); expect(b.craft('nope' as ItemId)).toMatch('없는');
   });
@@ -100,7 +100,7 @@ describe('장비 만들기', () => {
     expect(gold[1] - gold[2]).toBeGreaterThan(gold[0] - gold[1]); expect(u.gear.weapon!.plus).toBe(3); expect(temper('weapon')).toMatch('더 벼릴');
     craft('fang'); expect(temper('charm')).toMatch('장신구');
   });
-  it('버리면 재료 일부를 돌려받는다', () => {
+  it('녹이면 재료 일부를 돌려받는다', () => {
     const { u, send, stock } = bench(); u.bag = [{ item: 'maul1', plus: 0, grade: 0 }];
     expect(send({ type: 'discard', index: 0 })).toBeNull(); expect(stock.stone).toBe(5010); expect(stock.wood).toBe(5006); expect(u.bag).toEqual([]);
   });

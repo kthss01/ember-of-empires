@@ -13,6 +13,8 @@ export interface Site {
   cloth: string;
   /** 바닥 반지름. 이 밖으로는 아무것도 내밀지 않는다. */
   r: number;
+  /** 마당만 따로 줄여 깔 때의 반지름. 없으면 r이다. */
+  pad?: number;
 }
 
 /** main은 건물의 으뜸 지붕, under는 위에 한 층이 더 얹히는 지붕, small은 곁채와 망대의 작은 지붕 */

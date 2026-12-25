@@ -4,6 +4,7 @@ import type { Block, BlockOpt, Site } from './types';
 
 // 여러 문명이 함께 쓰는 건물 부품. 치수는 사람 키 1.8m에 맞춘다.
 // 모든 부품은 짓는 단계를 스스로 정한다(Kit.stage): 0 터, 1 뼈대, 2 벽, 3 지붕과 마무리. 3단계 안에서는 서까래 0, 지붕면 1, 용마루와 가슴막이 2, 깃발과 소품 3.
+// 깃발과 드리운 천, 천막은 Kit.cloth로 만든다: 다 지은 건물에서 바람에 움직인다(life.ts).
 
 export const GOLD = '#e8b54a', BRONZE = '#b8823c', STRAW = '#dcbf74', SOIL = '#6f5138', ROCK = '#85827a', DARK = '#3a302a', PLANK = '#a67d50', CREAM = '#f3e6c6', NIGHT = '#241d19', IRON = '#5a5f63', WATER = '#5fa3b3', LOG = '#8a6642', ROPE = '#c9b58a', LAMP = '#ffce7a';
 export const TAU = Math.PI * 2;
@@ -102,7 +103,7 @@ export function joints(c: Site, w: number, d: number, y: number, h: number, rows
   const { k } = c, t = 0.04, rh = h / rows, inn = (i: number) => (lean * i) / rows;
   const lw = !sides || sides.includes(1) || sides.includes(3) ? 2 : 0, ld = !sides || sides.includes(0) || sides.includes(2) ? 2 : 0;
   k.stage(2, 1);
-  for (let i = 1; i < rows; i++) k.box(w + (0.013 - inn(i)) * lw, t, d + (0.013 - inn(i)) * ld, color, 0, y + rh * i - t / 2);
+  for (let i = 1; i < rows; i++) k.box(lw ? w + (0.013 - inn(i)) * lw : w - 0.02, t, ld ? d + (0.013 - inn(i)) * ld : d - 0.02, color, 0, y + rh * i - t / 2); // 꾸미지 않는 쪽의 끝은 벽 끝면 안에 둔다
   for (const f of faces(w, d)) if (!sides || sides.includes(f.side)) k.piece(() => {
     const n = Math.max(1, Math.round(f.len / every)), sp = f.len / n;
     for (let i = 0; i < rows; i++) for (let j = i % 2 ? 1 : 0; j < n; j++) {
@@ -120,6 +121,24 @@ export function roundel(k: Kit, r: number, rim: string, fill: string, x: number,
     }
   }));
 }
+/** 꼭짓점 좌표 묶음(세모마다 수 아홉)을 한 덩이로 더한다. 문명 파일이 제 모양을 만들 때 쓴다. */
+export const mesh = (k: Kit, v: number[], color: string, glow = false): Kit => k.add(geo(v), color, glow);
+/**
+ * 세워 놓은 판: 옆모습([x, y]. 볼록하고, 앞(+z)에서 보아 시계 반대로 돈다)을 z로 두께 t만큼 밀어 낸 덩어리.
+ * 둘레와 앞뒤 면을 만든다. 끝 점에서 첫 점으로 돌아가는 변(밑면)은 만들지 않는다. caps가 false면 둘레만 만든다(둥근 지붕의 면).
+ */
+export function plate(k: Kit, pts: [number, number][], t: number, color: string, x = 0, y = 0, z = 0, ry = 0, caps = true): void {
+  const v: number[] = [], a = t / 2, n = pts.length;
+  for (let i = 0; i < n - 1; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[i + 1]; v.push(x0, y0, a, x0, y0, -a, x1, y1, -a, x0, y0, a, x1, y1, -a, x1, y1, a); }
+  if (caps) for (let i = 1; i < n - 1; i++) { const [x0, y0] = pts[0], [x1, y1] = pts[i], [x2, y2] = pts[i + 1]; v.push(x0, y0, a, x1, y1, a, x2, y2, a, x0, y0, -a, x2, y2, -a, x1, y1, -a); }
+  k.add(geo(v).rotateY(ry).translate(x, y, z), color);
+}
+/**
+ * 기운 벽면에 붙는 네모 한 장. 면 위의 자리(onFace 안. 밖이 +z)에서 x0~x1, y0~y1을 덮는다.
+ * 벽은 높이 1마다 slope만큼 안으로 들고(음수면 밖으로 휜다), out만큼 벽에서 띄운다.
+ */
+export const onLean = (k: Kit, slope: number, x0: number, x1: number, y0: number, y1: number, out: number, color: string, glow = false): Kit =>
+  k.quad([x0, y0, out - slope * y0], [x1, y0, out - slope * y0], [x1, y1, out - slope * y1], [x0, y1, out - slope * y1], color, glow);
 /** 문: 문설주 둘과 인방, 문짝. (x, y, z)는 문턱 가운데이고 앞은 +z. glow면 안의 불빛이 문틈으로 샌다. */
 export function door(c: Site, x: number, y: number, z: number, w: number, h: number, jamb: string, leaf: string, o: { ry?: number; t?: number; bar?: string; glow?: boolean; open?: boolean } = {}): void {
   const { k } = c, t = o.t ?? 0.2;
@@ -196,9 +215,23 @@ export function hip(c: Site, w: number, d: number, y: number, rise: number, over
   k.stage(3, 2);
   if (R > 0.05) k.box(R * 2 + 0.3, 0.13, 0.28, look.cap ?? look.tone2, 0, r - 0.07); else k.bead(0.2, look.cap ?? look.tone2, 0, r + 0.05, 0);
 }
-/** 둥근(또는 타원) 이엉 지붕: 서까래 장대 → 아래 겹 → 위 겹. cross가 있으면 꼭대기에 엇건 나무가 나온다. */
-export function thatch(c: Site, rx: number, rz: number, y: number, rise: number, tone: string, tone2: string, cross?: string, seg = 12): void {
+/**
+ * 둥근(또는 타원) 이엉 지붕: 서까래 장대 → 아래 겹 → 위 겹. cross가 있으면 꼭대기에 엇건 나무가 나온다.
+ * ridge가 있으면 꼭대기가 한 점이 아니라 x로 뻗은 마루(그 길이)로 모이고, 엇건 나무가 마루를 따라 줄지어 선다.
+ */
+export function thatch(c: Site, rx: number, rz: number, y: number, rise: number, tone: string, tone2: string, cross?: string, seg = 12, ridge = 0): void {
   const { k } = c;
+  if (ridge > 0.5) {
+    const R = Math.min(ridge / 2, rx - 0.6), top = y + rise;
+    const ring = (f: number, yy: number): P3[] => Array.from({ length: seg }, (_, i): P3 => { const a = ((i + 0.5) / seg) * TAU; return [Math.sin(a) * (R + (rx - R) * f), yy, Math.cos(a) * rz * f]; });
+    const loft = (lo: P3[], hi: P3[], color: string): void => { const v: number[] = []; for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; v.push(...lo[i], ...lo[j], ...hi[j], ...lo[i], ...hi[j], ...hi[i]); } mesh(k, v, color); };
+    k.stage(3, 0);
+    for (let i = 0; i < 6; i++) { const a = ((i + 0.5) / 6) * TAU, x = Math.sin(a), z = Math.cos(a); k.beam([x * rx * 0.96, y, z * rz * 0.96], [x * R, top, 0], 0.1, cross ?? tone2); }
+    k.stage(3, 1); loft(ring(1, y), ring(0.6, y + rise * 0.52), tone2);
+    loft(ring(0.68, y + rise * 0.36), ring(0, top), tone);
+    if (cross) { k.stage(3, 2); for (const u of bays(R * 2 + 0.5, 1.7, 2)) k.piece(() => { for (const v of [-1, 1]) k.beam([u, top - 0.62, v * 0.5], [u, top + 0.36, -v * 0.3], 0.1, cross); }); }
+    return;
+  }
   k.stage(3, 0);
   for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.5, x = Math.sin(a), z = Math.cos(a); k.beam([x * rx * 0.96, y, z * rz * 0.96], [-x * rx * 0.07, y + rise + (cross ? 0.35 : 0), -z * rz * 0.07], 0.1, cross ?? tone2); }
   k.stage(3, 1).drum(0.6, 1, rise * 0.52, seg, tone2, 0, y, 0, false, rx, rz);
@@ -242,31 +275,44 @@ export function fire(c: Site, x: number, y: number, z: number, s = 1): void {
   k.stage(3, 3).piece(() => k.drum(0.12 * s, 0.24 * s, 0.7 * s, 6, c.s.base, x, y, z, false).drum(0.42 * s, 0.2 * s, 0.26 * s, 8, DARK, x, y + 0.7 * s, z));
   k.flame(x, y + 0.9 * s, z, 0.9 * s);
 }
-/** 깃대와 진영 색 깃발. 천은 x+ 쪽으로 나부낀다. */
+/** 깃대와 진영 색 깃발. 가만히 그릴 때 천은 x+ 쪽으로 뻗고, 다 지은 건물에서는 바람 부는 쪽으로 돌아 나부낀다. */
 export function banner(c: Site, x: number, y: number, z: number, h: number, w = 1.3): void {
-  const { k } = c;
-  k.stage(3, 3).piece(() => { k.drum(0.05, 0.08, h, 6, c.s.frame, x, y, z).box(w, Math.min(1.5, h * 0.3), 0.05, c.cloth, x + w / 2 + 0.05, y + h * 0.66, z).bead(0.11, GOLD, x, y + h + 0.06, z); });
+  const { k } = c, ch = Math.min(1.5, h * 0.3);
+  k.stage(3, 3).piece(() => { k.drum(0.05, 0.08, h, 6, c.s.frame, x, y, z).bead(0.11, GOLD, x, y + h + 0.06, z).cloth([x + 0.05, y + h * 0.66 + ch, z], [0, -ch, 0], [w, 0, 0], c.cloth, 'fly'); });
 }
 /** 가로대에 드리운 세로로 긴 깃발. 장대는 (x, z)에 서고 천은 앞(+z)을 본다. */
 export function standard(c: Site, x: number, y: number, z: number, h: number, w = 0.9, ry = 0): void {
-  const { k } = c, ch = Math.min(1.9, h * 0.36);
+  const { k } = c, ch = Math.min(3, h * 0.36);
   k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => {
     k.drum(0.05, 0.08, h, 6, c.s.frame).box(w + 0.3, 0.08, 0.08, c.s.frame, 0, h - 0.3, 0).bead(0.11, GOLD, 0, h + 0.06, 0);
-    k.box(w, ch, 0.05, c.cloth, 0, h - 0.3 - ch, 0.03).box(w, ch * 0.1, 0.06, c.s.trim, 0, h - 0.3 - ch * 0.9, 0.035);
+    k.cloth([-w / 2, h - 0.3, 0.075], [w, 0, 0], [0, -ch, 0], [c.cloth, c.s.trim, c.cloth], 'wall', 1, [0.8, 0.9]); // 장대 앞에 드리워 앞으로만 들썩인다(뒤로 가면 장대를 뚫는다)
   }));
 }
-/** 벽에 드리운 진영 색 천. 밖은 +z */
-export function drape(c: Site, x: number, y: number, z: number, w: number, h: number, ry = 0): void {
+/** 벽에 드리운 진영 색 천. 밖은 +z. free면 뒤에 벽이 없는 자리(문틀 아래)라 앞뒤로 흔들린다. */
+export function drape(c: Site, x: number, y: number, z: number, w: number, h: number, ry = 0, free = false): void {
   const { k } = c;
-  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => k.box(w, h, 0.05, c.cloth, 0, 0, 0.04).box(w + 0.16, 0.08, 0.1, c.s.frame, 0, h, 0.04).box(w, h * 0.12, 0.06, c.s.trim, 0, h * 0.1, 0.045)));
+  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => k.box(w + 0.16, 0.08, 0.1, c.s.frame, 0, h, 0.04).cloth([-w / 2, h, 0.066], [w, 0, 0], [0, -h, 0], [c.cloth, c.s.trim, c.cloth], free ? 'hang' : 'wall', 1, [0.78, 0.9])));
 }
-/** 천막 차양: 뒤(벽 쪽)가 높고 앞이 낮은 천과 앞 기둥 둘. (x, y, z)는 벽에 붙는 쪽의 바닥 가운데 */
-export function awning(c: Site, x: number, y: number, z: number, w: number, depth: number, h: number, cloth: string, ry = 0): void {
+/**
+ * 천막 차양: 뒤(벽 쪽)가 높고 앞이 낮은 천과 앞 기둥 둘. (x, y, z)는 벽에 붙는 쪽의 바닥 가운데.
+ * soft가 false면 천이 아니라 지붕이다(이엉, 널, 갈대 자리): 바람에 움직이지 않는다.
+ */
+export function awning(c: Site, x: number, y: number, z: number, w: number, depth: number, h: number, cloth: string, ry = 0, soft = true): void {
   const { k } = c;
   k.stage(3, 2).at(x, y, z, ry, () => k.piece(() => {
     for (const q of [-1, 1]) k.frustum(0.12, 0.12, h - 0.5, 0.09, 0.09, c.s.frame, q * (w / 2 - 0.1), 0, depth - 0.1);
+    if (soft) { k.cloth([-w / 2, h, 0], [w, 0, 0], [0, -0.5, depth], cloth, 'tent').cloth([-w / 2, h - 0.5, depth], [w, 0, 0], [0, -0.22, 0], shade(cloth, -0.05), 'hang', 2); return; }
     k.quad([-w / 2, h - 0.5, depth], [w / 2, h - 0.5, depth], [w / 2, h, 0], [-w / 2, h, 0], cloth).quad([w / 2, h - 0.5, depth], [-w / 2, h - 0.5, depth], [-w / 2, h - 0.04, 0], [w / 2, h - 0.04, 0], shade(cloth, -0.08));
     k.box(w, 0.22, 0.04, shade(cloth, -0.05), 0, h - 0.72, depth);
+  }));
+}
+/** 빨랫줄: 장대 둘 사이의 줄에 넌 빨래. (x, z)는 줄의 가운데이고, 줄은 x를 따라 길이 len으로 놓인다. 살림집의 표시다. */
+export function laundry(c: Site, x: number, y: number, z: number, len: number, ry = 0, h = 1.95): void {
+  const { k } = c, tones = [CREAM, c.cloth, '#d9c9a6', shade(c.cloth, 0.16)], n = Math.max(2, Math.round((len - 0.3) / 0.66)), step = (len - 0.3) / n;
+  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => {
+    for (const q of [-1, 1]) k.frustum(0.1, 0.1, h + 0.12, 0.06, 0.06, c.s.frame, (q * len) / 2, 0, 0);
+    k.beam([-len / 2, h, 0], [len / 2, h, 0], 0.03, ROPE);
+    for (let i = 0; i < n; i++) k.cloth([-len / 2 + 0.2 + step * i, h, 0], [step - 0.12, 0, 0], [0, -(0.7 + ((i * 7) % 3) * 0.22), 0], tones[i % tones.length], 'hang', 1.2);
   }));
 }
 /** 걸상: 널 하나와 다리 둘. 앉는 높이 0.45m */
@@ -296,6 +342,18 @@ export function logs(k: Kit, x: number, y: number, z: number, len = 2, n = 3, ry
     for (let i = 0, j = 0, row = Math.ceil((Math.sqrt(8 * n + 1) - 1) / 2); i < n; row--, j++) {
       const count = Math.min(row, n - i);
       for (let q = 0; q < count; q++, i++) k.add(new THREE.CylinderGeometry(r, r, len, 5).rotateZ(Math.PI / 2).translate(0, r + j * r * 1.75, (q - (count - 1) / 2) * r * 2.05), i % 2 ? color : shade(color, 0.05));
+    }
+  }));
+}
+/** 쌓아 둔 자재 한 덩이의 크기(너비, 높이, 길이)와 색. 공사터의 자재 더미(buildings.ts의 HEAP)와 같은 값이라 같은 물건으로 보인다. */
+const STACKS = { stone: [0.5, 0.36, 0.44, '#9b978d'], plank: [0.6, 0.09, 1.3, '#c9a064'], brick: [0.56, 0.3, 0.4, '#b8623a'] } as const;
+/** 자재 더미: 돌과 벽돌은 위로 갈수록 한 덩이씩 줄여 쌓고, 널은 n장씩 나란히 rows켜를 쌓는다. 덩이는 x를 따라 늘어선다. */
+export function stack(k: Kit, kind: keyof typeof STACKS, x: number, y: number, z: number, n = 3, rows = 2, ry = 0): void {
+  const [w, h, l, color] = STACKS[kind];
+  k.at(x, y, z, ry, () => k.piece(() => {
+    for (let j = 0, i = 0; j < rows; j++) {
+      const count = kind === 'plank' ? n : n - j;
+      for (let q = 0; q < count; q++, i++) k.box(w * 0.95, h * 0.94, l * (1 - ((i * 3) % 4) * 0.03), i % 2 ? color : shade(color, 0.045), (q - (count - 1) / 2) * w * 1.03, j * h, ((i * 5) % 3) * 0.04 - 0.04);
     }
   }));
 }
@@ -358,7 +416,7 @@ export function timberTower(c: Site, w: number, y: number, top: number, leg: str
 export function stoneTower(c: Site, w: number, y: number, top: number, colors: string[], quoin: string, band: string, lean = (top - y) * 0.03): { y: number; w: number } {
   const { k } = c, h = top - y, tw = w - lean * 2;
   k.stage(1);
-  for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([q * (w / 2 - 0.23), y, v * (w / 2 - 0.23)], [q * (tw / 2 - 0.23), top, v * (tw / 2 - 0.23)], 0.46, quoin);
+  for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([q * (w / 2 - 0.224), y, v * (w / 2 - 0.224)], [q * (tw / 2 - 0.224), top, v * (tw / 2 - 0.224)], 0.46, quoin); // 귓돌은 몸보다 6mm 내민다(같은 평면이면 깜박인다). 이음새 줄(13mm)보다는 안쪽이다.
   lifts(c, w, w, h, y, colors, lean);
   k.stage(2);
   for (const i of [1, 2]) { const ww = w - (lean * 2 * i) / 3 + 0.14; k.box(ww, 0.16, ww, band, 0, y + (h * i) / 3 - 0.08); }

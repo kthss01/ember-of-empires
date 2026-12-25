@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BARRIER, BODY, BUILDINGS } from '../sim/config';
 import { isBarrier, toLocal } from '../sim/shape';
-import type { Building, GameState, Unit, Vec2 } from '../sim/types';
+import type { StyleId, Building, GameState, Unit, Vec2 } from '../sim/types';
 import { clamp, length } from '../sim/util';
 import { heightAt } from './terrain';
 
@@ -13,9 +13,13 @@ const POSES: Record<Exclude<AimMode, 'none'>, Pose> = {
   bow: { fov: 40, distance: 2.9, side: 0.98, up: 1.76 },
   gun: { fov: 32, distance: 2.6, side: 0.8, up: 1.7 },
 };
+/** 총마다 겨눌 때의 눈. 없는 것은 gun 그대로 */
+export const SCOPES: Partial<Record<StyleId, Partial<Pose>>> = { pistol: { fov: 42, distance: 2.5 }, shotgun: { fov: 44, distance: 2.7 }, auto: { fov: 35, distance: 2.4 }, machine: { fov: 38, distance: 2.7, up: 1.5 }, sniper: { fov: 13, distance: 1.5, side: 0.8 } };
 const FREE = { fov: 56, side: 0.5, up: 1.8 };
 export const ZOOM = { min: 3.5, max: 26, base: 7.5 };
 const SKIN = 0.3;
+/** 연사의 반동이 쌓여도 시선이 이보다 크게 튀지 않는다(라디안). 화면이 느려 여러 발이 한꺼번에 와도 몸이 화면에 남는다. */
+const KICK = 0.05;
 
 export interface P3 { x: number; y: number; z: number }
 /** 카메라와 시선을 막는 것. 벽은 half를 가진 상자, 나머지는 원기둥이다. */
@@ -95,6 +99,8 @@ export class Rig {
   distance = ZOOM.base;
   mode: AimMode = 'none';
   sprint = false;
+  /** 큰 탈것을 탔을 때 더 올라가는 높이. 겨눈 곳이 탈것에 가리지 않게 한다. */
+  tall = 0;
   /** 흔들림의 세기. 0이면 끈다. */
   shakeScale = 1;
   /** 화면 가운데에서 벗어난 조준점 (화면 비율 -1~1) */
@@ -111,6 +117,9 @@ export class Rig {
   private reach: number = ZOOM.base;
   private trauma = 0;
   private kick = 0;
+  private twist = 0;
+  /** 지금 든 총의 눈 */
+  scope: StyleId | null = null;
   private pulse = 0;
   private clock = 0;
   private pivot = new THREE.Vector3();
@@ -124,8 +133,8 @@ export class Rig {
 
   /** 0~1. 겹치면 커지고 저절로 잦아든다. */
   shake(power: number): void { this.trauma = Math.min(1, this.trauma + power); }
-  /** 총의 반동처럼 시선을 튕겨 올린다. */
-  recoil(angle: number): void { this.kick += angle * this.shakeScale; }
+  /** 총의 반동처럼 시선을 튕겨 올린다. side만큼 옆으로도 틀고, 넷 가운데 하나는 돌아오지 않아 손으로 내려야 한다. */
+  recoil(angle: number, side = 0): void { const k = Math.max(0.35, this.shakeScale), most = Math.max(angle * k, KICK); this.kick = Math.min(this.kick + angle * k, most); this.twist = clamp(this.twist + side * k, -KICK / 2, KICK / 2); if (side) this.pitch -= angle * k * 0.25; }
   /** 화각을 잠깐 넓혔다가 되돌린다. 쏘는 순간의 튕김 */
   punch(degrees: number): void { this.pulse = Math.max(this.pulse, degrees * this.shakeScale); }
   turn(dx: number, dy: number): void {
@@ -187,14 +196,16 @@ export class Rig {
     this.staged = null; this.slide(camera, 0);
     const aim = this.mode !== 'none', low = this.mode === 'bow' || this.mode === 'gun' ? -0.75 : -0.45;
     this.pitch = clamp(this.pitch, low, 1.3);
-    const want: Pose = aim ? POSES[this.mode as Exclude<AimMode, 'none'>] : { ...FREE, fov: FREE.fov + (this.sprint ? 5 : 0), distance: this.distance };
+    const want: Pose = aim ? { ...POSES[this.mode as Exclude<AimMode, 'none'>], ...(this.mode === 'gun' && this.scope ? SCOPES[this.scope] : null) } : { ...FREE, up: FREE.up + this.tall, fov: FREE.fov + (this.sprint ? 5 : 0), distance: this.distance + this.tall * 1.6 };
+    // 폭이 좁은 화면에서도 겨눈 몸이 왼쪽 밖으로 잘리지 않게 덜 비켜 선다. 조준경은 몸이 비키는 것이 맞다.
+    if (low === -0.75 && want.fov > 20) want.side = Math.min(want.side, 0.6 * Math.tan(THREE.MathUtils.degToRad(want.fov / 2)) * camera.aspect * want.distance);
     const goal = this.mode === 'guard' ? { ...want, distance: Math.min(this.distance, want.distance + 1.5) } : want, k = 1 - Math.exp(-dt * (aim ? 13 : 8));
     for (const key of ['fov', 'distance', 'side', 'up'] as const) this.pose[key] += (goal[key] - this.pose[key]) * k;
 
     this.gather(state, feet);
-    this.kick *= Math.exp(-dt * 9); this.pulse *= Math.exp(-dt * 11);
+    this.kick *= Math.exp(-dt * 9); this.twist *= Math.exp(-dt * 9); this.pulse *= Math.exp(-dt * 11);
     this.trauma = Math.max(0, this.trauma - dt * 1.9);
-    this.quiet.setFromEuler(this.e.set(-this.pitch + this.kick, this.yaw, 0));
+    this.quiet.setFromEuler(this.e.set(-this.pitch + this.kick, this.yaw + this.twist, 0));
     this.forward.set(0, 0, -1).applyQuaternion(this.quiet);
     // 어깨 옆으로 비켜 서되, 옆에 벽이 있으면 몸 쪽으로 붙는다.
     this.pivot.set(feet.x, feet.y + this.pose.up, feet.z);
@@ -207,7 +218,7 @@ export class Rig {
     camera.position.y = Math.max(camera.position.y, heightAt(camera.position.x, camera.position.z) + SKIN);
 
     const s = this.trauma * this.trauma * this.shakeScale, t = this.clock * 31;
-    this.e.set(-this.pitch + this.kick + s * 0.045 * Math.sin(t * 1.13), this.yaw + s * 0.045 * Math.sin(t * 0.87 + 2), s * 0.05 * Math.sin(t * 0.71 + 4));
+    this.e.set(-this.pitch + this.kick + s * 0.045 * Math.sin(t * 1.13), this.yaw + this.twist + s * 0.045 * Math.sin(t * 0.87 + 2), s * 0.05 * Math.sin(t * 0.71 + 4));
     camera.quaternion.setFromEuler(this.e);
     if (this.shot) {
       const { s } = this.shot, w = this.weight(), spin = (s.spin ?? 0) * this.shot.t;
@@ -250,7 +261,7 @@ export class Rig {
     }
     for (const b of this.blocks) { const h = hitBlock(o, d, b); if (h > start && h < t) { t = h; buildingId = b.id; air = false; } }
     for (const u of state.units) {
-      if (u.id === hero.id || u.activity === 'down') continue;
+      if (u.id === hero.id || u.activity === 'down' || u.inside !== undefined || (hero.vehicleId !== null && u.vehicleId === hero.vehicleId)) continue; // 함께 탄 사람은 겨누지 않는다.
       const p = shown.get(u.id) ?? u.pos, base = heightAt(p.x, p.z);
       if (o.y + d.y * t > base + 40) continue;
       const h = hitBlock(o, d, { id: u.id, pos: p, top: base + BODY.height, radius: BODY.radius + 0.12, rot: null });

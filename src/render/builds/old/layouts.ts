@@ -151,7 +151,7 @@ function gate(c: Site): void {
     } else civ.parapet(c, 3.5, 0.9, H);
     if (level > 1) for (const q of [-1, 1]) k.flag(q * 1.5 - (q > 0 ? 0.5 : 0), H + 0.4, -0.2, 1.3, cloth, s.frame, 0.5); // 2등급부터: 깃발
   }
-  for (const q of [-1, 1]) k.at(q * 0.8, 0, 0, -q * 0.3, () => { // 조금 열린 문짝
+  for (const q of [-1, 1]) k.at(q * 0.8, 0, 0, -q * (c.pad === undefined ? 0.3 : 1.4), () => { // 조금 열린 문짝. 새 터에 맞춰 키울 때는 길이 넓어 안쪽으로 활짝 연다.
     const lh = H - (era ? 0.5 : 0.3);
     k.box(0.78, lh, 0.09, s.leaf, -q * 0.39, 0.04).box(0.78, 0.1, 0.12, era ? s.trim : s.roof2, -q * 0.39, lh * 0.3).box(0.78, 0.1, 0.12, era ? s.trim : s.roof2, -q * 0.39, lh * 0.76);
   });
@@ -160,9 +160,18 @@ function gate(c: Site): void {
 
 const COMMON: Partial<Record<BuildingType, (c: Site) => void>> = { hall, house, storehouse, workshop, barracks, outpost, tower, wall, gate };
 
-/** 옛 크기(반지름)로 그린 건물. 새 짜임으로 다 옮기면 이 폴더는 지운다. */
-export function oldBuilding(k: Kit, type: BuildingType, f: FactionId, era: LookEra, level: number): void {
+/** 옛 모델이 맞춰 지어진 바닥 반지름. 규칙의 크기가 바뀐 뒤에도 생김새를 그대로 두려고 따로 적어 둔다. 적지 않은 것(불가사의, 발사대)은 4.4다. */
+const DRAWN: Partial<Record<BuildingType, number>> = {
+  hall: 4.2, storehouse: 2.6, house: 2.4, workshop: 3, barracks: 3.2, outpost: 1.8, tower: 1.8, slingtower: 2, wall: 1.6, gate: 1.6, cookfire: 1.3, farm: 2.8, trap: 1,
+  mine: 2.4, stable: 3, siegeyard: 3.2, stage: 3.4, academy: 2.9, market: 2.9, monument: 2, observatory: 3.8,
+};
+
+/**
+ * 옛 크기(반지름)로 그린 건물. 새 짜임으로 다 옮기면 이 폴더는 지운다.
+ * pad를 주면 마당만 그 반지름으로 깐다. 규칙이 새 크기로 바뀐 뒤에 옛 모델을 키워 쓸 때(architecture.ts의 grown) 쓴다.
+ */
+export function oldBuilding(k: Kit, type: BuildingType, f: FactionId, era: LookEra, level: number, pad?: number): void {
   const civ = CIVS[f];
-  const c: Site = { k, f, civ, s: civ.styles[era], era, level, cloth: FACTIONS[f].color, r: BUILDINGS[type].radius };
+  const c: Site = { k, f, civ, s: civ.styles[era], era, level, cloth: FACTIONS[f].color, r: pad === undefined ? BUILDINGS[type].radius : DRAWN[type] ?? 4.4, pad };
   if (!civ.special?.[type]?.(c) && !landmark(c, type)) COMMON[type]?.(c);
 }

@@ -1,7 +1,9 @@
 import { BUILDINGS, ERAS, ERA_NAMES, LAND, LAST_ERA, MATCH_SECONDS, UPGRADE } from './config';
+import { eraCards } from './cards';
 import { insightGift } from './civs';
 import { civName } from './combat';
 import { knows, TECHS, techCost, techsOf } from './techs';
+import { linkedPower, linkPower } from './links';
 import { powerOf } from './stats';
 import { canAfford, tileShare } from './territory';
 import type { Building, BuildingType, Civ, Command, Cost, Era, GameState, Vec2 } from './types';
@@ -13,13 +15,14 @@ import { dist, pushEvent } from './util';
 const GATE: { types: BuildingType[]; hp: number } = { types: ['wall', 'gate', 'tower', 'slingtower', 'outpost'], hp: 0.35 };
 export const gated = (state: GameState, civId: number): boolean => powerOf(state, civId, 'greatgate') > 0;
 /** 이 건물이 가질 체력. 올려 지은 단계와 마무리 솜씨, 하늘 관문이 더해진다. */
-export const hpFor = (b: Building, era: Era, gate = false): number => (gate && GATE.types.includes(b.type) ? 1 + GATE.hp : 1) * buildingHp(b.type, era, b.level) * (1 + b.fine * UPGRADE.fine) * (1 - (b.scar ?? 0));
+/** tough는 이웃 덤이 더하는 비율 */
+export const hpFor = (b: Building, era: Era, gate = false, tough = 0): number => (1 + tough) * (gate && GATE.types.includes(b.type) ? 1 + GATE.hp : 1) * buildingHp(b.type, era, b.level) * (1 + b.fine * UPGRADE.fine) * (1 - (b.scar ?? 0));
 export const buildingHp = (type: BuildingType, era: Era, level = 1): number => BUILDINGS[type].hp * ERAS[era].buildingHp * (1 + (level - 1) * UPGRADE.hp);
 
 /** 시대나 덤이 바뀌면 다친 비율을 그대로 두고 문명의 모든 건물의 체력을 다시 센다. */
 export function refit(state: GameState, civId: number): void {
   const gate = gated(state, civId), era = state.civs[civId].era;
-  for (const b of state.buildings) if (b.civId === civId) { const max = hpFor(b, era, gate); b.hp *= max / b.maxHp; b.maxHp = max; }
+  for (const b of state.buildings) if (b.civId === civId) { const max = hpFor(b, era, gate, linkPower(state, b, 'tough')); b.hp *= max / b.maxHp; b.maxHp = max; }
 }
 
 /** 아무것도 없을 때와 배움터 하나마다 1초에 쌓이는 지식 */
@@ -27,7 +30,7 @@ export const STUDY = { base: 0.42, academy: 0.4, /** 새 시대를 열 때 한 �
 /** 1초에 쌓이는 지식. 땅, 배움터, 정책, 기술이 더해진다. 뒤처진 문명은 조금 더 빨리 배운다. */
 export function studyRate(state: GameState, civ: Civ): number {
   const lead = worldEra(state);
-  return (STUDY.base + powerOf(state, civ.id, 'academy') * STUDY.academy) * (1 + LAND.study * tileShare(state, civ.id) + (civ.policy === 'study' ? 0.25 : 0) + (knows(civ, 'writing') ? 0.25 : 0) + (knows(civ, 'press') ? 0.25 : 0) + (powerOf(state, civ.id, 'archive') ? 0.2 : 0) + (lead - civ.era) * 0.3);
+  return (STUDY.base + (powerOf(state, civ.id, 'academy') + linkedPower(state, civ.id, 'academy', 'study')) * STUDY.academy) * (1 + LAND.study * tileShare(state, civ.id) + (civ.policy === 'study' ? 0.25 : 0) + (knows(civ, 'writing') ? 0.25 : 0) + (knows(civ, 'press') ? 0.25 : 0) + (powerOf(state, civ.id, 'archive') ? 0.2 : 0) + (lead - civ.era) * 0.3);
 }
 /** 다음 시대를 여는 데 드는 자재. 누가 이미 연 시대는 싸다. */
 export const eraCost = (state: GameState, civ: Civ): Cost => (worldEra(state) > civ.era ? scaleCost(ERAS[civ.era].cost, 1 - STUDY.open) : ERAS[civ.era].cost);
@@ -71,6 +74,7 @@ export function eraCommand(state: GameState, cmd: Command): string | null | unde
   c.era = (c.era + 1) as Era; c.eraAt = state.time; c.research = 0; c.knowledge += STUDY.dawn;
   if (first) c.culture += STUDY.first;
   refit(state, c.id);
+  eraCards(state, c.id);
   // 새 자원은 먼저 연 쪽만이 아니라 모두에게 함께 드러난다.
   const seam = c.era === 3 ? 'coal' : c.era === 4 ? 'oil' : null, found = first && seam ? revealSeam(state, seam).length : 0;
   pushEvent(state, `${civName(state, c.id)}, '${ERA_NAMES[c.era]}' 시대를 ${first ? '세상에서 처음 ' : ''}열었습니다`, null, hall?.pos, 'era', c.id, { era: c.era, first });

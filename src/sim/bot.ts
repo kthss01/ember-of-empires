@@ -1,5 +1,6 @@
 import { count, press, putOff, ready, SKILLS, walk, walkTo, type Ctx } from './bot-body';
-import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, storm } from './bot-fight';
+import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, spreading, storm } from './bot-fight';
+import { gunLine, LINE, manGuns } from './bot-gun';
 import { crowded, engineFor, getOff, horseOf, ladenBy, march } from './bot-ride';
 import { changeJob, choose, chores, perform, setGoal, shun } from './bot-plan';
 import { SIEGE } from './config';
@@ -9,6 +10,7 @@ import type { Lookup } from './lookup';
 import type { Command, GameState, Unit } from './types';
 import { dist, nearest, random } from './util';
 import { vehicleOf } from './vehicle';
+import { baseOf } from './rides';
 
 export { botHeard } from './bot-body';
 
@@ -23,14 +25,20 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
   bot.thinkAt = state.time + skill.tick;
   if ((bot.tally?.deaths ?? 0) !== u.deaths) fallen(c);
   if (state.time >= (bot.later?.chores ?? 0)) { putOff(state, bot, 'chores', 1); chores(c); }
-  if (state.mode === 'duel') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
+  if (state.mode !== 'match') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
 
   if (u.vehicleId !== null && !horseOf(c)) { // 충차를 모는 동안에는 곁의 적을 용병에게 맡긴다. 투석기는 적이 붙으면 버리고 싸운다.
-    if (vehicleOf(state, u)?.type === 'catapult' && crowded(c)) { putOff(state, bot, 'catapult', 6); getOff(c); return c.out; }
+    const ride = vehicleOf(state, u), type = ride && baseOf(ride.type);
+    if ((type === 'catapult' || type === 'cannon') && crowded(c)) { putOff(state, bot, type, type === 'cannon' ? 3 : 6); getOff(c); return c.out; }
+    if (manGuns(c, atWar(state) ? alarmAt(c) : null)) return c.out;
+    if (type === 'armoured') { getOff(c); return c.out; }
     if ((!atWar(state) && !marching(c)) || !war(c)) getOff(c);
     return c.out;
   }
-  const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, camping || shot || bot.goal === 'defend' ? 24 : 12);
+  // 지키러 와서 잡은 상대는 큰 건물을 돌아가느라 조금 멀어져도 잊지 않는다. 잊으면 돌아가다 되돌아오기를 되풀이한다.
+  const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, seen = findFoe(c, bot.goal === 'defend' && bot.foeId ? 38 : camping || shot || bot.goal === 'defend' ? 24 : 12);
+  // 포를 세워 두었으면 그 곁까지 온 적만 상대한다. 쫓아가면 화톳마루의 화살 밑으로 끌려간다.
+  const line = atWar(state) ? gunLine(c) : null, foe = seen && line && dist(seen.pos, line.pos) > LINE.hold ? null : seen;
   if (state.time < (bot.fleeUntil ?? 0) || (foe && shouldFlee(c, foe))) { command(c, { type: 'follow', unitId: u.id }); flee(c); shun(c); drop(c); return c.out; }
   if (foe) { command(c, camping || dist(u.pos, hall.pos) > 30 ? { type: 'follow', unitId: u.id } : { type: 'auto' }); duel(c, foe); bot.markAt = state.time; return c.out; }
   bot.foeId = null;
@@ -104,7 +112,7 @@ function chase(c: Ctx): boolean {
 /** 우리의 마지막 버티기가 흐르고 있는가. 그동안에는 쳐들어가지 않고 그 건물 곁을 지킨다. */
 const lastStand = (c: Ctx): boolean => !!c.civ.rocket?.go || c.civ.feastHold !== undefined;
 /** 문화와 과학을 노리면 공방전에도 큰 건축에 매달린다. 남이 승리를 눈앞에 두었을 때만 막으러 나선다. */
-const homebody = (c: Ctx): boolean => c.civ.era >= 2 && (c.bot.aim === 'science' || c.bot.aim === 'culture') && !c.state.civs.some(x => x.id !== c.civ.id && (x.rocket?.go || x.feastHold !== undefined || x.landHold > 0 || x.told.includes('땅 가득')));
+const homebody = (c: Ctx): boolean => c.civ.era >= 2 && (c.bot.aim === 'science' || c.bot.aim === 'culture') && !c.state.civs.some(x => x.id !== c.civ.id && (x.rocket?.go || x.feastHold !== undefined || spreading(x)));
 /** 정복을 노리면 예고가 뜬 동안 충차나 투석기를 끌고 먼저 나선다. */
 const marching = (c: Ctx): boolean => c.state.siege.phase === 'warning' && c.bot.aim === 'conquest' && c.state.siege.round >= 3 && !lastStand(c) && !!engineFor(c, null);
 function keepWatch(c: Ctx): boolean {
@@ -114,12 +122,22 @@ function keepWatch(c: Ctx): boolean {
   if (walkTo(c, spot, 4)) press(c);
   return true;
 }
+/** 정복을 노리면 조금 다쳤다고 먼 집까지 돌아가지 않는다. 데려온 이들이 남아 있으면 싸움터에서 물러나 숨만 고르고 다시 친다. */
+const BREATHER = { far: 90, crew: 2, foe: 38, left: 60 };
+function breather(c: Ctx): boolean {
+  const { state, u, bot, hall } = c;
+  if (bot.aim !== 'conquest' || dist(u.pos, hall.pos) < BREATHER.far || state.siege.until - state.time < BREATHER.left || c.L.units[u.civId].filter(x => x !== u && x.activity !== 'down' && x.kind !== 'villager' && dist(x.pos, u.pos) < 60).length < BREATHER.crew) return false;
+  command(c, { type: 'follow', unitId: u.id });
+  if (state.units.some(x => x.civId !== u.civId && !state.civs[x.civId].wild && x.activity !== 'down' && dist(x.pos, u.pos) < BREATHER.foe)) walk(c, hall.pos, 5, true); else press(c);
+  return true;
+}
 /** 습격과 공방전. 지키거나 쳐들어가는 중이면 true */
 function war(c: Ctx): boolean {
   const { state, u, bot, skill } = c, { phase, until, round } = state.siege, alarm = alarmAt(c);
   if (alarm && (u.vehicleId === null || horseOf(c)) && dist(alarm, u.pos) < 95 && ready(c, 'alarm')) {
     if (bot.goal !== 'defend') setGoal(c, 'defend');
     changeJob(c, 'soldier');
+    if (phase === 'active' && manGuns(c, alarm)) return true;
     command(c, phase === 'active' ? { type: 'guard', at: alarm } : { type: 'auto' });
     if (walk(c, alarm, 5, true)) { press(c); if (state.time - (bot.markAt ?? 0) > 10) { putOff(state, bot, 'alarm', 15); bot.goal = ''; return false; } } else if (dist(alarm, u.pos) > 8) bot.markAt = state.time;
     return true;
@@ -143,7 +161,7 @@ function war(c: Ctx): boolean {
     storm(c, now);
     return true;
   }
-  if (u.hp < u.maxHp * 0.75) { bot.warAt = state.time + 12; return false; }
+  if (u.hp < u.maxHp * 0.75) { if (breather(c)) return true; bot.warAt = state.time + 12; return false; }
   if (ladenBy(c)) { if (bot.goal !== 'store') setGoal(c, 'store'); return false; }
   if (homebody(c)) { bot.warAt = state.time + 15; command(c, { type: 'auto' }); return false; }
   const target = pickTarget(c);

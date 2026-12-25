@@ -6,9 +6,11 @@ import { landOf } from '../src/sim/land';
 import { lookup } from '../src/sim/lookup';
 import { makeNpc } from '../src/sim/npc';
 import { applyCommand, step } from '../src/sim/step';
-import type { Camp, GameState, Unit } from '../src/sim/types';
+import type { Camp, Era, GameState, Unit } from '../src/sim/types';
 import { dist, nearest } from '../src/sim/util';
-import { campPower, fillCamp } from '../src/sim/wild';
+import { weaponOf } from '../src/sim/stats';
+import { createGame } from '../src/sim/world';
+import { campName, campPower, fillCamp, wildEra } from '../src/sim/wild';
 import { done, game, hall, hero, input, run } from './helpers';
 
 /** 짐승을 치우고 고른 등급의 야영지 하나만 남긴다. */
@@ -211,4 +213,77 @@ it('야만인이 싸우는 중에도 저장했다 불러오면 똑같이 이어�
   run(s, 6); run(t, 6);
   expect(t).toEqual(s);
   fillCamp(s, camp);
+});
+
+describe('야만인의 시대', () => {
+  const eras = (s: GameState, ...list: number[]) => list.forEach((e, i) => { s.civs[i].era = e as Era; });
+  /** 그 시대의 무리 하나와 마주 선다. */
+  const band = (era: number, level = 2) => { const t = campOnly(level); eras(t.s, era, era); t.s.units = t.s.units.filter(u => u.campId !== t.camp.id); fillCamp(t.s, t.camp); t.camp.raidAt = 1e9; return t; };
+  it('살아 있는 문명들의 가운데 시대를 따르고, 짝수면 낮은 쪽을 고른다', () => {
+    const two = game(); eras(two, 4, 1); expect(wildEra(two)).toBe(1);
+    const four = createGame({ seed: 7, civs: (['neoul', 'moru', 'irang', 'seori'] as const).map(factionId => ({ factionId, heroes: 0 })) });
+    eras(four, 4, 0, 2, 3); expect(wildEra(four)).toBe(2);
+    eras(four, 4, 0, 0, 0); expect(wildEra(four)).toBe(0); // 혼자 앞서도 끌어올리지 못한다.
+    eras(four, 3, 3, 3, 0); expect(wildEra(four)).toBe(3); // 꼴찌 하나가 멈춰 세우지 못한다.
+    eras(four, 3, 0, 0, 3); four.buildings = four.buildings.filter(b => b.civId !== 1); expect(wildEra(four)).toBe(3); // 무너진 문명은 세지 않는다.
+  });
+  it('있던 무리는 그대로이고, 새로 모이는 무리부터 바뀐다', () => {
+    const { s, camp, crew, me } = campOnly(1), was = crew().map(u => u.id);
+    me.pos = { x: camp.pos.x + 30, z: camp.pos.z }; camp.raidAt = 1e9; eras(s, 2, 2); run(s, 5);
+    expect(crew().map(u => u.id)).toEqual(was); expect(crew().every(u => u.garb === 0 && weaponOf(u) !== 'spear')).toBe(true); expect(camp.era).toBe(0);
+    slay(s, me, crew()); run(s, 1.2); expect(camp.cleared).toBe(true);
+    me.pos = { x: camp.pos.x + 90, z: camp.pos.z }; camp.respawnAt = s.time; s.tiles.fill(-1); run(s, 1.2);
+    expect(camp.era).toBe(2); expect(crew().length).toBe(CAMPS[1].crew.length); expect(crew().every(u => u.garb === 2)).toBe(true); expect(campName(camp)).toBe(CAMPS[1].names[2]);
+    eras(s, 0, 0); fillCamp(s, camp); expect(camp.era).toBe(2); // 거꾸로 돌아가지 않는다.
+  });
+  it('아무도 몰아내지 않은 무리는 보는 사람이 없을 때 새 무리와 바뀐다', () => {
+    const { s, camp, crew, me } = campOnly(1), was = crew().map(u => u.id), stay = (d: number, sec: number) => { for (let i = 0; i < sec; i++) { me.pos = { x: camp.pos.x + d, z: camp.pos.z }; me.fed = me.warmth = 100; run(s, 1); } };
+    s.siege.until = 1e9; camp.raidAt = 1e9; s.tiles.fill(-1); eras(s, 1, 1); for (const u of s.units) if (u.bot) u.pos = { x: 110, z: 110 };
+    stay(40, 1); expect(camp.shiftAt).toBeGreaterThan(s.time + 50); camp.shiftAt = s.time;
+    stay(40, 6); expect(crew().map(u => u.id)).toEqual(was);
+    stay(80, 3); expect(crew().length).toBe(was.length); expect(crew().every(u => u.garb === 1 && !was.includes(u.id))).toBe(true); expect(camp.shiftAt).toBeUndefined();
+  });
+  it('무기가 시대를 따르고, 총의 시대에는 총 든 사람이 늘어난다', () => {
+    const arms = [0, 1, 2, 3, 4].map(e => { const { crew } = band(e); return Object.fromEntries(crew().map(u => [u.kind, weaponOf(u)])); });
+    expect(arms.map(a => a.raider)).toEqual(['blade', 'spear', 'blade', 'cleaver', 'blade']);
+    expect(arms.map(a => a.slinger)).toEqual(['bow', 'bow', 'bow', 'gun', 'gun']);
+    const guns = (e: number) => band(e, 3).crew().filter(u => u.kind === 'slinger').length; expect(guns(3)).toBe(guns(2) + 1);
+  });
+  it('쏘는 것이 돌, 화살, 총알로 바뀐다', () => {
+    const shot = (e: number) => {
+      const { s, camp, me } = band(e, 1); s.units = s.units.filter(u => u.kind !== 'raider');
+      for (let i = 0; i < 300 && !s.shots.length; i++) { me.pos = { x: camp.pos.x + 9, z: camp.pos.z }; me.hp = me.maxHp; step(s, 0.05); }
+      return s.shots[0]?.kind;
+    };
+    expect([0, 1, 2, 3, 4].map(shot)).toEqual(['stone', 'arrow', 'arrow', 'bullet', 'bullet']);
+  });
+  it('첫불의 떠돌이는 멀어지는 사람에게 돌을 던지고, 돌터부터는 던지지 않는다', () => {
+    const stones = (e: number) => {
+      const { s, camp, me } = band(e, 1); s.units = s.units.filter(u => u.kind !== 'slinger'); const seen = new Set<number>();
+      for (let i = 0; i < 400; i++) { const u = s.units.find(x => x.kind === 'raider')!; me.pos = i < 20 ? { x: camp.pos.x + 7, z: camp.pos.z } : { x: u.pos.x + 9, z: u.pos.z }; if (Math.abs(me.pos.x - camp.pos.x) > 18) me.pos.x = camp.pos.x - 9; me.hp = me.maxHp; step(s, 0.05); for (const x of s.shots) if (x.thrown) seen.add(x.id); }
+      return seen.size;
+    };
+    expect(stones(0)).toBeGreaterThan(0); expect(stones(0)).toBeLessThan(12); expect(stones(1)).toBe(0);
+  });
+  it('방패 든 도적은 막고, 첫불의 떠돌이는 막지 않는다', () => {
+    const blocks = (e: number) => {
+      const { s, camp, me } = band(e, 1); s.units = s.units.filter(u => u.kind !== 'slinger'); let n = 0;
+      for (let i = 0; i < 300; i++) { me.pos = { x: camp.pos.x + 5, z: camp.pos.z }; me.hp = me.maxHp; step(s, 0.05); if (s.units.some(u => u.kind === 'raider' && u.blocking)) n++; }
+      return n;
+    };
+    expect(blocks(0)).toBe(0); expect(blocks(2)).toBeGreaterThan(20); expect(blocks(4)).toBeGreaterThan(20);
+  });
+  it('화약을 쓰는 두목은 멀리서 화약 단지를 던지고, 떨어질 자리를 미리 보인다', () => {
+    const thrown = (e: number) => {
+      const { s, camp, me } = band(e); s.units = s.units.filter(u => u.kind === 'hero' || u.kind === 'chief');
+      for (let i = 0; i < 200; i++) { me.pos = { x: camp.pos.x + (i < 10 ? 7 : 10), z: camp.pos.z }; me.hp = me.maxHp; step(s, 0.05); const b = s.shots.find(x => x.kind === 'bomb'); if (b) return s.dangers.some(d => d.by === b.id && d.until - s.time > 1); }
+      return null;
+    };
+    expect(thrown(2)).toBeNull(); expect(thrown(3)).toBe(true); expect(thrown(4)).toBe(true);
+  });
+  it('몰아내면 무리와 이긴 문명 가운데 앞선 시대의 것을 떨어뜨린다', () => {
+    const spoil = (wild: number, mine: number) => { const { s, crew, me } = band(wild), c = s.civs[0]; c.era = mine as Era; const was = { ...c.stock }; slay(s, me, crew()); run(s, 1.2); return { bronze: c.stock.bronze - was.bronze, steel: c.stock.steel - was.steel, powder: c.stock.powder - was.powder }; };
+    expect(spoil(0, 0)).toEqual({ bronze: 0, steel: 0, powder: 0 });
+    expect(spoil(1, 0).bronze).toBeGreaterThan(0); expect(spoil(0, 2).steel).toBeGreaterThan(0); expect(spoil(3, 0).powder).toBeGreaterThan(0);
+  });
 });

@@ -14,11 +14,11 @@ export function set(e: Element, html: string): void {
   shown.set(e, html); e.innerHTML = fitJosa(html);
 }
 
-const mold = document.createElement('template');
+let mold: HTMLTemplateElement | undefined;
 /** 바뀐 곳만 고친다. 초점, 스크롤, 누르고 있는 버튼이 그대로 남아 창을 자주 다시 그려도 된다. */
 export function patch(e: Element, html: string): void {
   if (shown.get(e) === html) return;
-  shown.set(e, html); mold.innerHTML = fitJosa(html); sync(e, mold.content);
+  shown.set(e, html); mold ??= document.createElement('template'); mold.innerHTML = fitJosa(html); sync(e, mold.content);
 }
 function sync(old: ParentNode, next: ParentNode): void {
   const a = [...old.childNodes], b = [...next.childNodes];
@@ -27,9 +27,10 @@ function sync(old: ParentNode, next: ParentNode): void {
     if (!o) old.appendChild(n);
     else if (o.nodeName !== n.nodeName || !(o instanceof Element) !== !(n instanceof Element)) o.replaceWith(n);
     else if (o instanceof Element && n instanceof Element) {
+      const keep = o.hasAttribute('data-keep') && n.hasAttribute('data-keep'); // 따로 그리는 자리(내 모습)는 속을 건드리지 않는다.
       for (const at of [...o.attributes]) if (!n.hasAttribute(at.name)) o.removeAttribute(at.name);
       for (const at of [...n.attributes]) if (o.getAttribute(at.name) !== at.value) o.setAttribute(at.name, at.value);
-      sync(o, n);
+      if (!keep) sync(o, n);
     } else if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue;
   });
   for (const o of a.slice(b.length)) o.remove();

@@ -1,4 +1,4 @@
-import type { BuildingType, DishId, Good, ItemId, Job, SkillId, TechId, UnitKind, VehicleType } from '../sim/types';
+import type { BuildingType, DishId, Good, Job, SkillId, TechId, UnitKind, VehicleType } from '../sim/types';
 
 // 24x24 칸에 선으로 그린 이 게임만의 그림들. 채운 부분은 class="f"로 표시한다.
 const G: Record<Good, string> = {
@@ -18,6 +18,13 @@ const SKILL: Record<SkillId, string> = {
   backstep: '<path d="M21 6 10 12m0 0 5 1m-5-1 3-4M9 20l-6-3 5-4M3 17h9"/>', longshot: '<path d="M2 12h18m-4-4 4 4-4 4M6 7v10M10 9v6"/>', heavy: '<path d="M5 21 15 9M9 4q8 0 11 9-3-4-8-4-1-3-3-5zM3 14l3 1m1-6 0 3"/>', wind: '<path d="M3 9h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 17h7"/>',
   harvest: '<circle cx="12" cy="12" r="3"/><path d="M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2 2m8 8 2 2M18 6l-2 2m-8 8-2 2"/>', hammering: '<path d="M9 4h9v5H9zM13 9l-1 11M4 6l3 1M3 11h4M5 16l3-2"/>', mend: '<path d="M4 20V11l8-7 8 7v9zM12 10v8m-4-4h8"/>', brace: '<path d="M4 4v16M20 4v16M4 6l16 12M4 18 20 6"/>',
   flask: '<path d="M10 3h4v5l4 8q1 5-6 5t-6-5l4-8zM8 14h8"/><path class="f" d="M12 14q-3 3 0 5 3-2 0-5z"/>', quick: '<path d="M7 21v-6L4 11l2-1 3 2V4h2v7h1V3h2v8h1V5h2v12l-2 4M19 5h3m-3 4h3"/>', whet: '<path d="M4 18 17 5l3-1-1 3L8 18M3 21h14M19 13l1 2 2 0-2 2"/>',
+  // 카드로 얻는 스킬
+  reed: '<path d="M20 4Q8 6 5 20M9 5q-3 6-2 14M14 20h7m-7 0 3-3m-3 3 3 2"/>', wave: '<path d="M3 8q4-5 7 0t7 0 4-2M3 13q4-5 7 0t7 0 4-2M3 18q4-5 7 0t7 0 4-2"/>', thorns: '<path d="M4 20 7 4l2 16M10 20l2-18 2 18M15 20l2-16 3 16"/>',
+  wheel: '<path d="M12 3a9 9 0 0 1 9 9M12 21a9 9 0 0 1-9-9M5 19 19 5M19 5h-4m4 0v4M5 19h4m-4 0v-4"/>', stump: '<path d="M4 14q8-4 16 0l-1 7H5zM4 14q8 4 16 0M14 11l5-8m-4 1 5 3"/>', grit: '<path d="M4 7q8-4 16 0v7q-8 5-16 0zM4 11h16M8 6v9m4-10v11m4-10v9"/>',
+  bell: '<path d="M12 3q6 1 6 8l2 6H4l2-6q0-7 6-8zM10 20q2 2 4 0M3 6 1 9m20-3 2 3"/>', crater: '<path d="M3 12q9-6 18 0-3 8-9 8t-9-8zM12 3v7m-3-3 3 3 3-3M7 14l3 2m7-2-3 2"/>', string: '<path d="M4 6h13m-3-3 3 3-3 3M4 12h16m-3-3 3 3-3 3M4 18h13m-3-3 3 3-3 3"/>',
+  emberfall: '<path d="M4 14Q7 3 17 7m0 0-4-3m4 3-5 2M9 20h12"/><path class="f" d="M15 11q-4 5 0 8 4-3 0-8z"/>', nail: '<path d="M12 3h5v4h-5zM14 7l-1 9M4 20h17M9 16q4-3 8 0"/>', scatter: '<path d="M3 12h5M10 11l9-7M10 12h11M10 13l9 7M10 11.5l10-3M10 12.5l10 3"/>',
+  seed: '<path d="M12 21V11M12 11q-6 0-7-7 7 0 7 7zM12 13q5 0 7-5-6-1-7 5zM5 21h14"/>', float: '<path d="M6 14h12v7H6zM9 14v-2h6v2M12 9V2m-3 3 3-3 3 3M3 10q2-2 3 0m12 0q1-2 3 0"/>', raise: '<path d="M3 21V13h5v8M10 21V9h5v12M17 21v-9h4v9M5 9V5m-2 2 2-2 2 2M12 6V2m-2 2 2-2 2 2"/>',
+  stakes: '<path d="M4 21 6 8l2 13M10 21l2-17 2 17M16 21l2-13 2 13M2 21h20"/>', smoke: '<path d="M6 20q-4-3 0-6-3-5 3-6 1-5 6-3 5-1 4 4 4 3 0 6 0 5-5 4-4 4-8 1zM10 12q2-2 4 0M9 16q3 2 6 0"/>', bellows: '<path d="M3 8l9 4-9 4zM12 12h4M18 7q4 5 0 10M12 10v4"/>',
 };
 const JOB: Record<Job, string> = { gatherer: '<path d="M6 21 15 9M8 4q8 0 12 9-4-4-9-4-1-3-3-5z"/>', builder: '<path d="M7 4h11v6H7zM12 10v11M7 6 4 7v3l3-1"/>', crafter: '<path d="M4 8h13q0 4-5 4v3l4 4H6l3-4v-3Q5 12 4 8zM17 8h4"/>', soldier: '<path d="M4 20 17 7l3-3 0 0-1 4L7 20M5 15l5 5M20 20 13 13M9 9 4 4l0 0 1 4 3 3M19 15l-5 5"/>' };
 const HOUSE: Record<BuildingType, string> = {
@@ -41,13 +48,24 @@ const TECH: Record<TechId, string> = {
 };
 const DISH: Record<DishId, string> = { roast: '<path d="M3 21 21 3"/><circle cx="8" cy="16" r="3"/><circle cx="12.5" cy="11.5" r="3"/><circle cx="17" cy="7" r="3"/>', stew: '<path d="M3 11h18q0 9-9 9t-9-9zM8 8q-2-2 0-5m4 5q-2-2 0-5m4 5q-2-2 0-5"/>', bread: '<path d="M4 14q-2-7 8-8 10 1 8 8v5H4zM8 10l2 3m2-4 2 3m2-2 1 2"/>', tea: '<path d="M4 10h13v5q0 5-6 5t-7-5zM17 11q4 0 4 3t-4 3M8 7q-2-2 0-4m4 4q-2-2 0-4"/>', feast: '<path d="M2 18h20M4 18q0-9 8-9t8 9M12 9V6M9 21h6"/><circle class="f" cx="12" cy="5" r="1.5"/>' };
 const ITEM: Record<string, string> = {
+  dagger: '<path d="M9 15 17 5l2 0 0 2L11 17M6 13l5 5M4 20l4-4"/>', twin: '<path d="M7 15 18 3l3 0 0 3L10 18M5 13l6 6M17 15 6 3 3 3l0 3 11 12M19 13l-6 6"/>', longblade: '<path d="M7 17 20 2l2 0 0 2L9 19M4 14l7 7M2 22l4-4"/>',
+  flail: '<path d="M4 21 12 9M12 9q1-4 4-4"/><circle cx="18" cy="7" r="3"/><path d="M18 2v2M21 10l1 1M22 6h1"/>', javelin: '<path d="M3 21 17 7M15 5l6-2-2 6zM7 21 19 9M3 15 12 6"/>', sling: '<path d="M4 4q2 8 8 12M20 3q-1 8-8 13"/><circle cx="12" cy="18" r="3"/>',
+  crossbow: '<path d="M4 20 17 7M7 5q9-1 12 12M7 5l12 12M15 5l4-1-1 4"/>', handgun: '<path d="M4 9h15v3H11l-1 3H8l-2 5H3l2-8zM15 7l2-2"/>', scatter: '<path d="M2 17 5 12h9l6-3v8l-6-3H9L3 18z"/>',
   blade: '<path d="M8 16 19 3l2 0 0 3L10 18M5 13l6 6M3 21l4-4"/>', spear: '<path d="M3 21 15 9M13 6l8-3-3 8z"/>', cleaver: '<path d="M6 21 15 7M12 4q7-3 9 5-4-1-7 3-1-4-2-8z"/>', maul: '<path d="M11 3h9v8h-9zM13 11 5 21"/>', bow: '<path d="M6 3q14 4 14 18M6 3l14 18M3 14 14 7m0 0-4 0m4 0-1 4"/>', gun: '<path d="M2 17 5 12h14l3-1v-2H9L3 12zM11 12v3h3v-3"/>',
   head: '<path d="M4 15a8 9 0 0 1 16 0v3H4zM12 6v12M4 15h16"/>', body: '<path d="M8 4 3 7l2 5 2-1v9h10v-9l2 1 2-5-5-3q-4 4-8 0z"/>', feet: '<path d="M7 3h6v9l6 4q2 1 1 4H7zM7 16h6"/>', cloak: '<path d="M9 4h6l5 16q-8-3-16 0zM9 4l3 4 3-4M12 8v10"/>', axe: '<path d="M7 21 15 6M12 4q5-3 8 1l-3 6q-3-2-6-1z"/>', pick: '<path d="M6 21 14 7M5 7q8-6 16 3-5-3-8-3-4 0-8 0z"/>', hammer: '<path d="M9 4h10v5H9zM14 9 8 21"/>',
+  rifle: '<path d="M2 14 21 5l1 2L10 13l-1 2-6 4zM12 12l1 3M19 6l3-3"/>', pistol: '<path d="M4 7h16v4h-9l-1 3H8l-1 6H3l2-9zM20 8h1"/><circle cx="10" cy="9" r="1.6"/>', shotgun: '<path d="M2 15 21 6M3 17l18-8.500M2 15l1 4 6-3M13 12l4-2"/>', auto: '<path d="M2 9h15v4h-5l1 6h-3l-1-6H7l-1 5H2zM17 11h5M19 9v2"/>',
+  machine: '<path d="M3 8h11v5H3zM14 10h8M16 9v3M8 13l-4 8M10 13l5 8M5 13v3h4v-3"/>', sniper: '<path d="M2 15 22 7M3 14l1 4 6-3M8 9l7-3M10 11l-1-2m5-0-1-2"/>', bomb: '<circle cx="11" cy="14" r="6.500"/><path d="M9 7h4V4H9zM13 5h4l2 5M7 12h8M7 16h8M11 8v12"/>',
   fang: '<path d="M6 4q7 1 12 3-1 9-9 14 2-8-3-17z"/>', shell: '<path d="M12 20 3 11q2-7 9-7t9 7zM12 20V4M12 20 7 6m5 14 5-14"/>', ember: '<path d="M10 3h4v4q5 2 5 8a7 6 0 0 1-14 0q0-6 5-8z"/><path class="f" d="M12 10q-4 4 0 8 4-4 0-8z"/>', feather: '<path d="M4 21 16 8M7 18Q4 9 19 3q2 12-12 15zM11 13h5"/>', potion: '<path d="M10 3h4v4q5 2 5 8a7 6 0 0 1-14 0q0-6 5-8zM6 14h12"/>', ammo: '<circle class="f" cx="8" cy="9" r="3"/><circle class="f" cx="16" cy="9" r="3"/><circle class="f" cx="12" cy="16" r="3"/>',
 };
-const UNIT: Partial<Record<UnitKind, string>> = { pikeman: ITEM.spear, archer: ITEM.bow, bulwark: SKILL.bash, musketeer: ITEM.gun };
-const RIDE: Record<VehicleType, string> = { horse: HOUSE.stable, cart: '<path d="M2 8h15v7H2zM17 12h5"/><circle cx="7" cy="18" r="3"/><circle cx="14" cy="18" r="3"/>', ram: '<path d="M3 15 7 6h10l4 9M2 11h17"/><path class="f" d="M19 9l3 2-3 2z"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="18" r="2.5"/>', catapult: HOUSE.siegeyard };
+const UNIT: Partial<Record<UnitKind, string>> = { pikeman: ITEM.spear, archer: ITEM.bow, bulwark: SKILL.bash, musketeer: ITEM.gun, villager: '<circle cx="10" cy="6" r="3"/><path d="M4 21v-5q0-5 6-5 3 0 4.500 1.500M8 21v-4M20 9l-6 12M16 7q4-1 6 4"/>' };
+const RIDE: Record<VehicleType, string> = {
+  chariot: '<path d="M3 7h7v7H3zM10 12l11-4M14 6l3 2-1 3"/><circle cx="7" cy="16" r="4.500"/><path d="M7 11.500v9M2.500 16h9"/>', tortoise: '<path d="M2 14Q5 5 11 5t9 9zM6 14V9m5 5V5m5 9V9"/><path class="f" d="M20 11l3 2-3 2z"/><circle cx="7" cy="18" r="2.500"/><circle cx="16" cy="18" r="2.500"/>',
+  puller: '<path d="M7 20 11 8l4 12M4 20h14M3 13 20 4M20 4l-1 6m1-6 2 6"/><circle class="f" cx="3" cy="14" r="2"/>', canoe: '<path d="M2 11h3l2 3h10l2-3h3l-3 7H5zM14 3l-4 11M2 21q3-2 5 0t5 0 5 0 5 0"/>', horse: HOUSE.stable, cart: '<path d="M2 8h15v7H2zM17 12h5"/><circle cx="7" cy="18" r="3"/><circle cx="14" cy="18" r="3"/>', ram: '<path d="M3 15 7 6h10l4 9M2 11h17"/><path class="f" d="M19 9l3 2-3 2z"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="18" r="2.5"/>', catapult: HOUSE.siegeyard,
+  cannon: '<path d="M3 12 18 5l2 4-14 7z"/><circle cx="9" cy="16" r="4.500"/><path d="M12 18l9 3"/>', steamer: '<path d="M3 10h7v6H3zM10 9h10v7H10zM16 9V3h3v6"/><circle cx="7" cy="18" r="3"/><circle cx="17" cy="18" r="3"/>',
+  truck: '<path d="M2 8h11v8H2zM13 11h5l4 3v3h-9"/><circle cx="6" cy="18" r="2.500"/><circle cx="17" cy="18" r="2.500"/>', armoured: '<path d="M2 15 5 10h13l4 5-2 2H4zM8 10V6h6v4M14 8h8"/><circle cx="7" cy="18" r="2.500"/><circle cx="17" cy="18" r="2.500"/>',
+  tank: '<path d="M4 12h15l3 4-3 4H5l-3-4zM7 12V7h8l1 5M15 9h8"/><circle cx="7" cy="16" r="1.500"/><circle cx="12" cy="16" r="1.500"/><circle cx="17" cy="16" r="1.500"/>' };
 const UI = {
+  card: '<path d="M8 5h11v15H8zM8 8 4 9l3 11 1-.3M13.5 8.500l2.500 4-2.500 4-2.500-4z"/>',
   bag: '<path d="M5 9h14l1 12H4zM8 9a4 5 0 0 1 8 0M9 14h6"/>', map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>', trophy: '<path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 5 4 5m10-5h4q0 5-4 5M12 14v4m-4 3h8"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M18 6l-2 2m-8 8-2 2"/>',
   lock: '<path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"/>', shield: '<path d="M12 3 5 6v6q0 6 7 9 7-3 7-9V6z"/>', skull: '<path d="M5 12a7 8 0 1 1 14 0l-2 4v4H7v-4z"/><circle class="f" cx="9.5" cy="12" r="1.5"/><circle class="f" cx="14.5" cy="12" r="1.5"/>', sun: TECH.calendar, moon: '<path d="M16 3a9 9 0 1 0 5 12Q12 15 16 3z"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l4 2"/>',
   warm: HOUSE.cookfire, fed: DISH.stew, up: '<path d="m5 13 7-8 7 8M12 5v15"/>', book: HOUSE.academy, speed: SKILL.wind, heart: '<path d="M12 20Q2 13 5 7q4-4 7 1 3-5 7-1 3 6-7 13z"/>', attack: JOB.soldier, guard: '<path d="M12 3 5 6v6q0 6 7 9 7-3 7-9V6z"/>', follow: '<circle cx="12" cy="6" r="3"/><path d="M6 21q0-9 6-9t6 9"/>', auto: '<path d="M3 11 12 4l9 7M6 10v10h12V10"/>', squad: '<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2 20q0-7 6-7t6 7M15 14q6-1 7 6"/>', hand: SKILL.quick,
@@ -61,8 +79,8 @@ export const jobIcon = (j: Job) => wrap(JOB[j]);
 export const buildingIcon = (b: BuildingType) => wrap(HOUSE[b]);
 export const techIcon = (t: TechId) => wrap(TECH[t]);
 export const dishIcon = (d: DishId) => wrap(DISH[d]);
-export const itemIcon = (i: ItemId | 'potion' | 'ammo') => wrap(ITEM[i.replace(/\d$/, '')]);
-export const slotIcon = (s: string) => wrap(ITEM[s === 'weapon' ? 'blade' : s === 'charm' ? 'ember' : s], 'empty');
+/** 장비 그림은 item-art.ts에 있다. */
+export { itemArt as itemIcon } from './item-art';
 export const unitIcon = (u: UnitKind) => wrap(UNIT[u] ?? UI.skull);
 export const vehicleIcon = (v: VehicleType) => wrap(RIDE[v]);
 export const uiIcon = (n: IconName) => wrap(UI[n]);

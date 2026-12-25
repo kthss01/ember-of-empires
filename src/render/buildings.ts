@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { upgradeCost } from '../sim/build';
-import { BARRIER, BUILDINGS, FACTIONS, STAGES } from '../sim/config';
+import { BUILDINGS, FACTIONS, SIZE, STAGES } from '../sim/config';
 import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
 import type { Building, BuildingType, Civ, Cost, Era, GameState, Good, Vec2 } from '../sim/types';
-import { buildingModel, type BuildingModel } from './architecture';
-import { merge, paint, type P3 } from './kit';
+import { buildingModel, extraModel, type BuildingModel } from './architecture';
+import { merge, paint, type P3, type Spot } from './kit';
+import { glowing, Life, steady, swaying, swayingDepth } from './life';
 import { heightAt } from './terrain';
 
 // 건물을 그린다. 짓는 동안에는 네 단계(STAGES)가 눈에 보인다.
@@ -16,12 +17,13 @@ import { heightAt } from './terrain';
 // 짓는 차례(steps)를 가진 모델은 그 차례대로 조각을 세운다: 다 선 조각은 그대로 두고, 지금 서는 조각만 아래부터 차오른다.
 // 차례가 없는 옛 모델은 높이로 잘라 보여 주고(재질의 자르는 면), 뼈대는 모델의 크기를 재서 따로 세운다.
 // 비계와 자재 더미는 모델의 크기를 재서 만들고, 현장 하나의 소품은 도형 하나에 모아 한 번에 그린다.
+// 다 지은 건물은 살아 움직인다(life.ts): 굴뚝의 연기와 솥의 김, 일렁이는 불과 밤에 켜지는 창, 바람에 흔들리는 천. 짓는 동안에는 켜지 않는다.
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), EMPTY = new THREE.BufferGeometry();
 const [GROUND, FRAMED, WALLED] = STAGES.map(s => s.upto);
 /** 일을 시작하기 직전 현장에 가장 많이 쌓이는 자재(전체에 대한 비율) */
 const SPARE = Math.max(...STAGES.map((s, i) => s.mats - (i ? STAGES[i - 1].upto : 0)));
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v), clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 /** v가 a에서 b로 가는 동안 0에서 1로 부드럽게 오른다. */
 const ramp = (v: number, a: number, b: number): number => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const topOf = (g: THREE.BufferGeometry): number => { if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox!.max.y; };
@@ -72,8 +74,9 @@ function shapeOf(key: string, type: BuildingType, solid: THREE.BufferGeometry): 
     return [lo, to];
   };
   let [x0, x1] = span(0), [z0, z1] = span(2);
-  if (isBarrier(type)) { x1 = BARRIER.halfLength - 0.06; x0 = -x1; z0 = Math.max(-0.75, Math.min(z0, -0.4)); z1 = Math.min(0.75, Math.max(z1, 0.4)); }
-  else { const lim = BUILDINGS[type].radius * 0.86; x0 = Math.max(x0, -lim); x1 = Math.min(x1, lim); z0 = Math.max(z0, -lim); z1 = Math.min(z1, lim); }
+  const foot = SIZE[type], hx = foot.w / 2, hz = foot.d / 2;
+  if (isBarrier(type)) { x1 = hx - 0.06; x0 = -x1; z0 = Math.max(-0.75 * hz, Math.min(z0, -0.4 * hz)); z1 = Math.min(0.75 * hz, Math.max(z1, 0.4 * hz)); }
+  else { const lx = foot.round ? hx * 0.86 : hx - 0.05, lz = foot.round ? hz * 0.86 : hz - 0.05; x0 = Math.max(x0, -lx); x1 = Math.min(x1, lx); z0 = Math.max(z0, -lz); z1 = Math.min(z1, lz); }
   if (x1 - x0 < 0.8) { const m = (x0 + x1) / 2; x0 = m - 0.4; x1 = m + 0.4; }
   if (z1 - z0 < 0.8) { const m = (z0 + z1) / 2; z0 = m - 0.4; z1 = m + 0.4; }
   const tone = new THREE.Color(0, 0, 0);
@@ -230,28 +233,43 @@ class Draft {
   }
 }
 
-/** 터를 잡은 네 귀퉁이 */
-function corners(type: BuildingType): [number, number][] {
-  const line = isBarrier(type), x = line ? BARRIER.halfLength - 0.04 : (BUILDINGS[type].radius + 0.1) * 0.707, z = line ? 0.82 : x;
-  return [[x, z], [x, -z], [-x, -z], [-x, z]];
+/**
+ * 터의 둘레를 도는 점들. 네모난 터는 귀퉁이에서 시작해 every m쯤마다 하나씩, 둥근 터는 고르게 놓는다. out만큼 밖으로 낸다.
+ * 위에서 보아 z+에서 x+로 도는 차례다.
+ */
+function around(type: BuildingType, out: number, every = 0): [number, number][] {
+  const { w, d, round } = SIZE[type];
+  if (round) { const r = w / 2 + out, n = every ? Math.max(4, Math.round((Math.PI * w) / every)) : 12; return Array.from({ length: n }, (_, i): [number, number] => [Math.sin(((i + 0.5) / n) * TAU) * r, Math.cos(((i + 0.5) / n) * TAU) * r]); }
+  const x = w / 2 + out, z = d / 2 + out, at: [number, number][] = [];
+  for (const [ax, az, bx, bz] of [[x, z, x, -z], [x, -z, -x, -z], [-x, -z, -x, z], [-x, z, x, z]]) {
+    const n = every ? Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / every)) : 1;
+    for (let i = 0; i < n; i++) at.push([ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n]);
+  }
+  return at;
 }
+/** 터를 잡은 말뚝과 줄. 긴 변에는 말뚝을 더 박는다. */
 function stakes(d: Draft, type: BuildingType): void {
-  const at = corners(type);
+  const at = around(type, isBarrier(type) ? -0.05 : 0.12, 4.2);
   for (const [x, z] of at) d.rod(STAKE, [x, -0.35, z], [x, 0.64, z], 0.09, PEG, 0, 1, 4, 1);
-  at.forEach(([x, z], i) => { const [x1, z1] = at[(i + 1) % 4]; d.rod(STAKE, [x, 0.5, z], [x1, 0.5, z1], 0.035, CORD, 0, 1, 3); });
+  at.forEach(([x, z], i) => { const [x1, z1] = at[(i + 1) % at.length]; d.rod(STAKE, [x, 0.5, z], [x1, 0.5, z1], 0.035, CORD, 0, 1, 3); });
 }
-/** 자재 더미. 드는 양이 많은 자재일수록 여러 덩이로 쌓는다. 건물 밖 땅에 놓는다. */
+/** 자재 더미. 드는 양이 많은 자재일수록 여러 덩이로 쌓고, 큰 건물일수록 더미도 크다. 문 앞을 비켜 건물 밖 땅에 놓는다. */
 function heap(d: Draft, type: BuildingType, cost: Cost): Pick<Plan, 'goods' | 'counts' | 'heap'> {
+  const foot = SIZE[type], line = isBarrier(type), span = Math.sqrt(foot.w * foot.d);
+  const most = line ? 5 : clamp(Math.round(span * 0.9), 5, 16), big = line ? 1 : clamp(0.82 + span / 22, 1, 1.5);
   const goods = costEntries(cost).sort((a, b) => b[1] - a[1]).slice(0, 4), total = goods.reduce((n, [, v]) => n + v, 0);
-  const counts = goods.map(([, v]) => Math.max(1, Math.round((v / total) * 5)));
-  while (counts.reduce((a, b) => a + b, 0) > 5) counts[counts.indexOf(Math.max(...counts))]--;
-  const line = isBarrier(type), turn = line ? 0 : 0.5, reach = BUILDINGS[type].radius + 0.85, at: [number, number] = line ? [0.25, 1.8] : [Math.sin(turn) * reach, Math.cos(turn) * reach];
-  const looks = goods.map(([g]) => HEAP[g] ?? CRATE), widths = looks.map((l, i) => Math.min(3, counts[i]) * l.size[0] * 1.06), cos = Math.cos(turn), sin = Math.sin(turn);
+  const counts = goods.map(([, v]) => Math.max(1, Math.round((v / total) * most)));
+  while (counts.reduce((a, b) => a + b, 0) > most) counts[counts.indexOf(Math.max(...counts))]--;
+  const turn = foot.round ? 0.5 : 0, reach = foot.w / 2 + 1.5;
+  const at: [number, number] = line ? [0.25, foot.d / 2 + 0.8] : foot.round ? [Math.sin(turn) * reach, Math.cos(turn) * reach] : [foot.w * 0.25, foot.d / 2 + 1.55];
+  const looks = goods.map(([g]) => HEAP[g] ?? CRATE), rows = counts.map(n => Math.min(4, n)), widths = looks.map((l, i) => rows[i] * l.size[0] * big * 1.06), cos = Math.cos(turn), sin = Math.sin(turn);
   let x = -(widths.reduce((a, b) => a + b, 0) + 0.2 * (goods.length - 1)) / 2;
   looks.forEach((look, slot) => {
-    const [w, h, l] = look.size, n = counts[slot], row = Math.min(3, n);
-    for (let nth = 0; nth < n; nth++) {
-      const up = nth >= 3, lx = x + widths[slot] / 2 + (up ? nth - 3 - (n - 4) / 2 : nth - (row - 1) / 2) * w * 1.06, lz = ((nth * 5 + slot * 3) % 4) * 0.05 - 0.08, y = up ? h * 0.96 : 0;
+    const [w, h, l] = look.size.map(v => v * big), n = counts[slot];
+    // 아래 줄부터 한 덩이씩 줄여 가며 위로 쌓는다.
+    for (let nth = 0, layer = 0, k = 0, row = rows[slot]; nth < n; nth++, k++) {
+      if (k >= row && row > 1) { k = 0; layer++; row--; }
+      const up = row > 1 ? layer : layer + k, lx = x + widths[slot] / 2 + (row > 1 ? k - (row - 1) / 2 : 0) * w * 1.06, lz = ((nth * 5 + slot * 3) % 4) * 0.05 - 0.08, y = up * h * 0.96;
       const gx = at[0] + lx * cos + lz * sin, gz = at[1] - lx * sin + lz * cos;
       d.lump(PILE, new THREE.BoxGeometry(w, h, l).translate(0, h / 2, 0).rotateY(turn + ((nth * 7 + slot) % 5) * 0.05 - 0.1).translate(gx, y, gz), look.color, [gx, y, gz], { slot, nth });
     }
@@ -272,24 +290,27 @@ function frame(d: Draft, s: Shape, line: boolean): void {
   feet.forEach((a, i) => d.rod(FRAME, a, wide ? [a[0], R, mz] : [mx, R, a[2]], 0.1, TIMBER, 0.74 + (i >> 1) * 0.08, 0.84 + (i >> 1) * 0.08));
   d.rod(FRAME, wide ? [x0, R, mz] : [mx, R, z0], wide ? [x1, R, mz] : [mx, R, z1], 0.13, BEAM, 0.9, 1, 4, 2);
 }
-/** 앞뒤로 세우는 비계: 장대, 가로대, 발판, 가새. 발판이 오르내릴 수 있는 높이를 돌려준다. */
+/** 앞뒤로 세우는 비계: 장대, 가로대, 발판, 가새. 넓고 높은 건물에는 장대와 가로대가 더 선다. 발판이 오르내릴 수 있는 높이를 돌려준다. */
 function scaffold(d: Draft, s: Shape): number {
-  const H = Math.max(1.3, s.wall * 1.05), low = H * 0.5, xa = s.x0 - 0.12, xb = s.x1 + 0.12, mid = (xa + xb) / 2;
+  const H = Math.max(1.3, s.wall * 1.05), xa = s.x0 - 0.12, xb = s.x1 + 0.12, mid = (xa + xb) / 2;
+  const bays = Math.max(1, Math.round((xb - xa) / 3.8)), floors = clamp(Math.round(H / 2.7), 2, 4), low = H / floors, thick = H > 4 ? 0.12 : 0.1;
   [s.z1 + 0.42, s.z0 - 0.42].forEach((z, side) => {
     const q = side * 0.1;
-    for (const x of [xa, xb]) d.rod(SCAFFOLD, [x, -0.3, z], [x, H + 0.32, z], 0.1, POLE, q, q + 0.45, 3, 1);
-    d.rod(SCAFFOLD, [xa - 0.18, low, z], [xb + 0.18, low, z], 0.07, POLE, 0.4 + q, 0.62 + q, 3).rod(SCAFFOLD, [xa - 0.18, H, z], [xb + 0.18, H, z], 0.07, POLE, 0.5 + q, 0.72 + q, 3);
+    for (let i = 0; i <= bays; i++) { const x = xa + ((xb - xa) * i) / bays, t = q + (i % 2) * 0.06; d.rod(SCAFFOLD, [x, -0.3, z], [x, H + 0.32, z], thick, POLE, t, t + 0.45, 3, 1); }
+    for (let f = 1; f <= floors; f++) { const t = 0.4 + q + ((f - 1) / floors) * 0.14; d.rod(SCAFFOLD, [xa - 0.18, low * f, z], [xb + 0.18, low * f, z], 0.07, POLE, t, t + 0.22, 3); }
     d.lump(SCAFFOLD, new THREE.BoxGeometry((xb - xa) * 0.94, 0.05, 0.38).translate(mid, low + 0.065, z), BOARD, [mid, low + 0.065, z], { t0: 0.6 + q, t1: 0.82 + q, slot: 1 });
-    d.rod(SCAFFOLD, side ? [xb, 0.05, z] : [xa, 0.05, z], side ? [xa, low, z] : [xb, low, z], 0.05, POLE, 0.78, 1, 3);
+    // 가새는 끝 칸 하나에만 건다.
+    const span = (xb - xa) / bays;
+    d.rod(SCAFFOLD, side ? [xb, 0.05, z] : [xa, 0.05, z], side ? [xb - span, low, z] : [xa + span, low, z], 0.05, POLE, 0.78, 1, 3);
   });
   return H - low;
 }
 
 /** 새로 짓는 현장의 소품. 부위의 차례가 곧 그리는 차례다: 말뚝과 줄, 흙바닥, 자재 더미, 뼈대, 비계. 모델이 제 뼈대를 세우면 framed를 끈다. */
 function sitePlan(type: BuildingType, s: Shape, framed: boolean): Plan {
-  const d = new Draft(), line = isBarrier(type), r = BUILDINGS[type].radius + 0.22, L = BARRIER.halfLength;
+  const d = new Draft(), line = isBarrier(type), foot = SIZE[type], L = foot.w / 2, T = foot.d / 2 - 0.05;
   stakes(d, type);
-  d.lump(PAD, slab(line ? [[L, 0.95], [L, -0.95], [-L, -0.95], [-L, 0.95]] : Array.from({ length: 8 }, (_, i): [number, number] => [Math.sin(((i + 0.5) / 8) * TAU) * r, Math.cos(((i + 0.5) / 8) * TAU) * r]), line ? 0.08 : 0.1, 0.45), SOIL, [0, 0, 0]);
+  d.lump(PAD, slab(line ? [[L, T], [L, -T], [-L, -T], [-L, T]] : around(type, 0.22), line ? 0.08 : 0.1, 0.45), SOIL, [0, 0, 0]);
   const pile = heap(d, type, BUILDINGS[type].cost);
   if (framed) frame(d, s, line);
   const rise = s.tall ? scaffold(d, s) : 0;
@@ -305,9 +326,12 @@ function raisePlan(type: BuildingType, s: Shape, level: number): Plan {
 }
 /** 다친 건물 둘레에 떨어진 조각(rubble 1~2)과, 버팀목 스킬이 걸린 동안 받쳐 둔 버팀목. 움직이지 않으므로 같은 건물끼리 나눠 쓴다. */
 function wearGeo(type: BuildingType, s: Shape, rubble: number, braced: boolean): THREE.BufferGeometry {
-  const d = new Draft(), line = isBarrier(type), r = BUILDINGS[type].radius, tone = s.tone.clone().multiplyScalar(0.9);
-  for (let i = 0; i < rubble * 3; i++) {
-    const a = i * 2.4 + 0.7, far = r + 0.2 + ((i * 7) % 5) * 0.09, x = line ? ((i * 5) % 7) * 0.45 - 1.35 : Math.sin(a) * far, z = line ? (i % 2 ? 1 : -1) * (0.85 + ((i * 3) % 4) * 0.1) : Math.cos(a) * far, k = 0.75 + ((i * 3) % 5) * 0.12;
+  const d = new Draft(), line = isBarrier(type), foot = SIZE[type], hx = foot.w / 2, hz = foot.d / 2, tone = s.tone.clone().multiplyScalar(0.9);
+  const each = line ? 3 : clamp(Math.round((foot.w + foot.d) / 5), 3, 7);
+  for (let i = 0; i < rubble * each; i++) {
+    // 둘레 바로 밖에 흩어 놓는다. 네모난 터는 벽을 따라, 둥근 터는 원을 따라.
+    const a = i * 2.4 + 0.7, out = 0.25 + ((i * 7) % 5) * 0.1, sa = Math.sin(a), ca = Math.cos(a), far = foot.round ? hx + out : Math.min((hx + out) / Math.max(1e-3, Math.abs(sa)), (hz + out) / Math.max(1e-3, Math.abs(ca)));
+    const x = line ? (((i * 5) % 7) / 6 - 0.5) * (foot.w - 1.2) : sa * far, z = line ? (i % 2 ? 1 : -1) * (hz - 0.15 + ((i * 3) % 4) * 0.1) : ca * far, k = (0.75 + ((i * 3) % 5) * 0.12) * (line ? 1 : clamp(0.8 + (foot.w + foot.d) / 40, 1, 1.5));
     d.lump(PILE, new THREE.BoxGeometry(0.4 * k, 0.3 * k, 0.32 * k).rotateZ(0.35 - (i % 3) * 0.3).rotateY(a).translate(x, 0.04, z), i % 3 ? tone : '#8f8a80', [x, 0, z]);
   }
   if (braced) {
@@ -356,6 +380,8 @@ interface Seen {
   type: BuildingType; x: number; z: number; rot: number;
   /** 지금 입은 모델(진영, 시대, 등급)과 그 열쇠, 크기, 빛나는 부분이 있는지 */
   look: number; key: string; shape: Shape; lit: boolean;
+  /** 연기와 불빛이 나는 자리(없으면 null)와, 바람에 움직이는 천이 있는지 */
+  life: Spot[] | null; cloth: boolean;
   /** 온전한 몸의 도형과, 있으면 짓는 차례 */
   whole: THREE.BufferGeometry; order: Order | null;
   /** 짓는 중, 올려 짓는 중, 다 지음 */
@@ -365,6 +391,8 @@ interface Seen {
   site: Site | null;
   /** 다친 정도와 버팀목 */
   wear: number;
+  /** 몸과 따로 그리는 부분(자라는 우주선, 도는 접시와 등대 불)과 그 열쇠, 꼭대기 높이, 초당 도는 각 */
+  extra: THREE.Group | null; extraKey: string; extraTop: number; spin: number;
 }
 const BACK = new THREE.PlaneGeometry(3.12, 0.32), FILL = new THREE.PlaneGeometry(3, 0.2).translate(1.5, 0, 0);
 const SPECK = new THREE.BufferGeometry();
@@ -376,7 +404,12 @@ export class Buildings {
   private live = new Set<number>();
   private plans = new Map<string, Plan>();
   private wears = new Map<string, THREE.BufferGeometry>();
-  private light = new THREE.MeshBasicMaterial({ vertexColors: true });
+  /** 빛나는 부분: 불꽃은 일렁이고 창과 등불은 해가 지면 켜진다. */
+  private light = glowing();
+  /** 천이 있는 건물의 몸과 그 그림자. 다 지은 건물에만 쓴다. */
+  private sway: THREE.Material;
+  private swayShade = swayingDepth();
+  private life = new Life();
   private back = new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true });
   /** 짓는 중인 건물의 재질. 정해 준 높이 위는 그리지 않고, 잘린 속이 뚫려 보이지 않게 안쪽 면도 그린다. 현장마다 하나씩 베껴 쓴다. */
   private cut: THREE.Material;
@@ -391,18 +424,24 @@ export class Buildings {
   constructor(private solid: THREE.Material) {
     this.cut = solid.clone();
     this.cut.side = THREE.DoubleSide; this.cut.clipShadows = true; this.cut.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
-    // 첫 공사 때 화면이 멈칫하지 않도록, 이 재질과 막대의 셰이더를 미리 만들어 둔다.
+    this.sway = swaying(solid);
+    // 첫 공사 때와 천이 있는 첫 건물이 설 때 화면이 멈칫하지 않도록, 이 재질들과 막대의 셰이더를 미리 만들어 둔다.
     // 그림자 쪽 셰이더는 빛의 수에 따라 달라지는데 첫 프레임에는 아직 빛을 세기 전이라, 둘째 프레임부터 그린다.
     this.warm = new THREE.Group();
-    for (const material of [this.cut, this.back]) { const speck = new THREE.Mesh(SPECK, material); speck.frustumCulled = false; speck.castShadow = material === this.cut; this.warm.add(speck); }
+    for (const material of [this.cut, this.back, this.sway]) {
+      const speck = new THREE.Mesh(SPECK, material);
+      speck.frustumCulled = false; speck.castShadow = material !== this.back;
+      if (material === this.sway) speck.customDepthMaterial = this.swayShade;
+      this.warm.add(speck);
+    }
     this.warm.visible = false;
-    this.group.add(this.warm);
+    this.group.add(this.warm, this.life.mesh);
   }
 
   update(state: GameState, camera: THREE.Camera): void {
     if (this.warm) { this.warm.visible = ++this.frames > 1; if (this.frames > 4) { this.group.remove(this.warm); this.warm = null; } }
     const live = this.live;
-    live.clear();
+    live.clear(); this.life.begin();
     for (const b of state.buildings) {
       live.add(b.id);
       const civ = state.civs[b.civId], era = this.eraAt(civ, b.pos), look = FACTION_IDS.indexOf(civ.factionId) * 64 + era * 8 + b.level, old = this.seen.get(b.id);
@@ -412,15 +451,18 @@ export class Buildings {
       if (v.look !== look) { // 시대가 오르거나 올려 지으면 건물도 새 모습이 된다. 새 판에서 진영이 바뀌어도 그렇다.
         const model = buildingModel(b.type, civ.factionId, era, b.level);
         v.look = look; v.key = `${b.type}|${civ.factionId}|${era}|${b.level}`;
-        v.whole = model.solid; v.glow.geometry = model.glow ?? EMPTY; v.lit = !!model.glow;
+        v.whole = model.solid; v.glow.geometry = steady(model.glow) ?? EMPTY; v.lit = !!model.glow;
+        v.life = model.life?.length ? model.life : null; v.cloth = !!model.solid.getAttribute('sway');
         v.shape = shapeOf(v.key, b.type, model.solid); v.order = orderOf(v.key, model);
-        v.bar.position.y = b.type === 'wall' ? 3.4 : v.shape.top + 0.6;
+        v.bar.position.y = v.shape.top + 0.6; v.bar.scale.setScalar(clamp(Math.sqrt(Math.max(SIZE[b.type].w, SIZE[b.type].d) / 6), 1, 1.6)); // 큰 건물은 막대도 조금 크다
         this.clear(v);
       }
       const done = b.progress >= 1;
       v.glow.visible = done && v.lit;
       if (!done) this.showSite(v, b); else if (b.upgrade !== null) this.showRaise(v, b, b.upgrade); else this.showWhole(v, b, state.time);
-      v.bar.visible = !done || b.hp < b.maxHp * 0.98;
+      this.showExtra(v, b, civ, done, state.time);
+      if (done && v.life) this.life.add(v.life, v.root.position.x, v.root.position.y, v.root.position.z, b.rot, b.id);
+      v.bar.visible = !b.plan && (!done || b.hp < b.maxHp * 0.98); // 밑그림에는 막대를 띄우지 않는다
       if (v.bar.visible) {
         v.bar.quaternion.copy(camera.quaternion);
         const total = costEntries(BUILDINGS[b.type].cost).reduce((n, [, a]) => n + a, 0), got = costEntries(b.delivered).reduce((n, [, a]) => n + a, 0);
@@ -429,6 +471,7 @@ export class Buildings {
       }
     }
     for (const [id, v] of this.seen) if (!live.has(id)) this.drop(id, v, state);
+    this.life.end(camera);
   }
   /** gone을 주면 부서지거나 헌 건물이다. 다 지은 것만 몸을 넘겨 무너지게 한다. 짓던 것은 그대로 사라진다. */
   private drop(id: number, v: Seen, gone?: GameState): void {
@@ -450,9 +493,29 @@ export class Buildings {
     body.rotation.y = glow.rotation.y = props.rotation.y = b.rot;
     root.add(body, glow, props, bar);
     this.group.add(root);
-    const v: Seen = { root, body, glow, props, bar, fill, tint, type: b.type, x: b.pos.x, z: b.pos.z, rot: b.rot, look: -1, key: '', shape: null!, lit: false, whole: EMPTY, order: null, mode: NONE, cut: null, site: null, wear: 0 };
+    const v: Seen = { root, body, glow, props, bar, fill, tint, type: b.type, x: b.pos.x, z: b.pos.z, rot: b.rot, look: -1, key: '', shape: null!, lit: false, life: null, cloth: false, whole: EMPTY, order: null, mode: NONE, cut: null, site: null, wear: 0, extra: null, extraKey: '', extraTop: 0, spin: 0 };
     this.seen.set(b.id, v);
     return v;
+  }
+
+  /** 몸과 따로 그리는 부분을 맞춘다: 발사대 위의 우주선은 부품이 늘 때마다 한 칸씩 자라고, 다 지은 등대의 불과 하늘 귀의 접시는 천천히 돈다. */
+  private showExtra(v: Seen, b: Building, civ: Civ, done: boolean, time: number): void {
+    const parts = b.type === 'launchpad' ? civ.rocket?.parts ?? 0 : 0, model = done ? extraModel(b.type, civ.factionId, parts) : null, key = model ? `${civ.factionId}|${parts}` : '';
+    if (key !== v.extraKey) {
+      if (v.extra) v.root.remove(v.extra);
+      v.extra = null; v.extraKey = key; v.spin = model?.spin ?? 0;
+      if (model) {
+        const body = new THREE.Mesh(model.solid, this.solid);
+        body.castShadow = body.receiveShadow = true;
+        v.extra = new THREE.Group().add(body);
+        if (model.glow) v.extra.add(new THREE.Mesh(steady(model.glow), this.light));
+        v.extraTop = topOf(model.solid);
+        v.root.add(v.extra);
+      }
+    }
+    if (!v.extra) return;
+    v.extra.rotation.y = b.rot + time * v.spin;
+    v.bar.position.y = Math.max(v.bar.position.y, v.extraTop + 0.6);
   }
 
   /** 공사 소품과 자르는 재질을 치우고 온전한 모습으로 돌린다. */
@@ -461,12 +524,14 @@ export class Buildings {
     if (s) { s.geo.dispose(); if (s.rise) v.root.remove(s.rise); if (s.done) freePart(s.done); if (s.now) freePart(s.now); }
     v.cut?.dispose();
     v.site = v.cut = null; v.mode = NONE; v.wear = 0;
-    v.body.geometry = v.whole; v.body.material = this.solid; v.body.visible = v.body.castShadow = true;
+    v.body.geometry = v.whole; v.body.material = this.solid; v.body.customDepthMaterial = undefined; v.body.visible = v.body.castShadow = true;
     v.props.geometry = EMPTY; v.props.visible = false;
   }
   private enter(v: Seen, mode: number): boolean {
     if (v.mode === mode) return false;
     this.clear(v); v.mode = mode;
+    // 다 지은 건물의 천은 바람에 움직인다. 그림자도 함께 움직이게 한다.
+    if (mode !== SITE && v.cloth) { v.body.material = this.sway; v.body.customDepthMaterial = this.swayShade; }
     return true;
   }
   private open(v: Seen, b: Building, key: string, make: () => Plan): Site {
@@ -530,7 +595,8 @@ export class Buildings {
       if (pose(s, i, lo, hi, lift)) moved = true;
     }
     if (moved) s.pos.needsUpdate = true;
-    const from = framed < 0.15 ? 0 : plan.ends[STAKE], to = plan.ends[p < GROUND ? PILE : p < FRAMED ? FRAME : SCAFFOLD];
+    // 밑그림은 말뚝과 줄만 보인다. 첫 자재가 닿으면 흙바닥과 자재 더미가 놓인다.
+    const from = framed < 0.15 ? 0 : plan.ends[STAKE], to = plan.ends[b.plan ? STAKE : p < GROUND ? PILE : p < FRAMED ? FRAME : SCAFFOLD];
     s.geo.setDrawRange(from, to - from);
   }
 

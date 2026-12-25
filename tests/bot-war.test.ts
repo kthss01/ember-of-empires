@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { duel, pickTarget, storm } from '../src/sim/bot-fight';
+import { alarmAt, duel, pickTarget, storm } from '../src/sim/bot-fight';
 import { SKILLS, walk, type Ctx } from '../src/sim/bot-body';
+import { gunLine, LINE, postFor } from '../src/sim/bot-gun';
+import { march } from '../src/sim/bot-ride';
 import { TICK } from '../src/sim/config';
 import { lookup } from '../src/sim/lookup';
 import { applyCommand, step } from '../src/sim/step';
@@ -18,7 +20,7 @@ function field(level: Difficulty = 'normal'): { s: GameState; b: Unit; me: Unit 
   return { s, b, me };
 }
 /** 무기와 갑옷을 갖추고 체력을 채운다. */
-function arm(s: GameState, u: Unit, kind: WeaponKind): void { u.pos = { x: -60, z: u.civId * 9 }; dress(u, kind, 2); u.mastery.soldier = 400; if (u.bot) u.bot.thinkAt = 1e9; step(s, TICK); u.hp = u.maxHp; }
+function arm(s: GameState, u: Unit, kind: WeaponKind): void { u.pos = { x: -60, z: u.civId * 9 }; dress(u, kind, 2); u.mastery.soldier = 500; if (u.bot) u.bot.thinkAt = 1e9; step(s, TICK); u.hp = u.maxHp; }
 /** 봇의 솜씨로 한 가지 일만 시킨다. 봇은 명령으로만 움직인다. */
 function drive(s: GameState, b: Unit, seconds: number, act: (c: Ctx) => void, each?: () => boolean | void): void {
   const skill = SKILLS[s.difficulty]; let next = 0;
@@ -39,6 +41,12 @@ describe('말', () => {
     let rode = 0; const to = { x: 40, z: 5 };
     drive(s, b, 14, c => { walk(c, to, 3); }, () => { if (b.vehicleId !== null) rode += TICK; });
     expect(rode).toBeGreaterThan(4); expect(b.vehicleId).toBeNull(); expect(dist(b.pos, to)).toBeLessThan(8);
+  });
+  it('이집트의 전차도 말처럼 타고 가서, 지나치지 않고 내린다', () => {
+    const { s, b } = field(); own(s, b, 'chariot', 2.5, 0); b.pos = { x: -40, z: 0 }; s.vehicles[0].pos = { x: -38, z: 1 };
+    let rode = 0; const to = { x: 40, z: 5 };
+    drive(s, b, 16, c => { walk(c, to, 3); }, () => { if (b.vehicleId !== null) rode += TICK; });
+    expect(rode).toBeGreaterThan(4); expect(b.vehicleId).toBeNull(); expect(s.vehicles[0].pos.x).toBeLessThan(to.x); expect(dist(b.pos, to)).toBeLessThan(8);
   });
   it('가까운 길에는 말을 찾지 않는다', () => {
     const { s, b } = field(); own(s, b, 'horse', 2, 0); let rode = false;
@@ -94,6 +102,49 @@ describe('투석기', () => {
     };
     s.units = s.units.filter(u => u === b); b.bot!.aim = 'conquest'; done(s, 0, 'outpost', { x: 12, z: 0 }); b.pos = { x: 0, z: 0 };
     expect(aim(3, true)).toBe('hall');
+  });
+});
+
+describe('정복자의 대포', () => {
+  const think = (s: GameState, b: Unit): Ctx => ({ state: s, L: lookup(s), u: b, bot: b.bot!, civ: s.civs[b.civId], skill: SKILLS.normal, hall: hall(s, b.civId), out: [] });
+  it('앞에 집이 있으면 화톳마루가 트여 보이는 자리로 옮겨 쏜다', () => {
+    const { s, b } = field(), target = hall(s, 0), gun = own(s, b, 'cannon', target.pos.x + 46, target.pos.z), house = done(s, 0, 'house', { x: target.pos.x + 22, z: target.pos.z }), hp = house.hp;
+    s.units = s.units.filter(u => u === b); b.pos = { x: gun.pos.x + 2.5, z: gun.pos.z }; b.bot!.goal = 'attack'; b.bot!.targetId = target.id;
+    const post = postFor(think(s, b), gun, target)!;
+    expect(dist(post, target.pos)).toBeGreaterThan(25); expect(Math.abs(post.z - target.pos.z)).toBeGreaterThan(6);
+    b.bot!.gun = undefined; const full = target.maxHp; drive(s, b, 80, c => storm(c, target));
+    expect(house.hp).toBe(hp); expect(target.maxHp).toBeLessThan(full * 0.95);
+  });
+  it('앞에 적이 막아서도 머리 위로 넘겨 화톳마루를 맞힌다', () => {
+    const { s, b, me } = field(), target = hall(s, 0), gun = own(s, b, 'cannon', target.pos.x + 43, target.pos.z); s.units = s.units.filter(u => u === b || u === me); b.pos = { x: gun.pos.x + 2.5, z: gun.pos.z };
+    b.bot!.goal = 'attack'; b.bot!.targetId = target.id; const full = target.maxHp;
+    drive(s, b, 45, c => storm(c, target), () => { const v = s.vehicles[0], k = 21 / (dist(v.pos, target.pos) || 1); me.pos = { x: target.pos.x + (v.pos.x - target.pos.x) * k, z: target.pos.z + (v.pos.z - target.pos.z) * k }; });
+    expect(me.hp).toBe(me.maxHp); expect(target.maxHp).toBeLessThan(full * 0.95);
+  });
+  it('말에 건 채 내렸으면 못 타는 대포 앞에 서 있지 않고 그 말에 다시 타서 끌고 간다', () => {
+    const { s, b } = field(), target = hall(s, 0), gun = own(s, b, 'cannon', target.pos.x + 64, target.pos.z), horse = own(s, b, 'horse', target.pos.x + 61, target.pos.z); s.units = s.units.filter(u => u === b);
+    horse.tow = gun.id; b.pos = { x: gun.pos.x + 1, z: gun.pos.z + 2.5 }; b.bot!.goal = 'attack'; b.bot!.targetId = target.id;
+    const far = dist(gun.pos, target.pos); let back = false; drive(s, b, 8, c => storm(c, target), () => { back ||= b.vehicleId === horse.id && horse.tow === gun.id; });
+    expect(back).toBe(true); expect(dist(gun.pos, target.pos)).toBeLessThan(far - 5);
+  });
+  it('버린 대포 곁에서 기다리지 않는다', () => {
+    const { s, b } = field(), target = hall(s, 0), gun = own(s, b, 'cannon', target.pos.x + 43, target.pos.z); b.pos = { x: gun.pos.x + 3, z: gun.pos.z }; b.bot!.goal = 'attack'; b.bot!.targetId = target.id; postFor(think(s, b), gun, target);
+    expect(gunLine(think(s, b))).toBe(gun); b.bot!.later = { ...b.bot!.later, cannon: s.time + 90 }; expect(gunLine(think(s, b))).toBeNull();
+  });
+  it('막는 AI는 맞는 건물 곁이 아니라 쏘는 포로 나간다. 쉬움은 모른다', () => {
+    const { s, b, me } = field(), home = hall(s, b.civId), v = makeVehicle(s, 0, 'cannon', { x: home.pos.x - 45, z: home.pos.z }); v.rider = me.id; me.vehicleId = v.id; me.pos = { ...v.pos };
+    b.pos = { x: home.pos.x + 5, z: home.pos.z }; home.hurtAt = v.firedAt = s.time;
+    expect(alarmAt(think(s, b))).toEqual(v.pos); expect(alarmAt({ ...think(s, b), skill: SKILLS.easy })).toEqual(home.pos);
+  });
+  it('예고 동안 세워 둔 포를 공방전이 열리자마자 버리지 않는다', () => {
+    const { s, b } = field(), target = hall(s, 0), gun = own(s, b, 'cannon', target.pos.x + 80, target.pos.z); s.units = s.units.filter(u => u === b); b.pos = { x: gun.pos.x + 2.5, z: gun.pos.z };
+    drive(s, b, 40, c => { march(c, target); }); expect(b.vehicleId).toBe(gun.id);
+    b.bot!.goal = 'attack'; b.bot!.targetId = target.id; drive(s, b, 3, c => storm(c, target)); expect(b.vehicleId).toBe(gun.id);
+  });
+  it('포 곁에서 내려 싸울 때 멀어진 적을 화톳마루까지 쫓지 않는다', () => {
+    const { s, b } = field(), target = hall(s, 0), gun = own(s, b, 'cannon', target.pos.x + 43, target.pos.z); b.pos = { x: gun.pos.x + 3, z: gun.pos.z }; b.bot!.goal = 'attack'; b.bot!.targetId = target.id;
+    postFor(think(s, b), gun, target); s.units = s.units.filter(u => u === b); b.bot!.later = { ...b.bot!.later, cannon: s.time + 6 };
+    drive(s, b, 6, c => storm(c, target)); expect(dist(b.pos, gun.pos)).toBeLessThan(LINE.hold);
   });
 });
 

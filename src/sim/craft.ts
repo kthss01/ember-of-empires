@@ -1,11 +1,15 @@
+import { cardSum, jobShare } from './cards';
 import { itemOf, ownMark, specOfItem } from './arms';
 import { BEAT, ERA_NAMES, HERO } from './config';
 import { farmYield, stepTribute, tellFlood, traitOf } from './civs';
+import { autoSpot, chestSize, deliver, findGear, giveGear, askedFor, bagSize } from './bag';
 import { note } from './combat';
 import { costEntries, GOOD_NAMES, MATERIALS, NODES, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
-import { AMMO, BAG, GEM_LUCK, gearWorth, GRADE_ODDS, GRADES, ITEMS, POTION, SLOT_NAMES, TEMPER, temperCost } from './items';
+import { AMMO, BOMBS, GEM_LUCK, GRADE_ODDS, GRADES, ITEMS, POTION, SLOT_NAMES, TEMPER, temperCost } from './items';
 import { gatherProblem } from './law';
+import { linkPower } from './links';
 import type { Lookup } from './lookup';
+import { rollPerks } from './perks';
 import { gap } from './shape';
 import { forgeHelp, level, levelPower, maxHpOf, powerOf, refineRate, thrift, train } from './stats';
 import { cookCommand } from './survival';
@@ -84,9 +88,9 @@ export function forge(state: GameState, u: Unit, b: Building, dt: number): void 
 // ---------- 장비 ----------
 
 /** 이 사람이 만들 때 드는 재료. 장인은 덜 든다. 별돌을 더 넣으면 하나가 늘어난다. */
-export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo', gem = false, own?: FactionId): Cost {
-  const cost = scaleCost(item === 'potion' ? POTION : item === 'ammo' ? AMMO.cost : specOfItem(item, own).cost, 1 - thrift(u));
-  if (item !== 'potion' && item !== 'ammo') { // 별돌은 아끼지 못한다.
+export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo' | 'bomb', gem = false, own?: FactionId): Cost {
+  const cost = scaleCost(item === 'potion' ? POTION : item === 'ammo' ? AMMO.cost : item === 'bomb' ? BOMBS.cost : specOfItem(item, own).cost, 1 - thrift(u));
+  if (item !== 'potion' && item !== 'ammo' && item !== 'bomb') { // 별돌은 아끼지 못한다.
     const gems = (specOfItem(item, own).cost.gem ?? 0) + (gem ? 1 : 0);
     if (gems) cost.gem = gems;
   }
@@ -94,19 +98,22 @@ export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo', gem = false
 }
 /** 등급별 확률 [일반, 고급, 희귀, 최고급]. 장인 숙련, 진영 버릇, 벼림터 단계, 별돌이 좋은 쪽으로 민다. */
 export function gradeOdds(state: GameState, u: Unit, gem = false): [number, number, number, number] {
-  const odds = GRADE_ODDS[(u.job === 'crafter' ? level(u, 'crafter') : 1) - 1], bench = stationNear(state, u, 'workshop');
-  const luck = (1 + (traitOf(state.civs[u.civId]).craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0) + (powerOf(state, u.civId, 'glasshall') ? 0.3 : 0)) * (gem ? GEM_LUCK : 1);
+  const odds = GRADE_ODDS[Math.max(1, Math.round(level(u, 'crafter') * jobShare(u, 'crafter'))) - 1], bench = stationNear(state, u, 'workshop');
+  const luck = (1 + cardSum(u, 'grade') + (traitOf(state.civs[u.civId]).craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0) + (powerOf(state, u.civId, 'glasshall') ? 0.3 : 0)) * (gem ? GEM_LUCK : 1);
   const best = Math.min(0.5, odds[2] * luck), rare = Math.min(1 - best, odds[1] * luck), fine = Math.min(1 - best - rare, odds[0] * luck);
   return [1 - best - rare - fine, fine, rare, best];
 }
+/** 일반이 이만큼 이어지면 다음은 고급 이상이 나온다. */
+export const PITY = 4;
 function rollGrade(state: GameState, u: Unit, gem: boolean): Grade {
   const odds = gradeOdds(state, u, gem);
-  let r = random(state);
-  for (const g of [3, 2, 1] as Grade[]) { if (r < odds[g]) return g; r -= odds[g]; }
-  return 0;
+  let r = random(state), got: Grade = (u.plain ?? 0) >= PITY ? 1 : 0;
+  for (const g of [3, 2, 1] as Grade[]) { if (r < odds[g]) { got = g; break; } r -= odds[g]; }
+  u.plain = got ? 0 : (u.plain ?? 0) + 1;
+  return got;
 }
-/** 만들 수 없는 이유. 자리와 재료까지 살핀다. */
-export function craftProblem(state: GameState, u: Unit, item: ItemId | 'potion' | 'ammo', gem = false): string | null {
+/** 만들 수 없는 이유. 자리와 재료까지 살핀다. to가 있으면 부탁받은 것이라 보관함의 자리를 본다. */
+export function craftProblem(state: GameState, u: Unit, item: ItemId | 'potion' | 'ammo' | 'bomb', gem = false, to?: number): string | null {
   const civ = state.civs[u.civId];
   if (item === 'potion') {
     if (!knows(civ, 'fire')) return `'${TECHS.fire.name}' 기술을 먼저 배워야 합니다`;
@@ -116,42 +123,38 @@ export function craftProblem(state: GameState, u: Unit, item: ItemId | 'potion' 
     if (!knows(civ, 'gunpowder')) return `'${TECHS.gunpowder.name}' 기술을 먼저 배워야 합니다`;
     if (!stationNear(state, u, 'workshop')) return FAR;
     if (u.ammo >= AMMO.max) return '총알을 더 들 수 없습니다';
+  } else if (item === 'bomb') {
+    if (!knows(civ, BOMBS.tech)) return `'${TECHS[BOMBS.tech].name}' 기술을 먼저 배워야 합니다`;
+    if (!stationNear(state, u, 'workshop')) return FAR;
+    if ((u.bombs ?? 0) >= BOMBS.max) return '수류탄을 더 들 수 없습니다';
   } else {
     const spec = ITEMS[item];
     if (!spec) return '없는 장비입니다';
     if (civ.era < spec.tier - 1) return `'${ERA_NAMES[(spec.tier - 1) as Era]}' 시대부터 만들 수 있습니다`;
     if (spec.tech && !knows(civ, spec.tech)) return `'${TECHS[spec.tech].name}' 기술을 먼저 배워야 합니다`;
     if (!stationNear(state, u, 'workshop')) return FAR;
-    if (u.bag.length >= BAG && !wearNow(u, { item, plus: 0, grade: 0 })) return '가방이 가득 찼습니다';
+    if (to !== undefined) {
+      if (!askedFor(civ, to, item)) return '이미 끝난 부탁입니다';
+      if ((civ.chest?.length ?? 0) >= chestSize(state, u.civId)) return '보관함이 가득 찼습니다';
+    } else if (u.bag.length >= bagSize(u) && !autoSpot(state, u, { item, plus: 0, grade: 0, ...ownMark(state, u.civId, item) })) return '가방이 가득 찼습니다';
   }
   return canAfford(civ.stock, craftCost(u, item, gem, civ.factionId)) ? null : SHORT;
 }
-/** 만들자마자 걸칠 것인가. 빈자리면 걸치고, 무기와 장신구가 아니면 더 좋은 것으로 갈아입는다. */
-function wearNow(u: Unit, g: Gear): boolean {
-  const { slot } = ITEMS[g.item], now = u.gear[slot];
-  if (!now) return true;
-  if (slot === 'weapon' || slot === 'charm' || u.bag.length >= BAG) return false;
-  return gearWorth(g) > gearWorth(now);
-}
-/** 장비를 바꿔 걸친다. 갈아입어서 체력이 회복되는 일이 없도록 비율을 지킨다. */
-function wear(state: GameState, u: Unit, g: Gear): void {
-  const slot = ITEMS[g.item].slot, old = u.gear[slot], share = u.maxHp > 0 ? Math.min(1, u.hp / u.maxHp) : 1;
-  u.gear[slot] = g;
-  if (old) u.bag.push(old);
-  u.maxHp = maxHpOf(state, u); u.hp = u.maxHp * share;
-  if (slot === 'weapon') { u.combo = 0; u.comboUntil = 0; u.draw = 0; u.blocking = false; }
-}
-function craft(state: GameState, u: Unit, item: ItemId | 'potion' | 'ammo', gem: boolean): string | null {
-  const problem = craftProblem(state, u, item, gem), civ = state.civs[u.civId];
+function craft(state: GameState, u: Unit, item: ItemId | 'potion' | 'ammo' | 'bomb', gem: boolean, to?: number): string | null {
+  const friend = to === undefined ? undefined : state.units.find(x => x.id === to && x.hero && x.civId === u.civId && x !== u);
+  if (to !== undefined && !friend) return '부탁한 사람을 찾을 수 없습니다';
+  const problem = craftProblem(state, u, item, gem, to), civ = state.civs[u.civId];
   if (problem) return problem;
   payCost(civ.stock, craftCost(u, item, gem, civ.factionId));
   if (item === 'potion') { u.potions++; train(u, 'crafter', 3); return null; }
   if (item === 'ammo') { u.ammo = Math.min(AMMO.max, u.ammo + AMMO.count); train(u, 'crafter', 3); return null; }
+  if (item === 'bomb') { u.bombs = Math.min(BOMBS.max, (u.bombs ?? 0) + BOMBS.count); train(u, 'crafter', 3); return null; }
   const g: Gear = { item, plus: 0, grade: rollGrade(state, u, gem), ...ownMark(state, u.civId, item) };
-  if (wearNow(u, g)) wear(state, u, g); else u.bag.push(g);
-  civ.deeds.crafted++; train(u, 'crafter', 9 * ITEMS[item].tier);
+  if (g.grade >= 2) { g.perks = rollPerks(state, item, g.grade); if (u.name) g.by = u.name; }
+  civ.deeds.crafted++; train(u, 'crafter', 9 * ITEMS[item].tier * (friend ? 1.5 : 1));
   if (g.grade === 3) civ.culture += MASTERWORK;
   pushEvent(state, `${GRADES[g.grade].name} ${itemOf(g).name}을(를) 만들었습니다`, u.civId, u.pos, g.grade >= 2 ? 'reward' : undefined);
+  if (friend) deliver(state, u, friend, g); else giveGear(state, u, g, true);
   return null;
 }
 /** 최고급 장비를 만들 때마다 쌓이는 문화 */
@@ -165,29 +168,18 @@ export function temperProblem(state: GameState, u: Unit, g: Gear | null): string
   if (!stationNear(state, u, 'workshop')) return FAR;
   return canAfford(state.civs[u.civId].stock, scaleCost(temperCost(g.item, g.plus), 1 - thrift(u))) ? null : SHORT;
 }
-/** 버릴 때 돌려받는 재료 */
-export const discardGain = (g: Gear): Cost => scaleCost(itemOf(g).cost, 0.4, Math.floor);
-
-/** 가공, 장비 제작과 등급, 벼리기, 장착, 장터, 요리. 다루지 않는 명령이면 undefined */
+/** 가공, 장비 제작과 등급, 벼리기, 장터, 요리. 다루지 않는 명령이면 undefined */
 export function craftCommand(state: GameState, u: Unit, cmd: Command): string | null | undefined {
   switch (cmd.type) {
     case 'refine': return refine(state, u, cmd.good, cmd.count);
-    case 'craft': return craft(state, u, cmd.item, !!cmd.gem && cmd.item !== 'potion' && cmd.item !== 'ammo');
+    case 'craft': { const once = cmd.item === 'potion' || cmd.item === 'ammo' || cmd.item === 'bomb'; return craft(state, u, cmd.item, !!cmd.gem && !once, once ? undefined : cmd.for); }
     case 'temper': {
       if (!SLOT_NAMES[cmd.slot]) return '없는 자리입니다';
-      const g = u.gear[cmd.slot], problem = temperProblem(state, u, g);
+      const g = cmd.id === undefined ? u.gear[cmd.slot] : findGear(u, cmd.id)?.g ?? null, problem = temperProblem(state, u, g);
       if (problem || !g) return problem;
       payCost(state.civs[u.civId].stock, scaleCost(temperCost(g.item, g.plus), 1 - thrift(u)));
       const share = Math.min(1, u.hp / u.maxHp);
       g.plus++; u.maxHp = maxHpOf(state, u); u.hp = u.maxHp * share; train(u, 'crafter', 8);
-      return null;
-    }
-    case 'equip': case 'discard': {
-      const g = u.bag[cmd.index];
-      if (!g) return '가방에 없는 장비입니다';
-      if (cmd.type === 'equip' && u.act) return '지금은 갈아입을 수 없습니다';
-      u.bag.splice(cmd.index, 1);
-      if (cmd.type === 'equip') wear(state, u, g); else payCost(state.civs[u.civId].stock, discardGain(g), -1);
       return null;
     }
     case 'trade': return tradeCommand(state, u, cmd.good, cmd.buy);
@@ -221,11 +213,11 @@ export function stepCraft(state: GameState, L: Lookup): void {
     for (const [g, n] of costEntries(landYield(state, c.id))) c.stock[g] += n / 60;
     for (const b of L.buildings[c.id]) if (b.progress >= 1) {
       if (b.type === 'workshop') hastenRefine(state, b, refineRate(state, b));
-      else if (b.type === 'farm') for (const [g, n] of costEntries(crop)) { const more = n * levelPower(b) * garden; c.stock[g] += more; got[g] = (got[g] ?? 0) + more; }
+      else if (b.type === 'farm') for (const [g, n] of costEntries(crop)) { const more = n * levelPower(b) * garden * (1 + linkPower(state, b, 'crop')); c.stock[g] += more; got[g] = (got[g] ?? 0) + more; }
       else if (b.type === 'mine') {
         const node = oreFor(state, b);
         if (!node) continue;
-        const n = Math.min(node.amount / PRODUCE.mine.use, (PRODUCE.mine.rate * oreYield(node.kind) * levelPower(b)) / 60);
+        const n = Math.min(node.amount / PRODUCE.mine.use, (PRODUCE.mine.rate * oreYield(node.kind) * levelPower(b) * (1 + linkPower(state, b, 'dig'))) / 60);
         node.amount -= n * PRODUCE.mine.use; c.stock[node.kind] += n;
         if (node.amount < 1e-9) node.amount = 0;
       }
