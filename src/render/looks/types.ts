@@ -19,6 +19,11 @@ export interface CivLook {
   hairs: string[];
   /** 시대별 자락 끝의 높이. 없으면 공통 값(HEM) */
   hem?: [number, number, number];
+  /**
+   * 자락이 온 둘레를 두르지 않는 옷의 그림자. wrap은 온 둘레를 감은 천의 끝 높이, drops는 그 아래로 늘어진 자락들 [가운데 방향, 반너비, 끝 높이]이다.
+   * 없으면 hem 높이까지 온 둘레를 두른 치마로 그림자를 만든다. 옆이 트인 옷에 이것을 주지 않으면 맨다리에 치마 그늘이 진다.
+   */
+  shade?: (l: Look) => { wrap: number; drops: [mid: number, half: number, low: number][] };
   /** 옷단과 띠에 두르는 무늬 한 칸. 공통 옷과 직업 차림도 이 무늬를 쓴다. 시대마다 다르면 함수로 준다. 없으면 옛 무늬(CELLS) */
   cell?: Cell | ((era: Era) => Cell);
   /** 머리카락. 시대는 l.era */

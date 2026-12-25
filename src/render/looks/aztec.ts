@@ -375,6 +375,7 @@ export const aztec: CivLook = {
   skins: ['#c08660', '#b5764a', '#9c6240', '#83502f'],
   hairs: ['#16110f', '#241a17'],
   hem: HEMS,
+  shade: l => ({ wrap: l.era === 2 ? 0.8 : 0.88, drops: l.era === 0 ? [[0, 0.42, HEMS[0] + 0.03], [Math.PI, 0.5, HEMS[0] + 0.03]] : [[0, 0.33, HEMS[l.era] + 0.03]] }), // 허리옷은 옆이 트였다
   cell: cellOf,
   hair, sleeves, clothes, shoes, job, hat, armor, cloak, shield, tool,
 };

@@ -31,14 +31,16 @@ export function surface(rings: Ring[], shape?: (a: number, y: number) => number)
   };
 }
 
-export interface ShellOptions { a0?: number; a1?: number; lift?: number; /** 안쪽 면을 만든다 */ flip?: boolean }
+export interface ShellOptions { a0?: number; a1?: number; lift?: number; /** 안쪽 면을 만든다 */ flip?: boolean; /** 줄의 높이를 직접 정한다. 굴곡이 많은 곳만 촘촘하게 할 때 쓴다. */ ys?: number[] }
 
 /** 겉면을 따라 만든 껍질. 한 바퀴를 다 돌면 이음매 없이 닫힌다. */
 export function shell(s: Surface, y0: number, y1: number, seg: number, rows: number, o: ShellOptions = {}): THREE.BufferGeometry {
   const a0 = o.a0 ?? 0, a1 = o.a1 ?? TAU, full = Math.abs(a1 - a0 - TAU) < 1e-6, cols = full ? seg : seg + 1;
   const lo = Math.min(y0, y1), hi = Math.max(y0, y1), pos: number[] = [], idx: number[] = [];
+  const ys = o.ys ?? Array.from({ length: rows + 1 }, (_, j) => lo + ((hi - lo) * j) / rows);
+  rows = ys.length - 1;
   for (let j = 0; j <= rows; j++) for (let i = 0; i < cols; i++) {
-    const p = s(a0 + ((a1 - a0) * i) / seg, lo + ((hi - lo) * j) / rows, o.lift);
+    const p = s(a0 + ((a1 - a0) * i) / seg, ys[j], o.lift);
     pos.push(p.x, p.y, p.z);
   }
   for (let j = 0; j < rows; j++) for (let i = 0; i < seg; i++) {
