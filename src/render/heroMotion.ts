@@ -143,6 +143,9 @@ const TOE_OUT = 0.1, TWIST = 0.7, PUSH_OFF = 1, TOES_UP = 0.42;
 const LEG_CHAIN: BoneName[] = ['root', 'pelvis', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
 /** 서 있을 때 발이 제자리에서 이만큼 벗어나면 옮겨 딛는다(m. 돌아간 각도는 0.18을 곱해 더한다) */
 const NEAR = 0.075;
+// 가다가 멈출 때 앞서 나가 있던 발: 내려오는 동안 떠 있는 높이의 PULL배까지만 몸 쪽으로 당겨 딛고,
+// 제자리보다 KEEP까지(몸보다는 STAGGER까지) 나간 채로 서 있어도 된다. 디딘 발을 뒤로 끌어오는 길이 그만큼 짧아진다.
+const PULL = 1, KEEP = 0.2, STAGGER = 0.12;
 /** 서 있을 때 엉덩이 관절이 발목보다 높은 만큼 */
 const HIP_UP = THIGH + SHIN;
 /** 두 발로 땅을 딛고 하는 몸짓. 이때만 걸음을 다리에 입힌다. */
@@ -190,6 +193,8 @@ class Foot {
   tx = 0; tz = 0; tyaw = 0; ty = 0; tsl = 0; tbk = 0; wait = 0;
   /** 정해 둔 자세가 발을 둔 자리(서 있을 때 돌아갈 곳)와 엉덩이 관절의 자리, 제자리에서 벗어난 정도 */
   hx = 0; hz = 0; hyaw = 0; jx = 0; jy = 0; jz = 0; off = 0;
+  /** 가다가 멈출 때 제자리보다 가던 쪽으로 나가서 디딜 길이와 그렇게 나간 채로 서 있어도 되는 길이(몸 크기로 나눈 값), 그래서 지금 돌아가 설 자리 */
+  land = 0; keep = 0; ex = 0; ez = 0;
   /** 이번 프레임에 발목이 갈 자리와 그 아래 땅의 높이, 발의 방향, 땅의 기울기 */
   ax = 0; ay = 0; az = 0; gy = 0; dir = 0; sl = 0; bk = 0;
   /** 땅에 댄 발의 기울기(+면 뒤꿈치가 들린다), 지난번에 실제로 놓인 기울기와 정강이가 뒤로 누운 각도 */
@@ -244,6 +249,10 @@ export class Motion {
   /** 발의 자리를 잡아 두었는가, 걷지도 서지도 않는 몸짓에서 발을 옮겨 딛느라 보낸 초 */
   private placed = false;
   private linger = 0;
+  /** 방금 멈췄는가, 멈출 때 가던 쪽(몸 기준 앞과 옆) */
+  private halted = false;
+  private haltF = 0;
+  private haltS = 0;
   /** 옆으로 갈 때 아랫몸이 돈 각도, 걸음 때문에 골반이 내려간 높이, 지난번 몸의 자리 */
   private twist = 0;
   private drop = 0;
@@ -418,7 +427,7 @@ export class Motion {
     this.fresh += dt;
     this.duty = Math.max(clamp((this.span * this.beat) / Math.max(v, 1e-3), 0.14, 0.62), 0.54 * (1 - ease(this.fresh, 0.1, 0.25)));
     this.go += ((this.going ? 1 : 0) - this.go) * (1 - Math.exp(-dt * 12));
-    if (was && !this.going) for (const f of this.feet) { f.halt = f.air; if (f.air) f.rate = 0; } // 멈출 때 떠 있던 발은 내려 디딜 빠르기를 새로 잡는다(legs)
+    if (was && !this.going) { this.halted = true; for (const f of this.feet) { f.halt = f.air; if (f.air) f.rate = 0; } } // 멈출 때 떠 있던 발은 디딜 자리와 내려 디딜 빠르기를 새로 잡는다(legs)
     if (!this.going) return;
     if (!was) this.begin(holder);
     this.phase = wrap1(this.phase + this.beat * dt);
@@ -427,6 +436,7 @@ export class Motion {
   /** 걷기 시작할 때 먼저 뗄 발을 고른다. 가는 쪽에서 뒤에 처진 발이 먼저 나가고, 옆으로 갈 때는 가는 쪽 발이 먼저 나간다. */
   private begin(holder: THREE.Object3D): void {
     const L = this.feet[0], R = this.feet[1], D = this.duty;
+    L.keep = R.keep = L.land = R.land = 0;
     if (this.placed && L.air !== R.air) { this.phase = wrap1(D + (L.air ? L.s : R.s) * (1 - D) - (L.air ? 0 : 0.5)); return; }
     const yaw = holder.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw), tx = this.dirF * sin + this.dirS * cos, tz = this.dirF * cos - this.dirS * sin;
     const lead = this.placed ? ((L.x - R.x) * tx + (L.z - R.z) * tz) / holder.scale.x - 0.5 * this.dirS : 0;
@@ -458,7 +468,8 @@ export class Motion {
    */
   private legs(rig: Rig, d: Drive, kind: string, s: Float32Array): void {
     const holder = rig.root.parent, ground = d.ground, by = rig.by, feet = this.feet, dt = Math.min(d.dt, 0.1);
-    const can = this.can && Math.abs(near(s[YAW])) < 0.9; // 온몸으로 도는 몸짓은 정해 둔 다리를 쓴다
+    const can = this.can && Math.abs(near(s[YAW])) < 0.9, halted = this.halted; // 온몸으로 도는 몸짓은 정해 둔 다리를 쓴다
+    this.halted = false;
     if (!holder || !ground || (!can && this.walk <= 0)) { this.walk = 0; this.placed = false; return; }
     const size = holder.scale.x, hx = holder.position.x, hz = holder.position.z, yaw = holder.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
     // 엉덩이 관절의 자리. 서 있을 때 발이 돌아갈 자리(hx, hz)는 stance가 재 두었다.
@@ -469,16 +480,30 @@ export class Motion {
       if (Math.hypot(f.x - f.jx, f.z - f.jz) > 1.7 * size) lost = true;
     }
     if (lost) { // 처음이거나 멀리 옮겨졌으면 지금 발이 있는 자리에서 다시 시작한다
-      for (let i = 0; i < 2; i++) { const f = feet[i]; f.x = f.hx; f.z = f.hz; f.yaw = f.hyaw; f.air = f.due = f.halt = false; f.s = 0; f.pitch = f.tilt = f.lean = 0; this.rest(f, ground); }
+      for (let i = 0; i < 2; i++) { const f = feet[i]; f.x = f.hx; f.z = f.hz; f.yaw = f.hyaw; f.air = f.due = f.halt = false; f.s = f.keep = f.land = 0; f.pitch = f.tilt = f.lean = 0; this.rest(f, ground); }
       this.placed = true; this.drop = 0; this.hx = hx; this.hz = hz;
     }
     // 서 있을 때 발이 돌아갈 자리는 몸이 멈춰 설 곳에서 잰다. 멈출 때 보이는 몸은 조금 더 가서 서므로, 발도 거기에 맞춰 딛는다.
     this.ahead(0.3);
     const ox = this.going ? 0 : this.mx, oz = this.going ? 0 : this.mz;
+    // 달리다 멈추면 몸은 바로 서는데 앞서 나간 발은 멀리 나가 있어서, 디딘 뒤에 제자리까지 뒤로 끌어와야 한다. 그 길을 줄인다:
+    // 떠 있던 발은 내려오는 동안 높이만큼만 몸 쪽으로 당겨 딛고(land), 가던 쪽으로 조금 나간 채로 서 있어도 되게 한다(keep).
+    if (halted) {
+      this.haltF = this.dirF; this.haltS = this.dirS;
+      const ux = this.dirF * sin + this.dirS * cos, uz = this.dirF * cos - this.dirS * sin;
+      for (const f of feet) {
+        const past = ((f.x - f.hx - ox) * ux + (f.z - f.hz - oz) * uz) / size, stood = ((f.hx - hx) * ux + (f.hz - hz) * uz) / size;
+        f.land = Math.max(0, past - (f.air ? PULL * f.lift * Math.sin(Math.PI * f.s ** 0.75) : 0));
+        f.keep = Math.min(f.land, clamp(STAGGER - stood, 0, KEEP));
+      }
+    }
+    const gx = size * (this.haltF * sin + this.haltS * cos), gz = size * (this.haltF * cos - this.haltS * sin);
     let worst = 0, most = 0;
     for (let i = 0; i < 2; i++) {
       const f = feet[i];
-      f.off = Math.hypot(f.hx + ox - f.x, f.hz + oz - f.z) / size + 0.18 * Math.abs(near(f.hyaw - f.yaw));
+      if (kind !== 'move') f.keep = 0; // 겨누거나 막는 자세는 정해 둔 자리에 그대로 선다
+      f.ex = f.hx + ox + f.keep * gx; f.ez = f.hz + oz + f.keep * gz;
+      f.off = Math.hypot(f.ex - f.x, f.ez - f.z) / size + 0.18 * Math.abs(near(f.hyaw - f.yaw));
       if (!f.air && f.off > most) { most = f.off; worst = i; }
     }
     const stand = STANDS.has(kind), active = can && (this.going || feet[0].air || feet[1].air || stand || (most > NEAR && this.linger < 0.8));
@@ -550,17 +575,21 @@ export class Motion {
             if (off > most) { const c = most / off; f.tx = cx + (f.tx - cx) * c; f.tz = cz + (f.tz - cz) * c; }
           }
         } else {
-          f.tx = f.hx + ox; f.tz = f.hz + oz; f.tyaw = f.hyaw; f.wait = (1 - f.s) / Math.max(f.rate, 0.5);
-          // 가다가 멈출 때 떠 있던 발은 뒤로 물러나지 않고, 나가 있는 데서 곧장 내려 딛는다(멈추는 걸음)
-          const past = f.halt ? (f.x - f.tx) * tx + (f.z - f.tz) * tz : 0;
-          if (past > 0) { f.tx += past * tx; f.tz += past * tz; }
+          // 가다가 멈출 때 떠 있던 발은 멈추는 그때 잡아 둔 자리에 내려 딛는다(멈추는 걸음). 서서 옮겨 딛는 발은 지금 설 자리로 간다.
+          const out = f.halt ? f.land : f.keep;
+          f.tx = f.hx + ox + out * gx; f.tz = f.hz + oz + out * gz; f.tyaw = f.hyaw; f.wait = (1 - f.s) / Math.max(f.rate, 0.5);
         }
         // 디딜 때 엉덩이에서 다리가 닿는 데까지만 내디딘다. 갑자기 멈추거나 돌아서면 몸이 거기까지 가지 않으므로, 멀리 나가 있던 발은 닿는 데로 당겨서 딛는다.
         const kx = f.jx + (this.going ? this.mx : ox), kz = f.jz + (this.going ? this.mz : oz), away = Math.hypot(f.tx - kx, f.tz - kz);
         const deep = HIP_UP - (this.going ? 0.2 : 0.13) - (ground(f.tx, f.tz) - ground(kx, kz)) / size, lim = size * clamp(Math.sqrt(Math.max(0, LEG_MAX * LEG_MAX - deep * deep)), 0.15, 0.6);
         if (away > lim) { const c = lim / away; f.tx = kx + (f.tx - kx) * c; f.tz = kz + (f.tz - kz) * c; }
-        // 멈출 때 떠 있던 발은 갈 길과 떠 있는 높이, 몸이 낮아져야 하는 만큼에 맞춰 내려 딛는 시간을 잡는다
-        if (f.halt && f.rate <= 0) f.rate = (1 - f.s) / Math.max(Math.hypot(f.tx - f.x, f.tz - f.z) / (5 * size), (f.lift * Math.sin(Math.PI * f.s ** 0.75)) / 3.5, 0.05 + 0.1 * Math.min(1, away / (0.45 * size)) ** 2);
+        if (f.halt) {
+          // 멈출 때 거의 다 내려와 있던 발은 그 자리에 딛는다. 떠 있는 높이만큼만 더 가므로, 땅에 닿은 채로 끌려가지 않는다.
+          const up = f.lift * Math.sin(Math.PI * f.s ** 0.75), far = (6 * (f.s < 0.4 ? f.lift : up) + 0.02) * size, gap = Math.hypot(f.tx - f.x, f.tz - f.z);
+          if (gap > far) { const c = far / gap; f.tx = f.x + (f.tx - f.x) * c; f.tz = f.z + (f.tz - f.z) * c; }
+          // 갈 길과 떠 있는 높이, 몸이 낮아져야 하는 만큼에 맞춰 내려 딛는 시간을 잡는다
+          if (f.rate <= 0) f.rate = (1 - f.s) / Math.max(Math.min(gap, far) / (5 * size), up / 3.5, up > 0.02 ? 0.05 + 0.1 * Math.min(1, away / (0.45 * size)) ** 2 : 0.004);
+        }
         f.ty = ground(f.tx, f.tz); f.tsl = slopeAt(ground, f.tx, f.tz, f.tyaw); f.tbk = bankAt;
         // 뗀 발은 발끝으로 밀던 빠르기를 이어서 나가고, 달릴 때는 디딜 자리에 미리 가서 기다리지 않게 끝까지 앞으로 가다가 딛는다.
         // 남은 길을 나아간 만큼씩 줄여 가므로, 빠르기나 방향이 바뀌어 디딜 자리가 옮겨져도 발이 튀지 않는다.
