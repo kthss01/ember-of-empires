@@ -14,6 +14,7 @@ import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
 import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Gear, Good, ItemId, Job, Policy, Slot, TechId, Unit, VehicleType } from '../sim/types';
 import { victories } from '../sim/victory';
 import { clock, el, moveFocus, patch } from './dom';
+import { ERA_LIST, nextEra } from './flow';
 import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, slotIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
 import { BUILD_GROUPS, gearName, gearStats, gradeColor, itemLock, landTiles, marketPrice, masteryView, mercs, needs, ownCount } from './read';
 
@@ -269,8 +270,8 @@ export class Windows {
   // ---------- 기술, 정책, 직업, 승리 ----------
 
   private tech(c: Ctx): string {
-    const problem = eraProblem(c.state, c.civ), next = c.civ.era < 2 ? (c.civ.era + 1) as Era : null, spec = ERAS[c.civ.era], got = techsOf(c.civ, c.civ.era);
-    const cols = ([0, 1, 2] as Era[]).map(e => `<section class="era${e === c.civ.era ? ' now' : ''}${e > c.civ.era ? ' later' : ''}"><h3>${ERA_NAMES[e]}<small>${techsOf(c.civ, e)}/${TECH_IDS.filter(t => TECHS[t].era === e).length}</small></h3>${TECH_IDS.filter(t => TECHS[t].era === e).map(t => this.techTile(c, t)).join('')}</section>`).join('');
+    const problem = eraProblem(c.state, c.civ), next = nextEra(c.civ), spec = ERAS[c.civ.era], got = techsOf(c.civ, c.civ.era);
+    const cols = ERA_LIST.map(e => `<section class="era${e === c.civ.era ? ' now' : ''}${e > c.civ.era ? ' later' : ''}"><h3>${ERA_NAMES[e]}<small>${techsOf(c.civ, e)}/${TECH_IDS.filter(t => TECHS[t].era === e).length}</small></h3>${TECH_IDS.filter(t => TECHS[t].era === e).map(t => this.techTile(c, t)).join('')}</section>`).join('');
     const gate = next === null ? '<p>마지막 시대입니다. 승리 하나를 골라 마무리하세요.</p>' : `<div><b>'${ERA_NAMES[next]}' 시대 열기</b><p class="dim">이 시대의 기술 ${Math.min(got, spec.techs)}/${spec.techs}개</p></div>${this.cost(c, spec.cost)}${this.btn(problem ?? `'${ERA_NAMES[next]}' 시대 열기`, () => this.hook.send({ type: 'advanceEra', civId: c.civ.id }), { cls: 'go', off: !!problem })}`;
     return `<div class="techs">${cols}</div><footer class="gate">${gate}</footer>`;
   }

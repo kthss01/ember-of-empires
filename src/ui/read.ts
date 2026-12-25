@@ -18,6 +18,9 @@ export function josa(word: string, pair: '을를' | '이가' | '은는' | '과�
   return word + (tail ? pair[0] : pair[1]);
 }
 
+/** 규칙이 적은 글의 '을(를)' 같은 자리를 앞말의 받침에 맞춰 하나로 고른다. */
+export const fitJosa = (text: string): string => (text.includes('(') ? text.replace(/([가-힣])(['’"]?)(을\(를\)|이\(가\)|은\(는\)|과\(와\)|와\(과\))/g, (_, last: string, quote: string, pair: string) => last + quote + josa(last, ({ 을: '을를', 이: '이가', 은: '은는', 과: '과와', 와: '과와' } as const)[pair[0] as '을']).slice(1)) : text);
+
 // ---------- 하루와 땅 ----------
 
 export type DayPart = 'day' | 'dusk' | 'night' | 'dawn';
