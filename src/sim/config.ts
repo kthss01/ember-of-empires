@@ -93,7 +93,7 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   house: { name: '살림집', desc: '체력 +12, 용병 자리 +1', cost: { wood: 45, fiber: 20 }, hp: 450, work: 18, radius: 2.4, claim: 0, era: 0, limit: per(2, 4, 6) },
   workshop: { name: '벼림터', desc: '재료를 가공하고 장비를 만드는 곳', cost: { wood: 55, stone: 45 }, hp: 650, work: 24, radius: 3, claim: 0, era: 0, limit: per(1, 2, 2) },
   barracks: { name: '수련터', desc: '금으로 용병을 고용, 피해 +5%', cost: { wood: 60, stone: 45, fiber: 10 }, hp: 750, work: 28, radius: 3.2, claim: 0, era: 0, limit: per(1, 2, 3) },
-  outpost: { name: '봉화대', desc: '영토를 넓힘. 땅 안의 자원이 저절로 조금씩 모임', cost: { wood: 60, stone: 70 }, hp: 650, work: 26, radius: 1.8, claim: 2, era: 0, limit: per(3, 6, 8) },
+  outpost: { name: '봉화대', desc: '영토를 넓힘. 땅 안의 자원이 저절로 조금씩 모임', cost: { wood: 85, stone: 105 }, hp: 650, work: 36, radius: 1.8, claim: 2, era: 0, limit: per(3, 6, 7) },
   wall: { name: '성벽', desc: '적의 길을 막음', cost: { stone: 24 }, hp: 900, work: 9, radius: 1.6, claim: 0, era: 0 },
   gate: { name: '성문', desc: '우리 편만 지나감', cost: { wood: 24, stone: 20 }, hp: 700, work: 12, radius: 1.6, claim: 0, era: 0 },
   cookfire: { name: '화덕', desc: '요리를 하고 밤에 몸을 녹이는 곳', cost: { wood: 20, stone: 15 }, hp: 250, work: 8, radius: 1.3, claim: 0, era: 0, limit: per(2, 4, 6) },

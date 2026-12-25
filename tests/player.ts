@@ -1,4 +1,5 @@
-import { BEAT, BUILDINGS, ERAS, SURVIVAL, TICK } from '../src/sim/config';
+import { BEAT, BUILDINGS, ERAS, SURVIVAL, TICK, UPGRADE } from '../src/sim/config';
+import { landOf } from '../src/sim/land';
 import { buildProblem, upgradeCost } from '../src/sim/build';
 import { craftCost, stationNear } from '../src/sim/craft';
 import { costEntries, MATERIALS, NODES, RECIPES } from '../src/sim/goods';
@@ -68,9 +69,10 @@ export class Player {
       const n = nearest(this.s.nodes, this.u.pos, Infinity, x => x.kind === kind && !nodeProblem(this.s, this.u, x));
       if (!n) { if (this.u.carry) this.home(); return false; }
       this.go(n.pos);
-      let last = -1;
-      while (!this.over && n.amount > 0 && (this.u.carry?.amount ?? 0) > last) { last = this.u.carry?.amount ?? 0; this.tick({ work: true }); if (this.civ.stock[kind] + (this.u.carry?.amount ?? 0) >= goal) break; }
-      if ((this.u.carry?.amount ?? 0) <= last) this.home();
+      // 곳간 곁에서는 캐는 대로 맡겨지므로, 손에 든 것이 아니라 자원이 줄어드는지를 본다.
+      let last = Infinity;
+      while (!this.over && n.amount > 0 && n.amount < last) { last = n.amount; this.tick({ work: true }); if (this.civ.stock[kind] + (this.u.carry?.amount ?? 0) >= goal) break; }
+      if (n.amount > 0 && n.amount >= last) this.home();
     }
     if (this.u.carry) this.home();
     return !this.over;
@@ -100,12 +102,16 @@ export class Player {
   /** 지을 자리. toward를 주면 그쪽으로 붙여 짓는다. 봉화대는 땅이 가장 많이 느는 곳 */
   spot(type: BuildingType, toward?: Vec2): Vec2 | null {
     const h = hall(this.s, this.civ.id).pos, want = toward ?? h;
+    const land = landOf(this.s);
     let best: Vec2 | null = null, score = -Infinity;
     for (let x = -148; x <= 148; x += 4) for (let z = -148; z <= 148; z += 4) {
       const at = { x, z }, d = dist(at, want);
       if (type !== 'outpost' && d > 60) continue;
       let v = -d;
-      if (type === 'outpost' && !toward) v = claimedTiles(type, at).filter(i => this.s.tiles[i] === -1).length * 12 - dist(at, h) * 0.5;
+      if (type === 'outpost' && !toward) { // 화면에서 보듯 살 만한 칸만 세고, 큰길에는 다 올렸을 때 닿을 칸까지 본다.
+        const fresh = (level: number) => claimedTiles(type, at, level).filter(i => this.s.tiles[i] === -1 && land.livable[i]).length;
+        v = (this.civ.era > 1 ? fresh(1) * 0.4 + fresh(UPGRADE.reach) * 0.7 : fresh(1)) * 12 - dist(at, h) * 0.5;
+      }
       if (v <= score || this.s.tiles[tileIndex(at)] === undefined) continue;
       const problem = placementProblem(this.s, this.civ.id, type, at);
       if (problem === null) { best = at; score = v; }
