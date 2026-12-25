@@ -200,7 +200,7 @@ export function gateway(c: Site, at: [number, number, number], y: number, face: 
   if (wallH - dh - lh > 0.75) k.at(x, 0, zc, 0, () => cornice(c, dw + jw * 2, depth, y + dh + lh, 0.4, 0.12, 2, 1, false));
   if (poles) for (const q of [-1, 1]) { // 문 양쪽의 깃대와 긴 천
     const px = x + q * (dw / 2 + jw + 0.34), ph = Math.max(dh + 1.4, wallH * 0.96), len = Math.min(2.8, ph * 0.38), pz = face + 0.3;
-    k.stage(3, 3).piece(() => k.drum(0.05, 0.09, ph, 6, WOOD, px, y, pz, false).cone(0.08, 0.26, 5, GOLD, px, y + ph, pz).box(0.34, len, 0.04, c.cloth, px + q * 0.22, y + ph - len - 0.12, pz).box(0.35, 0.1, 0.05, s.roof, px + q * 0.22, y + ph - len * 0.42, pz));
+    k.stage(3, 3).piece(() => k.drum(0.05, 0.09, ph, 6, WOOD, px, y, pz, false).cone(0.08, 0.26, 5, GOLD, px, y + ph, pz).cloth([px + q * 0.22 - 0.17, y + ph - 0.12, pz], [0.34, 0, 0], [0, -len, 0], [c.cloth, s.roof, c.cloth], 'wall', 0.8, [0.36, 0.4]));
   }
 }
 

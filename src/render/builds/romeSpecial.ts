@@ -1,9 +1,11 @@
 import { archWall, bays, bench, BRONZE, clamp, door, faces, fence, fire, GOLD, LAMP, logs, MAN, NIGHT, onFace, pad, place, ROPE, roundel, shade, standard, TAU } from './common';
+import { GLOW } from '../kit';
 import type { Civ, Site } from './types';
 
 // 로마의 큰 건물. 모습의 기준은 문명 설계 글(docs/08-civilizations.md) "3. 로마"의 건물 표이다.
 // 화톳마루: 첫불은 큰 타원 오두막, 돌터는 높은 기단 위에 기둥 넷이 선 깊은 현관, 큰길은 세 칸 아치 문을 낸 회의당.
 // 밑변은 그대로이고 시대마다 높이만 자란다. 치수는 모두 w, d, h에서 얻는다.
+// 화톳불은 꺼지지 않는다: 문과 창으로 새는 빛은 낮에도 숨 쉬듯 일렁이고(GLOW.ember), 꼭대기에서는 가는 연기가 오른다.
 
 const PEELED = '#b99c70';
 
@@ -24,7 +26,7 @@ function hall0(c: Site): void {
   for (let i = 0; i < 3; i++) k.drum(belly[i][1], belly[i][0], wallH / 3, 16, col[i], 0, y + (wallH * i) / 3, cz, i === 2, rx, rz);
   k.stage(2, 1).drum(0.984, 0.984, 0.16, 16, s.accent, 0, y + wallH * 0.6, cz, false, rx, rz);
   const dw = clamp(rx * 0.3, MAN.doorW, 2.2), dh = Math.min(MAN.door + 0.2, wallH - 0.4), fz = cz + rz * 0.955;
-  door(c, 0, y, fz - 0.03, dw, dh, s.frame, s.leaf, { glow: true, t: 0.2 });
+  k.glowAs(GLOW.ember, () => door(c, 0, y, fz - 0.03, dw, dh, s.frame, s.leaf, { glow: true, t: 0.2 }));
   const pd = Math.min(2, D / 2 - 0.5 - fz);
   if (pd > 0.8) { // 현관: 통나무 기둥 둘과 앞으로 기운 이엉 처마
     const a = dw / 2 + 0.95, pz = fz + pd, hi = ry + 0.1, lo = Math.max(y0 + 2.5, hi - 0.6);
@@ -42,6 +44,7 @@ function hall0(c: Site): void {
     k.stage(3, 1).drum(f((i + 1) / tiers), f(t0) + (i ? 0.03 : 0), R / tiers + lap, 16, i % 2 ? s.roof : s.roof2, 0, ry + R * t0 - lap, cz, i === tiers - 1, ax, az);
     if (i) k.stage(3, 2).drum(f(t0) + 0.035, f(t0) + 0.035, 0.09, 16, ROPE, 0, ry + R * t0 + 0.02, cz, false, ax, az);
   }
+  k.spot('thin', 0, H - 0.1, cz, 2); // 지붕 꼭대기의 구멍으로 빠지는 화톳불 연기
   // 마당: 길 양쪽의 불 그릇과 깃발, 울타리, 살림
   const zy = D / 2 - 0.55, way = Math.max(dw + 2.2, W * 0.3);
   for (const q of [-1, 1]) {
@@ -77,7 +80,8 @@ function hall1(c: Site): void {
   k.at(0, 0, (zb + zf) / 2, 0, () => civ.roof(c, bw, zf - zb, wall, ridge, { turn: true, room }));
   k.stage(3, 2); roundel(k, clamp(rr * 0.26, 0.2, 0.75), s.trim, s.accent, 0, wall + rr * 0.42, zf + 0.02); // 박공의 둥근 돋을새김
   // 연기 다락: 용마루 위의 작은 집. 창으로 화톳불 빛이 샌다.
-  place(c, 0, bz, lw, ld, ly, H, { roof: 'small', turn: true, floors: 1, sill: ridge - ly + 0.25, room: 3 });
+  k.glowAs(GLOW.ember, () => place(c, 0, bz, lw, ld, ly, H, { roof: 'small', turn: true, floors: 1, sill: ridge - ly + 0.25, room: 3 }));
+  k.spot('thin', 0, H, bz, 2);
   // 계단 양옆의 받침돌과 불 그릇, 기단 위의 깃발
   const fx = sw / 2 + 0.6, fzz = pz + pd / 2 + Math.min(0.5, run * 0.4);
   for (const q of [-1, 1]) {
@@ -108,7 +112,7 @@ function hall2(c: Site): void {
   for (let i = 0; i < na; i++) k.piece(() => {
     const x = (i - (na - 1) / 2) * sp, sy = y + ah - aw / 2, lw = aw * 0.2;
     k.arch(x, y, fz + 0.03, aw + 0.4, ah + 0.2, s.base).arch(x, y, fz + 0.05, aw, ah, NIGHT); // 흰 돌 테와 어두운 안
-    k.box(aw, 0.12, 0.08, s.base, x, sy - 0.06, fz + 0.08).arch(x, sy + 0.1, fz + 0.07, aw * 0.76, aw * 0.38, LAMP, 0, true); // 가로대와 그 위의 불빛 드는 반달 창
+    k.box(aw, 0.12, 0.08, s.base, x, sy - 0.06, fz + 0.08).glowAs(GLOW.ember, () => k.arch(x, sy + 0.1, fz + 0.07, aw * 0.76, aw * 0.38, LAMP, 0, true)); // 가로대와 그 위의 불빛 드는 반달 창
     for (const q of [-1, 1]) for (const v of [0.28, 0.7]) k.box(lw, sy - 0.08 - y, 0.07, s.leaf, x + q * (aw / 2 - lw / 2), y, fz + 0.09).box(lw + 0.02, 0.08, 0.09, BRONZE, x + q * (aw / 2 - lw / 2), y + (sy - y) * v, fz + 0.09); // 열어 둔 문짝과 놋쇠 띠
     k.bead(0.2, s.trim, x, y + ah + 0.55, fz + 0.04);
   });
@@ -132,6 +136,7 @@ function hall2(c: Site): void {
     k.stage(3, 2).bead(0.2, GOLD, 0, lt + 0.1, 0);
   });
   fire(c, 0, ly + 0.5, bz, clamp(lw * 0.36, 0.5, 1.1));
+  k.spot('thin', 0, lt + 0.25, bz, 2);
   // 기단 앞의 깃발과 월계수 화분, 앞마당의 놋쇠 등잔
   for (const q of [-1, 1]) {
     standard(c, q * (pw / 2 - 0.5), y, pz + pd / 2 - 0.45, clamp(H * 0.2, 2.8, 4.8), 0.9);

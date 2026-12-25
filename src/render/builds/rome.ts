@@ -62,7 +62,7 @@ function hut(c: Site, w: number, d: number, y: number, top: number, o: BlockOpt)
     const [x, dw, dh] = o.door, tall = Math.min(dh, h - 0.3);
     face = rz * Math.sqrt(Math.max(0.1, 1 - (x / rx) ** 2)) * 0.955;
     door(c, x, y, face - 0.03, dw, tall, s.frame, s.leaf, { glow: true, t: 0.18 });
-    k.stage(3, 3).box(dw * 0.46, tall * 0.56, 0.05, c.cloth, x - dw * 0.24, y + tall * 0.42, face + 0.1);
+    k.stage(3, 3).cloth([x - dw * 0.47, y + tall * 0.98, face + 0.125], [dw * 0.46, 0, 0], [0, -tall * 0.56, 0], c.cloth, 'wall'); // 문에 드리운 천
     if (room >= 0.8) { // 작은 현관: 기둥 둘과 이엉 처마
       const z = face + Math.min(0.9, room - 0.15);
       k.stage(1);

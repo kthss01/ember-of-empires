@@ -1,4 +1,4 @@
-import type { Kit } from '../kit';
+import { GLOW, type Kit } from '../kit';
 import { awning, bays, bench, BRONZE, clamp, drape, faces, fenceWall, fire, GOLD, guardH, ladder, lifts, MAN, mesh, NIGHT, onFace, onLean, pad, place, plate, sack, shade, standard, STRAW, TAU, WATER } from './common';
 import { cornice, DADO, leanOf, matShade, merlon, palm, papyrus, parts, reedFence, WOOD } from './egyptParts';
 import type { Civ, Site } from './types';
@@ -7,6 +7,7 @@ import type { Civ, Site } from './types';
 // 화톳마루: 첫불은 갈대로 지은 큰 집과 울을 두른 마당, 돌터는 흰 담 안의 큰 집과 기둥 넷이 선 그늘, 큰길은 사다리꼴 탑문 둘 사이의 문과 안쪽 기둥 마당.
 // 성벽: 물결처럼 들고 나는 흰 칠 벽돌 벽과 위가 둥근 총안. 곳간: 끝이 둥근 고깔 창고 셋, 앞의 계단과 위쪽 구멍.
 // 밑변은 그대로이고 시대마다 높이만 자란다. 치수는 모두 w, d, h에서 얻는다.
+// 화톳불은 꺼지지 않는다: 살창으로 새는 빛은 낮에도 숨 쉬듯 일렁이고(GLOW.ember), 꼭대기에서는 가는 연기가 오른다. 깃대의 긴 천은 바람에 흔들린다.
 
 const EMBER = '#ffb45e';
 
@@ -32,7 +33,7 @@ function hall0(c: Site): void {
   // 살창: 곁채 지붕 위의 옆벽과 문 위의 앞벽에 낸다. 갈대 살 사이로 화톳불 빛이 샌다.
   const lattice = (a: number, y0w: number, hh: number, bars: number[]): void => {
     onLean(k, sl, -a - 0.16, a + 0.16, y0w - 0.16, y0w + hh + 0.16, 0.13, s.roof2);
-    onLean(k, sl, -a, a, y0w, y0w + hh, 0.145, EMBER, true);
+    k.glowAs(GLOW.ember, () => onLean(k, sl, -a, a, y0w, y0w + hh, 0.145, EMBER, true));
     for (const v of bars) onLean(k, sl, a * v - 0.045, a * v + 0.045, y0w, y0w + hh, 0.16, s.roof);
   };
   k.stage(2, 1);
@@ -46,7 +47,8 @@ function hall0(c: Site): void {
     halfMoon(k, nw * 0.17, up * 0.36, 0, b.wall + up * 0.2, fz - 0.006, NIGHT);
     for (const v of [-0.5, 0, 0.5]) k.quad([nw * 0.17 * v - 0.04, b.wall + up * 0.2, fz + 0.006], [nw * 0.17 * v + 0.04, b.wall + up * 0.2, fz + 0.006], [nw * 0.17 * v + 0.04, b.wall + up * 0.2 + up * 0.36 * Math.sqrt(1 - v * v) * 0.92, fz + 0.006], [nw * 0.17 * v - 0.04, b.wall + up * 0.2 + up * 0.36 * Math.sqrt(1 - v * v) * 0.92, fz + 0.006], s.roof2);
   });
-  awning(c, 0, y0, fz + 0.3, dw + 1.4, Math.min(1.5, front * 0.45), dh + 0.6 + y - y0, STRAW); // 문 위의 갈대 자리 차양
+  awning(c, 0, y0, fz + 0.3, dw + 1.4, Math.min(1.5, front * 0.45), dh + 0.6 + y - y0, STRAW, 0, false); // 문 위의 갈대 자리 차양
+  k.spot('thin', 0, H - 0.05, bz, 2); // 둥근 지붕 꼭대기로 빠지는 화톳불 연기
   // 마당: 갈대 울과 문간, 불 그릇, 깃발, 살림
   const zy = D / 2 - 0.3, way = Math.max(sw + 0.8, W * 0.3), sx = W / 2 - 0.3, gx = way / 2 + 0.3;
   k.stage(2, 2);
@@ -54,7 +56,7 @@ function hall0(c: Site): void {
   k.stage(1);
   for (const q of [-1, 1]) civ.column(c, q * gx, zy, y0, 2.9, 0.16);
   k.box(gx * 2 + 0.5, 0.16, 0.16, s.roof2, 0, y0 + 2.72, zy);
-  drape(c, 0, y0 + 1.98, zy + 0.05, Math.min(1.2, way * 0.35), 0.72);
+  drape(c, 0, y0 + 1.98, zy + 0.05, Math.min(1.2, way * 0.35), 0.72, 0, true);
   for (const q of [-1, 1]) {
     fire(c, q * (way / 2 - 0.25), y0, zy - Math.min(1.1, front * 0.4), clamp(front / 3.2, 0.5, 1));
     standard(c, q * (W / 2 - 1), y0, zy - 0.5, clamp(H * 0.42, 3.4, 6), Math.min(1, front * 0.5));
@@ -88,6 +90,7 @@ function hall1(c: Site): void {
   place(c, 0, bz, bw, bd, y, y1 + 0.9, { roof: 'under', inner: [w2, d2], door: [0, dw, dh], room: alley + t + e });
   place(c, 0, z2, w2, d2, y1 + 0.2, y2 + 0.9, { roof: 'under', inner: [w3, d3], gap: [0, 1.7, 2], room: 3 });
   place(c, 0, z3, w3, d3, y2 + 0.2, H, { roof: 'main', room: 3 });
+  k.spot('thin', 0, H, z3, 2);
   drape(c, 0, y1 + 0.2 + h2 * 0.22, z2 + d2 / 2 - (l2 / h2) * (h2 * 0.22 + Math.min(2.2, h2 * 0.5)) + 0.03, Math.min(1.2, w2 * 0.2), Math.min(2.2, h2 * 0.5));
   // 그늘: 연꽃 봉오리 머리의 붉은 기둥 넷이 받친 짚자리 지붕
   const pwid = Math.min(bw * 0.6, 8.6), ch = clamp((y1 - y) * 0.62, 2.7, 4.6), r = clamp(ch / 14, 0.15, 0.3), cz = fz + porch - r - 0.15, n = pwid > 4.5 ? 4 : 2, my = y + ch + 0.26, mz0 = fz - 0.55, mz1 = cz + r + 0.3;
@@ -162,7 +165,7 @@ function hall2(c: Site): void {
       k.stage(3, 3).piece(() => {
         k.box(0.5, 0.4, 0.44, s.base, mx, y, mz).drum(0.06, 0.15, mh - 0.4, 6, WOOD, mx, y + 0.4, mz, false).cone(0.1, 0.34, 5, GOLD, mx, y + mh, mz);
         k.box(0.26, 0.18, mz - bz0, s.base, mx, y + by, (mz + bz0) / 2);
-        k.box(0.5, len, 0.04, cloth, mx + 0.32, y + mh - len - 0.12, mz).box(0.52, len * 0.08, 0.05, s.trim, mx + 0.32, y + mh - len * 0.94 - 0.12, mz);
+        k.cloth([mx + 0.07, y + mh - 0.12, mz], [0.5, 0, 0], [0, -len, 0], [cloth, s.trim, cloth], 'hang', 0.7, [0.86, 0.94]); // 탑문 위로 솟은 깃대의 긴 천
       });
     }
   });
@@ -184,6 +187,7 @@ function hall2(c: Site): void {
   const back = pz - pd / 2 + 0.25, rd = clamp((zp - back) * 0.5, 1.4, 4.2), rz = back + rd / 2, zr = rz + rd / 2, cd = zp - zr, czc = (zp + zr) / 2;
   const rw = pw - 0.5, rtop = y + clamp((H - y) * 0.5, 4.2, 12.4), dwR = clamp(rw * 0.14, MAN.doorW, 2.2), dhR = clamp((rtop - y) * 0.36, MAN.door, 4.2);
   place(c, 0, rz, rw, rd, y, rtop, { door: [0, dwR, dhR], gap: [0, dwR + 0.8, 1], windows: [1, 2, 3], room: 0.5 });
+  k.spot('thin', 0, rtop + 0.1, rz, 2.2); // 뒤채 지붕의 돌창살로 빠지는 연기. 앞에서도 탑문 너머로 보인다.
   // 안마당: 옆담과 봉오리 머리 기둥, 그 위의 그늘 지붕. 뒤채 문 앞에는 활짝 핀 머리의 높은 기둥 둘이 선다.
   const cwh = clamp((H - y) * 0.27, 3.2, 6.6), wt = clamp(W * 0.035, 0.35, 0.6), wx = rw / 2 - wt / 2, colH = cwh - 0.95, cr = clamp(colH / 13, 0.18, 0.46), cx = wx - wt / 2 - cr - 0.55;
   if (cd > 1.2) for (const q of [-1, 1]) {
@@ -332,7 +336,7 @@ function storehouse(c: Site): void {
   k.stage(3, 3);
   sack(k, -px - 0.3, y0, pz, 1.1); sack(k, -px + 0.32, y0, pz + 0.15, 1, '#c8ab74'); sack(k, -px, y0 + 0.4, pz + 0.06, 0.9);
   if (W > 5) civ.clutter(c, px - 0.3, pz, y0, 1 + level);
-  if (level > 1) drape(c, -(x0 + x1) / 2, wy - (era === 0 ? 1.04 : 0.5), zd + 0.01, Math.min(1.1, x1 - x0 - 0.3), 0.92);
+  if (level > 1) drape(c, -(x0 + x1) / 2, wy - (era === 0 ? 1.04 : 0.5), zd + 0.01, Math.min(1.1, x1 - x0 - 0.3), 0.92, 0, era === 0);
   if (level > 1 && W > 5) { k.stage(3, 3); matShade(c, -px, y0, D / 2 - 1.15, 1.8, 1.2, 2.1); bench(k, -px, y0, D / 2 - 1.15, 1.2, 0, s.frame); }
   if (level > 2 && W > 5) for (const u of [0, 1]) k.stage(3, 3).piece(() => k.drum(0.3, 0.42, 1, 8, tones[1], px - 0.2 + u * 0.95, y0, D / 2 - 0.85, false).dome(0.3, tones[2], px - 0.2 + u * 0.95, y0 + 1, D / 2 - 0.85, 0.8, 8, 2));
 }

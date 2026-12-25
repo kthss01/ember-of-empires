@@ -4,6 +4,7 @@ import type { Block, BlockOpt, Site } from './types';
 
 // 여러 문명이 함께 쓰는 건물 부품. 치수는 사람 키 1.8m에 맞춘다.
 // 모든 부품은 짓는 단계를 스스로 정한다(Kit.stage): 0 터, 1 뼈대, 2 벽, 3 지붕과 마무리. 3단계 안에서는 서까래 0, 지붕면 1, 용마루와 가슴막이 2, 깃발과 소품 3.
+// 깃발과 드리운 천, 천막은 Kit.cloth로 만든다: 다 지은 건물에서 바람에 움직인다(life.ts).
 
 export const GOLD = '#e8b54a', BRONZE = '#b8823c', STRAW = '#dcbf74', SOIL = '#6f5138', ROCK = '#85827a', DARK = '#3a302a', PLANK = '#a67d50', CREAM = '#f3e6c6', NIGHT = '#241d19', IRON = '#5a5f63', WATER = '#5fa3b3', LOG = '#8a6642', ROPE = '#c9b58a', LAMP = '#ffce7a';
 export const TAU = Math.PI * 2;
@@ -260,31 +261,44 @@ export function fire(c: Site, x: number, y: number, z: number, s = 1): void {
   k.stage(3, 3).piece(() => k.drum(0.12 * s, 0.24 * s, 0.7 * s, 6, c.s.base, x, y, z, false).drum(0.42 * s, 0.2 * s, 0.26 * s, 8, DARK, x, y + 0.7 * s, z));
   k.flame(x, y + 0.9 * s, z, 0.9 * s);
 }
-/** 깃대와 진영 색 깃발. 천은 x+ 쪽으로 나부낀다. */
+/** 깃대와 진영 색 깃발. 가만히 그릴 때 천은 x+ 쪽으로 뻗고, 다 지은 건물에서는 바람 부는 쪽으로 돌아 나부낀다. */
 export function banner(c: Site, x: number, y: number, z: number, h: number, w = 1.3): void {
-  const { k } = c;
-  k.stage(3, 3).piece(() => { k.drum(0.05, 0.08, h, 6, c.s.frame, x, y, z).box(w, Math.min(1.5, h * 0.3), 0.05, c.cloth, x + w / 2 + 0.05, y + h * 0.66, z).bead(0.11, GOLD, x, y + h + 0.06, z); });
+  const { k } = c, ch = Math.min(1.5, h * 0.3);
+  k.stage(3, 3).piece(() => { k.drum(0.05, 0.08, h, 6, c.s.frame, x, y, z).bead(0.11, GOLD, x, y + h + 0.06, z).cloth([x + 0.05, y + h * 0.66 + ch, z], [0, -ch, 0], [w, 0, 0], c.cloth, 'fly'); });
 }
 /** 가로대에 드리운 세로로 긴 깃발. 장대는 (x, z)에 서고 천은 앞(+z)을 본다. */
 export function standard(c: Site, x: number, y: number, z: number, h: number, w = 0.9, ry = 0): void {
   const { k } = c, ch = Math.min(1.9, h * 0.36);
   k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => {
     k.drum(0.05, 0.08, h, 6, c.s.frame).box(w + 0.3, 0.08, 0.08, c.s.frame, 0, h - 0.3, 0).bead(0.11, GOLD, 0, h + 0.06, 0);
-    k.box(w, ch, 0.05, c.cloth, 0, h - 0.3 - ch, 0.03).box(w + 0.02, ch * 0.1, 0.07, c.s.trim, 0, h - 0.3 - ch * 0.9, 0.03); // 띠는 천보다 조금 두껍고 넓다(같은 평면에 포개지면 깜박인다)
+    k.cloth([-w / 2, h - 0.3, 0.075], [w, 0, 0], [0, -ch, 0], [c.cloth, c.s.trim, c.cloth], 'wall', 1, [0.8, 0.9]); // 장대 앞에 드리워 앞으로만 들썩인다(뒤로 가면 장대를 뚫는다)
   }));
 }
-/** 벽에 드리운 진영 색 천. 밖은 +z */
-export function drape(c: Site, x: number, y: number, z: number, w: number, h: number, ry = 0): void {
+/** 벽에 드리운 진영 색 천. 밖은 +z. free면 뒤에 벽이 없는 자리(문틀 아래)라 앞뒤로 흔들린다. */
+export function drape(c: Site, x: number, y: number, z: number, w: number, h: number, ry = 0, free = false): void {
   const { k } = c;
-  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => k.box(w, h, 0.05, c.cloth, 0, 0, 0.04).box(w + 0.16, 0.08, 0.1, c.s.frame, 0, h, 0.04).box(w + 0.02, h * 0.12, 0.07, c.s.trim, 0, h * 0.1, 0.04)));
+  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => k.box(w + 0.16, 0.08, 0.1, c.s.frame, 0, h, 0.04).cloth([-w / 2, h, 0.066], [w, 0, 0], [0, -h, 0], [c.cloth, c.s.trim, c.cloth], free ? 'hang' : 'wall', 1, [0.78, 0.9])));
 }
-/** 천막 차양: 뒤(벽 쪽)가 높고 앞이 낮은 천과 앞 기둥 둘. (x, y, z)는 벽에 붙는 쪽의 바닥 가운데 */
-export function awning(c: Site, x: number, y: number, z: number, w: number, depth: number, h: number, cloth: string, ry = 0): void {
+/**
+ * 천막 차양: 뒤(벽 쪽)가 높고 앞이 낮은 천과 앞 기둥 둘. (x, y, z)는 벽에 붙는 쪽의 바닥 가운데.
+ * soft가 false면 천이 아니라 지붕이다(이엉, 널, 갈대 자리): 바람에 움직이지 않는다.
+ */
+export function awning(c: Site, x: number, y: number, z: number, w: number, depth: number, h: number, cloth: string, ry = 0, soft = true): void {
   const { k } = c;
   k.stage(3, 2).at(x, y, z, ry, () => k.piece(() => {
     for (const q of [-1, 1]) k.frustum(0.12, 0.12, h - 0.5, 0.09, 0.09, c.s.frame, q * (w / 2 - 0.1), 0, depth - 0.1);
+    if (soft) { k.cloth([-w / 2, h, 0], [w, 0, 0], [0, -0.5, depth], cloth, 'tent').cloth([-w / 2, h - 0.5, depth], [w, 0, 0], [0, -0.22, 0], shade(cloth, -0.05), 'hang', 2); return; }
     k.quad([-w / 2, h - 0.5, depth], [w / 2, h - 0.5, depth], [w / 2, h, 0], [-w / 2, h, 0], cloth).quad([w / 2, h - 0.5, depth], [-w / 2, h - 0.5, depth], [-w / 2, h - 0.04, 0], [w / 2, h - 0.04, 0], shade(cloth, -0.08));
     k.box(w, 0.22, 0.04, shade(cloth, -0.05), 0, h - 0.72, depth);
+  }));
+}
+/** 빨랫줄: 장대 둘 사이의 줄에 넌 빨래. (x, z)는 줄의 가운데이고, 줄은 x를 따라 길이 len으로 놓인다. 살림집의 표시다. */
+export function laundry(c: Site, x: number, y: number, z: number, len: number, ry = 0, h = 1.95): void {
+  const { k } = c, tones = [CREAM, c.cloth, '#d9c9a6', shade(c.cloth, 0.16)], n = Math.max(2, Math.round((len - 0.3) / 0.66)), step = (len - 0.3) / n;
+  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => {
+    for (const q of [-1, 1]) k.frustum(0.1, 0.1, h + 0.12, 0.06, 0.06, c.s.frame, (q * len) / 2, 0, 0);
+    k.beam([-len / 2, h, 0], [len / 2, h, 0], 0.03, ROPE);
+    for (let i = 0; i < n; i++) k.cloth([-len / 2 + 0.2 + step * i, h, 0], [step - 0.12, 0, 0], [0, -(0.7 + ((i * 7) % 3) * 0.22), 0], tones[i % tones.length], 'hang', 1.2);
   }));
 }
 /** 걸상: 널 하나와 다리 둘. 앉는 높이 0.45m */

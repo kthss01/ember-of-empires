@@ -1,6 +1,7 @@
 import type { BuildingType } from '../sim/types';
 import { around, banner, barrel, bays, bench, BRONZE, clamp, crate, CREAM, DARK, door, drape, dummy, fence, fire, GOLD, hay, IRON, ladder, LOG, logs, MAN, NIGHT, pad, place, PLANK, ROCK, ROPE, sack, shade, slope, SOIL, steps, STRAW, TAU, trough, WATER, wheel } from './builds/common';
 import type { Site } from './builds/types';
+import { GLOW } from './kit';
 
 // 살림과 싸움, 배움에 쓰는 건물들의 짜임. 치수는 모두 밑변 w × d와 높이 h에서 얻고, 사람 키 1.8m에 맞춘다. 앞은 z+
 // 밭과 장터는 걸어서 지나가는 자리를 비운다.
@@ -14,15 +15,16 @@ function cookfire(c: Site): void {
   k.stage(1);
   for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU + 0.5; k.beam([Math.sin(a) * (hr + 0.28), y0, Math.cos(a) * (hr + 0.28)], [-Math.sin(a) * 0.1, th, -Math.cos(a) * 0.1], 0.09, s.frame); }
   k.stage(3, 3).piece(() => k.beam([0, th - 0.35, 0], [0, y0 + 1.25, 0], 0.03, IRON).drum(0.34 * ps, 0.26 * ps, 0.32, 8, DARK, 0, y0 + 0.93, 0, false).drum(0.3 * ps, 0.3 * ps, 0.03, 8, '#c9a46a', 0, y0 + 1.2, 0));
-  k.flame(0, y0 + 0.16, 0, 0.75 * ps);
+  k.flame(0, y0 + 0.16, 0, 0.75 * ps).spot('steam', 0, y0 + 1.3, 0, ps); // 솥에서 오르는 흰 김
   const r = R - 0.3; // 둘러앉는 통나무 걸상. 앞은 드나들게 비우고, 뒤에는 가마나 장작을 둔다.
   k.stage(2);
   (big ? [55, 112, 248, 305] : [70, 290]).forEach((deg, i) => { const a = (deg / 360) * TAU; k.box(big ? 1 : 0.7, MAN.seat, 0.36, i % 2 ? LOG : shade(LOG, 0.05), Math.sin(a) * r, y0, Math.cos(a) * r, a); });
   if (era > 0) { // 돌터부터: 뒤에 빵 굽는 가마와 굴뚝
     const ow = big ? 0.85 : 0.5, z = -(hr + 0.15 + ow * 0.45);
     k.stage(2).piece(() => k.box(ow, 0.6, ow * 0.9, s.base, 0, y0, z).dome(ow * 0.5, s.wall, 0, y0 + 0.6, z, 1, 8, 3));
-    k.stage(2, 1).arch(0, y0 + 0.62, z + ow * 0.5 + 0.02, ow * 0.44, ow * 0.4, '#ff8a2e', 0, true);
+    k.stage(2, 1).glowAs(GLOW.ember, () => k.arch(0, y0 + 0.62, z + ow * 0.5 + 0.02, ow * 0.44, ow * 0.4, '#ff8a2e', 0, true));
     k.stage(3).frustum(0.3, 0.3, H - y0 - 0.95, 0.22, 0.22, era === 1 ? ROCK : s.frame, 0, y0 + 0.9, z - ow * 0.2).box(0.36, 0.1, 0.36, c.civ.hot?.(c) ?? s.trim, 0, H - 0.1, z - ow * 0.2);
+    k.spot('thin', 0, H + 0.1, z - ow * 0.2, 0.5);
   } else logs(k.stage(3, 3), 0, y0, -(R - 0.55), big ? 1 : 0.6, 3);
   if (big) k.stage(3, 3).pot(Math.sin(2.62) * (R - 0.45), y0, Math.cos(2.62) * (R - 0.45), 1.3, '#b8693f', s.trim);
 }
@@ -130,7 +132,7 @@ function siegeyard(c: Site): void {
   k.box(gw + 1.5, 0.4, 0.44, wood, 0, y0 + gh, z1);
   k.stage(2);
   for (const q of [-1, 1]) { fence(k, [q * x1, z0 + 0.2], [q * x1, z1], y0, wood, 1.3, 2.2); fence(k, [q * x1, z1], [q * (gw / 2 + 0.6), z1], y0, wood, 1.3, 2.2); }
-  drape(c, 0, y0 + gh - 1.1, z1 + 0.24, Math.min(1.5, gw * 0.4), 1);
+  drape(c, 0, y0 + gh - 1.1, z1 + 0.24, Math.min(1.5, gw * 0.4), 1, 0, true);
   // 들보 기중기: 돛대 기둥과 버팀목, 비스듬한 긴 팔과 밧줄
   const mx = W * 0.27, mz = z0 + (z1 - z0) * 0.3, mt = y0 + (H - y0) * 0.8, tip: [number, number, number] = [-W * 0.1, H - 0.1, z0 + (z1 - z0) * 0.56];
   k.stage(1).frustum(0.5, 0.5, mt - y0, 0.34, 0.34, wood, mx, y0, mz);
@@ -164,7 +166,7 @@ function slingtower(c: Site): void {
   k.stage(3, 1).beam(tail, [0, tipY, tipZ], 0.2, PLANK);
   k.stage(3, 3).piece(() => k.box(0.8, 0.7, 0.7, ROCK, 0, tail[1] - 0.8, tail[2]).beam(tail, [0, tail[1] - 0.2, tail[2]], 0.06, ROPE).beam([0, tipY, tipZ], [0, tipY - 1.3, tipZ - 0.25], 0.04, ROPE).bead(0.28, shade(ROCK, 0.06), 0, tipY - 1.45, tipZ - 0.27));
   k.piece(() => { for (let i = 0; i < 3; i++) k.bead(0.26, i % 2 ? ROCK : shade(ROCK, 0.05), dw * 0.3 - (i % 2) * 0.5, y + 0.24 + (i > 1 ? 0.4 : 0), -dw * 0.28 + (i > 1 ? 0 : 0.1), 0.95); });
-  if (level > 1) for (const f of [0, 2]) k.box(dw * 0.5, 0.8, 0.07, c.cloth, 0, y - 1.3, (f ? -1 : 1) * (sh.w / 2 + 0.06));
+  if (level > 1) for (const f of [0, 2]) k.at(0, y - 0.5, (f ? -1 : 1) * (sh.w / 2 + 0.09), f ? Math.PI : 0, () => k.cloth([-dw * 0.25, 0, 0], [dw * 0.5, 0, 0], [0, -0.8, 0], c.cloth, 'wall'));
   if (level > 2) banner(c, -dw / 2 + 0.25, y, -dw / 2 + 0.25, 2.6, 1.1);
 }
 
@@ -183,7 +185,7 @@ function market(c: Site): void {
       k.stage(1);
       for (const u of [-1, 1]) k.frustum(0.14, 0.14, lo, 0.1, 0.1, s.frame, u * a, 0, f).frustum(0.14, 0.14, hi, 0.1, 0.1, s.frame, u * a, 0, b);
       k.stage(2).box(sl - 0.5, 0.95, 0.6, PLANK, 0, 0, f - 0.5).box(sl - 0.4, 0.07, 0.7, shade(PLANK, 0.06), 0, 0.95, f - 0.5);
-      k.stage(3, 1).piece(() => k.quad([-a - 0.15, lo, f + 0.2], [a + 0.15, lo, f + 0.2], [a + 0.15, hi, b], [-a - 0.15, hi, b], tone).quad([a + 0.15, lo - 0.03, f + 0.2], [-a - 0.15, lo - 0.03, f + 0.2], [-a - 0.15, hi - 0.03, b], [a + 0.15, hi - 0.03, b], shade(tone, -0.1)).box(sl - 0.1, 0.26, 0.04, shade(tone, -0.05), 0, lo - 0.24, f + 0.2));
+      k.stage(3, 1).piece(() => k.cloth([-a - 0.15, hi, b], [a * 2 + 0.3, 0, 0], [0, lo - hi, f + 0.2 - b], tone, 'tent').cloth([-sl / 2 + 0.05, lo + 0.02, f + 0.2], [sl - 0.1, 0, 0], [0, -0.26, 0], shade(tone, -0.05), 'hang', 2)); // 바람에 부푸는 천막과 앞자락
       k.stage(3, 3);
       if (goods % 3 === 0) { k.pot(-a * 0.5, 1.02, f - 0.5, 1.2, '#b8693f', s.trim).pot(a * 0.1, 1.02, f - 0.5, 1, '#c98a58', s.accent); barrel(k, a * 0.6, 0, b + 0.5, 0.9); }
       else if (goods % 3 === 1) { for (let g = 0; g < 3; g++) k.bead(0.2, ['#c94a3a', '#d9a23a', '#7da04a'][g], (g - 1) * a * 0.5, 1.2, f - 0.5, 0.8); crate(k, -a * 0.5, 0, b + 0.5, 0.7, 0.2); }
@@ -194,7 +196,8 @@ function market(c: Site): void {
   const px = lane / 2 + 0.25, pz = D / 2 - 0.35, clear = Math.min(4.4, H - 1.4);
   k.stage(1);
   for (const q of [-1, 1]) k.frustum(0.3, 0.3, H - y0, 0.2, 0.2, s.frame, q * px, y0, pz);
-  k.stage(3, 2).piece(() => k.box(px * 2 + 0.5, 0.16, 0.16, s.frame, 0, H - 0.3, pz).box(px * 2 - 0.3, H - 0.4 - clear, 0.05, cloth, 0, clear, pz).box(px * 2 - 0.3, 0.14, 0.06, s.trim, 0, clear + 0.14, pz));
+  const drop = H - 0.4 - clear;
+  k.stage(3, 2).piece(() => k.box(px * 2 + 0.5, 0.16, 0.16, s.frame, 0, H - 0.3, pz).cloth([-px + 0.15, H - 0.4, pz], [px * 2 - 0.3, 0, 0], [0, -drop, 0], [cloth, s.trim, cloth], 'hang', 0.8, [1 - 0.28 / drop, 1 - 0.14 / drop]));
   for (const q of [-1, 1]) k.stage(3, 3).lamp(q * px, y0 + 2.6, pz - 0.26, 1.5, s.frame);
   if (level > 1 && big) fire(c, 0, y0, zs + 0.5, 0.8);
   if (big) civ.clutter(c, -lane / 2 - 0.4, D / 2 - 0.9, y0, level);
@@ -236,7 +239,7 @@ function stage(c: Site): void {
   const ah = clamp(H * 0.56, 2.6, 6.2) - sh, az = fz - sl * (sh + ah);
   k.stage(1);
   for (const q of [-1, 1]) civ.column(c, q * (sw / 2 - 0.4), fz + sd - 0.4, y0 + sh, ah - 0.6, 0.2);
-  k.stage(3, 1).piece(() => k.quad([-sw / 2, y0 + sh + ah - 0.6, fz + sd - 0.2], [sw / 2, y0 + sh + ah - 0.6, fz + sd - 0.2], [sw / 2, y0 + sh + ah, az], [-sw / 2, y0 + sh + ah, az], cloth).quad([sw / 2, y0 + sh + ah - 0.64, fz + sd - 0.2], [-sw / 2, y0 + sh + ah - 0.64, fz + sd - 0.2], [-sw / 2, y0 + sh + ah - 0.04, az], [sw / 2, y0 + sh + ah - 0.04, az], shade(cloth, -0.1)).box(sw, 0.3, 0.05, s.trim, 0, y0 + sh + ah - 0.9, fz + sd - 0.2));
+  k.stage(3, 1).piece(() => k.cloth([-sw / 2, y0 + sh + ah, az], [sw, 0, 0], [0, -0.6, fz + sd - 0.2 - az], cloth, 'tent', 0.7).cloth([-sw / 2, y0 + sh + ah - 0.6, fz + sd - 0.2], [sw, 0, 0], [0, -0.3, 0], s.trim, 'hang', 2));
   // 계단 자리: 무대를 보고 앞으로 갈수록 높아진다. 가운데 길로 걸어 들어간다.
   const zs = fz + sd + clamp(D * 0.16, 1, 2.4), depth = D / 2 - 0.3 - zs, rows = clamp(Math.floor(depth / 0.9), 1, 4), rd = depth / rows, aisle = clamp(W * 0.16, 1.2, 2.4), len = W / 2 - 0.4 - aisle / 2;
   for (let i = 0; i < rows; i++) for (const q of [-1, 1]) k.stage(0).box(len, (i + 1) * MAN.seat, rd, i % 2 ? s.base : shade(s.base, 0.04), q * (aisle / 2 + len / 2), y0, zs + rd * (i + 0.5));
