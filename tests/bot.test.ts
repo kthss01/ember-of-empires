@@ -81,6 +81,16 @@ describe('살림', () => {
     run(s, 60);
     expect(site.progress).toBe(1);
   });
+  it('이집트는 남는 곡식을 장터에 판다', () => {
+    const play = (factionId: 'irang' | 'moru', food: number) => {
+      const { s, b } = duelGround('normal'), h = hall(s, 1), c = s.civs[1]; rich(s); c.factionId = factionId; c.era = 1; c.stock.food = food;
+      done(s, 1, 'farm', { x: h.pos.x + 13, z: h.pos.z }); done(s, 1, 'market', { x: h.pos.x - 13, z: h.pos.z });
+      b.bot!.later = Object.fromEntries(['craft', 'cook', 'hire', 'refine', 'learn', 'era', 'temper'].map(k => [`*${k}`, 1e9]));
+      for (const t of ['workshop', 'cookfire', 'house', 'outpost', 'storehouse', 'barracks', 'academy', 'tower', 'mine', 'monument', 'stable'] as const) b.bot!.later[`place:${t}`] = 1e9;
+      run(s, 60); return food - c.stock.food;
+    };
+    expect(play('irang', 900)).toBeGreaterThan(95); expect(play('moru', 900)).toBeLessThan(40);
+  });
   it('금이 모이면 수련터에서 용병을 고용한다', () => {
     const { s, b } = duelGround(), h = hall(s, 1); rich(s);
     done(s, 1, 'barracks', { x: h.pos.x + 13, z: h.pos.z }); b.bot!.later = Object.fromEntries(['craft', 'place', 'cook'].map(k => [`*${k}`, 1e9]));

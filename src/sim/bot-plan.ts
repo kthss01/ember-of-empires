@@ -1,3 +1,4 @@
+import { traitOf } from './civs';
 import { roundsOf } from './arms';
 import { campReach, canClear } from './bot-fight';
 import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAST, YARD, yardNear, yardProblem } from './finale';
@@ -123,6 +124,9 @@ const bargain = (c: Ctx): { civ: number; id: number } | null => {
   return best;
 };
 const stallTrip = (c: Ctx): Want | null => (has(c, 'market') && ready(c, 'stall') && (wares(c).length > 0 || bargain(c)) ? { key: 'stall', cost: {}, act: () => { putOff(c.state, c.bot, 'stall', 150); setGoal(c, 'market', 'stall'); } } : null);
+/** 밭이 많은 문명은 쓰고 남는 곡식을 장터에 판다. 값이 떨어지면 그만두고 시세가 돌아올 때까지 둔다. */
+const GRAIN = { keep: 300, low: 0.6, wait: 200 };
+const sellGrain = (c: Ctx): Want | null => (traitOf(c.civ).flood && c.state.difficulty !== 'easy' && has(c, 'market') && ready(c, 'grain') && c.civ.stock.food > GRAIN.keep + 150 ? { key: 'grain', cost: {}, act: () => { putOff(c.state, c.bot, 'grain', GRAIN.wait); setGoal(c, 'market', 'grain'); } } : null);
 const building = (c: Ctx, type: BuildingType, n = 1, toward?: ResourceKind): Want | null => {
   const { state, u } = c;
   if (buildingCount(state, u.civId, type) >= n || buildingLock(state, u.civId, type) || !ready(c, `place:${type}`)) return null;
@@ -291,13 +295,15 @@ function weapon(c: Ctx, tier: Tier): Want | null {
 function wants(c: Ctx): (Want | null)[] {
   const { civ, state, bot, u } = c, era = civ.era, easy = state.difficulty === 'easy', aim = bot.aim ?? 'land', food = u.fed < 55 ? dish(c, 2) : null, /** 상대가 걸작이나 별바라기터를 세우면 충차를 마련해 막으러 간다. */ stop = !easy && era > 0 && state.buildings.some(b => b.civId !== civ.id && (b.type === 'wonder' || b.type === 'observatory' || b.type === 'launchpad')), n = (e: number, h: number) => (easy ? e : h);
   const techsDone = era < LAST_ERA && techsOf(civ, era) >= ERAS[era].techs, dawn: Want | null = techsDone && may(c, { type: 'advanceEra', civId: civ.id }) ? { key: 'era', due: true, cost: eraCost(state, civ), act: () => c.out.push({ type: 'advanceEra', civId: civ.id }) } : null;
+  // 강이 넘치는 문명은 새벽마다 밭 수만큼 거두므로 돌터에서 둘째 밭을 짓는다. 첫불에 지으면 다음 시대가 늦어진다(36판을 견준 값).
+  const fields = traitOf(civ).flood && !easy && era > 0 ? building(c, 'farm', civ.stock.food < 150 ? 3 : 2) : null, stall = traitOf(civ).flood && !easy && era > 0 && civ.stock.food > GRAIN.keep ? building(c, 'market') : null;
   if (era === 0) return [
     building(c, 'workshop'), item(c, 'axe1'), item(c, 'pick1'), food, building(c, 'storehouse'), weapon(c, 1), building(c, 'cookfire'), building(c, 'outpost'), building(c, 'house'), dawn,
     item(c, 'hammer1'), building(c, 'farm'), item(c, 'body1'), building(c, 'outpost', 2), item(c, 'feet1'), item(c, 'head1'), dish(c), item(c, 'cloak1'), building(c, 'barracks'), hire(c, n(1, 2)), potion(c, 1), building(c, 'outpost', 3),
     building(c, 'house', 2), temper(c, 'axe', 1),
   ];
   const base = [
-    food, muster(c, 200), ironNear(c) ? bombs(c) : null, ...arming(c), dawn, stallTrip(c), ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
+    food, muster(c, 200), ironNear(c) ? bombs(c) : null, ...arming(c), dawn, stallTrip(c), sellGrain(c), ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), fields, stall, item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
     building(c, 'house', 2), building(c, 'mine', 1, era ? 'copper' : undefined), item(c, 'axe2'), weapon(c, 2), item(c, 'body2'), building(c, 'outpost', 5), dish(c, 2), item(c, 'body1'), item(c, 'head1'), item(c, 'feet1'),
   ];
   if (era === 1) return [
@@ -315,9 +321,9 @@ function wants(c: Ctx): (Want | null)[] {
   return [
     ...(overdue(civ) ? [food, dawn] : []),
     // 땅을 노리면 먹을 것과 최소한의 용병만 챙기고 봉화대부터 늘리고 올린다.
-    ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), stallTrip(c), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
+    ...(aim === 'land' && !easy ? [food, muster(c, 200), fields, stall, weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), stallTrip(c), sellGrain(c), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
     // 문화와 과학은 큰 건축이 오래 걸리므로 갖출 것만 갖추면 곧바로 시작한다.
-    ...(aim === 'culture' || aim === 'science' ? [food, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, dawn, stallTrip(c), item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), hire(c, n(2, 4)), ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), ...(era >= 4 && !easy ? [vehicle(c, 'truck')] : []), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
+    ...(aim === 'culture' || aim === 'science' ? [food, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, dawn, fields, stall, stallTrip(c), sellGrain(c), item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), hire(c, n(2, 4)), ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), ...(era >= 4 && !easy ? [vehicle(c, 'truck')] : []), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
     temper(c, 'weapon', 3), temper(c, 'body', 2), building(c, 'slingtower', n(0, 2)), building(c, 'market'), marvel(c, easy ? 0 : 1), raise(c, 'house', 2), raise(c, 'barracks', 2), raise(c, 'tower', 2), building(c, 'monument', 2), building(c, 'stage'),
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 6)]),
   ];
@@ -520,6 +526,10 @@ export function perform(c: Ctx): boolean {
         const buy = bargain(c);
         if (buy) c.out.push({ type: 'buyGear', unitId: u.id, ...buy });
         return true;
+      }
+      if (bot.kind === 'grain') { // 손이 닿는 만큼 한 묶음씩 판다.
+        if (civ.stock.food < GRAIN.keep + LOT.food! || (civ.prices.food ?? PRICES.food!) < PRICES.food! * GRAIN.low || !may(c, { type: 'trade', unitId: u.id, good: 'food', buy: false })) return true;
+        c.out.push({ type: 'trade', unitId: u.id, good: 'food', buy: false }); return false;
       }
       const id = u.id, kind = bot.kind!, cmd: Command = bot.goal === 'cook' ? { type: 'cook', unitId: id, dish: kind as DishId } : bot.goal === 'hire' ? { type: 'hire', unitId: id, kind: kind as UnitKind } : bot.goal === 'market' ? { type: 'trade', unitId: id, good: kind as Good, buy: true }
         : bot.goal === 'temper' ? { type: 'temper', unitId: id, slot: kind as Slot } : { type: 'craft', unitId: id, item: kind as ItemId, ...(civ.stock.gem > 9 && ITEMS[kind as ItemId]?.tier > 1 && { gem: true }) };
