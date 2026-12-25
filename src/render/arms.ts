@@ -149,6 +149,8 @@ function auto(m: Maker, color: string, mag: boolean): ToolModel['support'] {
   return 0.38;
 }
 
+/** 기관총의 받침다리가 총열에 물린 자리 [y, z] */
+const PROP: [number, number] = [0.05, 0.72];
 /** 기관총의 탄통: 총몸 밑에 매단 둥근 통 */
 function drumMag(m: Maker): void {
   m.soft(across(0.082, 0.064, 0, -0.072, 0.165, 12), OLIVE);
@@ -156,7 +158,7 @@ function drumMag(m: Maker): void {
   m.hard(slab(0.13, 0.2, -0.004, 0.012, 0.04, 0.003), BLUED); // 총몸에 물리는 턱
 }
 /** 기관총: 주름진 굵은 총열 덮개와 나팔 총구, 벌린 두 다리, 총몸 밑의 둥근 탄통, 위의 운반 손잡이 */
-function machine(m: Maker, color: string, mag: boolean): ToolModel['support'] {
+function machine(m: Maker, color: string, mag: boolean, legs: boolean): ToolModel['support'] {
   m.hard(plate([[-0.12, 0.016], [-0.12, 0.096], [-0.09, 0.11], [0.3, 0.11], [0.33, 0.092], [0.33, 0.022], [0.3, 0.01], [0.1, 0.01], [0.094, 0.016]], 0.052, 0.007), m.metal);
   m.soft(slab(0.04, 0.285, 0.108, 0.124, 0.042, 0.005), OLIVE).hard(plate([[-0.07, 0.11], [-0.03, 0.11], [-0.036, 0.138], [-0.064, 0.138]], 0.02, 0.003), BLUED); // 덮개와 가늠자
   m.soft(slab(0.06, 0.27, 0.062, 0.071, 0.056, 0.001), BORE).hard(slab(-0.1, 0.0, 0.03, 0.092, 0.058, 0.002), BLUED); // 장전 손잡이가 다니는 홈과 뒤쪽 덧판
@@ -171,10 +173,12 @@ function machine(m: Maker, color: string, mag: boolean): ToolModel['support'] {
   m.hard(turned([[0.93, 0.0125], [0.94, 0.0165], [0.998, 0.027], [1.004, 0.0245]], 8).translate(0, 0.06, 0), BLUED).soft(turned([[0.945, 0.008], [1.0, 0.0225]], 8).translate(0, 0.06, 0), BORE);
   m.hard(rod(0.33, 0.7, 0.0095, 0.0085, 6).translate(0, 0.028, 0), m.metal); // 가스 대롱
   m.hard(sweep([[0, 0.086, 0.37], [0.016, 0.128, 0.4], [0.02, 0.14, 0.455], [0.016, 0.128, 0.51], [0, 0.086, 0.54]], () => 0.0065, 5, 10), BLUED).soft(rod(0.415, 0.495, 0.0125, 0.0125, 7).translate(0.02, 0.14, 0), LAMINATE); // 운반 손잡이
-  // 받침다리: 총열에 물린 고리에서 두 다리가 아래 앞으로 벌어진다
+  // 받침다리: 총열에 물린 고리에서 두 다리가 아래 앞으로 벌어진다. 땅에 세운 다리는 따로 그린다(restModel).
   m.hard(rod(0.704, 0.738, 0.019, 0.019, 6).translate(0, 0.06, 0), BLUED);
-  for (const q of [-1, 1]) m.hard(strut([q * 0.014, 0.05, 0.72], [q * 0.15, -0.268, 0.8], 0.0075, 0.0062, 5), m.metal).hard(rock(0.014, q * 0.152, -0.274, 0.802, 1.3, 0.5, 1.9), BLUED);
-  m.hard(strut([-0.063, -0.07, 0.75], [0.063, -0.07, 0.75], 0.0045, 0.0045, 5), BLUED);
+  if (legs) {
+    for (const q of [-1, 1]) m.hard(strut([q * 0.014, PROP[0], PROP[1]], [q * 0.15, -0.268, 0.8], 0.0075, 0.0062, 5), m.metal).hard(rock(0.014, q * 0.152, -0.274, 0.802, 1.3, 0.5, 1.9), BLUED);
+    m.hard(strut([-0.063, -0.07, 0.75], [0.063, -0.07, 0.75], 0.0045, 0.0045, 5), BLUED);
+  }
   m.soft(plate([[-0.12, 0.092], [-0.4, 0.072], [-0.43, 0.05], [-0.43, -0.088], [-0.4, -0.098], [-0.33, -0.032], [-0.2, 0.0], [-0.12, 0.018]], 0.038, 0.008), OLIVE);
   m.hard(slab(-0.444, -0.428, -0.094, 0.056, 0.042, 0.004), BLUED).hard(plate([[-0.444, 0.05], [-0.47, 0.09], [-0.436, 0.096], [-0.42, 0.064]], 0.03, 0.004), BLUED); // 어깨판과 위로 접은 어깨걸이
   cloth(m, color, -0.27, 0.012, 0.022, 0.05);
@@ -211,9 +215,9 @@ function sniper(m: Maker, color: string, mag: boolean): ToolModel['support'] {
 
 /**
  * 쇠뇌. 총처럼 쥔다: 오른손이 방아쇠 자리(원점)를 잡고 살은 +z로 나간다. 활대는 x로 가로놓이고 시위는 걸쇠에 걸려 있다.
- * set이 아니면 쏘고 난 모습이다: 시위가 풀려 활대 앞에 곧게 걸려 있고 살이 없다.
+ * set이 아니면 쏘고 난 모습이다: 시위가 풀려 활대 앞에 곧게 걸려 있다. bolt가 아니면 살을 메기지 않았다.
  */
-function crossbow(m: Maker, tier: number, color: string, set: boolean): ToolModel['support'] {
+function crossbow(m: Maker, tier: number, color: string, set: boolean, bolt: boolean): ToolModel['support'] {
   const steel = tier >= 3, span = steel ? 0.3 : 0.35, zb = steel ? 0.42 : 0.4, back = (steel ? 0.085 : 0.07) * (set ? 1 : 0.3), nut = 0.1, ty = 0.034;
   m.soft(stock([[0, -0.06, -0.33], [0, -0.03, -0.17], [0, 0, 0], [0, 0.008, 0.2], [0, 0.01, zb + 0.04]], t => [0.018 - t * 0.003, 0.034 - 0.014 * ease(t, 0, 0.5)], 14), WOOD[tier]);
   if (steel) m.soft(slab(0.02, zb - 0.03, 0.027, 0.033, 0.02, 0.002), '#e6dcc3').hard(slab(-0.345, -0.328, -0.1, -0.024, 0.036, 0.004), m.metal); // 살이 미끄러지는 뼈 판과 개머리 마구리
@@ -227,22 +231,23 @@ function crossbow(m: Maker, tier: number, color: string, set: boolean): ToolMode
   m.hard(across(0.014, 0.03, 0, ty - 0.004, nut, 6), steel ? m.metal : BRONZE); // 시위를 무는 걸쇠
   m.hard(steel ? sweep([[0, -0.012, 0.085], [0, -0.04, 0.06], [0, -0.052, -0.01], [0, -0.04, -0.07]], () => [0.006, 0.0045], 5, 8, UP) : sweep([[0, -0.012, 0.09], [0, -0.036, 0.03], [0, -0.048, -0.16]], () => [0.007, 0.0045], 5, 8, UP), steel ? m.metal : BRONZE); // 긴 방아쇠 지렛대
   // 메겨 둔 짧은 살
-  if (set) m.soft(rod(nut + 0.004, zb + 0.07, 0.0058, 0.0058, 5).translate(0, ty + 0.006, 0), WOOD[1]).hard(facet(rod(zb + 0.07, zb + 0.125, 0.0105, 0.001, 4).translate(0, ty + 0.006, 0)), steel ? m.edge : BRONZE);
-  if (set) for (const a of [0.5, -0.5]) m.soft(plate([[nut + 0.008, 0], [nut + 0.07, 0], [nut + 0.058, 0.018], [nut + 0.014, 0.02]], 0.003, 0.0008).rotateZ(a).translate(0, ty + 0.006, 0), steel ? color : HIDE);
+  if (bolt) m.soft(rod(nut + 0.004, zb + 0.07, 0.0058, 0.0058, 5).translate(0, ty + 0.006, 0), WOOD[1]).hard(facet(rod(zb + 0.07, zb + 0.125, 0.0105, 0.001, 4).translate(0, ty + 0.006, 0)), steel ? m.edge : BRONZE);
+  if (bolt) for (const a of [0.5, -0.5]) m.soft(plate([[nut + 0.008, 0], [nut + 0.07, 0], [nut + 0.058, 0.018], [nut + 0.014, 0.02]], 0.003, 0.0008).rotateZ(a).translate(0, ty + 0.006, 0), steel ? color : HIDE);
   cloth(m, color, -0.11, -0.02, 0.02, 0.03);
   m.mark(0.2, 0.008, 0.026);
   return 0.26;
 }
 
-/** 돌팔매: 손에 쥔 두 가닥 끈과 돌을 담은 가죽 주머니. taut는 돌리는 동안 곧게 뻗은 모습, 아니면 손에서 늘어진 모습이다. */
-function sling(m: Maker, color: string, taut: boolean): void {
+/** 돌팔매: 손에 쥔 두 가닥 끈과 돌을 담은 가죽 주머니. taut는 돌리는 동안 곧게 뻗은 모습, 아니면 손에서 늘어진 모습이다. stone이 아니면 돌이 떠난 빈 주머니다. */
+function sling(m: Maker, color: string, taut: boolean, stone: boolean): void {
   const end: P3 = taut ? [0, -0.02, 0.6] : [0, -0.5, 0.075], dir = taut ? FWD : new THREE.Vector3(0, -1, 0);
   const way = (q: number): P3[] => taut ? [[q * 0.006, 0, 0.02], [q * 0.016, -0.014, 0.3], [q * 0.03, -0.02, 0.535]] : [[q * 0.006, -0.02, 0.02], [q * 0.012, -0.2, 0.085], [q * 0.03, -0.44, 0.078]];
   for (const q of [-1, 1]) m.soft(sweep(way(q), () => 0.0052, 5, 8), q < 0 ? CORD : '#c4ae82');
   m.soft(new THREE.TorusGeometry(0.02, 0.005, 4, 8).rotateY(Math.PI / 2).translate(0, -0.012, -0.03), CORD).soft(ball(0.009, 0.006, 0.004, -0.045, 1, 1, 1, 5), '#c4ae82'); // 손가락에 거는 고리와 놓는 쪽의 매듭
   const cup = ball(0.05, 0, 0, 0, 0.82, 0.42, 1.2, 8);
   cup.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(FWD, dir)).translate(end[0], end[1] + (taut ? 0 : -0.012), end[2]);
-  m.soft(cup, HIDE).soft(rock(0.034, end[0], end[1] + (taut ? 0.014 : -0.004), end[2] + (taut ? 0 : 0.016), 1, 0.85, 1.05, 0.6), STONE);
+  m.soft(cup, HIDE);
+  if (stone) m.soft(rock(0.034, end[0], end[1] + (taut ? 0.014 : -0.004), end[2] + (taut ? 0 : 0.016), 1, 0.85, 1.05, 0.6), STONE);
   m.soft(band(0.045, 0, 0.011, 0.011, 0.006), color);
   if (m.grade > 0) m.soft(ball(0.011, 0, -0.012, -0.062, 1, 1, 1.4, 5), GRADE[m.grade]);
 }
@@ -252,13 +257,16 @@ const MAGS: Partial<Record<StyleId, (m: Maker) => void>> = { auto: autoMag, mach
 /** 한 알씩 넣는 총의 탄: [반지름, 길이, 몸 색, 머리가 쇠인가] */
 function round(m: Maker, style: StyleId | undefined): void {
   if (style === 'shotgun') m.soft(rod(-0.016, 0.034, 0.0118, 0.0118, 7), SHELL).hard(rod(-0.034, -0.016, 0.0128, 0.0128, 7), BRASS);
-  else if (style === 'pistol' || style === 'rifle') { const l = style === 'rifle' ? 1.5 : 1; m.hard(turned([[-0.03 * l, 0.0088], [-0.026 * l, 0.0098], [0.008 * l, 0.0098], [0.012 * l, 0.0085]], 6), BRASS).hard(turned([[0.012 * l, 0.0085], [0.026 * l, 0.006], [0.034 * l, 0.001]], 6), LEAD); }
+  else if (style === 'crossbow') { // 쇠뇌의 짧은 살
+    m.soft(rod(-0.21, 0.16, 0.0058, 0.0058, 5), WOOD[1]).hard(facet(rod(0.16, 0.215, 0.0105, 0.001, 4)), '#8d979e');
+    for (const a of [0.5, -0.5]) m.soft(plate([[-0.205, 0], [-0.143, 0], [-0.155, 0.018], [-0.199, 0.02]], 0.003, 0.0008).rotateZ(a), HIDE);
+  } else if (style === 'pistol' || style === 'rifle') { const l = style === 'rifle' ? 1.5 : 1; m.hard(turned([[-0.03 * l, 0.0088], [-0.026 * l, 0.0098], [0.008 * l, 0.0098], [0.012 * l, 0.0085]], 6), BRASS).hard(turned([[0.012 * l, 0.0085], [0.026 * l, 0.006], [0.034 * l, 0.001]], 6), LEAD); }
   else m.soft(turned([[-0.034, 0.002], [-0.026, 0.009], [0.02, 0.0095], [0.026, 0.004], [0.036, 0.007]], 6), PAPER).soft(wrap(0.026, 0.005, 0.003), CORD); // 화약을 싼 종이 대롱
 }
 const mags = new Map<string, THREE.BufferGeometry>();
 /**
  * 총에서 빼고 끼우는 탄창, 또는 한 알씩 넣는 탄 한 알. 총과 같은 재질 묶음을 쓰고, 재질 하나로 그려도 된다.
- * 탄창은 WELL(손잡이에서 +z 0.16, -y 0.1)에 놓으면 총에 꽂힌 자리가 된다. 탄 한 알은 제 가운데가 원점이고 +z를 본다.
+ * 탄창은 WELL(손잡이에서 +z 0.16, -y 0.1)에 놓으면 총에 꽂힌 자리가 된다. 탄 한 알과 쇠뇌의 살은 제 가운데가 원점이고 +z를 본다.
  */
 export function magazineModel(style?: StyleId): THREE.BufferGeometry {
   const key = style ?? '', hit = mags.get(key);
@@ -269,6 +277,23 @@ export function magazineModel(style?: StyleId): THREE.BufferGeometry {
   if (draw) geo.translate(0, -WELL.y, -WELL.z);
   mags.set(key, geo);
   return geo;
+}
+
+let rest: THREE.BufferGeometry | null = null;
+/**
+ * 기관총의 세운 받침다리. 총열의 고리(원점)에서 두 다리가 아래로 벌어져 내려가고 발은 y -1에 놓인다. 고리에서 땅까지의 높이만큼 y로 늘여 쓴다.
+ * 다리는 가운데 마디에서 한 번 뽑아 늘인 모습이다. 총과 같은 재질 묶음을 쓴다.
+ */
+export function restModel(): THREE.BufferGeometry {
+  if (rest) return rest;
+  const m = new Maker(5, 0), at = (q: number, t: number): P3 => [q * (0.014 + 0.25 * t), -t, 0.1 * t];
+  for (const q of [-1, 1]) {
+    m.hard(strut(at(q, 0), at(q, 0.52), 0.0105, 0.0098, 6), m.metal).hard(strut(at(q, 0.5), at(q, 1), 0.0078, 0.007, 5), BLUED);
+    m.hard(strut(at(q, 0.47), at(q, 0.53), 0.0135, 0.0135, 6), BLUED); // 뽑아 늘인 마디의 조임쇠
+    m.hard(rock(0.017, q * 0.266, -1, 0.102, 1.3, 0.45, 1.9), BLUED);
+  }
+  m.hard(strut(at(-1, 0.3), at(1, 0.3), 0.005, 0.005, 5), BLUED);
+  return (rest = m.k.build());
 }
 
 let bomb: THREE.BufferGeometry | null = null;
@@ -288,10 +313,10 @@ export function grenadeModel(): THREE.BufferGeometry {
 /** 이 파일이 만드는 종류와 그 단계. 쇠뇌는 단계에 따라 나무(2)와 강철(3)로 갈린다. */
 const SHOOTERS: Partial<Record<StyleId, number>> = { handgun: 3, scatter: 3, rifle: 4, pistol: 4, shotgun: 5, auto: 5, machine: 5, sniper: 5, crossbow: 0, sling: 1 };
 export const isShooter = (style: StyleId): boolean => style in SHOOTERS;
-/** 쏘는 무기의 새 종류 하나. 탄창이 있는 총은 탄창을 뺀 모습(bare)도, 쇠뇌는 시위를 풀어 둔 모습(bare)도, 돌팔매는 늘어뜨린 모습(slack)도 함께 준다. */
+/** 쏘는 무기의 새 종류 하나. 탄창이 있는 총은 탄창을 뺀 모습(bare)도, 쇠뇌는 시위를 풀어 둔 모습(bare)과 시위만 건 모습(half)도, 돌팔매는 늘어뜨린 모습(slack)과 돌이 떠난 모습(bare)도, 기관총은 받침다리를 뺀 모습(prop)도 함께 준다. */
 export function shooterModel(style: StyleId, tier: number, grade: number, faction: FactionId): ToolModel {
   const color = FACTIONS[faction].color;
-  const build = (mag: boolean, taut: boolean): ToolModel => {
+  const build = (mag: boolean, taut: boolean, bolt = mag, legs = true): ToolModel => {
     const m = new Maker(SHOOTERS[style] || Math.min(3, Math.max(2, tier)), grade);
     let support: number | null = null, muzzle: [number, number] | undefined;
     if (style === 'handgun') support = handgun(m, color);
@@ -300,14 +325,16 @@ export function shooterModel(style: StyleId, tier: number, grade: number, factio
     else if (style === 'pistol') support = pistol(m, color);
     else if (style === 'shotgun') support = shotgun(m, color);
     else if (style === 'auto') support = auto(m, color, mag);
-    else if (style === 'machine') support = machine(m, color, mag);
+    else if (style === 'machine') support = machine(m, color, mag, legs);
     else if (style === 'sniper') support = sniper(m, color, mag);
-    else if (style === 'crossbow') support = crossbow(m, m.tier, color, mag);
-    else sling(m, color, taut);
+    else if (style === 'crossbow') support = crossbow(m, m.tier, color, mag, bolt);
+    else sling(m, color, taut, mag);
     return { geo: m.k.build(), support, ...(muzzle && { muzzle }) };
   };
   const out = build(true, true);
   if (MAGS[style] || style === 'crossbow') out.bare = build(false, true).geo;
-  if (style === 'sling') out.slack = build(true, false).geo;
+  if (style === 'crossbow') out.half = build(true, true, false).geo;
+  if (style === 'machine') out.prop = { geo: build(true, true, true, false).geo, bare: build(false, true, false, false).geo, at: PROP };
+  if (style === 'sling') { out.slack = build(true, false).geo; out.bare = build(false, true).geo; }
   return out;
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { SkillId, WeaponKind } from '../sim/types';
+import type { SkillId, StyleId, WeaponKind } from '../sim/types';
 import { BONE_COUNT, BONE_INDEX, REST, type BoneName, type Rig, type Side } from './rig';
 import { POSES as K, type PoseDef } from './heroPoses';
 import { clamp, ease, lerp, TAU } from './sculpt';
@@ -78,6 +78,14 @@ export interface Drive {
   /** 일하는 박자 0~1. 1이 되는 순간 내려친다. */
   beat: number;
   weapon: WeaponKind; step: number; skill: SkillId | null;
+  /** 무기를 쓰는 법. 돌팔매와 권총처럼 제 몸짓이 따로 있는 것을 가린다. */
+  style?: StyleId | null;
+  /** 총알이 들어가는 자리(손아귀에서 앞으로, m). 없으면 WELL이다. */
+  well?: number;
+  /** 받침다리를 땅에 세우고 총을 올려놓은 정도 0~1 */
+  prop?: number;
+  /** 손아귀에서 개머리 끝까지의 길이(m). 개머리가 긴 총은 그만큼 손을 앞으로 내밀어 어깨에 댄다. */
+  butt?: number;
   /**
    * 규칙이 정한 무기의 길(swingPose). 없으면 null. angle은 몸이 보는 쪽에서 잰 각도(+가 왼쪽), length는 몸 가운데에서 잰 지금의 길이, far는 다 뻗은 길이,
    * p는 길을 지나온 만큼(0~1), turn은 옆으로 벨 때 도는 방향(+1이면 왼쪽으로), more는 잇달아 베는 중이라 다음 베기가 남았는지
@@ -121,6 +129,10 @@ const TILT = [-0.55, -0.6, -0.5];
 const TILT_BALL = [-0.95, -0.95, -0.2];
 /** 탄창이 들어가는 자리와, 탄창을 빼며 왼손이 총에서 멀어지는 길이(m). 총의 아래쪽으로 곧게 빼야 몸에 가리지 않는다. */
 export const WELL = 0.16, FETCH = 0.17;
+/** 쇠뇌를 잴 때 총머리를 땅으로 내리는 각도와, 살을 메길 때 들고 있는 각도 */
+const SPAN_DOWN = [1.3, 0, 0], SPAN_LOAD = [0.1, -0.3, -0.25];
+/** 받침다리에 올려놓은 총을 쏠 때 왼손이 받치는 개머리 밑의 자리(손아귀에서 뒤로, 축에서 아래로, m) */
+const STOCK = -0.27, STOCK_UNDER = 0.05;
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), e1 = new THREE.Euler(), e2 = new THREE.Euler(0, 0, 0, 'YXZ');
 const [v5, v6, v7, v8, v9, v10, v11] = Array.from({ length: 7 }, () => new THREE.Vector3());
 const [q3, q4, q5, q6, q7, q8, qa, qb, qc, qd] = Array.from({ length: 10 }, () => new THREE.Quaternion());
@@ -282,6 +294,18 @@ export class Motion {
   private reachIn = 0;
   private well = WELL;
   reachDown = 0;
+  /** 재는 몸짓이 따로 정한 것: 총을 기울일 각도, 왼손이 총의 축에서 아래로와 왼쪽으로 벗어난 거리(m) */
+  private cant: number[] | null = null;
+  private under: number | null = null;
+  private out = 0;
+  /** 겨누는 몸짓이 따로 정한 것: 왼손이 받칠 자리(손아귀에서 앞으로, m)와 축에서 아래로 내려 쥐는 거리 */
+  private hold: number | null = null;
+  private below = 0;
+  private canted = [0, 0, 0];
+  /** 왼손이 가 있는 자리(오른손 손아귀 기준). hero.ts가 왼손에 든 것을 여기에 그린다. */
+  palm = new THREE.Vector3();
+  /** 돌팔매가 머리 위에서 돌아간 각도. 0이면 앞이고, 위에서 보아 시계 반대로 돈다. hero.ts가 끈을 이 쪽으로 그린다. */
+  whirl = 0;
 
   constructor(id: number) { this.seed = id * 7.13; this.clock = id; }
   private random(): number { this.seed = (this.seed * 9301 + 49297) % 233280; return this.seed / 233280; }
@@ -292,7 +316,7 @@ export class Motion {
     this.stride(rig, d, kind);
     this.stance(rig, d, kind);
     T.v.fill(0);
-    this.effort = 0;
+    this.effort = 0; this.cant = this.under = this.hold = null; this.out = this.below = 0;
     this.base(T, d);
     this.act(T, d, kind);
     if (d.low) this.crouch(T, d.low, kind === 'aim');
@@ -320,13 +344,20 @@ export class Motion {
     // 옷자락은 내디딘 다리에 밀려 앞뒤로 벌어진다. 다리가 실제로 놓인 각도를 읽는다.
     const tl = thighPitch(rig.by.thighL.quaternion), tr = thighPitch(rig.by.thighR.quaternion);
     rig.by.skirtF.rotation.set(Math.min(0, tl, tr) * 0.8, 0, 0); rig.by.skirtB.rotation.set(Math.max(0, tl, tr) * 0.72 + this.wind * 0.15, 0, 0);
-    const fill = kind === 'reload', tilt = d.way === 'ball' ? TILT_BALL : TILT, ease14 = Math.min(1, d.dt * 14);
+    const fill = kind === 'reload', tilt = this.cant ?? (d.way === 'ball' ? TILT_BALL : TILT), ease14 = Math.min(1, d.dt * 14);
     this.tilt.forEach((x, i) => { this.tilt[i] += ((fill ? tilt[i] : 0) - x) * ease14; });
     if (!fill) this.reachDown = this.reachIn = 0;
+    if (d.style === 'sling' && kind === 'aim') this.whirl = (this.whirl + d.dt * (6 + 10 * d.draw)) % TAU;
     if (s[AIM] > 0.01) this.aim(rig, d, s[AIM]);
     this.slide = s[SLIDE];
     if (s[REACH] > 0.01 && this.aimed && d.tool > 0) this.reach(rig, d, s[REACH], d.tool + s[SLIDE] * d.slip);
-    if (s[HOLD] > 0.01 && d.support !== null) this.grasp(rig, lerp(d.support, this.well, this.reachIn), s[HOLD], fill && d.way === 'ball' ? 0 : this.reachIn * 0.12 + this.reachDown * FETCH);
+    // 한 손으로 쏘는 권총도 총알을 넣을 때는 왼손이 총으로 온다
+    const support = this.hold ?? d.support ?? (fill && d.style === 'pistol' ? 0.05 : null);
+    if (s[HOLD] > 0.01 && support !== null) {
+      const under = this.under ?? (fill && d.way === 'ball' ? 0 : this.reachIn * 0.12 + this.reachDown * FETCH) + this.below * (1 - this.reachIn);
+      this.palm.set(this.out, -under, lerp(support, this.well, this.reachIn));
+      this.grasp(rig, this.palm, s[HOLD]);
+    }
   }
 
   /** 서기, 걷기, 달리기. 빠르기에 따라 저절로 넘어간다. */
@@ -356,9 +387,9 @@ export class Motion {
     if (d.load > 0) P.add('spine', 0.04 * d.load).add('upperArmL', -0.25 * d.load, 0, 0).add('foreArmL', -0.9 * d.load).add('upperArmR', -0.25 * d.load * (d.held ? 0 : 1)).add('foreArmR', -0.9 * d.load * (d.held ? 0 : 1));
     // 무기를 들고 살필 때
     if (d.ready > 0) {
-      const long = d.weapon !== 'blade', bow = d.weapon === 'bow', heavy = d.weapon === 'cleaver' || d.weapon === 'maul';
+      const long = d.weapon !== 'blade', bow = d.weapon === 'bow', heavy = d.weapon === 'cleaver' || d.weapon === 'maul', sling = d.style === 'sling';
       // 창은 두 손으로 붙들고 달리므로 팔을 덜 젓는다. 그래야 몸이 낮아지는 걸음에도 자루 끝이 땅에 닿지 않는다.
-      P.to(bow ? K.GUARD_BOW : heavy ? K.GUARD_HEAVY : long ? K.GUARD_LONG : K.GUARD_SHIELD, d.ready * (1 - (d.weapon === 'spear' ? 0.25 : 0.6) * run * move)).to(K.BRACE, d.ready * still * 0.7);
+      P.to(sling ? K.GUARD_SLING : bow ? K.GUARD_BOW : heavy ? K.GUARD_HEAVY : long ? K.GUARD_LONG : K.GUARD_SHIELD, d.ready * (1 - (d.weapon === 'spear' ? 0.25 : 0.6) * run * move)).to(K.BRACE, d.ready * still * 0.7);
       if (long && !bow && d.support !== null) P.v[HOLD] = d.ready;
     }
   }
@@ -689,7 +720,7 @@ export class Motion {
     } else if (kind === 'swing' || kind === 'skill') {
       const move = d.skill ? SKILL_MOVE[d.skill] : null, g = d.after, shooter = (d.weapon === 'bow' || d.weapon === 'gun') && !d.club, c = d.cut, seated = d.seat > 0;
       P.to(K.FIST).to(K.BRACE, still);
-      if (shooter && (!move || move === 'shoot')) { if (d.weapon === 'gun') this.fire(P, d, g); else this.shoot(P, d, g > 0 ? 1 : ease(w, 0, 0.85), g); }
+      if (shooter && (!move || move === 'shoot')) { if (d.weapon === 'gun') this.fire(P, d, g); else if (d.style === 'sling') this.sling(P, d, 1, g); else this.shoot(P, d, g > 0 ? 1 : ease(w, 0, 0.85), g); }
       else if (d.skill && SIDEWAYS[d.skill]) this.strike(P, SIDEWAYS[d.skill] === 'left' ? SLASH_L : SLASH_R, w, d.sweep, f, d);
       else if (d.skill === 'wheel') { // 창을 눕혀 잡고 제자리에서 두 바퀴 돈다
         this.strike(P, SLASH_R, w, d.nth ? 1 : ease(d.sweep, 0, 0.3), f, d); if (!seated) P.v[YAW] = d.sweep * TAU; P.to(K.BRACE, 0.6);
@@ -734,9 +765,10 @@ export class Motion {
       P.to(K.FIST).to(long ? K.BLOCK_LONG : K.BLOCK_SHIELD, 1).to(K.BRACE, still);
       if (long) P.v[HOLD] = 1;
     } else if (kind === 'aim') {
-      if (d.weapon === 'gun') this.fire(P, d, 1); else this.shoot(P, d, d.draw, 0);
+      if (d.weapon === 'gun') this.fire(P, d, 1); else if (d.style === 'sling') this.sling(P, d, d.draw, 0); else this.shoot(P, d, d.draw, 0);
     } else if (kind === 'reload') { // 총을 세워 들고 꽂을대로 다진다
       if (d.way === 'mag' || d.way === 'each') { this.refill(P, d); return; }
+      if (d.way === 'span') { this.cock(P, d); return; }
       const r = d.reload ?? 0, ram = Math.sin(r * TAU * 5) * ease(r, 0.25, 0.4) * (1 - ease(r, 0.8, 0.9));
       // 화약 접시(처음)에서 총열 위쪽으로 손을 옮겨 다지고, 다시 자루로 돌아온다.
       P.to(K.FIST).to(K.GUARD_LONG).to({ upperArmR: [0.05, 0.6, -0.15], foreArmR: [-1.35, -0.45, 0], fingersL: [0, 0, -1.3] }).add('spine', 0.06 + 0.05 * ram, -0.25).add('chest', 0.05 + 0.07 * ram, -0.35).add('neck', 0.08, 0.35).add('head', 0.12 + 0.05 * ram, 0.05).add('upperArmR', 0.08 * ram);
@@ -832,11 +864,45 @@ export class Motion {
     this.effort = draw * 0.6 * on;
   }
 
-  /** 총: 어깨에 붙여 겨눈다. 쏜 직후에는 뒤로 밀린다. */
+  /** 돌팔매: 오른손을 머리 위로 들어 끈을 돌리다가(draw), 놓는 순간(after) 팔을 앞으로 뿌린다. 끈은 hero.ts가 whirl을 읽어 그린다. */
+  private sling(P: Pose, d: Drive, draw: number, after: number): void {
+    const up = after > 0 ? 1 : 0.35 + 0.65 * ease(draw, 0, 0.3), out = ease(after, 0, 0.28), on = 1 - ease(after, 0.6, 1), a = this.whirl, r = 0.1 * up * (1 - out);
+    P.to(K.FIST).to(K.BRACE, 1 - ease(Math.hypot(d.fwd, d.side), 0.2, 1.4)).between(K.SLING_WHIRL, K.SLING_CAST, out, up * on);
+    // 손이 끈을 이끌며 작은 원을 그리고, 몸이 그 박자에 조금 흔들린다
+    P.add('upperArmR', r * Math.cos(a), 0, r * Math.sin(a)).add('chest', 0, 0.04 * Math.sin(a) * up * (1 - out));
+    this.effort = (after > 0 ? 1 - after : draw * 0.5) * on;
+  }
+
+  /** 쇠뇌를 다시 잰다: 앞을 땅으로 내리고 몸을 숙여 시위를 걸쇠까지 끌어올린 뒤, 들어 올려 살을 메긴다. */
+  private cock(P: Pose, d: Drive): void {
+    const r = d.reload ?? 0, down = ease(r, 0, 0.14) * (1 - ease(r, 0.56, 0.68)), pull = ease(r, 0.2, 0.54), heave = Math.sin(Math.PI * pull) * down;
+    const load = ease(r, 0.56, 0.62), fetch = ease(r, 0.6, 0.7) * (1 - ease(r, 0.76, 0.86)), back = ease(r, 0.93, 1);
+    P.to(K.FIST).to(K.GUARD_LONG).to(K.CROSSBOW_SPAN, down).add('spine', -0.16 * heave).add('chest', -0.1 * heave).add('head', 0.14 * (1 - down) * (1 - back));
+    P.v[Y] += 0.03 * heave; this.effort = heave;
+    this.cant = r < 0.6 ? SPAN_DOWN : SPAN_LOAD;
+    // 왼손: 시위를 잡아 걸쇠까지 당기고, 왼쪽 허리춤에서 살을 꺼내 홈에 얹은 뒤 앞을 받친다
+    this.reachIn = 1 - back; this.reachDown = 0;
+    this.well = lerp(lerp(0.37, 0.13, pull), lerp(0.29, -0.26, fetch), load);
+    this.under = lerp(-0.035, lerp(-0.06, 0, fetch), load) * (1 - back); this.out = 0.38 * fetch;
+    P.v[HOLD] = 1; P.v[AIM] = 1;
+  }
+
+  /** 총: 어깨에 붙여 겨눈다. 권총은 한 손으로 뻗어 겨눈다. 쏜 직후에는 뒤로 밀린다. */
   private fire(P: Pose, d: Drive, after: number): void {
-    const kick = after < 0.25 ? Math.sin((after / 0.25) * Math.PI) : 0;
-    P.to(K.GUN_AIM, 1).add('chest', -0.1 * kick).add('upperArmR', 0.12 * kick).add('head', -0.05 * kick).add('spine', -d.pitch * 0.4).add('chest', -d.pitch * 0.4);
+    const kick = after < 0.25 ? Math.sin((after / 0.25) * Math.PI) : 0, pistol = d.style === 'pistol';
+    if (pistol) P.to(K.PISTOL_AIM, 1); else this.shoulder(P, d, 1);
+    P.add('chest', -0.1 * kick).add('upperArmR', (pistol ? -0.2 : 0.12) * kick).add('head', -0.05 * kick).add('spine', -d.pitch * 0.4).add('chest', -d.pitch * 0.4);
     P.v[AIM] = 1; P.v[HOLD] = 1; P.v[Z] -= 0.04 * kick;
+  }
+
+  /** 긴 총을 어깨에 댄다. 개머리가 긴 총은 손을 그만큼 앞으로 내밀고, 받침다리를 세웠으면 총에 몸을 싣고 왼손으로 개머리 밑을 받친다. */
+  private shoulder(P: Pose, d: Drive, w: number): void {
+    const far = clamp(((d.butt ?? 0) - 0.4) / 0.08, 0, 1), prop = (d.prop ?? 0) * w;
+    P.to(K.GUN_AIM, w).to(K.GUN_AIM_FAR, w * far);
+    if (prop > 0 && d.support !== null) {
+      P.add('spine', 0.1 * prop).add('chest', 0.08 * prop).add('neck', -0.08 * prop).add('head', -0.1 * prop);
+      this.hold = lerp(d.support, STOCK, prop); this.below = STOCK_UNDER * prop;
+    }
   }
 
   /** 탄창을 갈거나 총알을 하나씩 넣는다. 왼손이 총에서 떨어져 허리춤에 다녀오고, 끼우는 순간 온몸이 받는다. */
@@ -845,9 +911,15 @@ export class Motion {
     const push = one ? Math.sin(Math.PI * ease(r, 0.55, 0.85)) : Math.sin(Math.PI * ease(r, 0.58, 0.74)), rack = one ? 0 : Math.sin(Math.PI * ease(r, 0.78, 0.96)), dip = one ? 0.6 : ease(r, 0, 0.14) * (1 - ease(r, 0.86, 1));
     P.to(K.FIST).to(K.GUARD_LONG).add('neck', 0.12 * dip).add('head', 0.24 * dip, 0.1 * dip).add('chest', 0.08 * dip);
     P.to({ upperArmR: [-0.75, 0.75, -0.1], foreArmR: [-1.75, -0.45, 0], fingersL: [0, 0, -1.3] }).add('spine', 0, -0.25).add('chest', 0, -0.35).add('neck', 0, 0.35);
-    this.reachIn = one ? 1 : ease(r, 0.02, 0.12) * (1 - ease(r, 0.78, 0.9)); this.reachDown = away; this.well = WELL;
+    this.reachIn = one ? 1 : ease(r, 0.02, 0.12) * (1 - ease(r, 0.78, 0.9)); this.reachDown = away; this.well = d.well ?? WELL;
     P.add('chest', 0.07 * push, -0.1 * push).add('spine', 0.05 * push).add('upperArmR', -0.14 * push + 0.3 * rack, 0, -0.12 * rack).add('foreArmR', -0.3 * rack).add('chest', -0.05 * rack, -0.16 * rack).add('pelvis', 0, 0.06 * rack);
     P.v[Y] -= 0.02 * push; P.v[HOLD] = 1; P.v[AIM] = 1;
+    if (d.prop) { // 받침다리에 올려놓은 총은 어깨에 댄 채로 두고, 왼손만 탄창을 다녀온다
+      const k = d.prop, c = this.canted;
+      this.shoulder(P, d, k);
+      P.add('head', 0.2 * dip * k, 0.1 * dip * k).add('chest', 0.05 * push * k);
+      c[0] = TILT[0] * (1 - k); c[1] = TILT[1] * (1 - k); c[2] = lerp(TILT[2], -0.3, k); this.cant = c;
+    }
   }
   /** 총의 반동. 어깨에서 받아 가슴, 허리, 무릎까지 차례로 밀린다. */
   private jolt(P: Pose, k: number): void {
@@ -969,10 +1041,10 @@ export class Motion {
     upper.updateMatrixWorld(true);
   }
 
-  /** 왼손이 오른손에 든 자루를 잡도록 왼팔을 편다. 어깨와 팔꿈치 두 마디로 푼다. */
-  private grasp(rig: Rig, support: number, w: number, under = 0): void {
+  /** 왼손이 오른손에 든 자루를 잡도록 왼팔을 편다. 어깨와 팔꿈치 두 마디로 푼다. spot은 오른손 손아귀 기준의 자리다. */
+  private grasp(rig: Rig, spot: THREE.Vector3, w: number): void {
     const by = rig.by, upper = by.upperArmL, fore = by.foreArmL, parent = upper.parent!, a = 0.25, b = 0.29;
-    const at = by.gripR.localToWorld(v1.set(0, -under, support));
+    const at = by.gripR.localToWorld(v1.copy(spot));
     const p = parent.worldToLocal(at).sub(upper.position), len = p.length(), dist = clamp(len, 0.1, a + b - 0.004);
     const bend = Math.PI - Math.acos(clamp((a * a + b * b - dist * dist) / (2 * a * b), -1, 1));
     // 팔을 뻗지 않았을 때 손이 놓이는 방향과 팔꿈치가 향하는 방향을 목표에 맞춘다

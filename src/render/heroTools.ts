@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
 import type { FactionId, ResourceKind, StyleId } from '../sim/types';
-import { grenadeModel, isShooter, magazineModel, shooterModel } from './arms';
+import { grenadeModel, isShooter, magazineModel, restModel, shooterModel } from './arms';
 import { handModel, isHand, sparesModel } from './armsHand';
 import { lateModel, lateShield } from './armsLate';
 import { emblem } from './emblem';
@@ -10,7 +10,7 @@ import { GLOW, METAL, shaded, SkinKit, SOFT } from './rig';
 import { ball, ease, facet, sweep, type P3 } from './sculpt';
 import { BOW, EDGES, FLINT, GRADE, Maker, METALS, plate, rock, rod, STONE, WOOD, wrap, type ToolKind, type ToolModel } from './toolKit';
 
-export { BOW, grenadeModel, magazineModel, sparesModel, type ToolKind, type ToolModel };
+export { BOW, grenadeModel, magazineModel, restModel, sparesModel, type ToolKind, type ToolModel };
 
 const cache = new Map<string, ToolModel>();
 /**

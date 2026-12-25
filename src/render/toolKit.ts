@@ -14,10 +14,14 @@ export interface ToolModel {
   support: number | null;
   /** 총구의 자리 [y, z]. 총검처럼 총구보다 앞으로 나간 것이 달린 총만 준다. 없으면 +z 끝이 총구다. */
   muzzle?: [number, number];
-  /** 탄창을 뺀 모습. 다시 잴 때 탄창 조각(arms.ts의 magazineModel)과 함께 쓴다. 쇠뇌는 쏘고 나서 시위가 풀린 모습이다. */
+  /** 탄창을 뺀 모습. 다시 잴 때 탄창 조각(arms.ts의 magazineModel)과 함께 쓴다. 쇠뇌는 쏘고 나서 시위가 풀린 모습, 돌팔매는 돌이 떠난 빈 주머니(곧게 뻗은 모습)다. */
   bare?: THREE.BufferGeometry;
+  /** 쇠뇌의 시위는 걸었지만 살은 아직 메기지 않은 모습 */
+  half?: THREE.BufferGeometry;
   /** 쓰지 않을 때 힘없이 늘어뜨린 모습. 돌팔매는 돌리지 않는 동안의 모습이고(geo는 돌리는 동안 팽팽하게 뻗은 모습), 도리깨는 등에 멨을 때 추가 아래로 늘어진 모습이다. */
   slack?: THREE.BufferGeometry;
+  /** 받침다리를 땅에 세워 놓고 쏠 때 쓰는 것(기관총): 다리를 뺀 총(geo), 탄창까지 뺀 총(bare), 다리가 물린 자리 [y, z]. 세운 다리는 arms.ts의 restModel로 따로 그린다. */
+  prop?: { geo: THREE.BufferGeometry; bare: THREE.BufferGeometry; at: [number, number] };
 }
 
 export const WOOD = ['#8a6243', '#80593a', '#6f4a33', '#5e3b29', '#7b4a2b', '#5d6253'], STONE = '#8d9093', FLINT = '#565c63', CORD = '#d6c39a';
