@@ -1,11 +1,13 @@
 import { atWar, mayHurt } from './law';
-import { BODY, NPC } from './config';
+import { BODY, MERC, NPC } from './config';
 import { startSwing } from './combat';
 import { folkMove } from './folk';
 import { isBeast, npcOf, WEAPONS } from './items';
 import type { Lookup } from './lookup';
 import { mercMove } from './merc';
 import { blocker, face, goTo, goToBuilding, sidle } from './move';
+import { escorted, seated, vehicleOf } from './ride-crew';
+import { RIDES } from './rides';
 import { gap, isBarrier } from './shape';
 import type { Building, GameState, Mind, Unit, UnitKind, Vec2 } from './types';
 import { dist, length, random } from './util';
@@ -41,17 +43,19 @@ export function unitById(L: Lookup, id: number | null | undefined): Unit | null 
 /** 지금 사람을 노리는 짐승인가. 가만히 있는 짐승은 먼저 건드리지 않는다. */
 export const hostile = (u: Unit): boolean => !isBeast(u.kind) || (u.kind !== 'deer' && !!u.mind && (u.mind.mode === 'fight' || u.mind.mode === 'charge' || u.mind.mode === 'alert'));
 
-/** 싸울 상대. 가까운 쪽을 고르되, 이미 여럿이 붙은 상대는 조금 미루고 노리던 상대는 쉽게 바꾸지 않는다. */
-export function seek(state: GameState, L: Lookup, u: Unit, from: Vec2, range: number, ok?: (foe: Unit) => boolean): Unit | null {
+/** 싸울 상대. 가까운 쪽을 고르되, 이미 여럿이 붙은 상대는 조금 미루고 노리던 상대는 쉽게 바꾸지 않는다. near가 있으면 그 자리에 붙은 적부터 고른다. */
+export function seek(state: GameState, L: Lookup, u: Unit, from: Vec2, range: number, ok?: (foe: Unit) => boolean, near?: Vec2): Unit | null {
   let best: Unit | null = null, bestScore = Infinity;
   for (let c = 0; c < L.units.length; c++) if (c !== u.civId) for (const foe of L.units[c]) {
-    if (foe.activity === 'down' || dist(foe.pos, from) > range || !hostile(foe) || !mayHurt(state, u.civId, foe) || (ok && !ok(foe))) continue;
-    let score = dist(foe.pos, u.pos) - (foe.id === u.target ? 2.5 : 0) + (isRanged(u) ? 0 : 0.9 * rivals(L, u, foe));
+    if (foe.activity === 'down' || dist(foe.pos, from) > range || !hostile(foe) || !mayHurt(state, u.civId, foe) || (foe.vehicleId !== null && seated(state, foe)) || (ok && !ok(foe))) continue;
+    let score = (near ? dist(foe.pos, near) * 2 : 0) + dist(foe.pos, u.pos) - (foe.id === u.target ? 2.5 : 0) + (isRanged(u) ? 0 : 0.9 * rivals(L, u, foe));
     if (isRanged(foe) && !isRanged(u)) score -= 1;
+    if (foe.vehicleId !== null && sheltering(state, foe)) score += 14; // 칼과 화살이 듣지 않는 쇠 몸은 나중이다.
     if (score < bestScore) { bestScore = score; best = foe; }
   }
   return best;
 }
+const sheltering = (state: GameState, foe: Unit): boolean => { const v = vehicleOf(state, foe); return !!v && (RIDES[v.type].stuff === 'hull' || RIDES[v.type].stuff === 'armour'); };
 const rivals = (L: Lookup, u: Unit, foe: Unit): number => L.units[u.civId].reduce((n, x) => n + (x !== u && x.target === foe.id && x.activity !== 'down' ? 1 : 0), 0);
 
 /** 때릴 차례. 한 사람에게 정해진 수까지만 한꺼번에 달려든다. */
@@ -59,6 +63,8 @@ export function takeTurn(state: GameState, L: Lookup, u: Unit, foe: Unit): boole
   const m = mindOf(u);
   if (m.turnUntil > state.time) return true;
   if (state.time < m.turnAt) return false;
+  // 우리 탈것에 붙은 적에게는 차례를 기다리지 않고 함께 달려든다.
+  if (!isBeast(u.kind) && escorted(state, u.civId, foe.pos, MERC.escort.hit)) { m.turnUntil = state.time + 2.6; return true; }
   const far = isRanged(u), limit = foe.hero ? NPC.turns[state.difficulty][far ? 'ranged' : 'melee'] : 3;
   let busy = 0;
   for (const x of L.units[u.civId]) if (x !== u && x.target === foe.id && x.mind && x.mind.turnUntil > state.time && isRanged(x) === far && x.activity !== 'down') busy++;

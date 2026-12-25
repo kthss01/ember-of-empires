@@ -15,6 +15,7 @@ describe('말과 숫자', () => {
   it('받침에 맞춰 조사를 붙인다', () => {
     expect(josa('나무', '을를')).toBe('나무를'); expect(josa('돌', '을를')).toBe('돌을');
     expect(fitJosa("깨달음: '불 다루기'을(를) 배우고 돌칼이(가) 부서졌습니다")).toBe("깨달음: '불 다루기'를 배우고 돌칼이 부서졌습니다");
+    expect(fitJosa('방패(으)로, 창(으)로, 활(으)로')).toBe('방패로, 창으로, 활로');
     expect(josa('돌', '으로로')).toBe('돌로'); expect(josa('천', '으로로')).toBe('천으로'); expect(josa('벼림터', '이가')).toBe('벼림터가');
   });
   it('하루는 낮, 해 질 녘, 밤, 새벽 순서이고 남은 시간은 늘 양수다', () => {
@@ -48,8 +49,8 @@ describe('장비와 숙련', () => {
   });
   it('바꿔 들 무기는 지금과 다른 종류에서 고른다', () => {
     const { me } = start(); me.gear.weapon = gear('blade1');
-    me.bag = [gear('blade2')]; expect(otherWeapon(me)).toBe(-1);
-    me.bag.push(gear('bow1'), gear('bow2')); expect(otherWeapon(me)).toBe(2);
+    me.bag = [gear('blade2')]; expect(otherWeapon(me)).toBeNull();
+    me.bag.push(gear('bow1'), gear('bow2')); expect(otherWeapon(me)!.item).toBe('bow2');
   });
   it('다쳤을 때는 낫게 하는 요리부터 먹는다', () => {
     const { me } = start(); me.dishes = { stew: 1, tea: 1 };

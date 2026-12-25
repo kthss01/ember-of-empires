@@ -38,23 +38,59 @@ export type TechId =
 
 /** axe는 나무를 베는 도구라 싸움도끼는 cleaver라고 부른다. */
 export type WeaponKind = 'blade' | 'spear' | 'cleaver' | 'maul' | 'bow' | 'gun';
-export type Slot = 'weapon' | 'head' | 'body' | 'feet' | 'cloak' | 'axe' | 'pick' | 'hammer' | 'charm';
+export type Slot = 'weapon' | 'head' | 'body' | 'feet' | 'cloak' | 'axe' | 'pick' | 'hammer' | 'charm' | 'charm2';
 export type Tier = 1 | 2 | 3 | 4 | 5;
 /** 도구는 아직 3단계까지다. */
 export type ToolTier = 1 | 2 | 3;
 /** 총은 종류마다 나오는 시대가 다르다. 쓰는 법은 arms.ts의 STYLES */
 export type GunId = 'gun3' | 'rifle4' | 'pistol4' | 'shotgun5' | 'auto5' | 'machine5' | 'sniper5';
-export type ItemId = GunId | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 'feet' | 'cloak'}${Tier}` | `${'axe' | 'pick' | 'hammer'}${ToolTier}` | 'fang' | 'shell' | 'ember' | 'feather';
+/** 쓰는 법이 다른 새 종류의 물건. 규격은 arms.ts의 STYLES */
+export type StyleItemId = `${'dagger' | 'flail' | 'javelin'}${ToolTier}` | `${'crossbow' | 'twin' | 'longblade'}${2 | 3}` | 'sling1' | 'handgun3' | 'scatter3';
+export type ItemId = GunId | StyleItemId | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 'feet' | 'cloak'}${Tier}` | `${'axe' | 'pick' | 'hammer'}${ToolTier}` | 'fang' | 'shell' | 'ember' | 'feather';
 /** 0 일반, 1 고급, 2 희귀, 3 최고급 */
 export type Grade = 0 | 1 | 2 | 3;
 /** 가진 장비 하나. plus는 벼린 횟수 */
 /** 쓰는 법이 다른 새 무기 종류. 수치는 arms.ts의 STYLES */
-export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter' | 'rifle' | 'pistol' | 'shotgun' | 'auto' | 'machine' | 'sniper';
-export interface Gear { item: ItemId; plus: number; grade: Grade; /** 문명 전용으로 만든 것이면 만든 문명. 이름과 쓰는 법이 달라진다(arms.ts) */ own?: FactionId; /** 탄창에 남은 알. 없으면 가득 차 있다. */ load?: number }
+export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter' | 'rifle' | 'pistol' | 'shotgun' | 'auto' | 'machine' | 'sniper' | 'twin' | 'longblade' | 'javelin' | 'sling' | 'handgun';
+export interface Gear {
+  item: ItemId; plus: number; grade: Grade;
+  /** 문명 전용으로 만든 것이면 만든 문명. 이름과 쓰는 법이 달라진다(arms.ts) */
+  own?: FactionId;
+  /** 총에 남은 알. 없으면 가득 차 있다. 탄창이 없는 총은 비었을 때만 0이다. */
+  load?: number;
+  /** 장비마다 붙는 번호. 여럿이 함께 쓰는 보관함에서 같은 것을 가리킨다. 없으면 bag.ts가 붙인다. */
+  id?: number;
+  perks?: PerkId[];
+  /** 잠근 것은 녹이거나 팔거나 맡기지 못한다. */
+  lock?: boolean;
+  /** 가방 창에서 놓인 자리 */
+  cell?: number;
+  /** 만든 사람의 이름. 희귀 이상에만 남는다. */
+  by?: string;
+  /** 보관함에서 받을 사람의 이름표. until까지 그 사람만 꺼낸다. */
+  keep?: { unit: number; until: number };
+}
+/** 희귀와 최고급에 붙는 덤. 뜻은 perks.ts에 있다. */
+export type PerkId = 'sharp' | 'heavy' | 'breaker' | 'light' | 'thick' | 'knot' | 'cozy' | 'swift' | 'breath' | 'handy' | 'thrifty' | 'sack';
+/** 장비를 걸치는 자리. spare는 쉬고 있는 둘째 무기 */
+export type WearSlot = Slot | 'spare';
+/** 빠른 칸에 넣는 것. meal은 그때 가장 알맞은 요리 */
+export type BeltId = 'potion' | 'meal' | 'bomb' | DishId;
+/** 의상을 입는 자리와 의상의 이름. 목록은 wardrobe.ts에 있다. */
+export type LookPart = 'body' | 'head' | 'back' | 'dye';
+export type LookId = string;
+/** 장터에 내놓은 장비. until까지 팔리지 않으면 떠돌이 상인이 가져간다. */
+export interface StallItem { gear: Gear; price: number; until: number; by: number }
+/** 땅에 떨어진 등짐 */
+export interface Drop { id: number; pos: Vec2; kind: ResourceKind; amount: number; until: number }
 
 /** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
-export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
-export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost; /** 충차가 들이받거나 투석기가 놓는 시각. 그 전까지는 뒤로 당기는 중 */ strikeAt?: number; hurtAt?: number }
+export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult' | 'cannon' | 'steamer' | 'truck' | 'armoured' | 'tank';
+export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost; /** 충차가 들이받거나 투석기가 놓는 시각. 그 전까지는 뒤로 당기는 중 */ strikeAt?: number; hurtAt?: number;
+  /** 핸들이 꺾인 정도 -1~1. +가 왼쪽 */ steer?: number; /** 말의 숨 0~100. 없으면 가득하다. */ breath?: number; /** 다 짜 맞추는 시각. 그 전에는 탈 수 없다. */ readyAt?: number;
+  /** 빼앗는 중인 사람과 흐른 초 */ seize?: { civId: number; by: number; done: number }; /** 마지막으로 세게 박은 시각 */ crashAt?: number;
+  /** 모는 사람 말고 함께 탄 사람. 포탑이 있으면 0번이 쏘는 자리다. */ crew?: (number | null)[]; /** 포탑이 향한 쪽 (땅 기준 각도). 없으면 몸과 같다. */ turret?: number; /** 총열이 달아오른 정도 0~1 */ heat?: number; /** 마지막으로 포나 총을 쏜 시각 */ firedAt?: number;
+  /** 마지막으로 이 탈것을 다치게 한 사람 */ hurtBy?: number; /** 이때까지 바퀴나 궤도가 걸려 가지 못한다. */ stuckUntil?: number; /** 뒤에 걸고 가는 대포 */ tow?: number; /** 다시 사람을 칠 수 있는 시각 */ bumpAt?: number }
 
 export type SkillId =
   | 'dash' | 'bash' | 'whirl' | 'pierce' | 'sweep' | 'leap' | 'fan' | 'backstep' | 'longshot'
@@ -141,6 +177,10 @@ export interface Act {
   draw?: number;
   /** 구르기에서 이어 파고드는 거리 (단검) */
   dart?: number;
+  /** 큰칼을 치켜든 채 힘을 모으기 시작한 때와 모은 단계 0~3 */
+  hold?: number; charge?: number;
+  /** 휘두르지 않고 던지는 중 (투창) */
+  toss?: boolean;
 }
 
 /** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
@@ -156,7 +196,7 @@ export interface Bot {
   /** 일이 나아가는지 살피는 값과 마지막으로 나아간 시각 */
   mark?: number; markAt?: number;
   /** 노리는 승리와 싸움에 나설지 다시 정할 시각 */
-  aim?: 'conquest' | 'land' | 'culture' | 'science'; warAt?: number;
+  aim?: 'conquest' | 'land' | 'culture' | 'science'; warAt?: number; /** 가장 큰 건축을 세우려고 비워 둔 터의 가운데 */ plot?: Vec2;
   /** 싸우는 상대, 물러나는 중인 끝 시각, 맴도는 방향, 다음 박자를 누를 때 */
   foeId?: number | null; fleeUntil?: number; side?: 1 | -1; beatAt?: number;
   /** 지금 일을 시작한 때와 이루려는 것, 같은 일이 헛돈 횟수 */
@@ -166,6 +206,8 @@ export interface Bot {
   /** 말로 들이받는 중: 시작한 때와, 지나친 뒤 돌아설 자리 */
   charge?: { from: number; past: Vec2 | null } | null;
   /** 투석기로 노리는 건물과 이번 돌이 빗나갈 각도와 거리, 지금까지 던진 수 */
+  /** 포로 노리는 건물, 쏠 거리, 그 자리에서 쏘기 시작한 때, 겨눔의 흔들림, 총열을 식히는 중 */
+  gun?: { id?: number; range?: number; since?: number; off?: number; rest?: boolean };
   lob?: { id: number; yaw: number; far: number; shots: number; /** 이 자리에서 던지기 시작한 수와 시각 */ from?: number; since?: number; /** 앞이 막혀 옮겨 갈 자리 */ side?: Vec2 };
   /** 싸우는 가락(몰아치기, 막기, 물러나기)과 바꿀 때, 막아 설 말 탄 적 */
   mood?: { kind: 'press' | 'guard' | 'back'; until: number }; guardId?: number | null;
@@ -225,6 +267,14 @@ export interface Unit {
   bombs?: number;
   /** 탄창을 채우는 중. 끝나는 때는 reloadAt */
   filling?: boolean;
+  /** 쌍칼이 잇달아 맞힌 수와, 이어지는 때 */
+  flow?: { n: number; until: number };
+  /** 흘리기 단추를 누르고 있다. 떼었다 다시 눌러야 또 흘린다. */
+  slip?: true;
+  /** 방패에 투창이 박혀 막는 힘이 준다. 구르면 떨어진다. */
+  pinned?: { until: number; power: number };
+  /** 던진 투창. 날아가는 동안에는 자리가 없고, 떨어진 것은 가까이 가면 줍는다. until이 지나면 새것이 손에 돌아온다. */
+  loose?: { id: number; at: Vec2 | null; until: number }[];
   /** 방패가 걸려 내려가 이때까지 막지 못한다. */
   openUntil?: number;
   /** 낮은 것 뒤에 몸을 숙인 시각. 총을 들고 멈춰 서면 저절로 숙이고, 움직이거나 겨누면 선다. */
@@ -251,6 +301,25 @@ export interface Unit {
   ready: Partial<Record<SkillId, number>>;
   gear: Record<Slot, Gear | null>;
   bag: Gear[];
+  /** 쉬고 있는 둘째 무기. Q로 손에 든 것과 맞바꾼다. 손에 든 것은 늘 gear.weapon이다. */
+  spare?: { weapon: Gear | null; /** 방금 쏘고 넣은 총을 다시 쏠 수 있는 시각 */ fireAt?: number };
+  /** 바꿔 드는 동작이 끝나는 시각, 하던 동작이 끝나면 바꿔 들기로 한 것이 풀리는 시각 */
+  swapAt?: number;
+  swapNext?: number;
+  /** 가방을 키운 횟수 */
+  bagLevel?: number;
+  /** 4~7 키에 놓은 것 */
+  belt?: (BeltId | null)[];
+  /** 일반 등급이 이어서 나온 수 */
+  plain?: number;
+  /** 직업마다 마지막으로 차고 있던 장비의 번호. kitDue면 싸움에서 벗어나는 대로 갈아입는다. */
+  kits?: Partial<Record<Job, Partial<Record<WearSlot, number>>>>;
+  kitDue?: boolean;
+  /** 헌것을 저절로 녹이지 않는다. */
+  keepOld?: boolean;
+  /** 가진 의상과 입은 의상. 능력과 상관없다. */
+  looks?: LookId[];
+  wear?: Partial<Record<LookPart, LookId>>;
   potions: number;
   /** 배부름과 온기 0~100 */
   fed: number;
@@ -318,6 +387,8 @@ export interface Building {
   delivered: Cost;
   /** 0~1. 1이면 완성 */
   progress: number;
+  /** 지금 단계의 일감마다 0~1. 아직 손대지 않았거나 단계가 바뀌면 없다. progress는 여기서 셈한다. */
+  tasks?: number[];
   /** 1~3. 올려 짓는 동안에는 upgrade가 0~1로 찬다. */
   level: number;
   upgrade: number | null;
@@ -360,7 +431,10 @@ export type FolkWork = 'even' | 'gather' | 'build';
 /** 전쟁 때 주민이 할 일: 우리 땅 지키기, 따라오기, 집에 숨기 */
 export type FolkWar = 'guard' | 'follow' | 'hide';
 /** leadId는 따라갈 캐릭터, nextAt은 다음 주민이 올 수 있는 시각 */
-export interface Folk { work: FolkWork; war: FolkWar; leadId?: number; nextAt: number }
+export interface Folk { work: FolkWork; war: FolkWar; leadId?: number; nextAt: number;
+  /** 이때부터 명령으로 쉬는 주민을 다시 깨울 수 있다. */
+  wakeAt?: number;
+}
 
 export interface Civ {
   id: number;
@@ -404,6 +478,12 @@ export interface Civ {
   yard?: YardFeast;
   /** 없으면 주민이 없는 판이다. */
   folk?: Folk;
+  /** 문명이 함께 쓰는 장비 보관함 */
+  chest?: Gear[];
+  /** 만들어 달라고 부탁한 것 */
+  asks?: { unit: number; item: ItemId }[];
+  /** 장터에 내놓은 장비 */
+  stall?: StallItem[];
 }
 /** 만드는 우주선. work는 지금 부품에 들인 초, paid는 그 재료를 넣었는가, count는 센 초 */
 export interface Rocket { parts: number; work: number; paid: boolean; /** 발사 준비를 눌렀는가 */ go: boolean; count: number }
@@ -420,7 +500,7 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb' | 'shell'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 화톳마루와 큰 건축에 또 곱하는 값 */ hall?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number; /** 던진 투창. 떨어진 자리에 남고, 막은 방패에 박힌다. */ spear?: boolean }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat' | 'mark'; amount: number; by: number; to: number; good?: Good; /** 총알이 박힌 자리(kind가 mark일 때): 높이, 날아온 쪽, 박힌 것 */ mark?: { y: number; dir: Vec2; on: 'ground' | 'wood' | 'stone' | 'metal'; /** 자국이 남는 반듯한 겉면 */ sticks?: true } }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
@@ -451,6 +531,8 @@ export interface GameState {
   shots: Shot[];
   hits: Hit[];
   dangers: Danger[];
+  /** 쓰러진 사람이 떨어뜨린 등짐 */
+  drops?: Drop[];
   winner: number | null;
   winReason: string;
   /** 맵의 씨앗. 땅은 저장하지 않고 이 값에서 다시 만든다(land.ts). 없으면 평평한 빈 땅이다. */
@@ -475,17 +557,44 @@ export type Command =
   | { type: 'sideJob'; unitId: number; job: Job | null }
   /** 주직업과 부직업을 맞바꾼다. */
   | { type: 'swapJob'; unitId: number }
-  | { type: 'equip'; unitId: number; index: number }
-  | { type: 'craft'; unitId: number; item: ItemId | 'potion' | 'ammo' | 'bomb'; /** 별돌을 하나 더 넣어 좋은 등급을 노린다 */ gem?: boolean }
+  /** 가방의 장비를 걸친다. id가 있으면 번호로 찾고, slot이 없으면 알맞은 자리에 */
+  | { type: 'equip'; unitId: number; index: number; id?: number; slot?: WearSlot }
+  | { type: 'unequip'; unitId: number; slot: WearSlot; /** 놓을 칸 */ cell?: number }
+  /** 손에 든 무기와 둘째 무기를 맞바꾼다. */
+  | { type: 'swapArms'; unitId: number }
+  | { type: 'arrange'; unitId: number; id: number; cell: number }
+  | { type: 'tidy'; unitId: number }
+  | { type: 'melt'; unitId: number; ids: number[] }
+  | { type: 'keepOld'; unitId: number; on: boolean }
+  | { type: 'lock'; unitId: number; id: number; on: boolean }
+  | { type: 'growBag'; unitId: number }
+  | { type: 'belt'; unitId: number; key: number; what: BeltId | null }
+  /** 보관함에 맡기고 꺼낸다. */
+  | { type: 'stash'; unitId: number; ids: number[] }
+  | { type: 'unstash'; unitId: number; id: number }
+  | { type: 'ask'; unitId: number; item: ItemId; on: boolean }
+  /** 장터에 내놓기. price는 싸게, 제값, 비싸게(0, 1, 2) */
+  | { type: 'sell'; unitId: number; id: number; price: number }
+  /** 장터에서 사기. 우리 문명 것이면 도로 거둔다. */
+  | { type: 'buyGear'; unitId: number; civ: number; id: number }
+  /** 윗단계로 올려 벼리기, 덤 하나를 다시 새기기 */
+  | { type: 'reforge'; unitId: number; id: number }
+  | { type: 'reroll'; unitId: number; id: number; perk: PerkId }
+  | { type: 'dressUp'; unitId: number; part: LookPart; look: LookId | null }
+  | { type: 'craft'; unitId: number; item: ItemId | 'potion' | 'ammo' | 'bomb'; /** 별돌을 하나 더 넣어 좋은 등급을 노린다 */ gem?: boolean; /** 부탁한 사람. 보관함에 이름표를 달아 넣는다 */ for?: number }
   | { type: 'cook'; unitId: number; dish: DishId }
   | { type: 'eat'; unitId: number; dish: DishId }
-  | { type: 'temper'; unitId: number; slot: Slot }
+  | { type: 'temper'; unitId: number; slot: Slot; /** 있으면 자리 대신 이 번호의 장비 */ id?: number }
   | { type: 'refine'; unitId: number; good: Material; count: number }
   | { type: 'trade'; unitId: number; good: Good; buy: boolean }
   | { type: 'hire'; unitId: number; kind: UnitKind }
   | { type: 'makeVehicle'; unitId: number; vehicle: VehicleType }
   /** 가까운 탈것에 타거나, 타고 있으면 내린다. */
   | { type: 'ride'; unitId: number }
+  /** 여럿이 탄 탈것에서 모는 자리와 쏘는 자리를 맞바꾼다. */
+  | { type: 'seat'; unitId: number }
+  /** 타고 있는 것 뒤에 가까운 대포를 걸거나 뗀다. */
+  | { type: 'hitch'; unitId: number }
   /** 다 지은 건물을 한 단계 올려 짓기 시작한다. */
   | { type: 'upgrade'; civId: number; buildingId: number }
   | { type: 'discard'; unitId: number; index: number }
@@ -502,5 +611,7 @@ export type Command =
   /** 전쟁 때 주민이 할 일을 정한다. 따라오기는 누구를 따를지 함께 보낸다. */
   | { type: 'folkWar'; civId: number; war: FolkWar; leadId?: number }
   | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }
+  /** from에서 to까지 성벽을 한 줄로 놓는다. 걸리는 칸은 건너뛰고, 한 칸도 못 놓으면 까닭을 돌려준다. */
+  | { type: 'placeLine'; civId: number; from: Vec2; to: Vec2 }
   /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
   | { type: 'demolish'; civId: number; buildingId: number };

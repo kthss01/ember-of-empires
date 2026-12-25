@@ -63,7 +63,7 @@ export class Guide {
       default: return c.era > this.era || nextEra(c) === null;
     }
   }
-  private owns(u: Unit, slots: string[]): boolean { return slots.some(s => u.gear[s as 'axe']) || u.bag.some(g => slots.includes(ITEMS[g.item].slot)); }
+  private owns(u: Unit, slots: string[]): boolean { return slots.some(s => u.gear[s as 'axe']) || [...u.bag, ...(u.spare?.weapon ? [u.spare.weapon] : [])].some(g => slots.includes(ITEMS[g.item].slot)); }
   private mine(state: GameState, civId: number, type: BuildingType): Building[] {
     return state.buildings.filter(b => b.civId === civId && b.type === type && !this.before.has(b.id));
   }

@@ -1,0 +1,20 @@
+/* 제작 창과 손보기 창. 장비 칸과 견주기 판은 bag.css의 것을 쓴다. */
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1.1rem; align-items: stretch; }
+.matrix { display: grid; grid-template-columns: 5.4rem minmax(0, 1fr); gap: .4rem .6rem; align-content: start; align-items: center; } .matrix h3 { font-size: var(--t3); line-height: 1.2; }
+.kinds { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: .4rem; } .kinds.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#ui .make { position: relative; display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: .5rem; align-items: center; text-align: left; padding: .25rem .4rem .25rem .25rem; line-height: 1.2; min-height: 3.7rem; }
+.make b { font-size: var(--t2); } .make small { display: block; font-size: var(--t1); color: var(--dim); } .make small .ico { width: .85rem; height: .85rem; margin-right: .2rem; vertical-align: -.1em; } .make small.good { color: var(--good); } .make small.bad { color: var(--bad); }
+.pic { display: grid; place-items: center; width: 3.2rem; height: 3.2rem; background: var(--well); } .pic .ico { width: 2.7rem; height: 2.7rem; }
+.pic { position: relative; } .pic .tier { position: absolute; left: .2rem; top: 0; font-size: .75rem; font-style: normal; font-weight: 700; color: var(--dim); text-shadow: 0 0 3px #000; } .many .kinds:not(.two) .pic { width: 2.5rem; height: 2.5rem; } .many .kinds:not(.two) .pic .ico { width: 2.2rem; height: 2.2rem; } #ui .many .kinds:not(.two) .make { grid-template-columns: 2.5rem minmax(0, 1fr); gap: .35rem; padding: .2rem .25rem .2rem .2rem; min-height: 3.4rem; } .many .kinds:not(.two) .make b { font-size: var(--t1); word-break: keep-all; }
+#ui .make.lock { border-style: dashed; } .make.lock .pic, .make.poor .pic { opacity: .5; } .make > kbd { position: absolute; left: .3rem; top: .1rem; }
+.make .cost { grid-column: 1 / -1; font-size: var(--t1); }
+.asks { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .4rem; margin-bottom: .6rem; } #ui .asks .line { display: flex; align-items: center; gap: .5rem; width: 100%; } .asks .ico { width: 1.7rem; height: 1.7rem; }
+.pity { display: flex; align-items: center; gap: .5rem; font-size: var(--t1); } .pity span { display: flex; gap: .3rem; } .pity i { width: .5rem; height: .5rem; rotate: 45deg; border: 1px solid var(--dim); } .pity i.on { background: var(--ember); border-color: var(--ember); }
+.check .ico { width: 1.2rem; height: 1.2rem; }
+.reveal { display: grid; justify-items: center; gap: .2rem; padding: .5rem 0; background: radial-gradient(closest-side, color-mix(in srgb, var(--g, transparent) 38%, transparent), transparent); } .reveal .pic { width: 5.4rem; height: 5.4rem; background: none; } .reveal .pic .ico { width: 5.2rem; height: 5.2rem; } .reveal h2 { font-size: var(--t5); }
+.reveal.hide { min-height: 14rem; align-content: center; } .reveal.hide .pic { filter: brightness(0) opacity(.6); }
+.reveal ~ .item { display: none; }
+.bench.mendb { grid-template-columns: minmax(0, .9fr) minmax(0, 1fr) 20rem; } .works { display: grid; gap: .7rem; align-content: start; } .works .job1:first-child { border-top: 0; padding-top: 0; }
+.fix { display: grid; gap: .5rem; align-content: start; } .mend { grid-template-columns: repeat(auto-fill, var(--cell)); max-width: none; }
+.job1 { display: grid; gap: .35rem; border-top: 1px solid var(--line); padding-top: .5rem; } .job1 h3 { display: flex; align-items: center; justify-content: space-between; } .job1 h3 .cost { font-weight: 400; font-size: var(--t2); }
+@media (prefers-reduced-motion: no-preference) { .reveal.hide .pic { animation: knock .3s ease-in-out infinite alternate; } @keyframes knock { to { scale: 1.08; rotate: 3deg; } } .reveal:not(.hide) .pic { animation: pop .3s ease-out; } @keyframes pop { from { scale: 1.5; opacity: 0; } } }

@@ -100,7 +100,7 @@ export function drawMap(g: CanvasRenderingContext2D, state: GameState, v: MapVie
   for (const q of state.ruins) if (q.byCiv === mine && q.until > state.time) { const r = 8 * k; g.setLineDash([4 * k, 3 * k]); dot(q.pos, r); g.stroke(); g.setLineDash([]); }
   for (const q of state.vehicles) { const x = px(q.pos.x), y = pz(q.pos.z), r = 3.4 * k; g.fillStyle = FACTIONS[state.civs[q.civId].factionId].color; g.strokeStyle = '#182628'; g.lineWidth = 1.4 * k; g.beginPath(); g.rect(x - r * 1.4, y - r * 0.7, r * 2.8, r * 1.4); g.fill(); g.stroke(); }
   for (const u of state.units) {
-    if (u.id === v.hero.id || u.activity === 'down') continue;
+    if (u.id === v.hero.id || u.activity === 'down' || u.inside !== undefined) continue; // 숨은 주민은 지도에도 없다.
     const wild = state.civs[u.civId].wild;
     const away = dist(u.pos, v.hero.pos);
     if (wild && away > 40) continue; // 멀리 있는 야만인과 짐승은 모른다.

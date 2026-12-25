@@ -4,6 +4,8 @@ import { armsOf } from '../sim/arms';
 import { ITEMS, WEAPONS, type WeaponSpec } from '../sim/items';
 import { weaponOf } from '../sim/stats';
 import type { Danger, GameState, Hit, Shot, SkillId, Unit, Vec2, WeaponKind } from '../sim/types';
+import { barrelOf } from '../sim/ride-gun';
+import { GUNS } from '../sim/rides';
 import { length } from '../sim/util';
 import { merge, paint } from './kit';
 import { isBeast } from './beasts';
@@ -91,11 +93,16 @@ export class Effects {
   private gData = { pos: new Float32Array(GLYPHS * 3), box: new Float32Array(GLYPHS * 4), uv: new Float32Array(GLYPHS * 4), color: new Float32Array(GLYPHS * 4) };
   private atlas = new Atlas();
   private arrows: THREE.InstancedMesh;
+  private spears: THREE.InstancedMesh;
   private balls: THREE.InstancedMesh;
   /** 총알 자국. 오래된 것부터 지운다. */
   private holes: THREE.InstancedMesh;
   private bored: { m: THREE.Matrix4; until: number; soil: boolean }[] = [];
   private zones: Zone[] = [];
+  /** 실제로 그리는 화면의 높이. 느린 컴퓨터에서 해상도를 낮추면 함께 줄어야 조각이 커지지 않는다. */
+  private tall = innerHeight;
+  private size = new THREE.Vector2();
+  private boredAt = -1;
   private stuck: Stuck[] = [];
   private flying = new Map<number, { shot: Shot; x: number; y: number; z: number; x0: number; z0: number; puffAt: number; m: THREE.Matrix4 }>();
   private acts = new Map<number, number>();
@@ -104,6 +111,7 @@ export class Effects {
   /** 조금 뒤에 이어질 것 */
   private later: { at: number; run: () => void }[] = [];
   private loads = new Map<number, number>();
+  private booms = new Map<number, number>();
   private marks = new Map<number, Danger>();
   private flameAt = 0;
   private dustAt = 0;
@@ -140,6 +148,7 @@ export class Effects {
           gl_FragColor = vec4(gl_FragColor.rgb * a, a * (1.0 - glow));
         }`,
     }));
+    this.points.onBeforeRender = r => { this.tall = r.getDrawingBufferSize(this.size).y; };
 
     this.arcs = new THREE.InstancedBufferGeometry();
     const strip = new THREE.PlaneGeometry(1, 1, 24, 1);
@@ -189,13 +198,14 @@ export class Effects {
     const shaft = merge([paint(new THREE.CylinderGeometry(0.018, 0.018, 0.85, 4).rotateX(Math.PI / 2), '#b88a55'), paint(new THREE.ConeGeometry(0.045, 0.16, 4).rotateX(Math.PI / 2).translate(0, 0, 0.5), '#cfd6d8'),
       paint(new THREE.BoxGeometry(0.12, 0.012, 0.2).translate(0, 0, -0.36), '#f0e6cf'), paint(new THREE.BoxGeometry(0.012, 0.12, 0.2).translate(0, 0, -0.36), '#d9583b')]);
     this.arrows = new THREE.InstancedMesh(shaft, lit, SHOTS + STUCK);
+    this.spears = new THREE.InstancedMesh(merge([paint(new THREE.CylinderGeometry(0.02, 0.016, 1.7, 5).rotateX(Math.PI / 2), '#8a6238'), paint(new THREE.ConeGeometry(0.045, 0.26, 4).rotateX(Math.PI / 2).translate(0, 0, 0.96), '#c3cace'), paint(new THREE.CylinderGeometry(0.028, 0.028, 0.16, 5).rotateX(Math.PI / 2).translate(0, 0, 0.05), '#5b3d25')]), lit, SHOTS);
     this.balls = new THREE.InstancedMesh(paint(new THREE.IcosahedronGeometry(1, 0), '#ffffff'), lit, SHOTS);
     this.balls.setColorAt(0, this.c.set('#ffffff'));
     this.holes = new THREE.InstancedMesh(new THREE.CircleGeometry(0.055, 7), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), HOLES);
     this.group.add(this.trails.mesh);
-    for (const mesh of [this.points, arcMesh, glyphMesh, this.arrows, this.balls, this.holes]) { mesh.frustumCulled = false; this.group.add(mesh); }
+    for (const mesh of [this.points, arcMesh, glyphMesh, this.arrows, this.spears, this.balls, this.holes]) { mesh.frustumCulled = false; this.group.add(mesh); }
     arcMesh.renderOrder = 7; this.points.renderOrder = 8;
-    for (const mesh of [this.arrows, this.balls, this.holes]) { mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; }
+    for (const mesh of [this.arrows, this.spears, this.balls, this.holes]) { mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; }
     for (let i = 0; i < ZONES; i++) { const z = new Zone(); this.zones.push(z); this.group.add(z.mesh); }
   }
 
@@ -256,7 +266,7 @@ export class Effects {
         this.burst(x, high, z, 1, { color: big ? '#ffdf9c' : '#fff4dc', shape: SPARK, speed: 0, size: big ? 1.15 : 0.7, life: big ? 0.1 : 0.075, spread: 0 });
         if (by && (me || mine)) this.sweep({ x, z, up: high, facing: Math.atan2(-dx, -dz) + (h.id % 2 ? 1.15 : -1.15), arc: 0, inner: big ? -1 : -0.6, outer: big ? 1 : 0.6, time: big ? 0.16 : 0.12, kind: 1, color: big ? '#ffc46e' : '#fff1d6', alpha: 0.9 });
         this.burst(x, high, z, (big ? 12 : 7) + (mail ? 5 : 0), { color: mail ? '#fff0c4' : '#ffd9a0', shape: SPARK, speed: (big ? 5 : 3.6) + (mail ? 1.5 : 0), size: mail ? 0.07 : 0.1, life: 0.28, fall: 6, dir: [-dx, 0.35, -dz] });
-        this.burst(x, high, z, big ? 6 : 3, { color: '#b5523a', shape: CHIP, speed: 2.6, size: 0.09, life: 0.45, fall: 9 });
+        this.burst(x, high, z, big ? 6 : 3, { color: '#b5523a', shape: CHIP, speed: 2.6, size: by && WEAPONS[weaponOf(by)].range ? 0.035 : 0.09, life: 0.45, fall: 9 });
         if (h.kind === 'kill') this.burst(p.x, 0.5, p.z, 8, { color: '#d8c9a4', shape: SMOKE, speed: 1.1, size: 0.55, grow: 0.9, life: 0.8, alpha: 0.4 });
         break;
       }
@@ -294,7 +304,25 @@ export class Effects {
     }
   }
 
+  /** 대포와 탱크, 장갑차가 불을 뿜는다. */
+  private cannonade(state: GameState, hero: Unit): void {
+    for (const v of state.vehicles) {
+      const g = GUNS[v.type], was = this.booms.get(v.id), at = v.firedAt;
+      if (!g || at === undefined || at === was) continue;
+      this.booms.set(v.id, at);
+      if (state.time - at > 0.3 || length(v.pos.x - hero.pos.x, v.pos.z - hero.pos.z) > 120) continue;
+      const w = barrelOf(v), dx = Math.sin(w), dz = Math.cos(w), l = g.ahead + 0.5, x = v.pos.x + dx * l, z = v.pos.z + dz * l, y = heightAt(v.pos.x, v.pos.z) + g.high, on = { exact: true } as const, k = g.shell ? 1 : 0.3;
+      this.burst(x, y, z, 1, { color: '#fff3cf', shape: SPARK, speed: 0, size: 1.9 * k, life: 0.07, spread: 0, ...on });
+      for (let i = 0; i < 4; i++) this.burst(x + dx * i * 0.3 * k, y, z + dz * i * 0.3 * k, 1, { color: i < 2 ? '#ffd27a' : '#ff9a3c', shape: FLAME, speed: 2, size: (1.1 - i * 0.18) * k, life: 0.09, spread: 0.02, dir: [dx, 0, dz], ...on });
+      if (!g.shell) { this.burst(x, y, z, 1, { color: '#dcd9d1', shape: SMOKE, speed: 1.6, size: 0.22, grow: 0.9, life: 0.4, fall: -0.4, alpha: 0.3, dir: [dx, 0.2, dz], ...on }); continue; }
+      this.burst(x, y, z, 14, { color: '#ffc46e', shape: SPARK, speed: 11, size: 0.07, life: 0.28, fall: 7, dir: [dx * 1.4, 0.05, dz * 1.4], ...on });
+      // 연기는 양옆으로 갈라져 조준을 오래 가리지 않고, 땅의 먼지가 함께 인다.
+      for (const s of [-1, 1]) for (let i = 0; i < 5; i++) this.burst(x + dx * i * 0.2, y, z + dz * i * 0.2, 1, { color: '#dedad0', shape: SMOKE, speed: 3.4 - i * 0.4, size: 0.6, grow: 1.7, life: 1.1, fall: -0.4, alpha: 0.5, dir: [dx * 0.5 - dz * s, 0.12, dz * 0.5 + dx * s], ...on });
+      this.burst(v.pos.x + dx * 1.5, 0.2, v.pos.z + dz * 1.5, 10, { color: '#cbb892', shape: SMOKE, speed: 1.8, size: 0.6, grow: 1.3, life: 0.9, alpha: 0.35, spread: 1.6 });
+    }
+  }
   private readActs(state: GameState, hero: Unit, shown: Map<number, { x: number; z: number; f: number }>, now: number): void {
+    this.cannonade(state, hero);
     for (const u of state.units) {
       const a = u.act, at = u.firedAt ?? u.reloadAt, was = this.loads.get(u.id) ?? (u.firedAt === undefined ? u.reloadAt : 0);
       if (u.firedAt !== undefined ? at > was && state.time - at < 0.2 : at > was + 0.5 && at > state.time + 0.5) this.muzzle(state, u, shown.get(u.id) ?? u.pos, now);
@@ -351,7 +379,7 @@ export class Effects {
   // ---------- 날아가는 것 ----------
 
   private drawShots(state: GameState, ahead: number): void {
-    let na = 0, nb = 0;
+    let ns = 0, na = 0, nb = 0;
     const live = new Set<number>();
     for (const s of state.shots) {
       live.add(s.id);
@@ -362,16 +390,16 @@ export class Effects {
       this.v.set(s.dir.x * s.speed, s.vy, s.dir.z * s.speed).normalize();
       this.q.setFromUnitVectors(this.s.set(0, 0, 1), this.v);
       this.v.set(x, y, z);
-      if (s.kind === 'arrow') { this.trails.feed(`a${s.id}`, state.time + ahead, this.v, null, 1, s.pierce ? PIERCER : ARROW); if (na < SHOTS) { f.m.compose(this.v, this.q, this.s.set(1, 1, 1)); this.arrows.setMatrixAt(na++, f.m); } }
+      if (s.kind === 'arrow') { this.trails.feed(`a${s.id}`, state.time + ahead, this.v, null, 1, s.pierce ? PIERCER : ARROW); if (na < SHOTS) { f.m.compose(this.v, this.q, this.s.set(1, 1, 1)); if (!s.spear) this.arrows.setMatrixAt(na++, f.m); else if (ns < SHOTS) this.spears.setMatrixAt(ns++, f.m); } }
       else if (s.kind === 'bullet') {
         // 총구에서 뻗은 줄기(muzzle)에 이어, 지나온 길의 끝 몇 미터만 밝힌다.
         const gone = length(x - f.x0, z - f.z0), tail = Math.min(5, gone);
         if (gone > 1) this.trails.streak(`b${s.id}`, state.time + ahead, this.s.set(x - s.dir.x * tail, y - (s.vy / s.speed) * tail, z - s.dir.z * tail), this.v, BALL);
       }
       else if (nb < SHOTS) {
-        const r = s.kind === 'boulder' ? 0.55 : s.kind === 'flask' ? 0.16 : s.kind === 'bomb' ? 0.09 : 0.11;
+        const r = s.kind === 'boulder' ? 0.55 : s.kind === 'shell' ? 0.13 : s.kind === 'flask' ? 0.16 : s.kind === 'bomb' ? 0.09 : 0.11;
         this.q.setFromAxisAngle(this.s.set(s.dir.z, 0, -s.dir.x), this.clock * 9);
-        this.balls.setMatrixAt(nb, this.m.compose(this.v, this.q, this.s.set(r, r, r))); this.balls.setColorAt(nb++, this.c.set(s.kind === 'flask' ? '#e0702c' : s.kind === 'bomb' ? '#3d443c' : '#8f8b83'));
+        this.balls.setMatrixAt(nb, this.m.compose(this.v, this.q, this.s.set(r, r, r))); this.balls.setColorAt(nb++, this.c.set(s.kind === 'flask' ? '#e0702c' : s.kind === 'bomb' || s.kind === 'shell' ? '#3d443c' : '#8f8b83'));
       }
       if (this.clock > f.puffAt && s.kind !== 'bullet' && s.kind !== 'bomb') {
         f.puffAt = this.clock + (s.kind === 'flask' ? 0.03 : 0.045);
@@ -383,12 +411,17 @@ export class Effects {
     for (const [id, f] of this.flying) if (!live.has(id)) { this.flying.delete(id); this.impact(f.shot, f); }
     this.stuck = this.stuck.filter(s => s.until > this.clock);
     for (const s of this.stuck) this.arrows.setMatrixAt(na++, s.m);
+    // 던진 투창은 주울 때까지 땅에 비스듬히 꽂혀 있다.
+    for (const u of state.units) for (const x of u.loose ?? []) if (x.at && ns < SHOTS) {
+      this.q.setFromUnitVectors(this.s.set(0, 0, 1), this.v.set(Math.sin(x.id) * 0.45, -1, Math.cos(x.id) * 0.45).normalize());
+      this.spears.setMatrixAt(ns++, this.m.compose(this.v.set(x.at.x, heightAt(x.at.x, x.at.z) + 0.8, x.at.z), this.q, this.s.set(1, 1, 1)));
+    }
     if (this.bored.length && this.bored[0].until < this.clock) this.bored.shift();
     this.holes.count = this.bored.length;
     this.bored.forEach((h, i) => { this.holes.setMatrixAt(i, h.m); this.holes.setColorAt(i, this.c.set(h.soil ? '#5d472f' : '#1b1713')); });
     if (this.bored.length) { this.holes.instanceMatrix.needsUpdate = true; this.holes.instanceColor!.needsUpdate = true; }
-    this.arrows.count = na; this.balls.count = nb;
-    for (const mesh of [this.arrows, this.balls]) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    this.arrows.count = na; this.spears.count = ns; this.balls.count = nb;
+    for (const mesh of [this.arrows, this.spears, this.balls]) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
     if (nb && this.balls.instanceColor) this.balls.instanceColor.needsUpdate = true;
   }
   /** 굴뚝과 번갯불의 총구. 연기는 적고 불꽃은 총마다 크기가 다르며, 탄피가 오른쪽으로 튄다. */
@@ -398,7 +431,7 @@ export class Effects {
     for (let i = 0; i < 3; i++) this.burst(x + dx * (0.12 + i * 0.13 * k), y, z + dz * (0.12 + i * 0.13 * k), 1, { color: i ? '#ff9a3c' : '#ffd27a', shape: FLAME, speed: 1.2, size: (0.36 - i * 0.08) * k, life: 0.055, spread: 0.02, dir: [dx, 0, dz], ...at });
     if (!quick) this.burst(x, y, z, Math.round(6 * k), { color: '#ffc46e', shape: SPARK, speed: 7, size: 0.04, life: 0.16, fall: 7, dir: [dx * 1.3, 0.05, dz * 1.3], ...at });
     for (let i = 0; i < (quick ? 1 : 4); i++) this.burst(x + dx * i * 0.14, y, z + dz * i * 0.14, 1, { color: '#dcd9d1', shape: SMOKE, speed: 2.4 - i * 0.3, size: 0.2 + 0.14 * k, grow: 1.1, life: quick ? 0.45 : 0.85, fall: -0.4, alpha: quick ? 0.3 : 0.5, dir: [dx - dz * 0.3, 0.12, dz + dx * 0.3], ...at });
-    if (arms.mag && arms.every! < 0.3 || arms.pellets) this.burst(x - dx * 0.62, y + 0.03, z - dz * 0.62, 1, { color: arms.pellets ? '#b8452f' : '#d9a441', shape: CHIP, speed: 2.4, size: arms.pellets ? 0.07 : 0.045, life: 0.75, fall: 9, dir: [-dz * 0.9, 0.75, dx * 0.9], ...at });
+    if (arms.mag && arms.every! < 0.3 || arms.pellets) this.burst(x - dx * 0.62, y + 0.03, z - dz * 0.62, 1, { color: arms.pellets ? '#b8452f' : '#d9a441', shape: CHIP, speed: 2.4, size: arms.pellets ? 0.034 : 0.02, life: 0.6, fall: 9, dir: [-dz * 0.9, 0.75, dx * 0.9], ...at });
     const far = ball ? Math.min(12, Math.max(4, length(ball.pos.x - x, ball.pos.z - z))) : 0;
     if (ball) this.s.set(x + dx * far, y + (ball.vy / ball.speed) * far, z + dz * far); else if (hit) this.s.set(hit.at.x, heightAt(hit.at.x, hit.at.z) + (hit.mark?.y ?? 1.25), hit.at.z); else return;
     this.trails.streak(`ball${u.id}`, now, tip, this.s, BALL);
@@ -406,15 +439,17 @@ export class Effects {
   /** 총알이 박힌 자리. 흙은 솟고, 돌은 부스러지며 불꽃이 튀고, 나무는 조각이 난다. */
   private bore(at: Vec2, { y, dir, on, sticks }: NonNullable<Hit['mark']>, hero: Unit): void {
     if (length(at.x - hero.pos.x, at.z - hero.pos.z) > 90) return;
+    // 연사하면 한 발마다 조금씩만 튄다.
+    const few = this.clock - this.boredAt < 0.25; this.boredAt = this.clock;
     const base = heightAt(at.x, at.z), back: [number, number, number] = on === 'ground' ? [-dir.x * 0.35, 1, -dir.z * 0.35] : [-dir.x, 0.35, -dir.z];
     if (on === 'ground') {
-      this.burst(at.x, 0.05, at.z, 5, { color: '#7a6246', shape: CHIP, speed: 3.6, size: 0.07, life: 0.5, fall: 11, dir: back });
-      this.burst(at.x, 0.12, at.z, 3, { color: '#b9a37c', shape: SMOKE, speed: 1.7, size: 0.26, grow: 0.8, life: 0.6, fall: 1, alpha: 0.5, dir: back });
+      this.burst(at.x, 0.05, at.z, few ? 2 : 4, { color: '#8a5c38', shape: CHIP, speed: 2.8, size: 0.02, life: 0.3, fall: 11, spread: 0.03, dir: back });
+      this.burst(at.x, 0.08, at.z, 1, { color: '#b08e64', shape: SMOKE, speed: 1.2, size: few ? 0.12 : 0.17, grow: 0.8, life: 0.35, fall: 1, alpha: 0.32, spread: 0.03, dir: back });
     } else {
       const chip = on === 'wood' ? '#c99a62' : on === 'stone' ? '#a7a196' : '#8d9298';
-      this.burst(at.x, y, at.z, on === 'metal' ? 1 : 6, { color: chip, shape: CHIP, speed: 3.4, size: on === 'wood' ? 0.09 : 0.065, life: 0.55, fall: 10, dir: back });
-      this.burst(at.x, y, at.z, 2, { color: on === 'wood' ? '#d9c19a' : '#c9c4b8', shape: SMOKE, speed: 1.2, size: 0.2, grow: 0.7, life: 0.5, fall: 0.2, alpha: 0.5, dir: back });
-      if (on !== 'wood') this.burst(at.x, y, at.z, on === 'metal' ? 9 : 4, { color: '#ffd58a', shape: SPARK, speed: 6, size: 0.045, life: 0.2, fall: 8, dir: back });
+      this.burst(at.x, y, at.z, on === 'metal' ? 1 : few ? 2 : 4, { color: chip, shape: CHIP, speed: 3, size: on === 'wood' ? 0.026 : 0.02, life: 0.32, fall: 10, spread: 0.03, dir: back });
+      this.burst(at.x, y, at.z, 1, { color: on === 'wood' ? '#d9c19a' : '#c9c4b8', shape: SMOKE, speed: 1, size: 0.14, grow: 0.7, life: 0.35, fall: 0.2, alpha: 0.32, spread: 0.03, dir: back });
+      if (on !== 'wood') this.burst(at.x, y, at.z, on === 'metal' ? 6 : 3, { color: '#ffd58a', shape: SPARK, speed: 6, size: 0.03, life: 0.16, fall: 8, dir: back });
     }
     if (!sticks) return;
     if (this.bored.length >= HOLES) this.bored.shift();
@@ -454,10 +489,12 @@ export class Effects {
       this.sweep({ x: f.x, z: f.z, up: 0.16, facing: 0, arc: 6.28, inner: r * 0.6, outer: r, time: 0.4, kind: 2, color: fire ? '#ffb05c' : '#e2d2ae', alpha: 0.8 });
       return;
     }
-    if (s.kind === 'arrow' && up < 0.6) { if (this.stuck.length >= STUCK) this.stuck.shift(); f.m.elements[13] = heightAt(f.x, f.z) + 0.22; this.stuck.push({ m: f.m.clone(), until: this.clock + 9 }); }
+    if (s.kind === 'arrow' && !s.spear && up < 0.6) { if (this.stuck.length >= STUCK) this.stuck.shift(); f.m.elements[13] = heightAt(f.x, f.z) + 0.22; this.stuck.push({ m: f.m.clone(), until: this.clock + 9 }); }
     this.burst(f.x, Math.max(0.1, up), f.z, 4, { color: '#cdbb92', shape: up < 0.6 ? SMOKE : CHIP, speed: 1.4, size: up < 0.6 ? 0.3 : 0.08, grow: 0.6, life: 0.4, fall: up < 0.6 ? 0 : 8, alpha: 0.5 });
   }
 
+  /** 큰칼이 힘을 한 단계 모았다. 칼날에서 불티가 인다. */
+  charged(at: { x: number; z: number }, level: number): void { this.burst(at.x, heightAt(at.x, at.z) + 1.9, at.z, 5 + level * 5, { color: level > 2 ? '#ffd36b' : '#fff1cf', shape: SPARK, speed: 0.8 + level * 0.5, size: 0.1 + level * 0.03, life: 0.35, spread: 0.35 }); }
   /** 무거운 것이 떨어져 터질 때: 번쩍임, 튀어 오르는 흙과 돌, 늦게 걷히는 연기 */
   private blast(at: Vec2, r: number): void {
     this.burst(at.x, 0.7, at.z, 1, { color: '#ffe7b0', shape: SPARK, speed: 0, size: r * 1.9, life: 0.11, spread: 0 });
@@ -608,7 +645,7 @@ export class Effects {
     g.setDrawRange(0, n); this.points.visible = n > 0;
     if (!n) return;
     for (const [name, size] of [['position', 3], ['pColor', 4], ['pInfo', 3]] as const) touch(g.getAttribute(name) as THREE.BufferAttribute, n * size);
-    (this.points.material as THREE.ShaderMaterial).uniforms.scale.value = innerHeight * Math.min(devicePixelRatio, 1.5) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    (this.points.material as THREE.ShaderMaterial).uniforms.scale.value = this.tall / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   }
 
   private sweep(o: { x: number; z: number; up: number; facing: number; arc: number; inner: number; outer: number; time: number; tilt?: number; side?: number; kind: 0 | 1 | 2; color: string; alpha: number; wait?: number }): void {

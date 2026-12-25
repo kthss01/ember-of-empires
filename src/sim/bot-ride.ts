@@ -7,15 +7,18 @@ import { gap } from './shape';
 import { weaponOf } from './stats';
 import type { Building, Unit, Vec2, Vehicle } from './types';
 import { clamp, dist, length, nearest, random } from './util';
-import { ENGINE, engineSpot, HORSE, mountNear, ramTarget, vehicleOf } from './vehicle';
+import { breathOf, ENGINE, engineSpot, HORSE, mountNear, ramTarget, vehicleOf } from './vehicle';
+import { readyOf } from './ride-care';
+import { GUNS } from './rides';
+import { fuelled, gunner } from './bot-gun';
 
 // 탈것: 먼 길은 말로 가고, 공방전에서는 충차와 투석기를 몬다. 사람처럼 타고 내리는 시간이 들고, 못 가면 버리고 걷는다.
 
 const NONE: Vec2 = { x: 0, z: 0 };
 const to = (a: Vec2, b: Vec2): Vec2 => { const d = dist(a, b) || 1; return { x: (b.x - a.x) / d, z: (b.z - a.z) / d }; };
-const turnOf = (v: Vehicle, dir: Vec2): number => Math.abs(Math.atan2(dir.x * Math.cos(v.facing) - dir.z * Math.sin(v.facing), dir.x * Math.sin(v.facing) + dir.z * Math.cos(v.facing)));
-/** 지금 타고 있는 말 */
-export const horseOf = (c: Ctx): Vehicle | null => { const v = c.u.vehicleId === null ? null : vehicleOf(c.state, c.u); return v?.type === 'horse' ? v : null; };
+export const turnOf = (v: Vehicle, dir: Vec2): number => Math.abs(Math.atan2(dir.x * Math.cos(v.facing) - dir.z * Math.sin(v.facing), dir.x * Math.sin(v.facing) + dir.z * Math.cos(v.facing)));
+/** 지금 타고 있는 말이나 트럭 */
+export const horseOf = (c: Ctx): Vehicle | null => { const v = c.u.vehicleId === null ? null : vehicleOf(c.state, c.u); return v?.type === 'horse' || v?.type === 'truck' ? v : null; };
 
 /** 멈춘 뒤 내린다. */
 export function getOff(c: Ctx): void {
@@ -24,7 +27,7 @@ export function getOff(c: Ctx): void {
   if (v && !c.u.act && v.strikeAt === undefined && Math.abs(v.speed) < 6.5 && ready(c, 'ride')) c.out.push({ type: 'ride', unitId: c.u.id });
 }
 /** seconds초 동안 1.5m도 못 갔는가 */
-function stalled(c: Ctx, v: Vehicle, seconds: number): boolean {
+export function stalled(c: Ctx, v: Vehicle, seconds: number): boolean {
   const { bot, state } = c;
   if (!bot.ramAt || dist(bot.ramAt, v.pos) > 1.5 || v.strikeAt !== undefined) bot.ramAt = { ...v.pos, time: state.time };
   return state.time - bot.ramAt.time > seconds;
@@ -49,31 +52,31 @@ function climb(c: Ctx, v: Vehicle): void {
 export function mountUp(c: Ctx, at: Vec2): boolean {
   const { state, u, skill, bot } = c, d = dist(u.pos, at), far = bot.goal === 'gather' ? skill.saddle + 15 : skill.saddle;
   if (d < far || u.vehicleId !== null || u.carry || u.act || !state.vehicles.length || !ready(c, 'horse') || !may(c, { type: 'ride', unitId: u.id })) return false;
-  const v = nearest(state.vehicles, u.pos, skill.saddle * 0.7, x => x.type === 'horse' && x.civId === u.civId && x.rider === null && x.hp > x.maxHp * 0.3 && dist(x.pos, u.pos) + dist(x.pos, at) < d * 1.25 + 4);
+  const v = nearest(state.vehicles, u.pos, skill.saddle * 0.7, x => (x.type === 'horse' || (x.type === 'truck' && fuelled(c, x) && readyOf(state, x))) && x.civId === u.civId && x.rider === null && x.hp > x.maxHp * 0.3 && dist(x.pos, u.pos) + dist(x.pos, at) < d * 1.25 + 4);
   if (!v) return false;
-  if (dist(v.pos, u.pos) < VEHICLES.horse.radius + 2.2) climb(c, v);
+  if (dist(v.pos, u.pos) < VEHICLES[v.type].radius + 1.9) climb(c, v);
   else { const dir = to(u.pos, route(state, c.L, u, v.pos, 2)); press(c, { dir, sprint: u.stamina > 40 }); }
   return true;
 }
 /** 말을 몰아 at으로 간다. 가까워지면 멈춰 내린다. 내린 뒤 남은 길은 걷는다. */
 export function canter(c: Ctx, v: Vehicle, at: Vec2, reach: number, hurry = false, stay = false): void {
-  const { state, u } = c, d = dist(u.pos, at), brake = (v.speed * v.speed) / 22 + 1;
+  const { state, u } = c, d = dist(u.pos, at), brake = (v.speed * v.speed) / (v.type === 'horse' ? 22 : 12) + 1;
   if (stalled(c, v, 5)) { putOff(state, c.bot, 'horse', 40); count(c.bot, 'horsestuck'); u.nav = null; c.bot.ramAt = undefined; getOff(c); return; }
   if (!stay && (d < Math.max(reach, 1.5) + brake || !ready(c, 'horse'))) { getOff(c); return; }
   const next = route(state, c.L, u, at, reach), dir = to(u.pos, next), bend = turnOf(v, dir);
-  // 기력을 아끼며 달리고, 크게 꺾는 길목에서는 늦춘다.
-  const rested = u.stamina > (u.hero!.sprint ? (hurry ? 4 : 14) : hurry ? 30 : c.skill.charge ? 55 : 85);
+  // 숨을 아끼며 달리고, 크게 꺾는 길목에서는 늦춘다.
+  const rested = breathOf(v) > (u.hero!.sprint ? (hurry ? 4 : 14) : hurry ? 30 : c.skill.charge ? 55 : 85);
   press(c, { dir, sprint: rested && !(bend > 0.6 && dist(next, u.pos) < 9) });
 }
 /** 말 위에서 싸운다. 들이받고 지나친 뒤 돌아서서 다시 달려든다. 불리하거나 서툴면 내려서 싸운다. */
 export function joust(c: Ctx, v: Vehicle, foe: Unit): void {
   const { state, u, bot, skill } = c, d = dist(foe.pos, u.pos), kind = weaponOf(u);
   // 창을 든 사람에게 정면으로 달려들면 말이 다친다. 활과 총은 내려서 쏜다.
-  const wary = !skill.charge || !!WEAPONS[kind].range || (!!foe.hero && weaponOf(foe) === 'spear') || foe.vehicleId !== null || v.hp < v.maxHp * 0.35 || u.hp < u.maxHp * 0.4 || !ready(c, 'charge');
+  const wary = v.type !== 'horse' || !skill.charge || !!WEAPONS[kind].range || (!!foe.hero && weaponOf(foe) === 'spear') || foe.vehicleId !== null || v.hp < v.maxHp * 0.35 || u.hp < u.maxHp * 0.4 || !ready(c, 'charge');
   if (wary) { if (d > 15) canter(c, v, foe.pos, 11, true); else getOff(c); return; }
   const run = (bot.charge ??= { from: state.time, past: null });
   if (d > 20 && !run.past) { run.from = state.time; canter(c, v, foe.pos, 1, true, true); return; }
-  if (state.time - run.from > skill.charge || u.stamina < 6 || stalled(c, v, 1.6)) { bot.charge = null; putOff(state, bot, 'charge', 22); getOff(c); return; }
+  if (state.time - run.from > skill.charge || breathOf(v) < 6 || stalled(c, v, 1.6)) { bot.charge = null; putOff(state, bot, 'charge', 22); getOff(c); return; }
   const ahead = to(v.pos, foe.pos), bend = turnOf(v, ahead);
   if (run.past && (dist(run.past, v.pos) < 3 || d > 13)) run.past = null;
   if (!run.past && d < 3 + v.speed * 0.1 && bend > 0.9) { // 지나쳤다. 달리던 쪽으로 더 가서 돌아선다.
@@ -92,16 +95,21 @@ export const charger = (c: Ctx): Unit | null => {
 
 // ---------- 충차와 투석기 ----------
 
-const usable = (c: Ctx, type: 'ram' | 'catapult', range = 50): Vehicle | null => {
+export const usable = (c: Ctx, type: 'ram' | 'catapult' | 'cannon' | 'tank' | 'armoured', range = 50): Vehicle | null => {
   if (!ready(c, type)) return null;
   // 끌고 갈 시간이 남아 있어야 한다.
-  return nearest(c.state.vehicles, c.u.pos, range, v => v.civId === c.u.civId && v.type === type && (v.rider === c.u.id || (v.rider === null && v.hp > v.maxHp * 0.25)));
+  return nearest(c.state.vehicles, c.u.pos, range, v => v.civId === c.u.civId && v.type === type && (v.rider === c.u.id || (v.rider === null && readyOf(c.state, v) && fuelled(c, v) && v.hp > v.maxHp * 0.25)));
 };
 /** 짐을 들고는 탈 수 없다. 쓸 탈것이 있는데 짐이 있으면 true: 먼저 맡기고 온다. */
-export const ladenBy = (c: Ctx): boolean => !!c.u.carry && c.u.vehicleId === null && !!(usable(c, 'ram') ?? usable(c, 'catapult'));
+export const ladenBy = (c: Ctx): boolean => !!c.u.carry && c.u.vehicleId === null && !!(usable(c, 'tank') ?? usable(c, 'cannon') ?? usable(c, 'ram') ?? usable(c, 'catapult'));
 /** 건물을 부술 탈것. 타고 있는 것이 먼저이고, 탑이 지키는 곳에는 멀리서 던지는 투석기를 쓴다. */
 export function engineFor(c: Ctx, b: Building | null): Vehicle | null {
   if (c.u.carry) return null;
+  const mine = vehicleOf(c.state, c.u);
+  if (mine && mine.rider === c.u.id && mine.type !== 'horse' && mine.type !== 'truck' && mine.type !== 'armoured' && ready(c, mine.type)) return mine;
+  // 포가 있으면 포로 친다. 탱크가 가장 낫고, 그다음이 끄는 대포다.
+  const gun = usable(c, 'tank', 110) ?? usable(c, 'cannon', 110);
+  if (gun) return gun;
   const ram = usable(c, 'ram'), sling = usable(c, 'catapult');
   if (!ram || !sling) return ram ?? sling;
   if (ram.rider === c.u.id || sling.rider === c.u.id) return ram.rider === c.u.id ? ram : sling;
@@ -109,15 +117,31 @@ export function engineFor(c: Ctx, b: Building | null): Vehicle | null {
   return b && (b.type === 'hall' || towersBy(c, b) > 1) ? sling : ram;
 }
 export const towersBy = (c: Ctx, b: Building): number => c.state.buildings.reduce((n, x) => n + (x.civId === b.civId && x.progress >= 1 && (x.type === 'tower' || x.type === 'slingtower') && dist(x.pos, b.pos) < 24 ? 1 : 0), 0);
+const pullers = (c: Ctx, gun: Vehicle): Vehicle | null => nearest(c.state.vehicles, c.u.pos, 100, x => (x.type === 'horse' || (x.type === 'truck' && fuelled(c, x) && readyOf(c.state, x))) && x.civId === c.u.civId && x.rider === null && x.hp > x.maxHp * 0.3 && dist(x.pos, gun.pos) < 70);
+/** 먼 길은 대포를 말이나 트럭에 걸어 끈다. at에서 range 안에 들면 떼고 내린다. 끌 것이 없거나 가까우면 false */
+function tug(c: Ctx, gun: Vehicle, at: Vec2, range: number): boolean {
+  if (gun.type !== 'cannon') return false;
+  const { state, u, bot } = c, own = horseOf(c), far = dist(gun.pos, at), link = () => { press(c); if (own && Math.abs(own.speed) < 1.5) c.out.push({ type: 'hitch', unitId: u.id }); };
+  if (!own) {
+    const v = far > range + 45 && ready(c, 'tug') && !u.carry ? pullers(c, gun) : null;
+    return !!v && board(c, v);
+  }
+  if (own.tow === gun.id) {
+    if (far <= range) { link(); count(bot, 'towed'); } else if (stalled(c, own, 9)) { putOff(state, bot, 'tug', 90); count(bot, 'towstuck'); link(); } else canter(c, own, at, range * 0.8, true, true);
+  } else if (far <= range + 10 || !ready(c, 'tug')) getOff(c);
+  else if (dist(own.pos, gun.pos) < 4.6) link();
+  else canter(c, own, gun.pos, 3.4, true, true);
+  return true;
+}
 /** 공방전이 열리기 전에 부술 탈것을 빈 땅까지 미리 끌고 간다. 느려서 열린 뒤에 떠나면 절반을 길에서 보낸다. 쓸 탈것이 없으면 false */
 export function march(c: Ctx, b: Building): boolean {
   const { u } = c, v = engineFor(c, b);
   if (!v) return false;
-  if (v.rider !== u.id) return board(c, v);
+  if (v.rider !== u.id) return tug(c, v, b.pos, ENGINE.camp) || board(c, v);
   if (dist(v.pos, b.pos) < ENGINE.camp) press(c); else if (stalled(c, v, 14)) abandon(c, v); else walk(c, b.pos, ENGINE.camp - 5);
   return true;
 }
-function board(c: Ctx, v: Vehicle): boolean {
+export function board(c: Ctx, v: Vehicle): boolean {
   const { u } = c;
   if (!may(c, { type: 'ride', unitId: u.id })) return false;
   if (dist(v.pos, u.pos) < VEHICLES[v.type].radius + 1.9) climb(c, v); else { const dir = to(u.pos, route(c.state, c.L, u, v.pos, VEHICLES[v.type].radius + 1)); press(c, { dir, sprint: u.stamina > 20 }); }
@@ -125,14 +149,14 @@ function board(c: Ctx, v: Vehicle): boolean {
 }
 /** 탈것으로 건물을 친다. 쓸 탈것이 없으면 false */
 export function engage(c: Ctx, b: Building): boolean {
-  const { u } = c, v = engineFor(c, b), way = v ? dist(v.pos, b.pos) - (v.type === 'catapult' ? c.skill.lob.range : 3) : 0;
-  if (!v || (v.rider !== u.id && way / VEHICLES[v.type].speed > c.state.siege.until - c.state.time - 20)) return false;
-  if (v.rider !== u.id) return board(c, v);
-  if (v.type === 'catapult') hurl(c, v, b); else batter(c, v, b);
+  const { u } = c, v = engineFor(c, b), way = v ? dist(v.pos, b.pos) - (GUNS[v.type] ? GUNS[v.type]!.range * 0.6 : v.type === 'catapult' ? c.skill.lob.range : 3) : 0;
+  if (!v || (v.rider !== u.id && way / (v.type === 'cannon' && (horseOf(c) || pullers(c, v)) ? 5 : VEHICLES[v.type].speed) > c.state.siege.until - c.state.time - 20)) return false;
+  if (v.rider !== u.id) return tug(c, v, b.pos, GUNS[v.type] ? GUNS[v.type]!.range * 0.8 : 0) || board(c, v);
+  if (GUNS[v.type]) gunner(c, v, b, null); else if (v.type === 'catapult') hurl(c, v, b); else batter(c, v, b);
   return true;
 }
 /** 끼어서 나아가지도 때리지도 못하면 버리고 걸어간다. */
-function abandon(c: Ctx, v: Vehicle): void { putOff(c.state, c.bot, v.type, 90); count(c.bot, `${v.type}stuck`); getOff(c); }
+export function abandon(c: Ctx, v: Vehicle): void { putOff(c.state, c.bot, v.type, 90); count(c.bot, `${v.type}stuck`); getOff(c); }
 /** 앞머리에 상대 건물이 닿으면 들이받는다. */
 function batter(c: Ctx, v: Vehicle, b: Building): void {
   if (stalled(c, v, 14)) return abandon(c, v);

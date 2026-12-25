@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FACTIONS, WORLD } from '../sim/config';
 import { landOf } from '../sim/land';
-import type { BuildingType, GameState, Unit, Vec2 } from '../sim/types';
+import type { BuildingType, GameState, ResourceNode, Unit, Vec2 } from '../sim/types';
 import { Ambience } from './ambience';
 import { ageTint } from './moment';
 import { seasonal } from './season';
@@ -16,6 +16,7 @@ import { Grass } from './grass';
 import { mountains } from './mountains';
 import { Pageant } from './pageant';
 import { People } from './people';
+import { Placing, type PlaceSpot, type TaskView } from './placing';
 import { Resources } from './resources';
 import { Sites } from './sites';
 import { heightAt, Terrain } from './terrain';
@@ -47,7 +48,7 @@ export class GameView {
   private grass = new Grass();
   private ambience = new Ambience();
   private resources = new Resources(this.solid);
-  private ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }));
+  private placing = new Placing();
   private marker: THREE.Mesh;
   private markerUntil = 0;
   private clock = 0;
@@ -75,10 +76,9 @@ export class GameView {
     this.scene.add(this.sun, this.sun.target, this.terrain.group, this.people.group);
     this.scene.add(this.resources.group, this.grass.group, mountains(), this.ambience.group);
     seasonal(this.resources.group);
-    this.ghost.visible = false;
     this.marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4d2', transparent: true, depthTest: false }));
     this.marker.visible = false; this.marker.renderOrder = 4;
-    this.scene.add(this.ghost, this.marker, this.effects.group, this.pageant.group);
+    this.scene.add(this.placing.group, this.marker, this.effects.group, this.pageant.group);
     // 새 시대의 모습은 화톳마루에서 물결처럼 퍼지고, 사라지는 건물은 기울며 가라앉는다(pageant.ts).
     this.buildings.eraAt = this.town.eraAt = (civ, at) => this.pageant.eraAt(civ, at);
     this.buildings.onGone = (body, at, state) => this.pageant.topple(body, at, state);
@@ -128,13 +128,9 @@ export class GameView {
     this.markerUntil = this.clock + 1.2;
   }
 
-  setGhost(type: BuildingType | null, state?: GameState, civId = 0, at?: Vec2, ok = true, rot = 0): void {
-    this.ghost.visible = !!type;
-    if (!type || !state || !at) return;
-    this.ghost.geometry = buildingModel(type, state.civs[civId].factionId, state.civs[civId].era).solid;
-    (this.ghost.material as THREE.MeshBasicMaterial).color.set(ok ? '#b9f28c' : '#ff7a5c');
-    this.ghost.position.set(at.x, heightAt(at.x, at.z) + 0.05, at.z);
-    this.ghost.rotation.y = rot;
+  /** 놓으려는 건물과 걸리는 곳을 보여 준다. 고른 것이 없으면 곁에 있는 공사장의 일감을 보여 준다. */
+  setGhost(type: BuildingType | null, state: GameState, civId: number, spots: PlaceSpot[], clears: ResourceNode[], work: TaskView | null = null): void {
+    this.placing.show(type, type && buildingModel(type, state.civs[civId].factionId, state.civs[civId].era).solid, state, spots, clears, work);
   }
 
   /** ahead는 마지막 규칙 계산 뒤로 흐른 초 */
@@ -145,7 +141,7 @@ export class GameView {
     this.terrain.update(state, this.look);
     this.people.update(state, dt, this.camera, selected, ahead, hero.civId);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
-    this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
+    this.vehicles.update(state, this.camera, dt, state.time + ahead);
     this.pageant.update(state, this.look, this.camera, dt, this.day.night);
     this.buildings.update(state, this.camera);
     const s = this.people.shown.get(hero.id)!;

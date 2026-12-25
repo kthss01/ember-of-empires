@@ -8,7 +8,9 @@ import { MODES, SEATS, type ModeId } from './modes';
 import { PROTOCOL, type RoomView, type ToClient, type ToServer } from './protocol';
 import { badFrom, Line } from './socket';
 
-const URL_ = (import.meta.env.VITE_PLAY_URL as string | undefined) ?? 'ws://127.0.0.1:5190/play';
+/** 서버의 주소. 멀티 서버는 아직 내 컴퓨터에서만 열리므로, 인터넷에 올린 공개판에서는 null이고 잇지 않고 안내만 한다. */
+const URL_ = (import.meta.env.VITE_PLAY_URL as string | undefined)
+  ?? (import.meta.env.DEV || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ? 'ws://127.0.0.1:5190/play' : null);
 const STORE = 'ember-net', NAME = 'ember-net-name';
 /** 끊긴 뒤 다시 잇는 간격(ms) */
 const RETRY = 1500;
@@ -46,14 +48,15 @@ export class Online {
 
   /** 시작 화면에 '함께 하기'를 놓는다. 하던 판이 있으면 바로 돌아간다. */
   offer(): void {
-    this.root.querySelector('.opening .menu')?.insertBefore(button(`${uiIcon('follow')}<b>함께 하기</b><small>친구와 겨루거나 한편이 되어</small>`, () => this.open(), 'online'), this.root.querySelector('.opening .menu > :last-child'));
+    this.root.querySelector('.opening .menu')?.insertBefore(button(`${uiIcon('follow')}<b>함께 하기</b><small>${URL_ ? '친구와 겨루거나 한편이 되어' : '시험 중. 이 주소에서는 아직 안 됩니다'}</small>`, () => this.open(), 'online'), this.root.querySelector('.opening .menu > :last-child'));
+    if (!URL_) return;
     try { this.ticket = JSON.parse(sessionStorage.getItem(STORE) ?? 'null') as Ticket | null; } catch { /* 못 읽으면 새로 시작한다. */ }
     if (this.ticket) { this.open(); this.back(); }
   }
   private open(): void {
     if (this.sheet) return;
     this.sheet = el('div', 'sheet net-sheet'); this.sheet.append(this.body); this.root.append(this.sheet);
-    this.draw(); this.body.querySelector('input')?.focus();
+    this.draw(); this.body.querySelector<HTMLElement>('input, button')?.focus();
   }
   private close(): void { this.sheet?.remove(); this.sheet = null; }
   private get name(): string { return this.body.querySelector<HTMLInputElement>('input[name=name]')?.value ?? localStorage.getItem(NAME) ?? ''; }
@@ -61,6 +64,7 @@ export class Online {
   // ---------- 길 ----------
 
   private connect(first: ToServer): void {
+    if (!URL_) return;
     this.line?.close(); this.hello = first; this.busy = true;
     this.line = new Line(URL_, {
       open: () => { this.send(this.hello!); clearInterval(this.pinger); this.pinger = window.setInterval(() => this.send({ t: 'ping', at: Math.round(performance.now()) }), 2000); },
@@ -138,6 +142,8 @@ export class Online {
     if (this.sheet) patch(this.body, this.room ? this.roomHtml(this.room) : this.doorHtml());
   }
   private doorHtml(): string {
+    if (!URL_) return `<div class="intro"><h2>함께 하기</h2><p>아직 시험 중이라 한 컴퓨터에서 창을 여러 개 띄워야만 할 수 있습니다. 인터넷에서 만나는 서버는 아직 없습니다. 지금은 혼자 AI 문명과 겨루는 판을 즐겨 주세요.</p></div>
+      <div class="row"><button type="button" class="go" data-do="close">뒤로</button></div>`;
     const off = this.busy ? ' disabled' : '';
     return `<div class="intro"><h2>함께 하기</h2><p>최대 네 명이 한 판을 함께 합니다. 같은 문명을 고르면 한편입니다.</p></div>
       <label class="field"><span>내 이름</span><input type="text" name="name" maxlength="12" autocomplete="off" value="${safe(localStorage.getItem(NAME) ?? '')}"></label>

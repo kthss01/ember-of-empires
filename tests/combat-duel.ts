@@ -1,4 +1,4 @@
-import { armsOf, heatOf } from '../src/sim/arms';
+import { armsOf, heatOf, spearsOf } from '../src/sim/arms';
 import { EYE, lead } from '../src/sim/shots';
 import { TICK, TRAITS } from '../src/sim/config';
 import { ITEMS, SKILLS, WEAPONS, type ItemSpec } from '../src/sim/items';
@@ -57,7 +57,7 @@ function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, 
     m.seen = a.at;
     const r = random(rng);
     if (r < 0.14 && u.stamina > 40) applyCommand(s, { type: 'dodge', unitId: u.id, dir: random(rng) < 0.5 ? side : { x: -to.x, z: -to.z } });
-    else if (r < 0.42 && spec.guard > 0) m.block = s.time + 0.35;
+    else if (r < 0.42 && (spec.guard > 0 || spec.slip)) m.block = s.time + 0.35;
   }
   if (skills && !u.act && s.time > m.act) {
     const own = (i: number) => (skillAt(u, i)! in CARD_NEAR ? 1 : 0), order = [2, 1, 0].filter(i => skillProblem(s, u, i) === null).sort((x, y) => own(y) - own(x)), near: Partial<Record<SkillId, number>> = { dash: 6, bash: 2.2, whirl: 2.6, pierce: 5, sweep: 3.4, leap: 7, cleave: 2.6, hook: 4.8, frenzy: 3, smash: 3, quake: 6, roar: 5, fan: 14, backstep: 7, longshot: 25, steady: 40, butt: 1.9, volley: 40, ...CARD_NEAR };
@@ -70,6 +70,7 @@ function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, 
     if (spec.sight !== undefined && (d > 3.2 || spec.brace)) {
       const best = lead(s, u.pos, EYE, foe, spec.speed!, 0.7), yaw = Math.atan2(best.dir.x, best.dir.z) + (random(rng) - 0.5) * 0.09, melee = !armsOf(foe).range, near = spec.pellets ? 3.5 : 9, back = melee && d < near ? -0.8 : d > (spec.pellets ? 5 : 16) ? 0.8 : 0;
       if (melee && d < 2.8 && !u.act && u.stamina > 45 && random(rng) < 0.12) { applyCommand(s, { type: 'dodge', unitId: u.id, dir: { x: -to.x * 0.8 + side.x * 0.6, z: -to.z * 0.8 + side.z * 0.6 } }); return; }
+      if (spec.spry && u.reloadAt - s.time > 0.2 && u.stamina > 20 && d < 12) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ sprint: true, dir: { x: -to.x * 0.7 + side.x * 0.7, z: -to.z * 0.7 + side.z * 0.7 } }) }); return; } // 손총은 달아나며 잰다.
       const still = (!!spec.brace || !!spec.walk) && d < 40 && (!melee || d > 5 || !!spec.brace);
       applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack: !spec.heat || d < 7 || heatOf(u, s.time) < spec.heat.most * 0.6, aiming: true, aim: { x: Math.sin(yaw), z: Math.cos(yaw) }, pitch: best.pitch + (random(rng) - 0.5) * 0.04, dir: still ? { x: 0, z: 0 } : { x: to.x * back + side.x * 0.6, z: to.z * back + side.z * 0.6 } }) });
       return;
@@ -83,12 +84,17 @@ function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, 
     applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack, dir: { x: to.x * back + side.x * 0.6, z: to.z * back + side.z * 0.6 } }) });
     return;
   }
+  // 방패를 들었으면 화승총이 재어져 있는 동안 두 번에 한 번은 막고 다가가다가, 쏘고 나면 달려든다.
+  if (w === 'blade' && spec.guard > 0.8 && !spec.ward && weaponOf(foe) === 'gun' && !armsOf(foe).mag && foe.ammo > 0 && Math.floor(foe.reloadAt * 20) % 2 === 0 && s.time >= foe.reloadAt - 0.15 && d > spec.reach + 0.3 && d < 16 && u.stamina > 25) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ block: true, aim: to, dir: { x: to.x + side.x * 0.3, z: to.z + side.z * 0.3 } }) }); return; }
   // 총알을 막는 방패를 들었으면 막은 채로 다가간다.
   if (spec.ward && armsOf(foe).range && d > spec.reach + 0.6 && d < 14 && u.stamina > 30 && !foe.filling) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ block: true, aim: to, dir: { x: to.x + side.x * 0.3, z: to.z + side.z * 0.3 } }) }); return; }
+  // 투창은 다가오는 동안 겨누어 던지고, 큰칼은 상대가 막거나 비틀거릴 때, 그리고 가끔 힘을 모은다.
+  if (spec.toss && !u.act && !block && spearsOf(u) > 0 && d > 4.5 && d < 20) { const best = lead(s, u.pos, EYE, foe, spec.toss.speed, 0.7), yaw = Math.atan2(best.dir.x, best.dir.z) + (random(rng) - 0.5) * 0.09; applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack: true, aiming: true, aim: { x: Math.sin(yaw), z: Math.cos(yaw) }, pitch: best.pitch, dir: { x: side.x * 0.6, z: side.z * 0.6 } }) }); return; }
+  const keep = !spec.charge || !u.act || foe.blocking || foe.act?.kind === 'stagger' || Math.floor(u.act.at * 20) % 5 === 0;
   const close = d > spec.reach * 0.85, wait = s.time < m.until;
   if (!wait && u.combo && !u.act && random(rng) < 0.06) m.until = s.time + 0.35; // 가끔 숨을 고른다
   const go = close ? 1 : d < (w === 'spear' ? 2.6 : 1.2) ? -0.7 : 0;
-  applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack: !wait && !block && d < spec.reach + 0.5, block, aim, sprint: (d > 6 || (!!foe.filling && d > spec.reach + 0.5)) && u.stamina > 45, dir: { x: to.x * go + side.x * 0.35, z: to.z * go + side.z * 0.35 } }) });
+  applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack: keep && !wait && !block && d < spec.reach + 0.5, block, aim, sprint: (d > 6 || (!!foe.filling && d > spec.reach + 0.5)) && u.stamina > 45, dir: { x: to.x * go + side.x * 0.35, z: to.z * go + side.z * 0.35 } }) });
 }
 export interface Result { winner: 0 | 1 | -1; seconds: number }
 /** 한 판. 처음 거리는 10m이고 먼저 쓰러지면 진다. */

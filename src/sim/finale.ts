@@ -4,7 +4,7 @@ import { civName } from './combat';
 import { costEntries, GOOD_NAMES, payCost } from './goods';
 import type { Lookup } from './lookup';
 import { atWar } from './law';
-import { gap } from './shape';
+import { gap, reachOf } from './shape';
 import { callSiege } from './siege';
 import { forgeHelp, powerOf, train } from './stats';
 import { knows } from './techs';
@@ -19,7 +19,7 @@ export const holdFor = (time: number): number => Math.round(FINALE * (1 - latene
 
 const short = (civ: Civ, cost: Cost): string => costEntries(cost).filter(([g, n]) => civ.stock[g] < n).map(([g, n]) => `${GOOD_NAMES[g]} ${Math.ceil(n - civ.stock[g])}`).join(', ');
 const built = (state: GameState, civId: number, type: BuildingType): Building | undefined => state.buildings.find(b => b.civId === civId && b.type === type && b.progress >= 1);
-const beside = (L: Lookup, u: Unit, type: BuildingType): Building | null => nearest(L.buildings[u.civId], u.pos, 10, b => b.type === type && b.progress >= 1 && gap(b, u.pos) < 2.4);
+const beside = (L: Lookup, u: Unit, type: BuildingType): Building | null => nearest(L.buildings[u.civId], u.pos, reachOf(type) + 2.4, b => b.type === type && b.progress >= 1 && gap(b, u.pos) < 2.4);
 
 // ---------- 우주선 ----------
 

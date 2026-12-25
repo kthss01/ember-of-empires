@@ -1,0 +1,7 @@
+/* 주민 판: 용병 판과 캐릭터 판 사이의 명령 셋 */
+.folk { display: grid; gap: .35rem; }
+.folk .row { gap: .45rem; justify-content: flex-start; white-space: nowrap; }
+.folk .row .dim { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--t1); }
+.folk > .dim { font-size: var(--t1); }
+.duel .folk { display: none; }
+@media (max-aspect-ratio: 8/5), (max-width: 1180px) { .busy .folk { visibility: hidden; } }

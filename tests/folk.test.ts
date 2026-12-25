@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hurtUnit } from '../src/sim/combat';
-import { FOLK, STAGES } from '../src/sim/config';
+import { taskFor, tasksOf, workOn } from '../src/sim/build';
+import { BUILDINGS, FOLK, STAGES } from '../src/sim/config';
 import { folkOf, settle } from '../src/sim/folk';
 import { NODES } from '../src/sim/goods';
 import { mayHurt } from '../src/sim/law';
@@ -13,7 +14,7 @@ import { folkLimit, mercLimit } from '../src/sim/territory';
 import type { FolkWork, GameState, ResourceKind, Unit, UnitKind, Vec2 } from '../src/sim/types';
 import { dist } from '../src/sim/util';
 import { createGame, makeBuilding } from '../src/sim/world';
-import { arena, done, game, hall, hero, rich, run, startSiege } from './helpers';
+import { arena, done, game, hall, hero, input, rich, run, startSiege } from './helpers';
 
 /** 빈 판에 우리 주민만 부른다. */
 function village(): GameState {
@@ -106,6 +107,11 @@ describe('주민에게 내리는 명령', () => {
     };
     expect(count('gather')).toBe(0); expect(count('even')).toBe(2); expect(count('build')).toBe(3);
   });
+  it('명령하면 쉬던 주민이 바로 일어나지만, 거듭 눌러 쉬는 시간을 없앨 수는 없다', () => {
+    const s = village(); for (let i = 0; i < 4; i++) node(s, 'wood', near(s, 14, i * 4 - 6)); hero(s).pos = { x: 0, z: 60 };
+    const idle = (work: FolkWork) => { for (const u of folkOf(s, 0)) { u.target = null; u.carry = null; u.mind!.until = s.time + 15; } applyCommand(s, { type: 'folkWork', civId: 0, work }); run(s, 1); return folkOf(s, 0).filter(u => u.target === null).length; };
+    run(s, 1); expect(idle('gather')).toBe(0); expect(idle('even')).toBe(3); run(s, 60); expect(idle('gather')).toBe(0);
+  });
   it('따라오기는 우리 편 캐릭터만 따른다', () => {
     const s = village(), u = hero(s), foe = s.units.find(x => x.bot)!;
     expect(applyCommand(s, { type: 'folkWar', civId: 0, war: 'follow', leadId: foe.id })).not.toBeNull(); expect(s.civs[0].folk!.war).toBe('guard');
@@ -140,6 +146,24 @@ describe('평소의 주민', () => {
     const s = village(); rich(s); hero(s).pos = { x: 0, z: 60 };
     const b = makeBuilding(s, 0, 'storehouse', near(s, 14, 0)); run(s, 30); expect(b.progress).toBe(0);
     b.progress = STAGES[0].upto; run(s, 200); expect(b.progress).toBeCloseTo(STAGES[2].upto, 5);
+  });
+  it('공사 둘레의 일감 자리에 서로 다르게 서고, 내가 하는 일감은 비켜 간다', () => {
+    const s = village(), u = hero(s); rich(s); u.pos = { x: 0, z: 60 }; s.civs[0].folk!.work = 'build';
+    const b = makeBuilding(s, 0, 'barracks', near(s, 0, 30)); b.progress = STAGES[0].upto; run(s, 25);
+    const crew = () => folkOf(s, 0).filter(x => x.target === b.id && x.activity === 'build'), spots = () => crew().map(x => taskFor(tasksOf(b), x.pos)!);
+    expect(crew()).toHaveLength(FOLK.crew); expect(b.progress).toBeGreaterThan(STAGES[0].upto);
+    expect(spots().every(x => x.near)).toBe(true); expect(new Set(spots().map(x => x.index)).size).toBe(FOLK.crew);
+    const mine = spots()[0].index, at = tasksOf(b)[mine].at; applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ work: true }) });
+    let shared = 0; for (let i = 0; i < 12; i++) { u.pos = { ...at }; run(s, 1); if (i > 6 && spots().some(x => x.index === mine)) shared++; } expect(shared).toBe(0);
+  });
+  it('주민이 거든다고 내 손이 빨라지거나 느려지지 않는다', () => {
+    const gain = (help: boolean) => {
+      const s = village(), u = hero(s); rich(s); if (!help) s.units = s.units.filter(x => x.kind !== 'villager');
+      const b = makeBuilding(s, 0, 'barracks', near(s, 0, 30)); b.progress = STAGES[0].upto; b.delivered = { ...BUILDINGS.barracks.cost }; u.pos = { ...tasksOf(b)[0].at };
+      for (const x of folkOf(s, 0)) x.pos = { ...u.pos }; const before = b.progress; for (const x of folkOf(s, 0)) x.activity = 'build', x.workedAt = s.time, x.target = b.id;
+      workOn(s, u, b, 0.05); return b.progress - before;
+    };
+    expect(gain(true)).toBeCloseTo(gain(false), 9);
   });
   it('다친 건물을 천천히 고친다', () => {
     const s = village(), b = done(s, 0, 'house', near(s, 14, 0)); b.hp = 100; run(s, 60); expect(b.hp).toBeGreaterThan(200);

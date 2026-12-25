@@ -10,7 +10,7 @@ import { jobIcon, skillIcon, uiIcon } from './icons';
 
 /** 창이 빌려주는 것. windows.ts의 단추와 명령 */
 export interface Tools {
-  btn(html: string, click: (e: MouseEvent) => void, o?: { cls?: string; on?: boolean; off?: boolean; n?: number; label?: string }): string;
+  btn(html: string, click: (e: MouseEvent) => void, o?: { cls?: string; on?: boolean; off?: boolean; n?: number; label?: string; data?: string }): string;
   send(cmd: Command): boolean;
   tick(): void;
 }

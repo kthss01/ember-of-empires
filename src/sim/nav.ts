@@ -1,7 +1,7 @@
-import { WORLD } from './config';
+import { SPACING, WORLD } from './config';
 import { G, landOf, nearOpen, type Land } from './land';
 import { buildingKey } from './lookup';
-import { gap, isBarrier } from './shape';
+import { gap, isBarrier, isOpen, reachOf, toLocal } from './shape';
 import type { GameState, Vec2 } from './types';
 import { length } from './util';
 
@@ -77,11 +77,14 @@ export function navGrid(state: GameState, key = buildingKey(state)): Grid {
   const g: Grid = { key, kind: hit?.kind.fill(0) ?? new Uint8Array(SIZE), owner: hit?.owner ?? new Uint8Array(SIZE), tight: hit?.tight.fill(0) ?? new Uint8Array(SIZE), empty: state.buildings.length === 0 && landOf(state).flat, ground: groundOf(landOf(state)) };
   for (const b of state.buildings) {
     const barrier = isBarrier(b.type);
-    if (b.type === 'trap' || (barrier && b.progress < 1)) continue;
-    const kind = !barrier ? SOLID : b.type === 'wall' ? WALL : GATE;
-    for (let z = Math.max(0, cell(b.pos.z - 7)); z <= Math.min(N - 1, cell(b.pos.z + 7)); z++) for (let x = Math.max(0, cell(b.pos.x - 7)); x <= Math.min(N - 1, cell(b.pos.x + 7)); x++) {
-      const i = z * N + x, old = g.kind[i], away = gap(b, { x: x + 0.5 - N / 2, z: z + 0.5 - N / 2 });
-      if (away < 1.8 && b.type !== 'gate') g.tight[i] = 1;
+    if (isOpen(b.type) || (barrier && b.progress < 1)) continue;
+    const far = Math.ceil(reachOf(b.type)) + 2;
+    for (let z = Math.max(0, cell(b.pos.z - far)); z <= Math.min(N - 1, cell(b.pos.z + far)); z++) for (let x = Math.max(0, cell(b.pos.x - far)); x <= Math.min(N - 1, cell(b.pos.x + far)); x++) {
+      const i = z * N + x, old = g.kind[i], p = { x: x + 0.5 - N / 2, z: z + 0.5 - N / 2 }, away = gap(b, p);
+      if (away >= 1.8) continue;
+      // 성문은 가운데 길만 문이고, 양옆 문루는 성벽과 같다.
+      const side = b.type === 'gate' ? Math.abs(toLocal(b.pos, b.rot, p).a) - SPACING.way / 2 : 0, kind = !barrier ? SOLID : b.type === 'gate' && side < -0.4 ? GATE : WALL;
+      if (b.type !== 'gate' || side > -1.8) g.tight[i] = 1;
       if (old !== FREE && old <= kind) continue; // 겹치면 건물, 성벽, 성문 순으로 남긴다.
       if (away >= 0.4) continue;
       g.kind[i] = kind; g.owner[i] = b.civId;

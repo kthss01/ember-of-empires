@@ -68,7 +68,7 @@ describe('길목', () => {
       for (const p of findPath(s, a, b, 6, { civId: 0, breach: false })) { for (let t = 0; t <= 1; t += 0.5 / Math.max(1, dist(q, p))) expect(sample(land, { x: q.x + (p.x - q.x) * t, z: q.z + (p.z - q.z) * t })).toBeGreaterThan(0); q = p; }
     }
     const mid = STARTS.map(a => walk(s, a, { x: 0, z: 0 })), near = STARTS.map(a => Math.min(...land.camps.map(c => walk(s, a, c.at))));
-    for (const list of [mid, near]) expect(Math.max(...list) / Math.min(...list)).toBeLessThan(1.16); // 땅은 똑같고, 걷는 길이 꺾이는 자리만 조금 다르다.
+    for (const list of [mid, near]) expect(Math.max(...list) / Math.min(...list)).toBeLessThan(1.18); // 땅은 똑같고, 네모난 화톳마루를 나서는 쪽과 걷는 길이 꺾이는 자리만 조금 다르다.
   });
   it('곧장 밀어붙여도 물과 벼랑에 들어가지 못한다', () => {
     const g = four(31), u = hero(g); g.units = [u];

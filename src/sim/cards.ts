@@ -1,3 +1,4 @@
+import { changeJob as wearJob } from './bag';
 import { note } from './combat';
 import { HERO } from './config';
 import { CARD_IDS, CARDS, CIV_SUIT, LAYERS, MAX_LAYER, SKILL_LAYERS, SUIT_IDS, SUITS, type CardKey, type CardSpec } from './card-list';
@@ -338,7 +339,7 @@ export function cardCommand(s: GameState, u: Unit, cmd: Command): string | null 
     if (!side) return '부직업을 먼저 정해야 합니다';
     if (!calm(s, u)) return BUSY;
     if (s.time < b.swapAt) return `${Math.ceil(b.swapAt - s.time)}초 뒤에 맞바꿀 수 있습니다`;
-    changeJob(u, side); b.swapAt = s.time + SIDE.rest;
+    wearJob(s, u, side); b.swapAt = s.time + SIDE.rest;
     return null;
   }
   if (cmd.type === 'sideJob') {

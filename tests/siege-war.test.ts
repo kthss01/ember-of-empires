@@ -43,8 +43,8 @@ describe('봉화대의 불', () => {
 describe('탈것의 길', () => {
   it('사람이 지나는 좁은 틈을 충차는 돌아간다', () => {
     const s = arena(); s.buildings = [];
-    // 가운데 폭 2.4m 틈만 남기고 늘어선 집
-    for (const x of [-9.6, -3.6, 3.6, 9.6]) makeBuilding(s, 1, 'house', { x, z: 0 }, true);
+    // 가운데 폭 2.6m 틈만 남기고 늘어선 집
+    for (const x of [-11.8, -4.8, 4.8, 11.8]) makeBuilding(s, 1, 'house', { x, z: 0 }, true);
     const from = { x: 0, z: -12 }, to = { x: 0, z: 12 }, who = { civId: 0, breach: false };
     expect(findPath(s, from, to, 1, who)).toEqual([]);
     const wide = findPath(s, from, to, 1, { ...who, wide: true });
