@@ -42,6 +42,12 @@ describe('말', () => {
     drive(s, b, 14, c => { walk(c, to, 3); }, () => { if (b.vehicleId !== null) rode += TICK; });
     expect(rode).toBeGreaterThan(4); expect(b.vehicleId).toBeNull(); expect(dist(b.pos, to)).toBeLessThan(8);
   });
+  it('이집트의 전차도 말처럼 타고 가서, 지나치지 않고 내린다', () => {
+    const { s, b } = field(); own(s, b, 'chariot', 2.5, 0); b.pos = { x: -40, z: 0 }; s.vehicles[0].pos = { x: -38, z: 1 };
+    let rode = 0; const to = { x: 40, z: 5 };
+    drive(s, b, 16, c => { walk(c, to, 3); }, () => { if (b.vehicleId !== null) rode += TICK; });
+    expect(rode).toBeGreaterThan(4); expect(b.vehicleId).toBeNull(); expect(s.vehicles[0].pos.x).toBeLessThan(to.x); expect(dist(b.pos, to)).toBeLessThan(8);
+  });
   it('가까운 길에는 말을 찾지 않는다', () => {
     const { s, b } = field(); own(s, b, 'horse', 2, 0); let rode = false;
     drive(s, b, 5, c => { walk(c, { x: 12, z: 0 }, 1); }, () => { rode ||= b.vehicleId !== null; });

@@ -248,7 +248,7 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .stages li { display: grid; gap: .2rem; } .stages div { height: .45rem; background: var(--well); }
 .stages i { display: block; height: 100%; background: var(--ember); }
 .stages .now { color: var(--ember); } .stages .done { color: var(--ink); }
-.deck { padding: .55rem .8rem .5rem; display: grid; gap: .45rem; width: 33rem; }
+.deck { padding: .55rem .8rem .5rem; display: grid; gap: .45rem; min-width: 33rem; }
 .bars { display: grid; gap: .25rem; }
 .bars .hp { height: 1.3rem; }
 .hp i, .hp u { display: block; position: absolute; inset: 0 auto 0 0; transition: width .12s; }
@@ -260,9 +260,10 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .stamina { height: .4rem; }
 .stamina i { display: block; height: 100%; background: #e8d27a; transition: width .1s; }
 .stamina.low i { background: #b8683f; }
-.slots { display: grid; grid-template-columns: 1.25fr auto 1fr 1fr 1fr auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .4rem; align-items: stretch; }
+/* 칸은 이름이 다 보일 만큼 저마다 넓어지고, 남는 자리는 고르게 나눈다. */
+.slots { display: flex; gap: .4rem; }
 .split { width: 1px; background: var(--line); }
-#ui .slot { --cut: .5rem; position: relative; display: grid; justify-items: center; gap: .1rem; padding: .35rem .15rem .2rem; border: 0; border-bottom: 2px solid var(--g, var(--line)); border-radius: 0; background: var(--well); overflow: hidden; clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
+#ui .slot { --cut: .5rem; position: relative; display: grid; justify-items: center; gap: .1rem; flex: 1 0 auto; min-width: 3.3rem; padding: .35rem .4rem .2rem; border: 0; border-bottom: 2px solid var(--g, var(--line)); border-radius: 0; background: var(--well); overflow: hidden; clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--cut)); }
 .slot .ico { width: 1.9rem; height: 1.9rem; color: var(--g, var(--ink)); }
 .slot kbd { position: absolute; left: .4rem; bottom: 1.25rem; font-size: .85rem; }
 .slot .other { position: absolute; right: .25rem; bottom: 1.2rem; opacity: .75; } .slot .other .ico { width: 1.15rem; height: 1.15rem; }
@@ -404,5 +405,6 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 @media (prefers-reduced-motion: reduce) { .banner, .log div, .pin i, .deck, .gauge { animation: none !important; } }
 /* 좁은 화면에서는 창이 옆의 판을 덮는다. 자원은 창 안의 값에 모자란 만큼 함께 적혀 있다. */
 @media (max-aspect-ratio: 8/5), (max-width: 1180px) { .win { left: 1rem; width: calc(100vw - 2rem); } .busy .left, .busy .side, .busy .squads { visibility: hidden; } }
-@media (max-width: 1180px) { .deck { width: 29rem; } .corner { width: 15rem; } #ui .tools button { width: 2.8rem; } .slot span { display: none; } .slot kbd, .slot .other { bottom: .1rem; } }
+@media (max-width: 1400px) { .slots { gap: .25rem; } #ui .slot { padding-inline: .15rem; } } /* 이름이 가장 길어도 오른쪽 단추에 닿지 않게 */
+@media (max-width: 1180px) { .deck { min-width: 29rem; } #ui .slot { flex-basis: 0; min-width: 0; } .corner { width: 15rem; } #ui .tools button { width: 2.8rem; } .slot span { display: none; } .slot kbd, .slot .other { bottom: .1rem; } }
 @media (max-height: 640px) { .log, .goal .bar { display: none; } }

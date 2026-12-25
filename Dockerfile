@@ -1,4 +1,4 @@
-# 멀티 서버의 그림. 방법은 docs/20-server.md
+# 멀티 서버의 그림. 방법은 docs/21-rented-server.md
 FROM node:26-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

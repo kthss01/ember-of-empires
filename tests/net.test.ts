@@ -10,9 +10,11 @@ import { TICK } from '../src/sim/config';
 import { hurtUnit } from '../src/sim/combat';
 import { TECH_IDS, techCost, TECHS } from '../src/sim/techs';
 import { makeVehicle } from '../src/sim/vehicle';
+import type { GameState } from '../src/sim/types';
 import { createGame } from '../src/sim/world';
 import { serverFor } from '../src/net/socket';
 import { fallText, fitJosa } from '../src/ui/read';
+import { TechView } from '../src/ui/tech-window';
 import { mayRead, welcome } from '../server/door';
 import { Lobby, LIMIT } from '../server/lobby';
 import { NONE, Trial } from '../server/trial';
@@ -70,6 +72,9 @@ describe('숨길 것', () => {
     mine.techs = [now[0]]; s.civs[1].techs = [now[0], now[1], now[2], later[0]]; s.civs[2].techs = [now[1]];
     const lens = new Lens(); lens.begin(s); const v = lens.look(s, eye(s, 0), null), me = v.civs[0];
     for (const t of now.slice(1)) expect(techCost(me, t, v.civs)).toBe(techCost(mine, t, s.civs));
+    // 기술 창의 글도 서버의 판으로 그린 것과 같다.
+    const page = (g: GameState) => new TechView().render(g, g.civs[0], { btn: html => html, send: () => true, tick: () => {} });
+    expect(page(v)).toBe(page(s)); expect(page(v)).toContain('2개 문명이 알아 24% 쌉니다');
     // 지금 배울 수 있는 기술의 수만 간다. 이미 아는 것과 다음 시대의 것은 빠지고, 상대의 칸에는 아무것도 없다.
     expect(me.spread).toEqual({ [now[1]]: 2, [now[2]]: 1 });
     expect(v.civs.slice(1).some(c => c.techs.length || c.spread)).toBe(false);

@@ -6,7 +6,7 @@ export const TILE = 16;
 export const GRID = 20;
 export const WORLD = TILE * GRID;
 export const MATCH_SECONDS = 75 * 60;
-export const TERRITORY_WIN = 0.5;
+export const TERRITORY_WIN = 0.55;
 /** 막바지: from부터 to까지 승리의 문턱이 고르게 낮아진다. 땅, 문화, 버티는 초에 곱하는 마지막 값과 화톳마루에 남는 상처의 한도에 더하는 값 */
 export const LATE = { from: 60 * 60, to: 70 * 60, land: 0.8, culture: 0.75, hold: 2 / 3, scar: 0.2 };
 
@@ -62,10 +62,10 @@ export const TRAITS: Record<FactionId, Trait> = {
     name: '길과 진영', desc: '우리 땅에서 빨리 걷고, 땅 밖에도 성벽을 세우고, 뭉친 용병이 단단합니다',
     perks: [
       { name: '돌로 놓은 길', desc: '우리 땅 위에서 나와 용병이 20% 빨리 걷습니다' },
-      { name: '군단의 삽', desc: '누구나 15% 빨리 짓고, 전사도 건축가처럼 짓습니다. 우리 땅에서 24m 안의 빈 땅에 성벽, 성문, 가시덫을 세웁니다. 공방전 중에도 빨리 고칩니다' },
-      { name: '맞댄 방패', desc: '용병이 셋 이상 붙어 서면 받는 피해가 25% 줄어듭니다' },
+      { name: '군단의 삽', desc: '누구나 20% 빨리 짓고, 전사도 건축가처럼 짓습니다. 우리 땅에서 24m 안의 빈 땅에 성벽, 성문, 가시덫을 세웁니다. 공방전 중에도 빨리 고칩니다' },
+      { name: '맞댄 방패', desc: '용병이 셋 이상 붙어 서면 받는 피해가 30% 줄어듭니다' },
     ],
-    build: 0.15, road: 0.2, spade: { builder: 0.6, reach: 24 }, shields: { near: 4, count: 3, cut: 0.25 },
+    build: 0.2, road: 0.2, spade: { builder: 0.6, reach: 24 }, shields: { near: 4, count: 3, cut: 0.3 },
   },
   irang: {
     name: '넘침과 거둠', desc: '밤에 빨리 짓고 새벽에 한꺼번에 거둡니다. 용병에게 곡식을 주고, 오래된 기념비가 문화를 더 냅니다',
@@ -92,7 +92,7 @@ export const TRAITS: Record<FactionId, Trait> = {
       { name: '이어지는 기세', desc: '적이나 짐승을 쓰러뜨리면 기력 35와 체력 4%를 되찾고 5초 동안 20% 빨라집니다' },
       { name: '짐꾼의 걸음', desc: '한 번에 드는 양이 20% 많습니다' },
     ],
-    carry: 0.2, tribute: [{ wood: 8, food: 5, fiber: 3 }, { stone: 9, hide: 3, copper: 4, gold: 2 }, { gold: 6, copper: 6, gem: 0.2 }],
+    carry: 0.2, tribute: [{ wood: 6, food: 4, fiber: 2 }, { stone: 7, hide: 2, copper: 3, gold: 2 }, { gold: 5, copper: 5, gem: 0.2 }],
     momentum: { stamina: 35, hp: 0.04, speed: 0.2, seconds: 5 },
   },
 };
@@ -131,7 +131,7 @@ export const SIEGE = {
   /** 공방전 시간 */
   length: 5 * 60,
   /** 공방전이 시작되는 시각. 마지막은 판의 끝과 함께 끝난다. */
-  starts: [13 * 60, 27 * 60, 41 * 60, 55 * 60, 70 * 60],
+  starts: [13 * 60, 27 * 60, 42 * 60, 58 * 60, 70 * 60],
   /** 마지막 버티기가 연 공방전에서 끝나지 않으면, 이만큼 지나야 다시 열 수 있다. */
   rest: 120,
   /** 화톳마루가 입은 피해 가운데 고쳐지지 않는 비율과 그 한도. 공방전이 거듭될수록 정복에 가까워진다. */
@@ -317,6 +317,8 @@ export const CAMP = {
   shift: { wait: 60, spread: 180, unseen: 60 },
   /** 총 든 무리가 쏘는 거리, 두목이 화약 단지를 던지는 거리 */
   gun: 15, bomb: { from: 4.5, to: 15 },
+  /** 첫불의 떠돌이가 돌을 던지는 거리와 쉬는 초. 사람보다 느리게 치켜들어 보고 피할 수 있다. */
+  stone: { from: 6.5, to: 13, wait: 6, windup: 0.5 },
 };
 /** 무리의 시대마다 더 얻는 것. 야영지 등급을 곱한다. */
 export const SPOILS: Cost[] = [{}, { bronze: 2 }, { bronze: 1, steel: 2 }, { steel: 2, powder: 2 }, { steel: 3, parts: 1 }];
