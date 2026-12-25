@@ -47,7 +47,7 @@ export function whereToGet(state: GameState, h: Unit, good: Good): Way | null {
 export function howToGet(state: GameState, h: Unit, good: Good): string {
   if ((MATERIALS as Good[]).includes(good)) return `벼림터에서 가공 (${costEntries(RECIPES[good as Material].cost).map(([g]) => GOOD_NAMES[g]).join(', ')})`;
   const n = sourceNear(state, h, good as ResourceKind);
-  if (n) return `가장 가까운 곳 ${metres(dist(n.pos, h.pos))}`;
+  if (n) return `${metres(dist(n.pos, h.pos))} 앞`;
   return good === 'gold' ? '땅과 장터에서 모임' : good === 'meat' || good === 'hide' ? '짐승을 사냥' : '가까이에 없음';
 }
 
@@ -68,6 +68,7 @@ export class Trail {
   private dug: { kind: ResourceKind; at: Vec2 } | null = null;
   private stored = -99;
   private had = false;
+  /** 캐는 것 말고 다른 일을 시작했다. */
   reset(): void { this.dug = null; this.stored = -99; this.had = false; }
   update(state: GameState, h: Unit): void {
     if (h.activity === 'gather') { const n = nodeNear(state, h); if (n) this.dug = { kind: n.kind, at: { ...n.pos } }; }

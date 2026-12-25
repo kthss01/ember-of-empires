@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { heightAt } from '../render/terrain';
 import type { GameView } from '../render/scene';
 import { BEAT } from '../sim/config';
-import { isBarrier } from '../sim/shape';
 import type { BuildingType, Unit, Vec2 } from '../sim/types';
 import type { PlanGroup } from './command';
 import { el, set } from './dom';
@@ -13,7 +12,7 @@ export const VERB_ICON: Record<PlanGroup['verb'], string> = {
   attack: '<path d="M5 19 18 6m-5-1h6v6M4 14l6 6"/>',
 };
 export const icon = (verb: PlanGroup['verb']) => `<svg viewBox="0 0 24 24" aria-hidden="true">${VERB_ICON[verb]}</svg>`;
-export const canTurn = (t: BuildingType | null): boolean => !!t && isBarrier(t);
+export const canTurn = (t: BuildingType | null): boolean => !!t;
 
 export interface Reticle {
   kind: 'none' | 'dot' | 'bow' | 'gun';

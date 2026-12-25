@@ -104,7 +104,7 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
     const hand = Math.min(held, put);
     if (hand > 0) { u.carry!.amount -= hand; if (u.carry!.amount < 1e-6) u.carry = null; }
     stock[g] = Math.max(0, stock[g] - (put - hand)); b.delivered[g] = have + put; room -= put;
-    delete b.plan; // 첫 자재가 닿으면 그때부터 건물이다.
+    if (b.plan) { delete b.plan; b.hp = b.maxHp * 0.1; } // 첫 자재가 닿으면 그때부터 건물이다.
   }
   if (costEntries(stageNeeds(b)).length) return;
   const before = b.progress;

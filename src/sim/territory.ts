@@ -131,14 +131,19 @@ export function planIssue(state: GameState, civId: number, type: BuildingType, a
   const lock = buildingLock(state, civId, type) ?? (state.buildings.filter(b => b.plan && b.civId === civId).length >= PLAN_MAX ? `밑그림은 ${PLAN_MAX}개까지 놓을 수 있습니다. 놓은 것부터 지어 주세요` : null);
   return lock ? { text: lock } : siteIssue(state, civId, type, at, rot);
 }
-/** 가리킨 자리에 놓을 수 없으면 가장 가까운 놓을 수 있는 자리로 조금 비킨다. NUDGE m 안에 없으면 그대로 둔다. */
-export const NUDGE = 5;
-export function nudge(state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0, skip?: number): Vec2 {
+/** 가리킨 자리에 놓을 수 없으면 가장 가까운 놓을 수 있는 자리로 비킨다. 거리가 비슷하면 toward 쪽을 고른다. 마지막 고리 안에 없으면 그대로 둔다. */
+const NUDGES = [0.6, 1.2, 2, 3, 4.2, 5.6, 7.2, 9, 11, 13.5, 16];
+export const NUDGE = NUDGES[NUDGES.length - 1];
+export function nudge(state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0, toward: Vec2 = at, skip?: number): Vec2 {
   const issue = siteIssue(state, civId, type, at, rot, skip);
   if (!issue || (!issue.buildings && !issue.corners && !issue.nodes)) return at;
-  for (let r = 0.6; r <= NUDGE; r += 0.55) for (let i = 0; i < 16; i++) {
-    const p = { x: at.x + Math.sin((i / 16) * Math.PI * 2) * r, z: at.z + Math.cos((i / 16) * Math.PI * 2) * r };
-    if (!siteIssue(state, civId, type, p, rot, skip)) return p;
+  const base = Math.atan2(toward.x - at.x, toward.z - at.z), free = (p: Vec2) => !siteIssue(state, civId, type, p, rot, skip);
+  for (const [k, r] of NUDGES.entries()) for (let i = 0; i < 16; i++) {
+    const a = base + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * (Math.PI / 8), on = (d: number) => ({ x: at.x + Math.sin(a) * d, z: at.z + Math.cos(a) * d });
+    if (!free(on(r))) continue;
+    let near = k ? NUDGES[k - 1] : 0, far = r; // 고리 사이를 좁혀 바짝 붙인다.
+    for (let j = 0; j < 4; j++) { const mid = (near + far) / 2; if (free(on(mid))) far = mid; else near = mid; }
+    return on(far);
   }
   return at;
 }

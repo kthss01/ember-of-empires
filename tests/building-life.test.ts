@@ -35,7 +35,7 @@ describe('놓기', () => {
     const s = arena(); done(s, 0, 'workshop', AT); const want = { x: AT.x + 5 + 3.5 + 1, z: AT.z }, at = nudge(s, 0, 'house', want);
     expect(siteIssue(s, 0, 'house', want)).not.toBeNull(); expect(siteIssue(s, 0, 'house', at)).toBeNull(); expect(dist(at, want)).toBeLessThan(NUDGE);
     expect(nudge(s, 0, 'house', { x: AT.x, z: AT.z + 13 })).toEqual({ x: AT.x, z: AT.z + 13 });
-    expect(nudge(s, 0, 'house', AT)).toEqual(AT); // 너무 깊이 겹치면 그대로 두고 까닭을 보인다.
+    const me = { x: AT.x, z: AT.z + 30 }, deep = nudge(s, 0, 'house', AT, 0, me); expect(siteIssue(s, 0, 'house', deep)).toBeNull(); expect(deep.z).toBeGreaterThan(AT.z + 5); // 건물 한가운데를 가리키면 내 쪽으로 나온다.
   });
 });
 

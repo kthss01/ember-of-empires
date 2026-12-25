@@ -15,7 +15,7 @@ import { stepShots } from './shots';
 import { maxHpOf, regenOf, speedOf, staminaRegen } from './stats';
 import { stepSurvival } from './survival';
 import { placementProblem, planIssue, wallLine } from './territory';
-import type { Command, GameState, Unit } from './types';
+import type { Building, Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
 import { openSeat } from './ride-crew';
@@ -26,6 +26,9 @@ import { checkWinner, cultureGoal } from './victory';
 import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
 import { makeBuilding } from './world';
+
+/** 밑그림은 한 번만 건드려도 지워진다. 적을 속이는 과녁으로 쓰지 못하게 한다. */
+const sketch = (b: Building): void => { b.plan = true; b.hp = 1; };
 
 export function applyCommand(state: GameState, cmd: Command): string | null {
   if (state.winner !== null) return '이미 끝난 판입니다';
@@ -64,14 +67,14 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       const rot = cmd.rot ?? 0, problem = cmd.plan ? planIssue(state, cmd.civId, cmd.building, cmd.at, rot)?.text ?? null : placementProblem(state, cmd.civId, cmd.building, cmd.at, rot);
       if (problem) return problem;
       const b = makeBuilding(state, cmd.civId, cmd.building, cmd.at, false, rot);
-      if (cmd.plan) b.plan = true;
+      if (cmd.plan) sketch(b);
       return null;
     }
     case 'placeLine': {
       let put = 0, why: string | null = null;
       for (const l of wallLine(state, cmd.civId, cmd.from, cmd.to, cmd.plan)) { // 앞 칸을 놓은 뒤의 땅에서 다시 본다.
         const problem = cmd.plan ? planIssue(state, cmd.civId, 'wall', l.at, l.rot)?.text ?? null : placementProblem(state, cmd.civId, 'wall', l.at, l.rot);
-        if (problem) why ??= problem; else { const b = makeBuilding(state, cmd.civId, 'wall', l.at, false, l.rot); if (cmd.plan) b.plan = true; put++; }
+        if (problem) why ??= problem; else { const b = makeBuilding(state, cmd.civId, 'wall', l.at, false, l.rot); if (cmd.plan) sketch(b); put++; }
       }
       return put ? null : why ?? '성벽을 이을 만큼 끌어 주세요';
     }

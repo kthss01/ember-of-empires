@@ -97,6 +97,7 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .cost > span { display: inline-flex; align-items: center; gap: .22rem; white-space: nowrap; }
 .cost .ico { width: 1.05rem; height: 1.05rem; }
 .cost .short small { color: inherit; }
+#ui .tile .use { color: var(--ink); } .tile .tie { color: var(--good, #9ed08a); } .tile .lacks { color: var(--dim); }
 .why { display: flex; align-items: center; gap: .3rem; color: var(--dim); font-size: var(--t2); } .why .ico { width: 1rem; height: 1rem; }
 
 /* 막대 */
