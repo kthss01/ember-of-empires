@@ -1,6 +1,6 @@
 import './style.css';
 import { itemOf } from '../sim/arms';
-import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL, TERRITORY_WIN } from '../sim/config';
+import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
 import { eraProblem, studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
 import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, skillsFor, VEHICLES, WEAPONS } from '../sim/items';
@@ -9,7 +9,7 @@ import { techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { landGains, tileShare } from '../sim/territory';
 import type { Building, BuildingType, Civ, Cost, Era, FactionId, GameState, Good, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
-import { cultureRate } from '../sim/victory';
+import { cultureRate, landGoal } from '../sim/victory';
 import type { SquadView } from './command';
 import { button, clock, el, patch, set } from './dom';
 import { drawMap, type MapView, type Ping } from './draw-map';
@@ -216,7 +216,7 @@ export class Hud {
     this.updateWhere(state, hero);
     // 공방전과 우리 시대 소식은 가운데에 크게 띄우므로 목록에서는 뺀다.
     const news = state.events.filter(e => (e.civId === null || e.civId === civ.id) && state.time - e.time < 9 && e.kind !== 'siege' && e.kind !== 'era').slice(-3);
-    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.text}</div>`).join(''));
+    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.fall && e.fall.who !== hero.id ? '우리 편이 쓰러졌습니다' : e.text}</div>`).join(''));
     this.squads.hidden = !v.squads.length;
     this.squadButtons.forEach((b, i) => this.updateSquad(b, i, v));
     this.updateSelf(state, hero);
@@ -275,7 +275,7 @@ export class Hud {
     const few = new Set(usefulGoods(civ, v.pinned?.cost ?? null, this.changed.map(c => c.good), 6));
     patch(this.stock, this.wide ? `<h3>원재료</h3><div>${RAW.map(row).join('')}</div><h3>만든 재료</h3><div>${MATERIALS.map(row).join('')}</div>${this.landHtml(state, civ)}` : `<div>${order.filter(g => few.has(g)).map(row).join('')}</div>`);
     // 지으려는 것이 먼저, 없으면 기술을 다 배운 다음 시대에 모자란 것을 알린다.
-    const want = v.pinned ? { name: v.pinned.name, cost: v.pinned.cost } : ripe ? { name: `'${ERA_NAMES[next]}' 시대`, cost: eraCost(civ) } : null, short = want ? lacks(civ, want.cost) : [];
+    const want = v.pinned ? { name: v.pinned.name, cost: v.pinned.cost } : ripe ? { name: `'${ERA_NAMES[next]}' 시대`, cost: eraCost(state, civ) } : null, short = want ? lacks(civ, want.cost) : [];
     this.lack.hidden = !short.length;
     if (want && short.length) set(this.lack, `<span>${want.name}에 모자란 것</span>${short.map(x => `<b>${goodIcon(x.good)}${x.name} ${x.left}</b>`).join('')}`);
     set(this.more, `<span>${this.wide ? '작은 숫자는 1분에 늘고 주는 양' : ''}</span><b><kbd>Y</kbd> ${this.wide ? '접기' : '모두 보기'}</b>`);
@@ -303,7 +303,7 @@ export class Hud {
     const next = nextEra(civ), at = ERA_LIST.indexOf(civ.era), done = next === null ? 100 : Math.floor(Math.min(1, techsOf(civ, civ.era) / ERAS[civ.era].techs) * 100);
     // 시대가 많아져도 줄이 길어지지 않게 지금과 다음 시대만 이름을 적고 나머지는 불씨로만 둔다.
     const track = ERA_LIST.map((e, i) => `${i === at + 1 ? `<li class="way"><i style="width:${done}%"></i></li>` : ''}<li class="fire${i <= at ? ' lit' : ''}${i === at ? ' now' : ''}" title="${ERA_NAMES[e]}">${i === at || i === at + 1 ? ERA_NAMES[e] : ''}</li>`).join('');
-    const ready = TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t)), open = next !== null && !eraProblem(state, civ);
+    const ready = TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs)), open = next !== null && !eraProblem(state, civ);
     const left = next === null ? 0 : Math.max(0, ERAS[civ.era].techs - techsOf(civ, civ.era)), study = `<span>지식 <b>${Math.floor(civ.knowledge)}</b> <small class="up">${rateText(studyRate(state, civ) * 60)}</small></span>`;
     const say = open ? `<kbd>T</kbd> '${ERA_NAMES[next]}' 시대를 열 수 있습니다` : ready ? '<kbd>T</kbd> 배울 수 있는 기술이 있습니다' : next === null ? '' : left ? `다음 시대까지 기술 ${left}개` : '자재를 모으면 새 시대를 엽니다';
     set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready || open ? 'ready' : ''}">${say}</span></p></div><div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`);
@@ -360,7 +360,7 @@ export class Hud {
     this.share.hidden = state.mode === 'duel';
     // 우리 땅을 맨 앞에 두고 한 줄로 잇는다. 세로줄까지 닿으면 이긴다.
     const parts = state.civs.filter(c => !c.wild).sort((a, b) => Number(b.id === hero.civId) - Number(a.id === hero.civId)).map(c => ({ name: FACTIONS[c.factionId].name, color: FACTIONS[c.factionId].color, s: tileShare(state, c.id) }));
-    set(this.share, `<div class="land" role="img" aria-label="차지한 땅 ${parts.map(p => `${p.name} ${Math.round(p.s * 100)}%`).join(', ')}">${parts.map(p => `<i style="width:${(p.s * 100).toFixed(1)}%;background:${p.color}"></i>`).join('')}<u style="left:${TERRITORY_WIN * 100}%"></u></div><b>${Math.round((parts[0]?.s ?? 0) * 100)}%</b>`);
+    set(this.share, `<div class="land" role="img" aria-label="차지한 땅 ${parts.map(p => `${p.name} ${Math.round(p.s * 100)}%`).join(', ')}">${parts.map(p => `<i style="width:${(p.s * 100).toFixed(1)}%;background:${p.color}"></i>`).join('')}<u style="left:${landGoal(state.time) * 100}%"></u></div><b>${Math.round((parts[0]?.s ?? 0) * 100)}%</b>`);
   }
 
   // ---------- 아래 ----------
@@ -414,7 +414,7 @@ export class Hud {
     patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < spec.stamina }); }).join('')}<i class="split"></i>${slotHtml(itemIcon('potion'), '4', 'drink', '물약', { count: String(u.potions), off: !u.potions })}${slotHtml(dishIcon(dish ?? 'stew'), '5', 'eat', dish ? DISHES[dish].name : '음식', { count: String(dish ? u.dishes[dish] : 0), off: !dish })}`);
   }
   private updateTools(state: GameState, civ: Civ, hero: Unit): void {
-    const ready = nextEra(civ) !== null && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t));
+    const ready = nextEra(civ) !== null && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs));
     const hall = state.buildings.find(b => b.civId === civ.id && b.type === 'hall');
     for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
   }

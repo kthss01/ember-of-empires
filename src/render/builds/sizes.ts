@@ -1,5 +1,7 @@
 import { BARRIER, BUILDINGS } from '../../sim/config';
-import type { BuildingType, Era } from '../../sim/types';
+import { lookEra } from '../../sim/era';
+import { WONDER_IDS } from '../../sim/techs';
+import type { BuildingType, Era, WonderId } from '../../sim/types';
 
 // 건물의 크기를 읽는 한 곳. 모든 건물 모델은 여기서 얻은 w, d, h로 치수를 잡는다.
 // 표는 둘이다: 지금 규칙(BUILDINGS의 반지름)에 맞춘 옛 크기와, docs/16-building.md 1절의 새 크기.
@@ -11,6 +13,8 @@ interface Row { w: number; d: number; h: [number, number, number]; round?: true 
 
 const rect = (w: number, d: number, ...h: [number, number, number]): Row => ({ w, d, h });
 const disc = (w: number, ...h: [number, number, number]): Row => ({ w, d: w, h, round: true });
+/** 세상에 하나뿐인 불가사의 여덟은 모두 같은 터를 쓴다. */
+const wonders = (row: (id: WonderId) => Row): Record<WonderId, Row> => Object.fromEntries(WONDER_IDS.map(id => [id, row(id)])) as Record<WonderId, Row>;
 
 /** 새 크기(m). 높이는 첫불 / 돌터 / 큰길에 처음 지었을 때의 꼭대기. 그 시대에 못 짓는 칸은 가장 가까운 값으로 채웠다. */
 const NEXT: Record<BuildingType, Row> = {
@@ -21,6 +25,7 @@ const NEXT: Record<BuildingType, Row> = {
   outpost: disc(6, 13, 15, 18), tower: disc(5, 14, 14, 17), slingtower: disc(6.5, 13, 13, 13),
   wall: rect(6, 2, 3.2, 4.6, 6), gate: rect(12, 3, 6, 8, 10),
   observatory: rect(18, 18, 28, 28, 28), wonder: rect(24, 24, 44, 44, 44),
+  launchpad: rect(18, 18, 28, 28, 28), ...wonders(() => rect(24, 24, 44, 44, 44)),
 };
 
 /** 옛 크기: 네모난 건물은 부딪히는 원(반지름) 안에 드는 네모, 둥근 건물은 그 원. 높이는 지금까지의 모델 높이에 사람 키를 맞춘 값이다. */
@@ -34,6 +39,7 @@ const NOW: Record<BuildingType, Row> = {
   outpost: ring('outpost', 5.6, 6.1, 6.6), tower: ring('tower', 7.6, 7.6, 8.2), slingtower: ring('slingtower', 6.2, 6.2, 6.2),
   wall: rect(BARRIER.halfLength * 2, BARRIER.halfThick * 2, 2.8, 3.4, 3.9), gate: rect(BARRIER.halfLength * 2, 1.5, 4.4, 5.3, 5.8),
   observatory: old('observatory', 7, 7, 7), wonder: old('wonder', 11.6, 11.6, 11.6),
+  launchpad: old('launchpad', 7, 7, 7), ...wonders(id => old(id, 11.6, 11.6, 11.6)),
 };
 
 let forced: boolean | null = null;
@@ -42,8 +48,8 @@ export const nextSizes = (): boolean => forced ?? BUILDINGS.hall.radius > 6;
 /** 개발용 화면에서 표를 바꿔 본다. null이면 규칙을 따른다. 게임 코드에서는 부르지 않는다. */
 export function forceSizes(next: boolean | null): void { forced = next; }
 
-/** 건물의 밑변과 높이. 밑변은 시대와 등급이 올라도 그대로이고, 높이만 등급마다 10%쯤 자란다. */
+/** 건물의 밑변과 높이. 밑변은 시대와 등급이 올라도 그대로이고, 높이만 등급마다 10%쯤 자란다. 모습이 없는 새 시대는 앞 시대의 높이를 쓴다. */
 export function sizeOf(type: BuildingType, era: Era, level = 1): Size {
   const row = (nextSizes() ? NEXT : NOW)[type], grow = 1.1 ** (Math.max(1, Math.min(3, Math.round(level))) - 1);
-  return { w: row.w, d: row.d, h: Math.round(row.h[era] * grow * 10) / 10, round: !!row.round };
+  return { w: row.w, d: row.d, h: Math.round(row.h[lookEra(era)] * grow * 10) / 10, round: !!row.round };
 }

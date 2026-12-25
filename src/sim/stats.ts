@@ -3,6 +3,7 @@ import { arsenalOf, divisionOf, floodBuild, roadPace, traitOf } from './civs';
 import { itemOf } from './arms';
 import { DISHES, gearPower, ITEMS, NPCS } from './items';
 import { landOf, paceAt } from './land';
+import { ownerAt } from './law';
 import { knows } from './techs';
 import type { BuildingType, Building, Civ, Gear, GameState, ItemId, Job, ResourceKind, Slot, Unit, WeaponKind } from './types';
 import { NODES } from './goods';
@@ -11,7 +12,7 @@ import { gap } from './shape';
 // 장비, 숙련, 기술, 정책, 음식이 더해진 값은 모두 여기서 센다. 다른 파일에서 따로 곱하지 않는다.
 export function level(u: Unit, job: Job = u.job): number { let n = 1; while (n < MASTERY.length && u.mastery[job] >= MASTERY[n]) n++; return n; }
 export const weaponOf = (u: Unit): WeaponKind => (u.kind === 'hero' ? (u.gear.weapon ? ITEMS[u.gear.weapon.item].weapon! : 'blade') : NPCS[u.kind].weapon);
-const sum = (u: Unit, key: 'hp' | 'guard' | 'speed' | 'warm'): number => (Object.values(u.gear) as (Gear | null)[]).reduce((n, g) => n + (g ? (ITEMS[g.item][key] ?? 0) * (key === 'speed' ? 1 : gearPower(g)) : 0), 0);
+const sum = (u: Unit, key: 'hp' | 'guard' | 'speed' | 'warm'): number => (Object.values(u.gear) as (Gear | null)[]).reduce((n, g) => n + (g ? (ITEMS[g.item][key] ?? 0) * (key === 'speed' ? 1 : gearPower(g, key === 'warm' ? 'work' : undefined)) : 0), 0);
 const meal = (u: Unit) => (u.meal ? DISHES[u.meal.dish] : null);
 /** 올려 지은 단계가 건물의 효과에 주는 배율 */
 export const levelPower = (b: Building): number => 1 + (b.level - 1) * UPGRADE.power;
@@ -37,6 +38,7 @@ export function damageOf(s: GameState, u: Unit): number {
   let k = 1 + (s.time < u.sharpUntil ? 0.25 : 0) + (c.policy === 'arms' && !c.wild ? 0.1 : 0);
   if (u.kind !== 'hero') return NPCS[u.kind].damage * (u.power ?? 1) * (k + (knows(c, 'drill') ? 0.2 : 0) + arsenalOf(c));
   k += (level(u, 'soldier') - 1) * 0.06 + (traitOf(c).damage ?? 0) + (meal(u)?.damage ?? 0) + powerOf(s, u.civId, 'barracks') * 0.05 + charmPower(u, 'fang') * 0.06 + byComfort(u, 0.05, 0, -0.15);
+  if (weaponOf(u) === 'bow' || weaponOf(u) === 'gun') k += (knows(c, 'rifling') ? 0.12 : 0) + (knows(c, 'autofire') ? 0.12 : 0);
   return (w ? itemOf(w).damage! * gearPower(w) : 8) * k * (u.job === 'soldier' ? 1.1 : 1);
 }
 export function speedOf(s: GameState, u: Unit): number {
@@ -45,37 +47,45 @@ export function speedOf(s: GameState, u: Unit): number {
   if (s.time < u.slow.until) v *= 1 - u.slow.power;
   if (s.time < u.haste.until) v *= 1 + u.haste.power;
   if (u.kind === 'hero') v *= 1 + byComfort(u, 0, -0.12, -0.22);
+  const c = s.civs[u.civId];
+  if (joyful(s, c)) v *= 1 + JOY.speed;
+  if (knows(c, 'rail') && ownerAt(s, u.pos) === u.civId) v *= 1.1;
   return v;
 }
 export const staminaRegen = (u: Unit): number => HERO.staminaRegen * (1 + charmPower(u, 'shell') * 0.3 + (meal(u)?.stamina ?? 0) + byComfort(u, 0.1, -0.25, -0.45));
 export const regenOf = (s: GameState, u: Unit): number => HERO.regen * (knows(s.civs[u.civId], 'fire') ? 2 : 1) * (1 + byComfort(u, 0.5, -0.6, -1)) + (meal(u)?.regen ?? 0);
 
 const toolWork = (u: Unit, slot: Slot) => { const g = u.gear[slot]; return g ? ITEMS[g.item].work! * gearPower(g) : 0; };
-/** 캐기와 짓기에 똑같이 붙는 것: 정책, 음식, 배와 몸의 상태 */
-const labour = (c: Civ, u: Unit) => (c.policy === 'labour' ? 0.12 : 0) + (meal(u)?.work ?? 0) + byComfort(u, 0.1, -0.2, -0.45);
+/** 불가사의를 다 지으면 온 문명이 한동안 들뜬다. */
+export const JOY = { seconds: 90, work: 0.2, speed: 0.1 };
+export const joyful = (s: GameState, c: Civ): boolean => (c.joy ?? 0) > s.time;
+/** 캐기와 짓기에 똑같이 붙는 것: 정책, 음식, 배와 몸의 상태, 들뜬 마음 */
+const labour = (s: GameState, c: Civ, u: Unit) => (joyful(s, c) ? JOY.work : 0) + (c.policy === 'labour' ? 0.12 : 0) + (meal(u)?.work ?? 0) + byComfort(u, 0.1, -0.2, -0.45);
 export const toolTier = (u: Unit, slot: Slot): number => (u.gear[slot] ? ITEMS[u.gear[slot]!.item].tier : 0);
 /** 곳간 둘레에서는 더 빨리 캔다. */
 export const STORE_AURA = { range: 14, work: 0.12 };
 const storeHelp = (s: GameState, u: Unit): number => s.buildings.reduce((m, b) => (b.type === 'storehouse' && b.civId === u.civId && b.progress >= 1 && gap(b, u.pos) < STORE_AURA.range ? Math.max(m, STORE_AURA.work * levelPower(b)) : m), 0);
 export function gatherRate(s: GameState, u: Unit, kind: ResourceKind): number {
   const c = s.civs[u.civId], job = u.job === 'gatherer' ? 0.5 + (level(u) - 1) * 0.12 : 0;
-  return HERO.gather * ERAS[c.era].gather * NODES[kind].rate * (1 + job + toolWork(u, NODES[kind].by) + (knows(c, 'knap') ? 0.2 : 0) + labour(c, u) + (traitOf(c).gather?.[kind] ?? 0) + storeHelp(s, u));
+  return HERO.gather * ERAS[c.era].gather * NODES[kind].rate * (1 + job + toolWork(u, NODES[kind].by) + (knows(c, 'knap') ? 0.2 : 0) + labour(s, c, u) + (traitOf(c).gather?.[kind] ?? 0) + storeHelp(s, u));
 }
 /** 짓는 속도. 망치가 가장 큰 도움이 되고, 단계에 맞는 도구(by)도 절반만큼 돕는다. */
 export function buildRate(s: GameState, u: Unit, by: 'axe' | 'pick' | 'hammer' = 'hammer'): number {
   const c = s.civs[u.civId], job = (0.6 + (level(u, 'builder') - 1) * 0.12) * (u.job === 'builder' ? 1 : u.job === 'soldier' ? traitOf(c).spade?.builder ?? 0 : 0);
-  return HERO.build * (1 + job + toolWork(u, 'hammer') + (by === 'hammer' ? 0 : toolWork(u, by) * 0.5) + (knows(c, 'frame') ? 0.2 : 0) + labour(c, u) + (traitOf(c).build ?? 0) + floodBuild(s, c));
+  return HERO.build * (1 + job + toolWork(u, 'hammer') + (by === 'hammer' ? 0 : toolWork(u, by) * 0.5) + (knows(c, 'frame') ? 0.2 : 0) + labour(s, c, u) + (traitOf(c).build ?? 0) + floodBuild(s, c));
 }
 /** 1초에 현장으로 나르는 자재 */
 export const deliverRate = (s: GameState, u: Unit): number => HERO.deliver * (knows(s.civs[u.civId], 'wheel') ? 2 : 1) * (u.job === 'builder' ? 1.5 : 1);
-export const carryMax = (s: GameState, u: Unit): number => Math.round((HERO.carry + (knows(s.civs[u.civId], 'cord') ? 8 : 0) + (knows(s.civs[u.civId], 'wheel') ? 14 : 0) + (u.job === 'gatherer' ? 8 + level(u) * 2 : 0)) * (1 + (traitOf(s.civs[u.civId]).carry ?? 0)));
+export const carryMax = (s: GameState, u: Unit): number => Math.round((HERO.carry + (knows(s.civs[u.civId], 'cord') ? 8 : 0) + (knows(s.civs[u.civId], 'wheel') ? 14 : 0) + (knows(s.civs[u.civId], 'rail') ? 20 : 0) + (u.job === 'gatherer' ? 8 + level(u) * 2 : 0)) * (1 + (traitOf(s.civs[u.civId]).carry ?? 0)));
 
 /** 벼림터가 재료를 가공하는 빠르기. 곁에 장인이 있으면 크게 빨라진다. */
 export function refineRate(s: GameState, b: Building): number {
   let help = 1;
   for (const u of s.units) if (u.hero && u.civId === b.civId && u.activity !== 'down' && u.job === 'crafter' && gap(b, u.pos) < HERO.near * 2) help = Math.max(help, 1.5 + (level(u) - 1) * 0.15);
-  return levelPower(b) * help * divisionOf(s, b);
+  return levelPower(b) * help * (1 + (knows(s.civs[b.civId], 'assembly') ? 0.4 : 0) + (powerOf(s, b.civId, 'glasshall') ? 0.4 : 0)) * divisionOf(s, b);
 }
+/** 건물에 주는 피해에 기술이 곱하는 값 */
+export const wreckPower = (c: Civ): number => 1 + (knows(c, 'siegecraft') ? 0.5 : 0) + (knows(c, 'ordnance') ? 1 : 0) + (knows(c, 'tracks') ? 1 : 0);
 /** 직접 두드려 가공을 돕는 빠르기 */
 export const forgeHelp = (u: Unit): number => (u.job === 'crafter' ? 1.2 + (level(u) - 1) * 0.15 : 0.6) * (1 + byComfort(u, 0.1, -0.2, -0.45));
 /** 장인이 재료를 아끼는 비율 */

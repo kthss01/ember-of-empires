@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { BUILDINGS } from '../sim/config';
+import { lookEra, type LookEra } from '../sim/era';
 import { isBlocked } from '../sim/land';
 import { gap } from '../sim/shape';
+import { WONDER_IDS } from '../sim/techs';
 import type { Building, BuildingType, Civ, Era, GameState, Vec2 } from '../sim/types';
 import { MOOD } from './mood';
 import { heightAt, pathSpots, shownLand } from './terrain';
@@ -13,7 +15,7 @@ import { townLook, type Banner, type PropKind, type Road } from './townKit';
 // 시대가 바뀌면 새 모습의 물결(pageant.ts)이 지나간 자리부터 새 마을이 된다. 그래서 놓는 것을 가운데에서 가까운 차례로 늘어놓아 둔다.
 
 /** 돌을 까는 길이 닿는 건물. 덫이나 망루로 가는 길은 흙길로 둔다. */
-const PAVED = new Set<BuildingType>(['storehouse', 'house', 'workshop', 'barracks', 'market', 'academy', 'stage', 'monument', 'wonder', 'observatory', 'stable', 'siegeyard']);
+const PAVED = new Set<BuildingType>(['storehouse', 'house', 'workshop', 'barracks', 'market', 'academy', 'stage', 'monument', 'wonder', 'observatory', 'stable', 'siegeyard', 'launchpad', ...WONDER_IDS]);
 /** 길 끝, 건물 앞에 놓는 것. 첫 칸은 첫불, 둘째 칸은 그 뒤 시대 */
 const AT_DOOR: Partial<Record<BuildingType, [PropKind[], PropKind[]]>> = {
   storehouse: [['cargo'], ['cargo']], market: [['cargo'], ['cargo', 'seat']], house: [['rack'], ['plant']], workshop: [['pile'], ['pile']],
@@ -135,13 +137,13 @@ export class Town {
       }
     }
     for (const [civId, sum] of keys) {
-      const civ = state.civs[civId], key = (Math.imul(sum, 31) + civ.era * 7 + (state.landSeed ?? 0)) | 0;
+      const civ = state.civs[civId], key = (Math.imul(sum, 31) + lookEra(civ.era) * 7 + (state.landSeed ?? 0)) | 0;
       const v = this.views.get(civId);
       const hall = v ? null : state.buildings.find(b => b.civId === civId && b.type === 'hall');
       if (!v && !hall) continue;
       const x = v ? v.x : hall?.pos.x ?? 0, z = v ? v.z : hall?.pos.z ?? 0, near = Math.hypot(look.x - x, look.z - z) < (v?.r ?? 60) + 150;
       // 보이는 마을만, 한 번에 하나씩 다시 놓는다. 놓는 일은 여러 장면에 나눠 한다.
-      if (near && !this.job && (!v || v.key !== key)) this.job = { civId, steps: this.build(state, civId, civ.era, key) };
+      if (near && !this.job && (!v || v.key !== key)) this.job = { civId, steps: this.build(state, civId, lookEra(civ.era), key) };
       if (!v) continue;
       const old = this.fading.get(civId), front = old ? this.front(civ, v, Math.max(v.far, old.far) + 1) : Infinity;
       if (old && (front === Infinity || !near)) this.fade(civId, null);
@@ -203,7 +205,7 @@ export class Town {
   }
 
   /** 마을 하나를 놓는다. 한 장면이 끊기지 않도록 2ms쯤 일하고 다음 장면으로 넘긴다. */
-  private *build(state: GameState, civId: number, era: Era, key: number): Generator<void, View | null, void> {
+  private *build(state: GameState, civId: number, era: LookEra, key: number): Generator<void, View | null, void> {
     let mark = performance.now();
     const pause = function* (): Generator<void, void, void> { if (performance.now() - mark > 2) { yield; mark = performance.now(); } };
     const hall = state.buildings.find(b => b.civId === civId && b.type === 'hall');

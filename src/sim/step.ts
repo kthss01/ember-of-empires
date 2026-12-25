@@ -17,7 +17,8 @@ import { placementProblem } from './territory';
 import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
-import { checkWinner } from './victory';
+import { finaleCommand } from './finale';
+import { checkWinner, cultureGoal } from './victory';
 import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
 import { makeBuilding } from './world';
@@ -62,7 +63,8 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       return null;
     }
   }
-  return eraCommand(state, cmd) ?? buildCommand(state, cmd) ?? null;
+  for (const run of [eraCommand, buildCommand, (s: GameState, c: Command) => finaleCommand(s, c, cultureGoal(s.time))]) { const r = run(state, cmd); if (r !== undefined) return r; }
+  return null;
 }
 function setInput(state: GameState, u: Unit, input: import('./types').HeroInput): string | null {
   const unit = (v: { x: number; z: number }) => { const l = length(v.x, v.z), k = l > 1 ? 1 / l : 1; return { x: v.x * k, z: v.z * k }; };

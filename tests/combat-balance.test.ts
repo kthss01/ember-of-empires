@@ -15,11 +15,11 @@ describe('같은 등급 무기의 1:1', () => {
   }, 60000);
 });
 
-// 약속은 65%와 80%(docs/11 3절). 판 수가 적어 흔들리는 몫을 더해 지킨다. 4, 5단계 물건이 생기면 그 물건으로 잰다.
+// 약속은 한 단계 65~75%, 두 단계 80~88%(docs/07 '단계와 등급의 차이'). 판 수가 적어 흔들리는 몫을 더해 지킨다. 4, 5단계 물건이 생기면 그 물건으로 잰다.
 describe('앞선 시대', () => {
   const ws: WeaponKind[] = ['blade', 'spear', 'cleaver', 'maul', 'bow'], kit = (tier: Kit['tier']): Kit => ({ tier, arm: 1, wear: 1, plus: 1 });
-  it.each([[4, 3, 0.75], [5, 3, 0.88]] as const)('%i단계가 %i단계를 이기는 일이 정한 만큼을 넘지 않는다', (ahead, behind, most) => {
+  it.each([[2, 1, 0.56, 0.8], [3, 2, 0.6, 0.82], [4, 3, 0.56, 0.8], [3, 1, 0.73, 0.93], [5, 3, 0.73, 0.93]] as const)('%i단계가 %i단계보다 앞서되 정한 만큼만 앞선다', (ahead, behind, least, most) => {
     let win = 0; for (const a of ws) for (const b of ws) win += series(a, b, [kit(ahead), kit(behind)], 6, true).win;
-    expect(win / 25).toBeGreaterThan(0.5); expect(win / 25).toBeLessThan(most);
+    expect(win / 25).toBeGreaterThan(least); expect(win / 25).toBeLessThan(most);
   }, 60000);
 });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Era, FactionId, Job } from '../sim/types';
+import type { LookEra } from '../sim/era';
+import type { FactionId, Job } from '../sim/types';
 import { blend, ramp, shaded, SkinKit, type Paint, type Side } from './rig';
 import { ball, ease, lerp, sweep, TAU, type P3 } from './sculpt';
 
@@ -8,7 +9,7 @@ export const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
 export const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
 
 /** 한 사람의 겉모습을 정하는 값. head, body, feet, cloak은 입은 장비의 단계(0이면 없음)이다. */
-export interface Look { faction: FactionId; job: Job; era: Era; skin: string; hair: string; head: number; body: number; feet: number; cloak: number; charm: string }
+export interface Look { faction: FactionId; job: Job; era: LookEra; skin: string; hair: string; head: number; body: number; feet: number; cloak: number; charm: string }
 export const lookKey = (l: Look) => `${l.faction}|${l.job}|${l.era}|${l.skin}|${l.hair}|${l.head}${l.body}${l.feet}${l.cloak}|${l.charm}`;
 
 /** 옷과 장신구에 쓰는 색. 시대가 오르면 옷감은 선명해지고 쇠붙이는 뼈와 돌에서 청동, 강철로 바뀐다. */

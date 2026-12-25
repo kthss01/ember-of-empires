@@ -1,4 +1,5 @@
-import type { BuildingType, Era, FactionId } from '../../sim/types';
+import type { LookEra } from '../../sim/era';
+import type { BuildingType, FactionId } from '../../sim/types';
 import type { Kit } from '../kit';
 
 /** 한 문명이 한 시대에 쓰는 재료의 색 */
@@ -6,7 +7,7 @@ export interface Style { wall: string; frame: string; base: string; pave: string
 
 /** 건물 하나를 그리는 자리. 치수는 모두 w, d, h(builds/sizes.ts)에서 얻는다. 앞은 +z, 땅은 y 0 */
 export interface Site {
-  k: Kit; f: FactionId; civ: Civ; s: Style; era: Era; level: number; cloth: string;
+  k: Kit; f: FactionId; civ: Civ; s: Style; era: LookEra; level: number; cloth: string;
   /** 밑변과 다 지었을 때의 꼭대기 높이. round면 밑변이 지름 w인 원이다. */
   w: number; d: number; h: number; round: boolean;
   /** 처마가 밑변 밖으로 나가도 되는 길이. 높이 3m 위에서만 쓴다. */

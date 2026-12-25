@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
-import type { Era, FactionId } from '../sim/types';
+import type { LookEra } from '../sim/era';
+import type { FactionId } from '../sim/types';
 import { CIVS } from './builds';
 import type { Style } from './builds/types';
 import { Kit, type P2, type P3 } from './kit';
@@ -293,7 +294,7 @@ const LOOKS: Record<FactionId, [Era3, Era3, Era3]> = { moru: rome, irang: egypt,
 const made = new Map<string, TownLook>();
 
 /** 한 문명, 한 시대의 길과 소품. 한 번 만든 것은 다시 쓴다. */
-export function townLook(f: FactionId, era: Era): TownLook {
+export function townLook(f: FactionId, era: LookEra): TownLook {
   const key = `${f}${era}`;
   let look = made.get(key);
   if (!look) {

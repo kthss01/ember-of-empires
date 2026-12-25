@@ -51,6 +51,8 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   demolish: (r, w) => (count(r.buildingId, ID) ? { type: 'demolish', civId: w.civId, buildingId: r.buildingId } : null),
   learn: (r, w) => (named(TECHS, r.tech) ? { type: 'learn', civId: w.civId, tech: r.tech } : null),
   advanceEra: (_, w) => ({ type: 'advanceEra', civId: w.civId }),
+  launch: (_, w) => ({ type: 'launch', civId: w.civId }),
+  worldFeast: (_, w) => ({ type: 'worldFeast', civId: w.civId }),
   squadOrder: (r, w) => { const o = order(r.order, w); return o && count(r.squadId, ID) ? { type: 'squadOrder', civId: w.civId, squadId: r.squadId, order: o } : null; },
   setPolicy: (r, w) => (named(POLICIES, r.policy) ? { type: 'setPolicy', civId: w.civId, policy: r.policy } : null),
   place: (r, w) => { const at = spot(r.at, MAP); return at && named(BUILDINGS, r.building) && (r.rot === undefined || num(r.rot, 100)) ? { type: 'place', civId: w.civId, building: r.building, at, ...(r.rot !== undefined && { rot: r.rot }) } : null; },

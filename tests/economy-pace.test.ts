@@ -8,7 +8,7 @@ const match = (goal: Goal) => {
   const s = game(7); s.units = s.units.filter(u => u.kind === 'hero'); s.camps = []; for (const u of s.units) if (u.bot) u.bot.thinkAt = 1e9;
   const p = new Player(s, 0.7); play(p, goal); return { s, p, at: (k: string) => (p.marks[k] ?? Infinity) / 60, end: s.time / 60 };
 };
-describe.each([['culture', '천년화톳대'], ['science', '별'], ['land', '대지']] as [Goal, string][])('%s 승리까지의 속도', (goal, why) => {
+describe.each([['culture', '잔치'], ['science', '우주선'], ['land', '대지']] as [Goal, string][])('%s 승리까지의 속도', (goal, why) => {
   it('시대와 승리가 정한 시각에 온다', () => {
     const { s, at, end } = match(goal);
     expect(at('첫불 장비')).toBeLessThan(9);
@@ -16,7 +16,7 @@ describe.each([['culture', '천년화톳대'], ['science', '별'], ['land', '대
     expect(at('청동 장비')).toBeLessThan(30);
     expect(at('시대 2')).toBeGreaterThan(27); expect(at('시대 2')).toBeLessThan(35);
     expect(s.winner).toBe(0); expect(s.winReason).toMatch(why);
-    expect(end).toBeGreaterThan(44); expect(end).toBeLessThan(60);
+    expect(end).toBeGreaterThan(44); expect(end).toBeLessThan(75);
     for (const n of Object.values(s.civs[0].stock)) expect(n).toBeGreaterThanOrEqual(0);
-  }, 60_000);
+  }, 180_000);
 });

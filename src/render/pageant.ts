@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WATER } from '../sim/land';
+import { WONDER_IDS } from '../sim/techs';
 import type { Building, BuildingType, Civ, Era, GameState, Vec2 } from '../sim/types';
 import { length } from '../sim/util';
 import type { Effects } from './effects';
@@ -11,7 +12,7 @@ import { heightAt } from './terrain';
 /** 새 모습이 퍼져 나가는 빠르기 (m/s)와 끝나는 거리 */
 export const TIDE = { speed: 22, wait: 0.6, reach: 130 };
 /** 완공을 크게 알리는 건물 */
-export const GRAND: ReadonlySet<BuildingType> = new Set<BuildingType>(['wonder']);
+export const GRAND: ReadonlySet<BuildingType> = new Set<BuildingType>(['wonder', ...WONDER_IDS]);
 const SEG = 72, NOISE = /* glsl */`float hash(float n) { return fract(sin(n * 91.7) * 4375.85); } float soft(float n) { float i = floor(n), f = fract(n); return mix(hash(i), hash(i + 1.0), f * f * (3.0 - 2.0 * f)); }`;
 const glow = { transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const TAIL = /* glsl */`gl_FragColor = vec4(c, 1.0);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BUILDINGS, FACTIONS } from '../../../sim/config';
-import type { BuildingType, Era, FactionId } from '../../../sim/types';
+import type { LookEra } from '../../../sim/era';
+import type { BuildingType, FactionId } from '../../../sim/types';
 import { CIVS } from './index';
 import { cover, CREAM, DARK, deck, dummy, fire, IRON, place, PLANK, ROCK, WATER, wheel, yard } from './common';
 import type { Site } from './types';
@@ -160,7 +161,7 @@ function gate(c: Site): void {
 const COMMON: Partial<Record<BuildingType, (c: Site) => void>> = { hall, house, storehouse, workshop, barracks, outpost, tower, wall, gate };
 
 /** 옛 크기(반지름)로 그린 건물. 새 짜임으로 다 옮기면 이 폴더는 지운다. */
-export function oldBuilding(k: Kit, type: BuildingType, f: FactionId, era: Era, level: number): void {
+export function oldBuilding(k: Kit, type: BuildingType, f: FactionId, era: LookEra, level: number): void {
   const civ = CIVS[f];
   const c: Site = { k, f, civ, s: civ.styles[era], era, level, cloth: FACTIONS[f].color, r: BUILDINGS[type].radius };
   if (!civ.special?.[type]?.(c) && !landmark(c, type)) COMMON[type]?.(c);

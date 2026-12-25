@@ -4,6 +4,7 @@ import { ITEMS, VEHICLES, WEAPONS } from '../sim/items';
 import { atWar } from '../sim/law';
 import { gap } from '../sim/shape';
 import { weaponOf } from '../sim/stats';
+import { WONDER_IDS } from '../sim/techs';
 import { tileShare } from '../sim/territory';
 import type { Building, GameState, Hit, Unit, Vec2, WeaponKind } from '../sim/types';
 import { clamp, dist } from '../sim/util';
@@ -90,8 +91,8 @@ function wallSound(state: GameState, b: Building): Sfx {
 /** 단계 하나를 끝냈을 때 (1 터, 2 뼈대, 3 벽) */
 export const stageSound = (stage: number): Sfx => (stage <= 1 ? 'stage.ground' : stage === 2 ? 'stage' : 'stage.wall');
 
-/** 완공을 크게 알리는 건물. 새 불가사의가 생기면 여기에 더한다. */
-const GRAND = new Set<Building['type']>(['wonder']);
+/** 완공을 크게 알리는 건물 */
+const GRAND = new Set<Building['type']>(['wonder', ...WONDER_IDS]);
 export const isGrand = (b: Building): boolean => GRAND.has(b.type);
 /** 남의 시대와 모두의 불가사의처럼 온 세상에 알릴 일을 상태에서 찾는다. */
 export class Herald {

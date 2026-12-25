@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TICK } from '../src/sim/config';
+import { MATCH_SECONDS, TICK } from '../src/sim/config';
 import { step } from '../src/sim/step';
 import type { Civ, Difficulty, ResourceKind, Unit } from '../src/sim/types';
 import { createGame } from '../src/sim/world';
@@ -23,7 +23,7 @@ function match(seed: number, difficulty: Difficulty, civs: number) {
     return moved;
   };
   let ticks = 0;
-  while (s.winner === null && ticks < 3605 / TICK) {
+  while (s.winner === null && ticks < (MATCH_SECONDS + 5) / TICK) {
     step(s, TICK); ticks++;
     if (ticks % 20 === 0) us.forEach((u, i) => { const making = refining(u, i); still[i] = busy(u, i) || making ? 0 : still[i] + 1; last[i] = { ...u.pos }; idle[i] = Math.max(idle[i], still[i]); 
       const c = s.civs[u.civId], n = now[i], hands = making || s.time - u.workedAt < 1.5 || s.time - u.foughtAt < 3;
@@ -43,6 +43,7 @@ describe('AI끼리 한 판', () => {
       const c = s.civs[u.civId], note = `문명 ${c.id}`;
       expect(idle[i], `${note} 멈춤`).toBeLessThan(75);
       expect(c.era, `${note} 시대`).toBeGreaterThanOrEqual(1);
+      if (level === 'normal' && s.time > 60 * 60) expect(c.era, `${note} 한 시간 뒤의 시대`).toBeGreaterThanOrEqual(3);
       expect(most[i], `${note} 건물`).toBeGreaterThanOrEqual(8);
       if (!s.buildings.some(b => b.civId === c.id && b.type === 'hall')) continue; // 싸움에 져서 나라가 무너진 쪽
       // 건강한 판은 가장 길어야 108초, 캐기를 잊거나 공사터를 오가며 헛돌던 판은 132초를 넘었다(씨앗 1~6).
@@ -51,5 +52,5 @@ describe('AI끼리 한 판', () => {
       for (let k = 1; k < spans.length; k++) if (spans[k][i].mined <= spans[k - 1][i].mined) expect(spans[k][i].work, `${note} ${k * 10}~${k * 10 + 10}분, 하나도 안 캔 동안 일하거나 싸운 초`).toBeGreaterThan(180);
       for (const n of Object.values(c.stock)) expect(n).toBeGreaterThanOrEqual(-1e-6);
     }
-  }, 120_000);
+  }, 240_000);
 });

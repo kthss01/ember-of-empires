@@ -1,10 +1,12 @@
+import { feastFor, feastProblem, holdFor, launchProblem, WORLD_FEAST } from '../sim/finale';
+import { isBig } from '../sim/wonders';
+import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
 import { itemOf, ownMark, specOfItem, useOf } from '../sim/arms';
-import { BUILDINGS, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, POLICIES, STAGES, TERRITORY_WIN, UPGRADE } from '../sim/config';
 import { extraLimit } from '../sim/civs';
 import { landOf } from '../sim/land';
 import { stageOf, upgradeCost } from '../sim/build';
 import { gradeOdds } from '../sim/craft';
-import { eraProblem, studyRate } from '../sim/era';
+import { eraCost, eraProblem, studyRate } from '../sim/era';
 import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES } from '../sim/goods';
 import { AMMO, BAG, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SKILL_LEVEL, SKILLS, skillsFor, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS, type WeaponSpec } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
@@ -13,9 +15,8 @@ import { carryMax, damageOf, guardOf, speedOf, warmOf, weaponOf } from '../sim/s
 import { knows, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
 import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Gear, Good, ItemId, Job, Policy, Slot, TechId, Unit, VehicleType } from '../sim/types';
-import { victories } from '../sim/victory';
+import { cultureGoal, landGoal, victories } from '../sim/victory';
 import { clock, el, moveFocus, patch } from './dom';
-import { ERA_LIST, nextEra } from './flow';
 import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, slotIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
 import { BUILD_GROUPS, gearName, gearStats, gradeColor, itemLock, landTiles, marketPrice, masteryView, mercs, needs, ownCount } from './read';
 
@@ -191,17 +192,25 @@ export class Windows {
   /** 짓기, 올려 짓기, 허물기 */
   private info(c: Ctx, b: Building): string {
     const spec = BUILDINGS[b.type], done = b.progress >= 1, can = UPGRADE.types.includes(b.type), max = UPGRADE.max[c.civ.era], cost = upgradeCost(b.type, b.level + 1), up = b.upgrade !== null;
-    const why = !done ? '다 지은 뒤에 올려 지을 수 있습니다' : up ? '올려 짓는 중입니다' : b.level >= 3 ? '가장 높은 단계입니다' : b.level >= max ? `'${ERA_NAMES[Math.min(2, c.civ.era + 1) as Era]}' 시대에 더 올려 지을 수 있습니다` : null;
+    const why = !done ? '다 지은 뒤에 올려 지을 수 있습니다' : up ? '올려 짓는 중입니다' : b.level >= 3 ? '가장 높은 단계입니다' : b.level >= max ? `'${ERA_NAMES[Math.min(LAST_ERA, c.civ.era + 1) as Era]}' 시대에 더 올려 지을 수 있습니다` : null;
     return `<div class="info"><section><p>${spec.desc}</p>${meter('체력', b.hp / b.maxHp, `${Math.ceil(b.hp)}/${Math.ceil(b.maxHp)}`)}${stageHtml(b, c.civ)}${done ? this.aimOf(c, b) : ''}${b.braceUntil > c.state.time ? `<p class="dim">버팀목: ${Math.ceil(b.braceUntil - c.state.time)}초 동안 피해 절반</p>` : ''}<p class="dim">${done && b.hp < b.maxHp ? '곁에서 E를 누르고 있으면 고칩니다.' : ''}</p></section>
       <section>${can ? `<h3>올려 짓기</h3><p>체력 +${Math.round(UPGRADE.hp * 100)}%, 하는 일 +${Math.round(UPGRADE.power * 100)}%</p>${why ? `<p class="dim">${why}</p>` : this.cost(c, cost)}${this.btn(`${uiIcon('up')} ${b.level + 1}단계로 올려 짓기`, () => this.hook.send({ type: 'upgrade', civId: c.civ.id, buildingId: b.id }), { cls: 'go', off: !!why || !canAfford(c.civ.stock, cost) })}` : '<p class="dim">올려 짓지 않는 건물입니다.</p>'}
-      ${b.type === 'hall' ? '' : `<h3>허물기</h3><p class="dim">자재 절반을 돌려받습니다. 되돌릴 수 없습니다.</p>${this.twice(`raze${b.id}`, '허물기', '한 번 더 누르면 허뭅니다', () => { if (this.hook.send({ type: 'demolish', civId: c.civ.id, buildingId: b.id })) this.close(); })}`}</section></div>`;
+      ${b.type === 'hall' ? '' : `<h3>허물기</h3><p class="dim">${isBig(b.type) && b.progress >= STAGES[0].upto ? '자재를 돌려받지 못합니다.' : '자재 절반을 돌려받습니다.'} 되돌릴 수 없습니다.</p>${this.twice(`raze${b.id}`, '허물기', '한 번 더 누르면 허뭅니다', () => { if (this.hook.send({ type: 'demolish', civId: c.civ.id, buildingId: b.id })) this.close(); })}`}</section></div>`;
   }
 
   /** 승리로 가는 건물이면 얼마나 왔고 다음에 무엇을 할지 보여 준다. */
   private aimOf(c: Ctx, b: Building): string {
-    const kind = b.type === 'observatory' ? 'science' : b.type === 'wonder' || b.type === 'monument' || b.type === 'stage' ? 'culture' : null, v = kind && victories(c.state, c.civ.id).find(x => x.kind === kind);
+    const kind = b.type === 'observatory' || b.type === 'launchpad' ? 'science' : b.type === 'wonder' || b.type === 'monument' || b.type === 'stage' ? 'culture' : null, v = kind && victories(c.state, c.civ.id).find(x => x.kind === kind);
     if (!v) return '';
-    return `${meter(`${v.name} 승리`, v.share, `${Math.floor(v.share * 100)}%`)}<p>다음: ${v.need}</p>${kind === 'science' ? '<p class="dim">가까이 서서 <kbd>E</kbd>를 누르고 있으면 별을 더 빨리 읽습니다. 밤에는 더욱 빠릅니다.</p>' : ''}`;
+    return `${meter(`${v.name} 승리`, v.share, `${Math.floor(v.share * 100)}%`)}<p>다음: ${v.need}</p>${this.finale(c, b)}${b.type === 'observatory' ? '<p class="dim">가까이 서서 <kbd>E</kbd>를 누르고 있으면 별을 더 빨리 읽습니다. 밤에는 더욱 빠릅니다.</p>' : ''}`;
+  }
+
+  /** 되돌릴 수 없는 마지막 버튼: 발사대의 발사 준비와 걸작의 온누리 잔치 */
+  private finale(c: Ctx, b: Building): string {
+    if (b.type === 'launchpad' && !launchProblem(c.state, c.civ.id)) return `<p>누르면 모두에게 알려지고 공방전이 열립니다. 발사대를 ${holdFor(c.state.time)}초 지키면 이깁니다.</p>${this.twice('launch', '발사 준비 시작하기', '한 번 더 누르면 시작합니다', () => { this.hook.send({ type: 'launch', civId: c.civ.id }); })}`;
+    if (b.type !== 'wonder' || c.civ.feastHold !== undefined || c.civ.culture < cultureGoal(c.state.time)) return '';
+    const why = feastProblem(c.state, c.civ.id, cultureGoal(c.state.time));
+    return `<p>누르면 모두에게 알려지고 공방전이 열립니다. 이곳을 ${feastFor(c.state, c.civ.id)}초 지키면 이깁니다.</p>${this.cost(c, WORLD_FEAST)}${why ? `<p class="dim">${why}</p>` : this.twice('feast', '온누리 잔치 열기', '한 번 더 누르면 엽니다', () => { this.hook.send({ type: 'worldFeast', civId: c.civ.id }); })}`;
   }
 
   // ---------- 벼림터 ----------
@@ -271,13 +280,14 @@ export class Windows {
   // ---------- 기술, 정책, 직업, 승리 ----------
 
   private tech(c: Ctx): string {
-    const problem = eraProblem(c.state, c.civ), next = nextEra(c.civ), spec = ERAS[c.civ.era], got = techsOf(c.civ, c.civ.era);
-    const cols = ERA_LIST.map(e => `<section class="era${e === c.civ.era ? ' now' : ''}${e > c.civ.era ? ' later' : ''}"><h3>${ERA_NAMES[e]}<small>${techsOf(c.civ, e)}/${TECH_IDS.filter(t => TECHS[t].era === e).length}</small></h3>${TECH_IDS.filter(t => TECHS[t].era === e).map(t => this.techTile(c, t)).join('')}</section>`).join('');
-    const gate = next === null ? '<p>마지막 시대입니다. 승리 하나를 골라 마무리하세요.</p>' : `<div><b>'${ERA_NAMES[next]}' 시대 열기</b><p class="dim">이 시대의 기술 ${Math.min(got, spec.techs)}/${spec.techs}개</p></div>${this.cost(c, spec.cost)}${this.btn(problem ?? `'${ERA_NAMES[next]}' 시대 열기`, () => this.hook.send({ type: 'advanceEra', civId: c.civ.id }), { cls: 'go', off: !!problem })}`;
+    const problem = eraProblem(c.state, c.civ), next = c.civ.era < LAST_ERA ? (c.civ.era + 1) as Era : null, spec = ERAS[c.civ.era], got = techsOf(c.civ, c.civ.era);
+    // 지금 시대, 다음 시대, 지난 시대 순으로 놓아 배울 것이 먼저 보이게 한다.
+    const near = (e: Era) => (e === c.civ.era ? 0 : e === c.civ.era + 1 ? 1 : e < c.civ.era ? 10 - e : 20 + e), cols = [...ERA_IDS].sort((a, b) => near(a) - near(b)).map(e => `<section class="era${e === c.civ.era ? ' now' : ''}${e > c.civ.era ? ' later' : ''}"><h3>${ERA_NAMES[e]}<small>${techsOf(c.civ, e)}/${TECH_IDS.filter(t => TECHS[t].era === e).length}</small></h3>${TECH_IDS.filter(t => TECHS[t].era === e).map(t => this.techTile(c, t)).join('')}</section>`).join('');
+    const gate = next === null ? '<p>마지막 시대입니다. 승리 하나를 골라 마무리하세요.</p>' : `<div><b>'${ERA_NAMES[next]}' 시대 열기</b><p class="dim">이 시대의 기술 ${Math.min(got, spec.techs)}/${spec.techs}개</p></div>${this.cost(c, eraCost(c.state, c.civ))}${this.btn(problem ?? `'${ERA_NAMES[next]}' 시대 열기`, () => this.hook.send({ type: 'advanceEra', civId: c.civ.id }), { cls: 'go', off: !!problem })}`;
     return `<div class="techs">${cols}</div><footer class="gate">${gate}</footer>`;
   }
   private techTile(c: Ctx, t: TechId): string {
-    const s = TECHS[t], done = knows(c.civ, t), price = techCost(c.civ, t), idea = c.civ.insights.includes(t), later = s.era > c.civ.era;
+    const s = TECHS[t], done = knows(c.civ, t), price = techCost(c.civ, t, c.state.civs), idea = c.civ.insights.includes(t), later = s.era > c.civ.era;
     return this.btn(`${techIcon(t)}<span><b>${s.name}</b>${done ? '<small class="good">배움</small>' : `<small class="price${c.civ.knowledge < price ? ' short' : ''}">${price}${idea ? `<s>${s.cost}</s>` : ''}</small>`}</span><small>${s.desc}</small>${done ? '' : `<small class="hint${idea ? ' got' : ''}">${idea ? '깨달음! 40% 싸게' : `깨달음: ${s.hint}`}</small>`}`, () => this.hook.send({ type: 'learn', civId: c.civ.id, tech: t }), { cls: `techtile${done ? ' done' : ''}`, off: done || later || c.civ.knowledge < price });
   }
   private policy(c: Ctx): string {
@@ -293,7 +303,7 @@ export class Windows {
   }
   private victory(c: Ctx): string {
     const civs = c.state.civs.filter(x => !x.wild), views = civs.map(x => victories(c.state, x.id));
-    return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 터전이 가장 넓은 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(landOf(c.state).livableCount * TERRITORY_WIN)}칸이 필요합니다.</p>`;
+    return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 하나에 가장 가까이 간 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(landOf(c.state).livableCount * landGoal(c.state.time))}칸이 필요합니다.</p>`;
   }
 
   // ---------- 짓기 ----------
