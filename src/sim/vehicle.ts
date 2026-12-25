@@ -8,7 +8,7 @@ import { careFor, readyOf, seizable, startSeize } from './ride-care';
 import { aboard, freeSeat, gunnerOf, sit, swapSeats, towedBy, vacate, vehicleOf } from './ride-crew';
 import { shaken, workGun } from './ride-gun';
 import { accelerate, dry, head, jostle, loadOf, moveRide, roomFor, settleRide, steerRide, swivel } from './ride-move';
-import { facingOf, GUNS, HITCH, HORSE, RIDES, sidePower, TOUGH, VEHICLES, type Harm } from './rides';
+import { CARE, facingOf, GUNS, HITCH, HORSE, RIDES, sidePower, TOUGH, VEHICLES, type Harm } from './rides';
 import { WEAPONS } from './items';
 import { gap, isBarrier } from './shape';
 import { crossBuilding, launchLob } from './shots';
@@ -144,8 +144,10 @@ export function hurtVehicle(state: GameState, v: Vehicle, damage: number, civId:
   if (!mayWreck(state, civId, v) || v.hp <= 0 || damage <= 0) return;
   const from = how.from ?? by?.pos, harm = harmOf(by, how);
   damage *= (harm ? TOUGH[RIDES[v.type].stuff][harm] : 1) * (from ? sidePower(v.type, facingOf(v, from)) : 1);
+  // 곁을 지키는 우리 편이 맞붙은 공격을 몸으로 막아 준다. 부수려면 지키는 사람부터 떼어 내야 한다.
+  if (by && !how.shot && !how.bullet && harm !== 'blast' && harm !== 'fire' && v.type !== 'horse') damage *= 1 - CARE.escort * Math.min(2, state.units.reduce((n, x) => n + (x.civId === v.civId && x.vehicleId === null && x.activity !== 'down' && dist(x.pos, v.pos) < CARE.beside ? 1 : 0), 0));
   v.hp -= damage; v.hurtAt = state.time; delete v.seize;
-  if (by) by.foughtAt = state.time;
+  if (by) { by.foughtAt = state.time; v.hurtBy = by.id; }
   note(state, { at: v.pos, kind: 'building', amount: Math.round(damage), by: by?.id ?? 0, to: v.id });
   if (v.hp > 0) return;
   for (const id of aboard(v)) { const u = state.units.find(x => x.id === id); if (u && u.activity !== 'down') { dismount(state, u); shaken(state, u); } }

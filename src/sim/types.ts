@@ -90,7 +90,7 @@ export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Ve
   /** 핸들이 꺾인 정도 -1~1. +가 왼쪽 */ steer?: number; /** 말의 숨 0~100. 없으면 가득하다. */ breath?: number; /** 다 짜 맞추는 시각. 그 전에는 탈 수 없다. */ readyAt?: number;
   /** 빼앗는 중인 사람과 흐른 초 */ seize?: { civId: number; by: number; done: number }; /** 마지막으로 세게 박은 시각 */ crashAt?: number;
   /** 모는 사람 말고 함께 탄 사람. 포탑이 있으면 0번이 쏘는 자리다. */ crew?: (number | null)[]; /** 포탑이 향한 쪽 (땅 기준 각도). 없으면 몸과 같다. */ turret?: number; /** 총열이 달아오른 정도 0~1 */ heat?: number; /** 마지막으로 포나 총을 쏜 시각 */ firedAt?: number;
-  /** 이때까지 바퀴나 궤도가 걸려 가지 못한다. */ stuckUntil?: number; /** 뒤에 걸고 가는 대포 */ tow?: number; /** 다시 사람을 칠 수 있는 시각 */ bumpAt?: number }
+  /** 마지막으로 이 탈것을 다치게 한 사람 */ hurtBy?: number; /** 이때까지 바퀴나 궤도가 걸려 가지 못한다. */ stuckUntil?: number; /** 뒤에 걸고 가는 대포 */ tow?: number; /** 다시 사람을 칠 수 있는 시각 */ bumpAt?: number }
 
 export type SkillId =
   | 'dash' | 'bash' | 'whirl' | 'pierce' | 'sweep' | 'leap' | 'fan' | 'backstep' | 'longshot'

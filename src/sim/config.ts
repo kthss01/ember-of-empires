@@ -229,6 +229,8 @@ export const NPC = {
 export const MERC = {
   gap: 1.5, discount: 0.8, warn: 30, leave: 60, every: 15,
   /** 명령마다 적을 쫓아가는 한계 거리 */
+  /** 우리 탈것을 지키는 거리: 이 안의 용병이, 탈것에서 이만큼 가까운 적을 먼저 막는다. */
+  escort: { from: 16, foe: 7, hit: 4.5 },
   leash: { auto: 16, guard: 9, attack: 20, follow: 13, /** 지키는 민병이 화톳마루에서 벗어나지 않는 거리 */ folk: 34 },
 };
 

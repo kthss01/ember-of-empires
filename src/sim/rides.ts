@@ -102,7 +102,7 @@ export const CRASH = { from: 5, hurt: 0.019 };
 /** 체력이 이만큼 남으면 삐걱거리며 느려진다. */
 export const LIMP = { under: 0.25, pace: 0.7 };
 /** 빼앗기: 걸리는 초. 고치기: 만든 곳 곁과 들에서 1초에 낫는 비율, 맞고 나서 기다리는 초, 나무나 강철 하나로 고치는 체력 */
-export const CARE = { seize: 3, yard: 0.04, field: 0.02, rest: 0.01, calm: 6, perWood: 12, perSteel: 45, reach: 1.7, /** 짐을 내리는 빠르기 */ unload: 80, site: 30 };
+export const CARE = { /** 곁을 지키는 우리 편 하나가 덜어 주는 맞붙은 피해(둘까지)와 그 거리 */ escort: 0.4, beside: 5, seize: 3, yard: 0.04, field: 0.02, rest: 0.01, calm: 6, perWood: 12, perSteel: 45, reach: 1.7, /** 짐을 내리는 빠르기 */ unload: 80, site: 30 };
 
 /** 무엇으로 맞았는가 */
 export type Harm = 'cut' | 'stab' | 'chop' | 'blunt' | 'arrow' | 'bullet' | 'fire' | 'blast';

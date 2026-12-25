@@ -5,6 +5,7 @@ import { atWar, ownerAt } from './law';
 import { nearBuildings, type Lookup } from './lookup';
 import { face, goTo } from './move';
 import { batter, brawl, isRanged, leaveDanger, makeNpc, march, mindOf, seek, skirmish, unitById } from './npc';
+import { escorted } from './ride-crew';
 import { gap, isBarrier, pushOut } from './shape';
 import { maxHpOf, speedOf, upkeepRate } from './stats';
 import { knows } from './techs';
@@ -149,10 +150,12 @@ export function mercMove(state: GameState, L: Lookup, u: Unit, dt: number): void
     find = () => seek(state, L, u, u.pos, 48, foe => inReach(foe.pos) && (ownerAt(state, foe.pos) === u.civId || (dist(foe.pos, u.pos) < MERC.leash.auto && state.time - foe.foughtAt < 3 && dist(u.pos, home) < 45)));
   }
 
+  // 우리 충차나 탱크를 치는 적이 있으면 다른 싸움보다 그것부터 떼어 낸다.
+  const ward = order.type === 'guard' || u.kind === 'villager' ? null : escorted(state, u.civId, u.pos, MERC.escort.from);
   let foe = unitById(L, u.target);
   if (state.time >= u.thinkAt) {
     u.thinkAt = state.time + 0.35;
-    foe = find();
+    foe = (ward && ((state.time - (ward.hurtAt ?? -9) < 4 && seek(state, L, u, ward.pos, MERC.escort.foe, x => x.id === ward.hurtBy)) || seek(state, L, u, ward.pos, MERC.escort.foe, awake, ward.pos))) ?? find();
     if (foe) u.target = foe.id; else if (u.target !== null && !isWall(state, u.target)) u.target = null;
   }
   if (foe) {

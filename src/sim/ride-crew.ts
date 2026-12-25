@@ -1,5 +1,6 @@
 import { GUNS, RIDES } from './rides';
-import type { GameState, Unit, Vehicle } from './types';
+import type { GameState, Unit, Vec2, Vehicle } from './types';
+import { dist } from './util';
 
 // 누가 어디에 앉았는가. rider는 모는 사람이고, crew는 그 뒤의 자리다. 포가 있으면 crew의 0번이 쏘는 자리다.
 // 모는 사람이 내리면 남은 사람이 고삐를 이어받는다. 그래서 rider가 null이면 빈 탈것이다.
@@ -49,6 +50,12 @@ export function swapSeats(v: Vehicle, u: Unit): string | null {
 export const seated = (state: Pick<GameState, 'vehicles'>, u: Unit): boolean => u.vehicleId !== null && vehicleOf(state, u)?.rider !== u.id;
 /** 짐칸처럼 밖이 트인 자리에 앉아 제 활과 총을 쓸 수 있는가 */
 export function openSeat(state: Pick<GameState, 'vehicles'>, u: Unit): boolean { const v = vehicleOf(state, u); return !!v && v.rider !== u.id && !GUNS[v.type]; }
+/** 우리 편이 몰고 있는 싸움 탈것과 끄는 차. 말은 스스로 달아나므로 뺀다. */
+export const escorted = (state: Pick<GameState, 'vehicles'>, civId: number, at: Vec2, range: number): Vehicle | null => {
+  let best: Vehicle | null = null, bestD = range;
+  for (const v of state.vehicles) if (v.rider !== null && v.civId === civId && v.type !== 'horse') { const d = dist(v.pos, at); if (d < bestD) { bestD = d; best = v; } }
+  return best;
+};
 /** 쇠 안에 들어앉아 따로 맞지 않는 사람. 날아온 것은 모는 사람이 대표로 맞고, 그것은 모두 탈것이 받는다. */
 export function sheltered(state: Pick<GameState, 'vehicles'>, u: Unit): boolean {
   if (u.vehicleId === null) return false;

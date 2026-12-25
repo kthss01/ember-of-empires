@@ -3,7 +3,8 @@ import { TICK } from '../src/sim/config';
 import { lookup } from '../src/sim/lookup';
 import { aboard, alone, gunnerOf } from '../src/sim/ride-crew';
 import { barrelOf } from '../src/sim/ride-gun';
-import { GUNS, SNAG, VEHICLES } from '../src/sim/rides';
+import { CARE, GUNS, SNAG, VEHICLES } from '../src/sim/rides';
+import { makeNpc } from '../src/sim/npc';
 import { BOMB, explode } from '../src/sim/shots';
 import { applyCommand, step } from '../src/sim/step';
 import type { GameState, HeroInput, ResourceKind, Unit, Vec2, VehicleType } from '../src/sim/types';
@@ -98,5 +99,16 @@ describe('끌기', () => {
       act(s, a, { dir: E }); run(s, 4); expect(dist(gun.pos, v.pos)).toBeLessThan(5);
       expect(applyCommand(s, { type: 'hitch', unitId: a.id })).toBeNull(); expect(v.tow).toBeUndefined(); expect(gun.cooldown).toBeCloseTo(1.5);
     }
+  });
+});
+
+describe('탈것 지키기', () => {
+  it('용병은 우리 탈것을 친 적을 먼저 노리고, 곁을 지키면 맞붙은 피해가 준다', () => {
+    const { s, a, b, v } = board('ram'); startSiege(s); s.siege.until = 1e9; b.pos = { x: 0, z: -3 };
+    const before = v.hp; hurtVehicle(s, v, 100, 1, b); const bare = before - v.hp;
+    const mine = makeNpc(s, 0, 'pikeman', { x: -4, z: -1 }), near = makeNpc(s, 1, 'pikeman', { x: -5, z: 1 });
+    mine.squadId = s.nextId++; s.squads.push({ id: mine.squadId, civId: 0, name: 'x', kind: 'pikeman', order: { type: 'follow', unitId: a.id } }); near.thinkAt = 1e9;
+    const mid = v.hp; hurtVehicle(s, v, 100, 1, b); expect(mid - v.hp).toBeCloseTo(bare * (1 - CARE.escort), 3);
+    step(s, TICK); expect(mine.target).toBe(b.id);
   });
 });
