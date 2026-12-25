@@ -7,7 +7,7 @@ describe('같은 등급 무기의 1:1', () => {
   for (const tier of [1, 2, 3] as const) it(`${tier}등급: 4~12초에 끝나고 어느 무기도 압도하지 않는다`, () => {
     const ws = TIER_WEAPONS(tier), won: Partial<Record<WeaponKind, number[]>> = {};
     for (let i = 0; i < ws.length; i++) for (let j = i + 1; j < ws.length; j++) {
-      const r = series(ws[i], ws[j], tier, 24, true);
+      const r = series(ws[i], ws[j], tier, 72, true); // 24판으로는 한 짝의 평균 시간이 1초쯤 흔들린다.
       expect(r.mean, `${ws[i]} 대 ${ws[j]}`).toBeGreaterThan(4); expect(r.mean, `${ws[i]} 대 ${ws[j]}`).toBeLessThan(12);
       (won[ws[i]] ??= []).push(r.win); (won[ws[j]] ??= []).push(1 - r.win);
     }

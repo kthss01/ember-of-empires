@@ -1,5 +1,5 @@
 import { armsOf } from '../src/sim/arms';
-import { TICK } from '../src/sim/config';
+import { TICK, TRAITS } from '../src/sim/config';
 import { ITEMS, SKILLS, WEAPONS, type ItemSpec } from '../src/sim/items';
 import { skillAt, skillProblem } from '../src/sim/skills';
 import { weaponOf } from '../src/sim/stats';
@@ -31,11 +31,15 @@ export function dress(u: Unit, arm: Arm, as: Kit['tier'] | Kit, armour = true): 
   if (armour) { u.gear.head = worn(`head${tier}`); u.gear.body = worn(`body${tier}`); u.gear.feet = worn(`feet${tier}`); }
   u.job = 'soldier'; u.ammo = 40;
 }
+/** 능력이 하나도 없는 시험용 문명. 문명의 능력을 고쳐도 무기의 균형 시험이 흔들리지 않게 한다. */
+const PLAIN = 'plain' as FactionId;
+TRAITS[PLAIN] = { name: '시험', desc: '', perks: [] };
 /** 자원도 건물도 없는 싸움터 */
 export function field(seed = 1): { s: GameState; a: Unit; b: Unit } {
   const s = createGame({ seed: 1, mode: 'duel', civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'neoul', heroes: 1 }] });
   delete s.landSeed; // 평평한 빈 땅. 싸움의 씨앗은 아래 s.rng다. 판마다 땅을 새로 만들지 않게 createGame의 씨앗은 하나로 둔다.
   s.nodes = []; s.camps = []; s.relics = []; s.buildings = []; s.units.length = 2; s.rng = seed; s.tiles.fill(-1);
+  for (const c of s.civs) c.factionId = PLAIN;
   const [a, b] = s.units;
   a.pos = { x: 0, z: -5 }; b.pos = { x: 0, z: 5 };
   return { s, a, b };
