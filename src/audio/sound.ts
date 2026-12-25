@@ -2,6 +2,7 @@ import type { FactionId, Vec2 } from '../sim/types';
 import { Air, STILL, type Surround } from './air';
 import { Band } from './band';
 import { Bank } from './bank';
+import { Motors, type MotorKind, type Motion } from './motor';
 import { Mixer, type Shot, type Voice } from './mixer';
 import type { Cue, Scene } from './score';
 import type { Sfx } from './sfx';
@@ -26,6 +27,7 @@ export class Sound {
   private mixer!: Mixer;
   private band!: Band;
   private air!: Air;
+  private engines!: Motors;
   private level = { on: true, sfx: 0.7, music: 0.45, nature: 0.6 };
   private tribe: FactionId | 'ember' = 'ember';
   private scene: Scene = { mode: 'title', heat: 0, era: 0 };
@@ -49,7 +51,7 @@ export class Sound {
     if (this.ctx) return;
     const ctx = (this.ctx = new AudioContext());
     this.mixer = new Mixer(ctx, this.bank); this.mixer.out.connect(ctx.destination);
-    this.band = new Band(ctx, this.bank, this.mixer.music, this.mixer.self, this.tribe); this.air = new Air(ctx, this.bank, this.mixer.nature);
+    this.band = new Band(ctx, this.bank, this.mixer.music, this.mixer.self, this.tribe); this.air = new Air(ctx, this.bank, this.mixer.nature); this.engines = new Motors(ctx, this.bank, this.mixer.world);
     this.band.set(this.scene); this.air.set(this.around); this.mix(0.4);
   }
   private wake(): void {
@@ -80,6 +82,10 @@ export class Sound {
     if (!this.live) return;
     const long = this.band.cue(name, gain, 0, era), low = URGENT[name];
     this.mixer.duck(low ?? 0.6, Math.max(0.4, long * 0.8), undefined, low ? undefined : ['music']);
+  }
+  /** 둘레의 바퀴와 엔진. 1초에 열 번쯤 지금 모습을 모두 준다. 빈 목록이면 모두 멈춘다. */
+  motors(rides: readonly { id: number; kind: MotorKind; motion: Motion; at: Vec2; reach?: number }[]): void {
+    if (this.live || !rides.length) this.engines?.set(rides.map(r => { const p = placed(r.at, this.me, this.right, r.reach); return { ...r, spot: { gain: p.gain, pan: p.pan, dull: p.dull } }; }));
   }
   /** 내가 맞은 소리. 둘레의 싸움 소리를 눌러 또렷이 들리게 한다. */
   hurt(power: number): void { if (!this.live) return; this.mixer.duck(0.5 - 0.2 * Math.min(1, power * 3), 0.16 + power * 0.4); this.mixer.play('hurt', { lane: 'self', gain: 0.75 + Math.min(0.45, power * 1.6), rate: 1.05 - power * 0.35 }); }
