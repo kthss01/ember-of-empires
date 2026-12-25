@@ -133,6 +133,8 @@ export const WELL = 0.16, FETCH = 0.17;
 const SPAN_DOWN = [1.3, 0, 0], SPAN_LOAD = [0.1, -0.3, -0.25];
 /** 받침다리에 올려놓은 총을 쏠 때 왼손이 받치는 개머리 밑의 자리(손아귀에서 뒤로, 축에서 아래로, m) */
 const STOCK = -0.27, STOCK_UNDER = 0.05;
+/** 어깨 위로 든 투창은 끝을 조금 들어 과녁을 본다 */
+const DART = [-0.1, 0, 0];
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), e1 = new THREE.Euler(), e2 = new THREE.Euler(0, 0, 0, 'YXZ');
 const [v5, v6, v7, v8, v9, v10, v11] = Array.from({ length: 7 }, () => new THREE.Vector3());
 const [q3, q4, q5, q6, q7, q8, qa, qb, qc, qd] = Array.from({ length: 10 }, () => new THREE.Quaternion());
@@ -301,6 +303,8 @@ export class Motion {
   /** 겨누는 몸짓이 따로 정한 것: 왼손이 받칠 자리(손아귀에서 앞으로, m)와 축에서 아래로 내려 쥐는 거리 */
   private hold: number | null = null;
   private below = 0;
+  /** 받침다리를 세운 정도. 꿇어앉는 다리를 고를 때 쓴다. */
+  private propped = 0;
   private canted = [0, 0, 0];
   /** 왼손이 가 있는 자리(오른손 손아귀 기준). hero.ts가 왼손에 든 것을 여기에 그린다. */
   palm = new THREE.Vector3();
@@ -312,7 +316,7 @@ export class Motion {
 
   update(rig: Rig, drive: Drive): void {
     const d = Motion.debug?.drive ? { ...drive, ...Motion.debug.drive } : drive, T = this.target, kind = d.mode.split(':')[0];
-    this.clock += d.dt;
+    this.clock += d.dt; this.propped = d.prop ?? 0;
     this.stride(rig, d, kind);
     this.stance(rig, d, kind);
     T.v.fill(0);
@@ -345,7 +349,7 @@ export class Motion {
     const tl = thighPitch(rig.by.thighL.quaternion), tr = thighPitch(rig.by.thighR.quaternion);
     rig.by.skirtF.rotation.set(Math.min(0, tl, tr) * 0.8, 0, 0); rig.by.skirtB.rotation.set(Math.max(0, tl, tr) * 0.72 + this.wind * 0.15, 0, 0);
     const fill = kind === 'reload', tilt = this.cant ?? (d.way === 'ball' ? TILT_BALL : TILT), ease14 = Math.min(1, d.dt * 14);
-    this.tilt.forEach((x, i) => { this.tilt[i] += ((fill ? tilt[i] : 0) - x) * ease14; });
+    this.tilt.forEach((x, i) => { this.tilt[i] += ((fill || this.cant ? tilt[i] : 0) - x) * ease14; });
     if (!fill) this.reachDown = this.reachIn = 0;
     if (d.style === 'sling' && kind === 'aim') this.whirl = (this.whirl + d.dt * (6 + 10 * d.draw)) % TAU;
     if (s[AIM] > 0.01) this.aim(rig, d, s[AIM]);
@@ -778,6 +782,7 @@ export class Motion {
       const g = d.after, up = ease(w, 0, 0.6), on = up * (1 - ease(g, 0.5, 1)), out = g > 0 ? 1 : ease(w, 0.75, 1) ** 2;
       P.to(K.FIST).to(K.BRACE, still).between(K.THROW_UP, K.THROW_OUT, out, on).add('spine', (0.22 * out - 0.12) * on).add('pelvis', 0, 0.2 * out * on);
       P.v[Z] += (0.12 * out - 0.05) * on; this.effort = on;
+      if (d.held && d.style === 'javelin') { P.v[AIM] = on; this.cant = DART; } // 투창은 젖힌 동안에도 끝이 과녁을 본다
     } else if (kind === 'dodge') {
       const [df, ds] = d.dodge, t = w, air = Math.sin(Math.PI * t);
       if (Math.abs(df) > 0.6) { // 앞이나 뒤로 몸을 말아 구른다
@@ -927,9 +932,9 @@ export class Motion {
     P.add('neck', 0.08 * k).add('head', 0.05 * k, 0.05 * k, 0.04 * k).add('thighR', 0.1 * k).add('shinR', 0.12 * k).add('shinL', 0.09 * k);
     P.v[Z] -= 0.075 * k; P.v[Y] -= 0.012 * k;
   }
-  /** 오른 무릎을 꿇고 앉는다. 숨을 때는 고개까지 낮춘다. */
+  /** 오른 무릎을 꿇고 앉는다. 숨을 때는 고개까지 낮춘다. 받침다리 뒤에서는 무릎을 땅에 대고 앞발을 디뎌 버틴다. */
   private crouch(P: Pose, k: number, aiming: boolean): void {
-    P.to({ thighL: [-1.45, 0.15, 0.08], shinL: [1.5, 0, 0], footL: [-0.05, 0, 0], thighR: [-0.12, -0.2, -0.08], shinR: [1.75, 0, 0], footR: [0.5, 0, 0] }, k);
+    P.to({ thighL: [-1.45, 0.15, 0.08], shinL: [1.5, 0, 0], footL: [-0.05, 0, 0], thighR: [-0.12, -0.2, -0.08], shinR: [1.75, 0, 0], footR: [0.5, 0, 0] }, k).to(K.PROP_KNEEL, this.propped);
     if (!aiming) P.add('spine', 0.3 * k).add('chest', 0.18 * k).add('neck', -0.14 * k).add('head', -0.16 * k);
   }
 

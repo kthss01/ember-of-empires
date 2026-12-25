@@ -105,7 +105,7 @@ function maul(m: Maker, color: string): number {
 function bow(m: Maker, color: string): void {
   if (m.tier === 4) { // 강철활: 얇은 판 강철 두 장을 나무 줌통에 놋쇠 못으로 박았다
     for (const q of [-1, 1]) {
-      m.hard(sweep([[0, -0.014, q * 0.06], [0, 0.018, q * 0.3], [0, 0.09, q * 0.5], [0, BOW.tipY, q * BOW.tipZ]], t => [0.0175 - t * 0.007, 0.0045], 6, 12, UP), BLUED);
+      m.hard(sweep([[0, -0.014, q * 0.06], [0, 0.018, q * 0.3], [0, 0.09, q * 0.5], [0, BOW.tipY, q * BOW.tipZ]], t => [0.0185 - t * 0.0065, 0.0085 - t * 0.0035], 6, 12, UP), BLUED);
       m.hard(rod(q * (BOW.tipZ - 0.03), q * (BOW.tipZ + 0.008), 0.0085, 0.006, 5).translate(0, BOW.tipY, 0), BRASS);
       for (const z of [0.07, 0.105]) m.hard(rivet(0, -0.021, q * z, 0.0085), BRASS);
     }
@@ -115,7 +115,7 @@ function bow(m: Maker, color: string): void {
     m.hard(plate([[-0.3, -0.058], [-0.272, -0.088], [-0.1, -0.05], [-0.05, -0.024], [0.05, -0.024], [0.1, -0.05], [0.272, -0.088], [0.3, -0.058], [0.13, 0.002], [0.05, 0.02], [-0.05, 0.02], [-0.13, 0.002]], 0.024, 0.005,
       [[[-0.255, -0.062], [-0.135, -0.036], [-0.15, -0.016], [-0.262, -0.05]], [[0.255, -0.062], [0.262, -0.05], [0.15, -0.016], [0.135, -0.036]]]), m.edge);
     for (const q of [-1, 1]) {
-      m.soft(sweep([[0, -0.07, q * 0.265], [0, -0.034, q * 0.42], [0, 0.066, q * 0.555], [0, 0.104, q * 0.59]], t => [0.018 - t * 0.004, 0.0068], 6, 10, UP), RESIN);
+      m.soft(sweep([[0, -0.07, q * 0.265], [0, -0.034, q * 0.42], [0, 0.066, q * 0.555], [0, 0.104, q * 0.59]], t => [0.019 - t * 0.004, 0.0088 - t * 0.0015], 6, 10, UP), RESIN);
       m.hard(new THREE.CylinderGeometry(0.043, 0.043, 0.011, 10).rotateZ(Math.PI / 2).translate(0, 0.1, q * 0.585), BLUED).hard(new THREE.CylinderGeometry(0.014, 0.014, 0.03, 6).rotateZ(Math.PI / 2).translate(0, 0.1, q * 0.585), m.edge);
       m.soft(rod(q * 0.052 - 0.01, q * 0.052 + 0.01, 0.0185, 0.0185, 7), color);
     }

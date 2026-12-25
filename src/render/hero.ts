@@ -345,10 +345,10 @@ export class Heroes {
     if (spanning >= 0.7 && spanning < 0.86) { h.mag.visible = true; h.mag.geometry = magazineModel('crossbow'); place(h.mag, by.gripR, magAt.makeTranslation(h.motion.palm.x, h.motion.palm.y - 0.02, h.motion.palm.z + 0.02)); }
     // 돌팔매의 끈은 손이 어떻게 돌아가 있든 서 있는 사람 기준으로 놓인다: 늘어지거나, 머리 위에서 돌거나, 놓는 순간 앞으로 뻗는다
     if (sling && drawn) {
-      const open = act ? 1 : ease(u.draw, 0.03, 0.3), a = h.motion.whirl, c = 1.5 * open, sa = Math.sin(a), ca = Math.cos(a), sc = Math.sin(c), cc = Math.cos(c), turn = qa.identity();
+      const open = act ? 1 : ease(u.draw, 0.03, 0.3), a = h.motion.whirl, c = 1.56 * open, sa = Math.sin(a), ca = Math.cos(a), sc = Math.sin(c), cc = Math.cos(c), turn = qa.identity();
       if (whirling) {
         // 끈은 도는 쪽(x)을 앞세우고 뻗는다(z). 머리를 스치지 않게, 도는 면은 왼쪽이 들리도록 기운다.
-        turn.setFromRotationMatrix(turnAt.makeBasis(v1.set(ca, 0, -sa), v2.set(cc * sa, sc, cc * ca), v3.set(sa * sc, -cc, ca * sc))).premultiply(qd.setFromAxisAngle(zAxis, 0.3 * open));
+        turn.setFromRotationMatrix(turnAt.makeBasis(v1.set(ca, 0, -sa), v2.set(cc * sa, sc, cc * ca), v3.set(sa * sc, -cc, ca * sc))).premultiply(qd.setFromAxisAngle(zAxis, 0.4 * open));
         if (act) turn.slerp(CAST, ease(after, 0, 0.2)).slerp(DROP, ease(after, 0.22, 0.5));
       }
       h.arm.matrix.makeRotationFromQuaternion(by.gripR.getWorldQuaternion(qb).invert().multiply(h.holder.getWorldQuaternion(qc)).multiply(turn));
