@@ -7,9 +7,7 @@ import { DARK, HIDE, loft, make, PALE, REED, ROPE, tone, tube, WOOD } from './pa
 // 앞뒤 머리가 네모나게 솟아 있고, 옆면에 문명 빛깔의 계단 무늬 띠를 칠했다. 짐을 싣고 서서 노를 젓는다.
 
 /** 자리: 배의 반 길이, 속을 판 바닥의 두께, 물에 잠기는 깊이, 짐과 노가 놓이는 자리. 바닥이 잠기는 깊이보다 두꺼워야 배 안으로 물이 비치지 않는다. */
-export const CANOE = { end: 2.35, floor: 0.13, draft: 0.1, load: 0.62, paddle: [0.66, 0.95, -0.95] } as const;
-/** 물에 뜬 배에서 사람이 서는 높이. 배는 물 위로 0.02만큼 떠서 그려진다(vehicles.ts). */
-export const CANOE_STAND = CANOE.floor - CANOE.draft + 0.02;
+export const CANOE = { end: 2.35, floor: 0.13, draft: 0.1, load: 0.8, paddle: [0.42, 0.95, -1.15] } as const;
 
 const END = CANOE.end, WALL = 0.055;
 const ease = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
@@ -21,6 +19,12 @@ const keel = (z: number) => 0.47 * ease((Math.abs(z) - 1.2) / (END - 1.2)) ** 1.
 const sheer = (z: number) => 0.42 + 0.36 * (Math.abs(z) / END) ** 2.6;
 /** 속 바닥의 높이. 양 끝은 파내지 않아 뱃전 가까이까지 차 있다. */
 const deck = (z: number) => { const low = keel(z) + CANOE.floor, top = sheer(z) - 0.03; return low + (top - low) * ease((Math.abs(z) - 1.62) / 0.3); };
+/** 물에 뜬 배의 z 자리에서 사람이 디디는 높이. 배는 물 위로 0.02만큼 떠서 그려지고(vehicles.ts), 양 끝으로 갈수록 바닥이 조금 솟는다. */
+export const floorAt = (z: number): number => deck(z) - CANOE.draft + 0.02;
+/** 뱃전의 반너비와 높이(탈것 기준). 앉은 사람이 여기를 잡는다. */
+export const gunwale = (z: number): [number, number] => [beam(z), sheer(z) - CANOE.draft];
+/** 노를 잡는 두 자리(노의 원점에서 위로): 손잡이 끝과, 노가 도는 축인 자루의 가운데. 서서 젓는 긴 노라 손잡이가 얼굴 높이에 온다. */
+export const PADDLE = { top: 0.67, low: 0 } as const;
 const STATIONS = [-2.35, -2.15, -1.95, -1.8, -1.62, -1.3, -0.9, -0.45, 0, 0.45, 0.9, 1.3, 1.62, 1.8, 1.95, 2.15, 2.35];
 
 /** 한 자리의 단면: 바깥 여섯 점(왼쪽 뱃전에서 밑을 돌아 오른쪽 뱃전), 안쪽 여섯 점(오른쪽 뱃전에서 속 바닥을 지나 왼쪽 뱃전), 그 사이 벽 속의 여섯 점 */
@@ -109,7 +113,7 @@ export function canoe(cloth: string, trim: string): Model {
     body: make(k => hull(k, cloth, trim)).translate(0, -CANOE.draft, 0), top: 2.4,
     parts: {
       load: { geo: make(k => cargo(k, cloth, trim)).translate(0, CANOE.floor - CANOE.draft - 0.07, 0), at: [0, 0.05, CANOE.load] },
-      paddle: { geo: make(paddle).translate(0, -CANOE.draft, 0), at: [...CANOE.paddle] },
+      paddle: { geo: make(paddle).translate(0, PADDLE.top - 0.57, 0), at: [...CANOE.paddle] },
     },
   };
 }

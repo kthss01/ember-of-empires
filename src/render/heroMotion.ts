@@ -103,6 +103,11 @@ export interface Drive {
   pitch: number; dodge: [number, number];
   /** 탈것에 앉은 높이. 0이면 타지 않았다. */
   seat: number;
+  /**
+   * 문명 고유 탈것에 탄 자세(own-rides.ts의 aboard). hands는 두 손이 잡을 곳 [왼손, 오른손]이고 서 있는 사람 기준이다(발밑이 원점, 앞이 z+, 왼쪽이 x+).
+   * grip은 손이 그 자리를 붙드는 정도, effort는 힘을 쓰는 정도(0~1)
+   */
+  aboard?: { stance: 'drive' | 'hold' | 'push' | 'pull' | 'load' | 'kneel' | 'paddle' | 'lift' | 'walk'; hands: [number[] | null, number[] | null]; grip: number; effort: number } | null;
   /** 세계 좌표 (x, z)의 땅 높이. 제 발로 땅을 딛고 있을 때만 준다. 없으면 발을 땅에 맞추지 않는다(탈것 위에 서 있을 때). */
   ground?: ((x: number, z: number) => number) | null;
   /**
@@ -123,6 +128,8 @@ class Spring {
 const LID_OPEN = -0.92;
 /** 손아귀가 쥔 것을 앞으로 기울인 정도 */
 const GRIP = 0.35;
+/** 손목에서 손바닥 가운데까지의 길이(m). 잡을 자리보다 이만큼 못 미치게 손목을 둔다. */
+const PALM = 0.07;
 /** 탄창을 갈 때 총을 세우고, 오른쪽으로 틀고, 눕히는 각도. 뒤에서 보아도 총의 옆이 보인다. */
 const TILT = [-0.55, -0.6, -0.5];
 /** 꽂을대로 다지는 총은 더 세우되, 몸에 가리지 않게 오른쪽으로 기울인다. */
@@ -306,6 +313,8 @@ export class Motion {
   /** 받침다리를 세운 정도. 꿇어앉는 다리를 고를 때 쓴다. */
   private propped = 0;
   private canted = [0, 0, 0];
+  /** 탈것의 손잡이를 잡은 두 손(왼손, 오른손): 잡은 자리(서 있는 사람 기준)와 붙든 정도 */
+  private grips = [{ spot: new THREE.Vector3(), w: 0 }, { spot: new THREE.Vector3(), w: 0 }];
   /** 왼손이 가 있는 자리(오른손 손아귀 기준). hero.ts가 왼손에 든 것을 여기에 그린다. */
   palm = new THREE.Vector3();
   /** 돌팔매가 머리 위에서 돌아간 각도. 0이면 앞이고, 위에서 보아 시계 반대로 돈다. hero.ts가 끈을 이 쪽으로 그린다. */
@@ -361,6 +370,14 @@ export class Motion {
       const under = this.under ?? (fill && d.way === 'ball' ? 0 : this.reachIn * 0.12 + this.reachDown * FETCH) + this.below * (1 - this.reachIn);
       this.palm.set(this.out, -under, lerp(support, this.well, this.reachIn));
       this.grasp(rig, this.palm, s[HOLD]);
+    }
+    // 탈것의 손잡이, 고삐, 줄, 노를 잡은 손. 탈것에서 내리거나 무기를 들면 천천히 놓는다.
+    const r = kind === 'ride' ? d.aboard : null;
+    for (let i = 0; i < 2; i++) {
+      const spot = r?.hands[i], g = this.grips[i];
+      if (spot) g.spot.set(spot[0], spot[1], spot[2]);
+      g.w += ((spot ? r!.grip : 0) - g.w) * Math.min(1, d.dt * 10);
+      if (g.w > 0.01) this.take(rig, i === 1, g.spot, g.w);
     }
   }
 
@@ -797,8 +814,27 @@ export class Motion {
     else if (kind === 'down') { P.to(K.DOWN); P.v[PITCH] = -Math.PI / 2; P.v[Y] = 0.17; }
     else if (kind === 'ride') {
       if (d.seat > 0) { P.to(K.SEAT); P.add('spine', 0.04 * Math.sin(this.clock * 9) * ease(Math.abs(d.fwd), 1, 6)); P.v[Y] = d.seat; }
+      else if (d.aboard) this.board(P, d, d.aboard);
       else P.to(K.PUSH, 0.9);
     }
+  }
+
+  /** 문명 고유 탈것에 탄 자세. 여기서는 다리와 몸통을 잡고, 두 손은 update의 끝에서 잡을 자리에 맞춘다(take). */
+  private board(P: Pose, d: Drive, r: NonNullable<Drive['aboard']>): void {
+    const go = r.effort, jog = Math.sin(this.clock * 9) * go, sway = Math.sin(this.clock * 2.3);
+    if (r.stance === 'drive') { // 달릴수록 몸을 뒤로 실어 고삐를 당기고, 무릎으로 흔들림을 받는다.
+      P.to(K.DRIVE).add('pelvis', -0.05 * go).add('spine', -0.05 * go + 0.02 * jog).add('chest', 0.015 * jog).add('thighL', -0.05 * jog).add('shinL', 0.1 * jog).add('footL', -0.05 * jog).add('thighR', -0.04 * jog).add('shinR', 0.08 * jog).add('footR', -0.04 * jog);
+    } else if (r.stance === 'hold') P.to(K.ABOARD).add('spine', 0.015 * jog, 0, 0.02 * sway * go).add('shinL', 0.08 * jog).add('thighL', -0.04 * jog).add('footL', -0.04 * jog);
+    else if (r.stance === 'push') P.to(K.PUSH, 0.55 + 0.4 * go);
+    else if (r.stance === 'pull') { // 줄을 놓은 동안에는 팔을 내리고 서서 날아가는 돌을 올려다본다
+      P.to(K.PULL_UP, r.grip).to(K.PULL_DOWN, go).add('neck', -0.22 * (1 - r.grip) * (1 - go)).add('head', -0.2 * (1 - r.grip) * (1 - go)); this.effort = go;
+    } else if (r.stance === 'walk') return;
+    else if (r.stance === 'load') { P.to(K.LOAD, r.grip); P.add('neck', -0.3 * go).add('head', -0.25 * go); } // 놓은 뒤에는 몸을 펴고 날아가는 돌을 올려다본다
+    else if (r.stance === 'kneel') P.to(K.KNEEL).add('spine', 0, 0, 0.02 * sway).add('head', 0, 0.25 * Math.sin(this.clock * 0.37 + this.seed));
+    else if (r.stance === 'paddle') { // 젓는 박자에 맞춰 윗몸을 숙였다 편다. 박자는 손이 따라가는 노에서 온다.
+      const [low, top] = r.hands, pull = low && top ? clamp((top[2] - low[2]) / 0.25, -1, 1) : 0; // 손잡이 끝이 앞으로 가면 노의 날은 뒤로 물을 민다
+      P.to(K.ABOARD).to(K.PADDLE, 0.15 + 0.85 * go).add('spine', 0.1 * pull * go).add('chest', 0.08 * pull * go, 0.14 * pull * go).add('pelvis', 0, 0.05 * pull * go); // 윗손을 내밀 때 그쪽 어깨가 따라 나간다
+    } else if (r.stance === 'lift') P.to(K.LIFT);
   }
 
   /** 치켜들었다가(w) 무기가 길을 지나고(s) 거둔다(f). 무기가 지나는 때는 규칙이 맞았다고 세는 때와 같다. */
@@ -1062,5 +1098,22 @@ export class Motion {
     upper.quaternion.slerp(q1, w);
     fore.quaternion.slerp(q2.setFromEuler(e1.set(-bend, 0, 0)), w);
     by.fingersL.rotation.z = lerp(by.fingersL.rotation.z, -1.5, w);
+  }
+
+  /** 한 손이 spot(서 있는 사람 기준의 자리)을 잡도록 팔을 편다. 어깨와 팔꿈치 두 마디로 풀고, 손바닥 길이만큼 못 미치게 뻗어 손이 그 자리를 감싸게 한다. */
+  private take(rig: Rig, right: boolean, spot: THREE.Vector3, w: number): void {
+    const by = rig.by, upper = right ? by.upperArmR : by.upperArmL, fore = right ? by.foreArmR : by.foreArmL, fingers = right ? by.fingersR : by.fingersL, parent = upper.parent!, a = 0.25, b = 0.29;
+    parent.updateWorldMatrix(true, false);
+    const p = parent.worldToLocal(rig.root.parent!.localToWorld(v1.copy(spot))).sub(upper.position), len = p.length(), dist = clamp(len - PALM, 0.1, a + b - 0.004);
+    const bend = Math.PI - Math.acos(clamp((a * a + b * b - dist * dist) / (2 * a * b), -1, 1));
+    const e = v2.set(0, -a - b * Math.cos(bend), b * Math.sin(bend)).normalize(), n = v3.set(0, -1, 0).addScaledVector(e, e.y).normalize();
+    if (n.lengthSq() < 0.5) n.set(0, 0, -1);
+    m1.makeBasis(e, n, v4.crossVectors(e, n));
+    const to = p.divideScalar(len || 1), pole = v2.set(right ? -0.55 : 0.55, -0.7, -0.45), n2 = pole.addScaledVector(to, -pole.dot(to)).normalize();
+    m2.makeBasis(to, n2, v4.crossVectors(to, n2));
+    upper.quaternion.slerp(q1.setFromRotationMatrix(m2.multiply(m1.transpose())), w);
+    fore.quaternion.slerp(q2.setFromEuler(e1.set(-bend, 0, 0)), w);
+    fingers.rotation.z = lerp(fingers.rotation.z, right ? 1.5 : -1.5, w);
+    upper.updateMatrixWorld(true);
   }
 }

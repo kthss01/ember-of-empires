@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { swingPose } from '../sim/combat';
 import { BEAT } from '../sim/config';
 import { armsOf, reloading as reloadingOf, spearsOf } from '../sim/arms';
+import { openSeat } from '../sim/ride-crew';
+import { floating } from '../sim/ride-move';
 import { ITEMS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
 import type { GameState, Job, ResourceKind, Slot, Unit, WeaponKind } from '../sim/types';
@@ -10,6 +12,7 @@ import { shown } from '../sim/wardrobe';
 import { LEAD, type Followed } from './follow';
 import { lookKey, type Look } from './heroBody';
 import { heroModel } from './heroDress';
+import { aboard, OWN_RIDES, ownSeat } from './own-rides';
 import { CIVS } from './looks';
 import { FETCH, Motion, WELL, type Drive } from './heroMotion';
 import { paint } from './kit';
@@ -181,7 +184,7 @@ export class Heroes {
   }
 
   /** 가까이 있는 주인공 한 사람을 그린다. s는 화면에 보이는 자리, now는 규칙 계산 사이까지 이은 시각이다. */
-  show(state: GameState, u: Unit, s: Followed & { f: number }, seen: boolean, dt: number, now: number, lift = 0): void {
+  show(state: GameState, u: Unit, s: Followed & { f: number }, seen: boolean, dt: number, now: number, lift = 0, seat?: readonly number[]): void {
     let h = this.list.get(u.id);
     if (!h) this.list.set(u.id, (h = this.make(u)));
     h.used = true; h.holder.visible = true; h.body.visible = seen;
@@ -206,9 +209,9 @@ export class Heroes {
     const sling = kindOf === 'sling', cross = kindOf === 'crossbow', gun = weapon === 'gun' || cross; // 쇠뇌는 총처럼 어깨에 대고 쏘고, 쏜 뒤에 다시 잰다
     const aiming = !stony && shooter && armed && !act && !down && (!!u.hero?.aiming || u.draw > 0.02), arms = armsOf(u), poised = !stony && !!arms.toss && !act && !down && !!u.hero?.aiming && spearsOf(u) > 0, reloading = gun && armed && !act && !down && reloadingOf(u, now);
     // 말 위에서는 걸을 때처럼 무기를 뽑아 휘두른다. 수레와 공성 무기에서는 싸우지 않는다.
-    const saddle = ride?.type === 'horse';
+    const saddle = ride?.type === 'horse', open = !!ride && ride.type in OWN_RIDES && openSeat(state, u); // 전차와 배에서는 탄 채로 활을 쏜다
     const propping = weapon === 'gun' && !!u.set && !act && !down && !!arms.brace; // 받침다리를 세우고 무릎을 꿇어 쏜다
-    const fight = !down && !craft && (!ride || saddle) && (striking || u.blocking || aiming || poised || reloading || propping || (now - u.foughtAt < 4 && !working));
+    const fight = !down && !craft && (!ride || saddle || open) && (striking || u.blocking || aiming || poised || reloading || propping || (now - u.foughtAt < 4 && !working));
     const shotAgo = u.firedAt === undefined ? 9 : now - u.firedAt, blow = gun && shotAgo >= 0 && shotAgo < 0.6 ? (cross ? 0.3 : clamp((arms.kick?.up ?? 0.05) / 0.045, 0.3, 1.2)) * Math.min(1, shotAgo / 0.025) * Math.exp(-shotAgo * 9) : 0;
     h.ready += ((fight ? 1 : 0) - h.ready) * Math.min(1, dt * (shotAgo < 0.3 ? 22 : 7));
     const low = u.low !== undefined && !act && !down && !ride ? 1 : propping ? 0.8 : 0;
@@ -241,7 +244,7 @@ export class Heroes {
     }
     const good = u.carry?.kind, kindOfWork = u.activity === 'build' ? 'build' : good && DIG.includes(good) ? 'mine' : good === 'wood' || !good ? 'chop' : 'reap';
     if (down) mode = 'down';
-    else if (ride && !(saddle && striking && !craft)) mode = `ride:${ride.type}`;
+    else if (ride && !(saddle && striking && !craft) && !(open && (striking || aiming || poised || reloading) && !craft)) mode = `ride:${ride.type}`;
     else if (stony && !act) { mode = 'throw:0'; wind = 0.6; }
     else if (poised) { mode = 'throw:0'; wind = 0.7; } // 투창을 어깨 위로 들고 겨눈다
     else if (!act) mode = u.blocking ? 'block' : reloading && shotAgo >= 0.45 ? 'reload' : aiming || propping || (gun && armed && shotAgo < 0.45) ? 'aim' : working ? `work:${kindOfWork}` : 'move';
@@ -317,6 +320,11 @@ export class Heroes {
       seat: ride?.type === 'horse' ? 0.42 : 0, hurt: clamp(1 - (now - u.hurtAt) / 0.35, 0, 1), dt,
       ground: Math.abs(lift) < 0.45 ? heightAt : null, // 탈것의 짐칸에 선 사람은 발을 땅에 맞추지 않는다
     };
+    if (ride && ride.type in OWN_RIDES) { // 고삐, 손잡이, 줄, 노를 잡을 자리를 탈것 기준에서 서 있는 사람 기준으로 옮긴다
+      const wet = floating(state, ride), pose = aboard(ride, u.id, wet, now, h.vf), [ax, ay, az] = seat ?? ownSeat(ride, u.id, wet), t = s.f - ride.facing, ct = Math.cos(t), st = Math.sin(t);
+      d.aboard = { stance: pose.stance, grip: pose.grip, effort: pose.effort, hands: pose.hands.map(q => q && [(q[0] - ax) * ct - (q[2] - az) * st, q[1] - ay, (q[0] - ax) * st + (q[2] - az) * ct]) as [number[] | null, number[] | null] };
+      if (pose.deck) { d.ground = null; d.fwd = d.side = d.turn = 0; } // 탈것의 바닥을 딛고 섰으면 걷지 않는다
+    }
     // 규칙이 사람을 옮기는 빠르기와, 보이는 몸이 쫓는 자리(규칙의 자리에서 그 빠르기로 조금 더 간 곳)까지 남은 거리를 걸음에 알린다.
     // 보이는 몸은 그 자리를 늦게 쫓아가므로, 걸음은 이것을 보고 떠날 때와 멈출 때 발을 제때 딛는다. 탈것에 딸린 사람은 탈것의 자리를 따르므로 주지 않는다.
     if (!ride && s.vx !== undefined && s.vz !== undefined) {

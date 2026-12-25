@@ -21,6 +21,8 @@ const SLING = 0.55, POUCH: P3 = [0, DOWN[1] * SLING, -LONG + DOWN[2] * SLING];
 /** 줄 여섯 가닥: 가로대에 맨 자리와, 앞 가로대에 걸친 자리(x) */
 const LINES: [number, number][] = [[-0.3, -0.72], [-0.18, -0.52], [-0.06, -0.1], [0.06, 0.1], [0.18, 0.52], [0.3, 0.72]];
 const RAIL_Y = 1.74;
+/** 앞 가로대에서 손잡이까지 늘어진 길이. 가닥마다 조금씩 다르다. */
+const DROP = (i: number): number => 0.34 + (i % 3) * 0.07;
 
 /** 들보 끝에 칠한 문명 빛깔 마구리 */
 const cap = (k: Kit, x: number, y: number, z: number, w: number, h: number, d: number, color: string) => k.box(w, h, d, color, x, y - h / 2, z);
@@ -86,11 +88,16 @@ function arm(k: Kit): void {
 function lines(k: Kit): void {
   const over: P3 = [0, RAIL_Y + 0.03 - HANG[0], PULLER.rail - HANG[1]];
   LINES.forEach(([x0, x1], i) => {
-    const drop = 0.34 + (i % 3) * 0.07;
+    const drop = DROP(i);
     tube(k, [[x0, 0, 0], [(x0 + x1) / 2, over[1] * 0.56, over[2] * 0.4], [x1, over[1], over[2]], [x1, over[1] - 0.06, over[2] + 0.07], [x1, over[1] - drop, over[2] + 0.09]], 0.02, ROPE, 4, 12);
     k.add(new THREE.CylinderGeometry(0.03, 0.03, 0.17, 5).rotateZ(Math.PI / 2).translate(x1, over[1] - drop - 0.02, over[2] + 0.09), WOOD);
   });
 }
+
+/** 장대가 a만큼 돌았을 때 돌 주머니의 자리(탈것 기준). 돌을 싣는 사람의 손이 여기로 간다. */
+export const pouchAt = (a: number): P3 => [0, TOP + POUCH[1] * Math.cos(a) - POUCH[2] * Math.sin(a), POUCH[1] * Math.sin(a) + POUCH[2] * Math.cos(a)];
+/** 장대가 a만큼 돌았을 때 i번째 줄 손잡이의 자리(탈것 기준). 줄은 가로대를 따라 통째로 오르내린다. */
+export const toggleAt = (i: number, a: number): P3 => [LINES[i][1], TOP - Math.sin(a) * YOKE + RAIL_Y + 0.01 - HANG[0] - DROP(i), Math.cos(a) * YOKE + PULLER.rail - HANG[1] + 0.09];
 
 export function puller(cloth: string, trim: string): Model {
   const { r, track, front, rear } = PULLER, wheel = plankWheel(r, 0.16);
