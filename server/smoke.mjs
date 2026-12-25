@@ -50,6 +50,7 @@ export async function smoke(log = () => {}) {
       const s = await on({});
       const a = await enter(s.port, { t: 'new' }); ok('아무것도 정하지 않으면 이 컴퓨터의 화면이 들어온다', !!a.last('room'));
       const b = guest(s.port, { origin: PAGE }); await b.ready; ok('다른 누리집은 못 들어온다', b.refused === 403);
+      const p = guest(s.port, { headers: { 'x-forwarded-for': '203.0.113.9' } }); await p.ready; ok('인터넷용으로 켜지 않으면 중계를 거쳐 온 사람은 못 들어온다', p.refused === 403);
       const h = await s.health(); ok('살아 있는지 알려 준다', h.status === 200 && h.ok && h.rooms === 1 && h.people === 1);
       await s.stop();
       const shut = await on({ HOST: '0.0.0.0' }); ok('허용할 주소 없이 바깥에 열려 하면 켜지지 않는다', shut.port === 0 && shut.code === 1 && shut.text.includes('ALLOW_ORIGINS'));

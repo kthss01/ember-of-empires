@@ -195,7 +195,7 @@
 ## 7. 확인한 것과 못 한 것
 
 ```
-npm run check:server      꾸러미를 묶어 진짜로 켜고 27가지를 본다 (10초쯤)
+npm run check:server      꾸러미를 묶어 진짜로 켜고 28가지를 본다 (10초쯤)
 npm run load:server       방 1, 3, 6개의 힘을 잰다 (처음에는 1~2분)
 npm run build:server      dist-server/ 에 꾸러미를 만든다
 ```

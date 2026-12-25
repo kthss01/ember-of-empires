@@ -33,6 +33,8 @@ if (LAN) {
 
 const lobby = new Lobby({ key: () => randomBytes(18).toString('base64url'), seed: () => randomInt(2 ** 31), pick: n => randomInt(n) }, say, { rooms: set.rooms, stamp: STAMP });
 const gate = new Gate(set.perAddress, () => performance.now() / 1000);
+/** 중계를 거쳐 온 것인가. 같은 컴퓨터의 중계는 바깥 사람을 127.0.0.1로 보이게 하므로, 인터넷용으로 켜지 않은 서버는 이런 것을 받지 않는다. */
+const relayed = req => ['x-forwarded-for', 'forwarded', 'x-real-ip', 'cf-connecting-ip'].some(h => req.headers[h] !== undefined);
 const homeOf = req => addressOf(req.socket.remoteAddress, set.addressHeader ? req.headers[set.addressHeader] : undefined);
 
 // ---------- 하던 판 이어 가기 ----------
@@ -54,7 +56,7 @@ function keep() {
 // ---------- 문 ----------
 
 const http = createServer((req, res) => {
-  if (!open && !mayRead(req.socket.remoteAddress, LAN)) { res.destroy(); return; }
+  if (!open && (relayed(req) || !mayRead(req.socket.remoteAddress, LAN))) { res.destroy(); return; }
   const path = (req.url ?? '/').split('?')[0], state = lobby.count(), page = files.get(path);
   res.setHeader('x-content-type-options', 'nosniff');
   if (page) { res.writeHead(200, { 'content-type': page.type, 'cache-control': 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : page.body); return; }
@@ -68,7 +70,7 @@ const wss = new WebSocketServer({
   // 바뀐 것만 보내도 이름이 되풀이되어 압축이 잘 듣는다. 아주 짧은 글은 그대로 보낸다.
   perMessageDeflate: { zlibDeflateOptions: { level: 1, memLevel: 7 }, threshold: 128, concurrencyLimit: 4 },
   verifyClient: ({ origin, req }, answer) => {
-    if (!(open ? welcomes(set, origin) : welcome({ origin, host: req.headers.host, from: req.socket.remoteAddress }, LAN))) return answer(false, 403);
+    if (!(open ? welcomes(set, origin) : !relayed(req) && welcome({ origin, host: req.headers.host, from: req.socket.remoteAddress }, LAN))) return answer(false, 403);
     if (lobby.closing || wss.clients.size >= set.people) return answer(false, 503);
     if (open && !gate.spend(homeOf(req), 'come')) return answer(false, 429);
     answer(true);
