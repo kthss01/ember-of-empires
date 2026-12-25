@@ -2,10 +2,10 @@ import { lookEra } from '../sim/era';
 import * as THREE from 'three';
 import { swingPose } from '../sim/combat';
 import { BEAT } from '../sim/config';
-import { armsOf, reloading as reloadingOf } from '../sim/arms';
+import { armsOf, reloading as reloadingOf, spearsOf } from '../sim/arms';
 import { ITEMS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
-import type { GameState, Job, ResourceKind, Slot, Unit } from '../sim/types';
+import type { GameState, Job, ResourceKind, Slot, Unit, StyleId } from '../sim/types';
 import { lookKey, type Look } from './heroBody';
 import { heroModel } from './heroDress';
 import { CIVS } from './looks';
@@ -68,6 +68,8 @@ const STOW = {
 };
 const JOB_TOOL: Record<Job, ToolKind | null> = { gatherer: 'axe', builder: 'hammer', crafter: 'hammer', soldier: null };
 const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold', 'coal', 'oil'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
+/** 새 종류의 모델이 나올 때까지 닮은 무기를 늘이거나 줄여 그린다. */
+const LENGTH: Partial<Record<StyleId, number>> = { dagger: 0.55, longblade: 1.15, javelin: 0.85, handgun: 0.6 };
 const zAxis = new THREE.Vector3(0, 0, 1), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 
 interface Hero {
@@ -137,10 +139,10 @@ export class Heroes {
     h.holder.position.set(s.x, heightAt(s.x, s.z), s.z);
     h.holder.rotation.y = s.f;
 
-    const act = u.act, down = u.activity === 'down', weapon = weaponOf(u), shooter = weapon === 'bow' || weapon === 'gun', armed = !!u.gear.weapon;
+    const kindOf = u.gear.weapon && ITEMS[u.gear.weapon.item].style, act = u.act, down = u.activity === 'down', weapon = weaponOf(u), shooter = weapon === 'bow' || weapon === 'gun', armed = !!u.gear.weapon;
     const working = !act && !down && !ride && (u.activity === 'gather' || u.activity === 'build'), striking = !!act && (act.kind === 'swing' || act.kind === 'skill'), craft = striking && act!.kind === 'skill' && u.job !== 'soldier';
-    const aiming = shooter && armed && !act && !down && (!!u.hero?.aiming || u.draw > 0.02), arms = armsOf(u), reloading = weapon === 'gun' && armed && !act && !down && reloadingOf(u, now);
-    const fight = !down && !craft && !ride && (striking || u.blocking || aiming || reloading || (now - u.foughtAt < 4 && !working));
+    const aiming = shooter && armed && !act && !down && (!!u.hero?.aiming || u.draw > 0.02), arms = armsOf(u), poised = !!arms.toss && !act && !down && !!u.hero?.aiming && spearsOf(u) > 0, reloading = weapon === 'gun' && armed && !act && !down && reloadingOf(u, now);
+    const fight = !down && !craft && !ride && (striking || u.blocking || aiming || poised || reloading || (now - u.foughtAt < 4 && !working));
     const shotAgo = u.firedAt === undefined ? 9 : now - u.firedAt, blow = weapon === 'gun' && shotAgo >= 0 && shotAgo < 0.6 ? clamp((arms.kick?.up ?? 0.05) / 0.045, 0.3, 1.2) * Math.min(1, shotAgo / 0.025) * Math.exp(-shotAgo * 9) : 0;
     h.ready += ((fight ? 1 : 0) - h.ready) * Math.min(1, dt * (shotAgo < 0.3 ? 22 : 7));
     const low = u.low !== undefined && !act && !down && !ride ? 1 : weapon === 'gun' && u.set && !act && !down && arms.brace ? 0.8 : 0;
@@ -161,11 +163,12 @@ export class Heroes {
         const pass = Math.min(0.16, (act.until - act.hitAt) * 0.4);
         sweep = now < act.hitAt ? 0 : Math.max(0.001, part(act.hitAt, act.hitAt + pass)); follow = part(act.hitAt + pass, act.until);
       } else wind = part(act.at, act.until);
-      mode = `${act.kind}:${act.at}`;
+      mode = `${act.toss ? 'throw' : act.kind}:${act.at}`;
     }
     const good = u.carry?.kind, kindOfWork = u.activity === 'build' ? 'build' : good && DIG.includes(good) ? 'mine' : good === 'wood' || !good ? 'chop' : 'reap';
     if (down) mode = 'down';
     else if (ride) mode = `ride:${ride.type}`;
+    else if (poised) { mode = 'throw:0'; wind = 0.7; } // 투창을 어깨 위로 들고 겨눈다
     else if (!act) mode = u.blocking ? 'block' : aiming || (weapon === 'gun' && armed && shotAgo < 0.45) ? 'aim' : reloading ? 'reload' : working ? `work:${kindOfWork}` : 'move';
 
     // 손에 든 것과 메거나 찬 것
@@ -185,11 +188,14 @@ export class Heroes {
       const m = toolModel(weapon, tierOf(u, 'weapon'), gear.weapon!.grade, faction);
       h.arm.geometry = m.geo;
       place(h.arm, drawn ? (bow ? by.gripL : by.gripR) : weapon === 'blade' ? by.hangL : by.back, drawn ? null : weapon === 'blade' ? STOW.blade : bow ? STOW.bow : weapon === 'spear' || weapon === 'gun' ? STOW.long : STOW.heavy);
+      const long = kindOf && LENGTH[kindOf];
+      if (long) h.arm.matrix.scale(v1.set(1, 1, long));
       if (drawn && !bow) { support = m.support; held = true; }
     }
-    h.arm.visible = armed;
-    const shield = weapon === 'blade' && armed;
-    if (shield) { h.shield.geometry = shieldModel(tierOf(u, 'weapon'), faction); place(h.shield, drawn ? by.foreArmL : by.back, drawn ? STOW.arm : STOW.shield); }
+    h.arm.visible = armed && !(arms.toss && (act?.toss ? now >= act.hitAt : !spearsOf(u)));
+    const twin = kindOf === 'twin', shield = weapon === 'blade' && armed && kindOf !== 'dagger' && (!twin || drawn); // 쌍칼은 방패 자리에 칼 하나를 더 쥔다.
+    if (shield && twin) { h.shield.geometry = h.arm.geometry; place(h.shield, by.gripL, null); }
+    else if (shield) { h.shield.geometry = shieldModel(tierOf(u, 'weapon'), faction); place(h.shield, drawn ? by.foreArmL : by.back, drawn ? STOW.arm : STOW.shield); }
     h.shield.visible = shield;
     const carried = u.carry && u.carry.amount >= 1 && !down ? u.carry : null, basket = u.job === 'gatherer', full = carried ? clamp(carried.amount / carryMax(state, u), 0, 1) : 0;
     h.load.visible = !!carried; h.sack.visible = !!carried && !basket;
@@ -198,7 +204,7 @@ export class Heroes {
     const d: Drive = {
       mode, fwd: h.vf, side: h.vs, turn: h.turn, wind, sweep, follow, after, stroke, club: !!act?.club, reload: reloading ? clamp(1 - (u.reloadAt - now) / (arms.each ?? arms.reload ?? 1), 0, 1) : null, way: arms.each ? 'each' : arms.mag ? 'mag' : 'ball', kick: blow, low: h.low < 0.01 ? 0 : h.low,
       beat: (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null, ...(nth !== undefined && { nth }), ...(back !== undefined && { back }),
-      held, support, ready: h.ready * (inHand ? 0 : 1), load: full * (working ? 0.3 : 1), draw: u.draw, pitch: u.hero?.pitch ?? 0,
+      held, support, ready: h.ready * (inHand ? 0 : 1), load: full * (working ? 0.3 : 1), draw: weapon === 'bow' && !arms.draw && !reloadingOf(u, now) ? 1 : u.draw, pitch: u.hero?.pitch ?? 0,
       dodge: act?.kind === 'dodge' ? [act.dir.x * sin + act.dir.z * cos, act.dir.x * cos - act.dir.z * sin] : [1, 0],
       seat: ride?.type === 'horse' ? 0.42 : 0, hurt: clamp(1 - (now - u.hurtAt) / 0.35, 0, 1), dt,
     };

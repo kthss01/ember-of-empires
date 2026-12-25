@@ -91,6 +91,7 @@ export class Effects {
   private gData = { pos: new Float32Array(GLYPHS * 3), box: new Float32Array(GLYPHS * 4), uv: new Float32Array(GLYPHS * 4), color: new Float32Array(GLYPHS * 4) };
   private atlas = new Atlas();
   private arrows: THREE.InstancedMesh;
+  private spears: THREE.InstancedMesh;
   private balls: THREE.InstancedMesh;
   /** 총알 자국. 오래된 것부터 지운다. */
   private holes: THREE.InstancedMesh;
@@ -189,13 +190,14 @@ export class Effects {
     const shaft = merge([paint(new THREE.CylinderGeometry(0.018, 0.018, 0.85, 4).rotateX(Math.PI / 2), '#b88a55'), paint(new THREE.ConeGeometry(0.045, 0.16, 4).rotateX(Math.PI / 2).translate(0, 0, 0.5), '#cfd6d8'),
       paint(new THREE.BoxGeometry(0.12, 0.012, 0.2).translate(0, 0, -0.36), '#f0e6cf'), paint(new THREE.BoxGeometry(0.012, 0.12, 0.2).translate(0, 0, -0.36), '#d9583b')]);
     this.arrows = new THREE.InstancedMesh(shaft, lit, SHOTS + STUCK);
+    this.spears = new THREE.InstancedMesh(merge([paint(new THREE.CylinderGeometry(0.02, 0.016, 1.7, 5).rotateX(Math.PI / 2), '#8a6238'), paint(new THREE.ConeGeometry(0.045, 0.26, 4).rotateX(Math.PI / 2).translate(0, 0, 0.96), '#c3cace'), paint(new THREE.CylinderGeometry(0.028, 0.028, 0.16, 5).rotateX(Math.PI / 2).translate(0, 0, 0.05), '#5b3d25')]), lit, SHOTS);
     this.balls = new THREE.InstancedMesh(paint(new THREE.IcosahedronGeometry(1, 0), '#ffffff'), lit, SHOTS);
     this.balls.setColorAt(0, this.c.set('#ffffff'));
     this.holes = new THREE.InstancedMesh(new THREE.CircleGeometry(0.055, 7), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), HOLES);
     this.group.add(this.trails.mesh);
-    for (const mesh of [this.points, arcMesh, glyphMesh, this.arrows, this.balls, this.holes]) { mesh.frustumCulled = false; this.group.add(mesh); }
+    for (const mesh of [this.points, arcMesh, glyphMesh, this.arrows, this.spears, this.balls, this.holes]) { mesh.frustumCulled = false; this.group.add(mesh); }
     arcMesh.renderOrder = 7; this.points.renderOrder = 8;
-    for (const mesh of [this.arrows, this.balls, this.holes]) { mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; }
+    for (const mesh of [this.arrows, this.spears, this.balls, this.holes]) { mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.count = 0; }
     for (let i = 0; i < ZONES; i++) { const z = new Zone(); this.zones.push(z); this.group.add(z.mesh); }
   }
 
@@ -351,7 +353,7 @@ export class Effects {
   // ---------- 날아가는 것 ----------
 
   private drawShots(state: GameState, ahead: number): void {
-    let na = 0, nb = 0;
+    let ns = 0, na = 0, nb = 0;
     const live = new Set<number>();
     for (const s of state.shots) {
       live.add(s.id);
@@ -362,7 +364,7 @@ export class Effects {
       this.v.set(s.dir.x * s.speed, s.vy, s.dir.z * s.speed).normalize();
       this.q.setFromUnitVectors(this.s.set(0, 0, 1), this.v);
       this.v.set(x, y, z);
-      if (s.kind === 'arrow') { this.trails.feed(`a${s.id}`, state.time + ahead, this.v, null, 1, s.pierce ? PIERCER : ARROW); if (na < SHOTS) { f.m.compose(this.v, this.q, this.s.set(1, 1, 1)); this.arrows.setMatrixAt(na++, f.m); } }
+      if (s.kind === 'arrow') { this.trails.feed(`a${s.id}`, state.time + ahead, this.v, null, 1, s.pierce ? PIERCER : ARROW); if (na < SHOTS) { f.m.compose(this.v, this.q, this.s.set(1, 1, 1)); if (!s.spear) this.arrows.setMatrixAt(na++, f.m); else if (ns < SHOTS) this.spears.setMatrixAt(ns++, f.m); } }
       else if (s.kind === 'bullet') {
         // 총구에서 뻗은 줄기(muzzle)에 이어, 지나온 길의 끝 몇 미터만 밝힌다.
         const gone = length(x - f.x0, z - f.z0), tail = Math.min(5, gone);
@@ -383,12 +385,17 @@ export class Effects {
     for (const [id, f] of this.flying) if (!live.has(id)) { this.flying.delete(id); this.impact(f.shot, f); }
     this.stuck = this.stuck.filter(s => s.until > this.clock);
     for (const s of this.stuck) this.arrows.setMatrixAt(na++, s.m);
+    // 던진 투창은 주울 때까지 땅에 비스듬히 꽂혀 있다.
+    for (const u of state.units) for (const x of u.loose ?? []) if (x.at && ns < SHOTS) {
+      this.q.setFromUnitVectors(this.s.set(0, 0, 1), this.v.set(Math.sin(x.id) * 0.45, -1, Math.cos(x.id) * 0.45).normalize());
+      this.spears.setMatrixAt(ns++, this.m.compose(this.v.set(x.at.x, heightAt(x.at.x, x.at.z) + 0.8, x.at.z), this.q, this.s.set(1, 1, 1)));
+    }
     if (this.bored.length && this.bored[0].until < this.clock) this.bored.shift();
     this.holes.count = this.bored.length;
     this.bored.forEach((h, i) => { this.holes.setMatrixAt(i, h.m); this.holes.setColorAt(i, this.c.set(h.soil ? '#5d472f' : '#1b1713')); });
     if (this.bored.length) { this.holes.instanceMatrix.needsUpdate = true; this.holes.instanceColor!.needsUpdate = true; }
-    this.arrows.count = na; this.balls.count = nb;
-    for (const mesh of [this.arrows, this.balls]) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    this.arrows.count = na; this.spears.count = ns; this.balls.count = nb;
+    for (const mesh of [this.arrows, this.spears, this.balls]) if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
     if (nb && this.balls.instanceColor) this.balls.instanceColor.needsUpdate = true;
   }
   /** 굴뚝과 번갯불의 총구. 연기는 적고 불꽃은 총마다 크기가 다르며, 탄피가 오른쪽으로 튄다. */
@@ -454,10 +461,12 @@ export class Effects {
       this.sweep({ x: f.x, z: f.z, up: 0.16, facing: 0, arc: 6.28, inner: r * 0.6, outer: r, time: 0.4, kind: 2, color: fire ? '#ffb05c' : '#e2d2ae', alpha: 0.8 });
       return;
     }
-    if (s.kind === 'arrow' && up < 0.6) { if (this.stuck.length >= STUCK) this.stuck.shift(); f.m.elements[13] = heightAt(f.x, f.z) + 0.22; this.stuck.push({ m: f.m.clone(), until: this.clock + 9 }); }
+    if (s.kind === 'arrow' && !s.spear && up < 0.6) { if (this.stuck.length >= STUCK) this.stuck.shift(); f.m.elements[13] = heightAt(f.x, f.z) + 0.22; this.stuck.push({ m: f.m.clone(), until: this.clock + 9 }); }
     this.burst(f.x, Math.max(0.1, up), f.z, 4, { color: '#cdbb92', shape: up < 0.6 ? SMOKE : CHIP, speed: 1.4, size: up < 0.6 ? 0.3 : 0.08, grow: 0.6, life: 0.4, fall: up < 0.6 ? 0 : 8, alpha: 0.5 });
   }
 
+  /** 큰칼이 힘을 한 단계 모았다. 칼날에서 불티가 인다. */
+  charged(at: { x: number; z: number }, level: number): void { this.burst(at.x, heightAt(at.x, at.z) + 1.9, at.z, 5 + level * 5, { color: level > 2 ? '#ffd36b' : '#fff1cf', shape: SPARK, speed: 0.8 + level * 0.5, size: 0.1 + level * 0.03, life: 0.35, spread: 0.35 }); }
   /** 무거운 것이 떨어져 터질 때: 번쩍임, 튀어 오르는 흙과 돌, 늦게 걷히는 연기 */
   private blast(at: Vec2, r: number): void {
     this.burst(at.x, 0.7, at.z, 1, { color: '#ffe7b0', shape: SPARK, speed: 0, size: r * 1.9, life: 0.11, spread: 0 });

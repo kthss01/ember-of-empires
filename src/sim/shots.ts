@@ -170,15 +170,15 @@ export function pickTarget(state: GameState, L: Lookup, u: Unit, dir: Vec2 | nul
 }
 /** 당긴 만큼의 피해 (0~1) */
 export const drawPower = (draw: number): number => COMBAT.pull.least + (1 - COMBAT.pull.least) * Math.pow(draw, COMBAT.pull.bend);
-export const bowSpeed = (draw: number): number => WEAPONS.bow.speed! * (0.5 + 0.5 * draw);
+export const bowSpeed = (draw: number, full = WEAPONS.bow.speed!): number => full * (0.5 + 0.5 * draw);
 export interface Aim { from: Vec2; y: number; dir: Vec2; pitch: number; speed: number }
 /** 지금 쏘면 나가는 자리와 각도. 겨누는 중이면 aim과 pitch 그대로, 아니면 가까운 적을 도와 겨눈다. 화면도 이것으로 조준점을 그린다. */
 export function aimShot(state: GameState, L: Lookup, u: Unit, draw = u.draw): Aim {
-  const spec = armsOf(u), h = u.hero, speed = spec.draw ? (u.kind === 'slinger' ? 20 : bowSpeed(h ? draw : 0.85)) : spec.speed ?? 30;
+  const spec = armsOf(u), h = u.hero, speed = spec.draw ? (u.kind === 'slinger' ? 20 : bowSpeed(h ? draw : 0.85, spec.speed)) : spec.toss?.speed ?? spec.speed ?? 30, range = spec.toss?.range ?? spec.range;
   const base = { from: { ...u.pos }, y: EYE, speed }, aimed = h && length(h.aim.x, h.aim.z) > 0.01, len = aimed ? length(h.aim.x, h.aim.z) : 1;
   const way = aimed ? { x: h.aim.x / len, z: h.aim.z / len } : u.act ? u.act.dir : { x: Math.sin(u.facing), z: Math.cos(u.facing) };
   if (h?.aiming && aimed) return { ...base, dir: way, pitch: h.pitch };
-  const foe = pickTarget(state, L, u, h && !aimed && !u.act ? null : way, (spec.range ?? 20) * (h ? 0.75 : 0.95), h ? 0.4 : 0.6);
+  const foe = pickTarget(state, L, u, h && !aimed && !u.act ? null : way, (range ?? 20) * (h ? 0.75 : 0.95), h ? 0.4 : 0.6);
   if (!foe) return { ...base, dir: way, pitch: 0.03 };
   return { ...base, ...lead(state, u.pos, EYE, foe, speed, h ? 0.9 : 0.5) };
 }
@@ -233,7 +233,7 @@ export function fire(state: GameState, L: Lookup, u: Unit, draw: number, over: {
   // 여러 알이 나가면 피해와 힘을 나누어 싣고 저마다 퍼진다.
   const many = spec.pellets, n = many?.count ?? 1, wide = many ? (aiming ? many.aimed : many.spread) : 0;
   const one = (yaw: number, tilt: number): Shot => launch(state, { ...aim, dir: { x: Math.sin(yaw), z: Math.cos(yaw) }, pitch: aim.pitch + tilt + (sway ? jitter(state, sway * 0.4) : 0), speed: aim.speed * (over.speed ?? 1) }, {
-    civId: u.civId, by: u.id, damage: damage / n, kind: u.kind === 'slinger' ? 'stone' : w === 'gun' ? 'bullet' : 'arrow', left: over.left ?? (spec.range ?? 30) * 1.5, pierce: over.pierce ?? false, slow: over.slow ?? 0, siege: spec.siege * HERO.buildingDamage, stagger: (over.stagger ?? spec.stagger * (h ? 0.4 + 0.6 * draw : 1)) / n, ...(spec.breaks !== undefined && { breaks: spec.breaks }), ...(spec.power && h && { power: spec.power }), ...(spec.fade && h && { fade: { out: over.left ?? spec.range! * 1.5, ...spec.fade } }),
+    civId: u.civId, by: u.id, damage: damage / n, kind: u.kind === 'slinger' || spec.stone ? 'stone' : w === 'gun' ? 'bullet' : 'arrow', left: over.left ?? (spec.range ?? 30) * 1.5, pierce: over.pierce ?? false, slow: over.slow ?? 0, siege: spec.siege * HERO.buildingDamage, stagger: (over.stagger ?? spec.stagger * (h ? 0.4 + 0.6 * draw : 1)) / n, ...(spec.breaks !== undefined && { breaks: spec.breaks }), ...(spec.power && h && { power: spec.power }), ...(spec.fade && h && { fade: { out: over.left ?? spec.range! * 1.5, ...spec.fade } }),
   });
   const first = one(yaw, 0);
   for (let i = 1; i < n; i++) one(yaw + jitter(state, wide), jitter(state, wide * 0.5));
@@ -276,15 +276,32 @@ function land(state: GameState, L: Lookup, s: Shot, c: Contact): boolean {
     s.hit.push(u.id);
     const got = hurtUnit(state, u, { damage: hurtOf(s), civId: s.civId, by, from, stagger: s.stagger ?? 0.5, push: s.kind === 'bullet' ? Math.min(1.5, 2 * (s.stagger ?? 1)) : 1.5, head, shot: true, bullet: s.kind === 'bullet', breaks: s.breaks });
     if (got === 'dodge') return false;
+    if (s.spear) { if (got === 'block' && u.hero) u.pinned = { until: state.time + PIN.seconds, power: PIN.power }; drop(by, s, c.at); }
     if (got === 'hit' && s.slow && u.activity !== 'down') u.slow = { until: state.time + 2.5, power: s.slow };
     if (s.pierce && got === 'hit') { s.damage *= 0.85; return false; }
     return !(got === 'hit' && through(s, 1, u.id));
   }
+  if (s.spear) drop(by, s, c.at);
   if (s.kind === 'bullet') mark(state, s, c);
   if ('vehicle' in c) { hurtVehicle(state, c.vehicle, hurtOf(s), s.civId, by); return true; }
   if ('node' in c) return !(c.node.kind === 'wood' && through(s, 1.5, c.node.id));
   if ('building' in c && s.siege) hurtBuilding(state, c.building, hurtOf(s) * s.siege, s.civId, by, c.at);
   return true;
+}
+/** 방패에 박힌 투창이 막는 힘을 깎는 초와 크기 */
+const PIN = { seconds: 6, power: 0.2 };
+/** 던진 투창이 멈춘 자리에 떨어진다. */
+function drop(by: Unit | null, s: Shot, at: Vec2): void { const one = by?.loose?.find(x => x.id === s.id); if (one) one.at = { ...at }; }
+/** 투창을 던진다. */
+export function toss(state: GameState, L: Lookup, u: Unit): void {
+  const t = armsOf(u).toss!, s = fire(state, L, u, 1, { damage: t.power, left: t.range * 1.5 });
+  s.spear = true; (u.loose ??= []).push({ id: s.id, at: null, until: state.time + t.back });
+}
+/** 떨어진 투창을 줍고, 오래된 것은 새것으로 채운다. */
+export function regain(state: GameState, u: Unit): void {
+  if (!u.loose) return;
+  u.loose = u.loose.filter(x => state.time < x.until && !(x.at && dist(x.at, u.pos) < 1.3));
+  if (!u.loose.length) delete u.loose;
 }
 /** 총알이 박힌 자리를 화면에 알린다. 총알은 한 틱 안에 날아가 박히기도 해서 화면이 스스로 알 수 없다. */
 function mark(state: GameState, s: Shot, c: Contact): void {

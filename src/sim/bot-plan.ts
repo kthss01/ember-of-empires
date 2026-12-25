@@ -231,12 +231,14 @@ function dish(c: Ctx, n = 1): Want | null {
 const FAVORITE: Exclude<WeaponKind, 'gun'>[] = ['blade', 'spear', 'bow', 'cleaver', 'maul'];
 /** 굴뚝과 번갯불에서는 활과 창, 싸움도끼를 들던 캐릭터가 총으로 바꾼다. 검과 방패, 큰메는 그대로 쓴다. */
 const GUNS: Partial<Record<WeaponKind, [GunId, GunId]>> = { bow: ['rifle4', 'auto5'], spear: ['rifle4', 'sniper5'], cleaver: ['pistol4', 'shotgun5'] };
+/** 둘 가운데 하나는 닮은 새 종류를 든다. AI가 여느 무기만큼 다루는 것만 넣는다. */
+const KIN: Partial<Record<string, ItemId>> = { blade2: 'twin2', blade3: 'twin3', cleaver1: 'flail1', cleaver2: 'flail2', cleaver3: 'flail3' };
 function weapon(c: Ctx, tier: Tier): Want | null {
   let kind = FAVORITE[(c.u.id + c.civ.id) % FAVORITE.length];
   if (c.bot.aim === 'conquest' && tier >= 3) kind = 'maul'; // 건물을 무너뜨리기 좋다.
   if (kind === 'bow' && tier === 1 && !knows(c.civ, 'cord')) kind = 'spear';
   const gun = tier >= 4 ? GUNS[kind]?.[tier - 4] : undefined;
-  return item(c, gun && knows(c.civ, 'gunpowder') && knows(c.civ, ITEMS[gun].tech!) ? gun : `${kind}${tier}`);
+  return item(c, gun && knows(c.civ, 'gunpowder') && knows(c.civ, ITEMS[gun].tech!) ? gun : (Math.floor((c.u.id + c.civ.id) / FAVORITE.length) % 2 ? KIN[`${kind}${tier}`] : undefined) ?? `${kind}${tier}`);
 }
 
 /** 갖고 싶은 것을 급한 순서로. 앞의 것이 막히면 뒤의 것을 한다. */

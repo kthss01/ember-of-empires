@@ -323,7 +323,7 @@ function winSteps(v: { need: string; steps?: { text: string; done: boolean }[]; 
 }
 /** 메뉴에서는 이유를 짧게 줄인다. */
 const shortLock = (text: string): string => text.replace(/ (기술을 먼저 배워야 합니다)$/, ' 기술 필요').replace('시대부터 지을 수 있습니다', '시대부터').replace(/^.*?은\(는\) 지금 /, '지금은 ').replace('까지 지을 수 있습니다', '까지');
-const weaponNote = (s: WeaponSpec): string => { return `<p class="dim">${s.range ? `사거리 ${s.range}m${s.mag ? `, 한 번에 ${s.mag}발, ${s.each ? `하나 채우는 데 ${s.each}초` : `탄창을 가는 데 ${s.reload}초`}` : s.reload ? `, 다시 재는 데 ${s.reload}초` : ''}` : `닿는 거리 ${s.reach}m, 연속 ${s.combo.length}번, 막으면 피해 ${Math.round(s.guard * 100)}% 감소`}</p>`; };
+const weaponNote = (s: WeaponSpec): string => { return `<p class="dim">${s.range ? `사거리 ${s.range}m${s.mag ? `, 한 번에 ${s.mag}발, ${s.each ? `하나 채우는 데 ${s.each}초` : `탄창을 가는 데 ${s.reload}초`}` : s.reload ? `, 다시 재는 데 ${s.reload}초` : ''}` : `닿는 거리 ${s.reach}m, 연속 ${s.combo.length}번, ${s.guard ? `막으면 피해 ${Math.round(s.guard * 100)}% 감소` : s.slip ? `막지 못하고 ${s.slip.seconds}초 동안 흘려 냄` : '막지 못함'}${s.toss ? `, ${s.toss.range}m까지 던짐` : ''}`}</p>`; };
 export const meter = (name: string, part: number, text: string): string => `<div class="meter"><span>${name}</span><div><i style="width:${(Math.min(1, Math.max(0, part)) * 100).toFixed(1)}%"></i></div><b>${text}</b></div>`;
 
 /** 네 단계 공사 상태와 모자란 자재 */
