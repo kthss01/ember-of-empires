@@ -13,7 +13,7 @@ import { gap, isBarrier } from './shape';
 import { skillAt } from './skills';
 import { coverFrom, bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
 import { damageOf, guardOf, level, weaponOf } from './stats';
-import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2 } from './types';
+import type { Building, Camp, Civ, GameState, Order, SkillId, Unit, Vec2, Vehicle } from './types';
 import { isBig, isWonder } from './wonders';
 import { dist, length, nearest, random } from './util';
 
@@ -309,10 +309,12 @@ export function flee(c: Ctx): void {
 // ---------- 공방전 ----------
 
 /** 지켜야 할 곳: 습격받거나 공격받는 우리 건물, 우리 땅에 들어온 적 */
+/** 우리 건물을 때리는 적의 포. 맞는 건물 곁에 서 있어서는 막을 수 없으므로 포 쪽으로 나간다. 쉬움은 알아채지 못한다. */
+const shelledBy = (c: Ctx, b: Building): Vehicle | null => (c.skill.charge > 0 ? nearest(c.state.vehicles, b.pos, 66, v => v.civId !== c.u.civId && v.rider !== null && !!GUNS[v.type]?.shell && c.state.time - (v.firedAt ?? -99) < 12) : null);
 export function alarmAt(c: Ctx): Vec2 | null {
   const { state, u } = c, war = atWar(state);
   const hurt = nearest(c.L.buildings[u.civId], u.pos, 90, b => state.time - b.hurtAt < 6);
-  if (hurt) return hurt.pos;
+  if (hurt) return (shelledBy(c, hurt) ?? hurt).pos;
   for (const camp of state.camps) if (camp.raid?.civId === u.civId && state.time > camp.raid.goAt) {
     const b = state.buildings.find(x => x.id === camp.raid!.targetId), r = nearest(state.units, b?.pos ?? c.hall.pos, 35, x => alive(x) && x.mind?.mode === 'raid');
     if (b && r) return b.pos;
@@ -320,23 +322,26 @@ export function alarmAt(c: Ctx): Vec2 | null {
   if (!war) return null;
   return nearest(state.units, c.hall.pos, 45, x => alive(x) && x.civId !== u.civId && !state.civs[x.civId].wild && mine(c, x.pos))?.pos ?? null;
 }
+/** 땅으로 이기기 직전인가. '전기'만 남았을 때부터 봉화대를 무너뜨려야 늦지 않는다. */
+export const spreading = (x: Civ): boolean => x.landHold > 0 || x.told.includes('땅 가득') || x.told.includes('전기 없음');
 /** 약하고 가까운 곳부터. 이길 만한 곳이 없으면 null */
 export function pickTarget(c: Ctx): Building | null {
   const { state, u, skill } = c, wrecker = engineFor(c, null), team = state.units.filter(x => alive(x) && x.civId === u.civId && (x.kind !== 'villager' || (isMilitia(x) && c.civ.folk?.war === 'follow'))), strong = forceOf(state, team) + (wrecker ? (GUNS[wrecker.type] ? 130 : 50) : 0); // 포는 탑보다 멀리 쏜다.
   // 정복을 노리면 탈것이 갖춰진 뒤의 공방전에서는 봉화대를 두고 곧장 화톳마루로 간다.
   const crush = c.bot.aim === 'conquest' && state.siege.round >= 3 && !!wrecker;
   // 땅으로 이기기 직전인 문명은 봉화대를 무너뜨려야 멈춘다.
-  const wide = state.civs.map(x => x.landHold > 0 || x.told.includes('땅 가득'));
+  const wide = state.civs.map(spreading);
   let best: Building | null = null, bestScore = Infinity;
   for (const b of state.buildings) {
     if (b.civId === u.civId || state.civs[b.civId].wild || isBarrier(b.type) || b.type === 'trap' || !ready(c, `storm:${b.id}`) || (b.type === 'hall' && state.siege.round < skill.hallRound)) continue;
     const guards = state.units.filter(x => alive(x) && x.civId === b.civId && dist(x.pos, b.pos) < 26);
     const towers = state.buildings.reduce((n, x) => n + (x.civId === b.civId && x.progress >= 1 && (x.type === 'tower' || x.type === 'slingtower' || x.type === 'hall') && dist(x.pos, b.pos) < 17 ? 28 * (1 + state.civs[b.civId].era * 0.4) : 0), 0);
     const guard = (guards.length ? forceOf(state, guards) : 0) + towers;
-    if (guard * skill.courage > strong) continue;
+    // 포를 끌고 온 정복자는 화톳마루의 화살이 닿지 않는 데서 치므로, 지키는 힘이 더 세도 간다.
+    if (guard * skill.courage > strong * (b.type === 'hall' && crush && GUNS[wrecker!.type] ? 4 : 1)) continue;
     // 승리를 앞둔 걸작과 별바라기터는 먼저 노린다. 정복을 노리면 화톳마루를 피하지 않는다.
     const last = (b.type === 'launchpad' && state.civs[b.civId].rocket?.go) || (b.type === 'wonder' && state.civs[b.civId].feastHold !== undefined);
-    const worth = last ? -120 : isBig(b.type) ? (isWonder(b.type) ? -20 : -45) : b.type === 'outpost' ? (wide[b.civId] ? -55 : -6) : b.type === 'hall' ? (crush ? -110 : c.bot.aim === 'conquest' ? -60 : state.siege.round >= SIEGE.starts.length ? -10 : 20) - (b.hp < b.maxHp * 0.4 ? 40 : 0) : 14;
+    const worth = last ? -120 : isBig(b.type) ? (isWonder(b.type) ? -20 : -45) : b.type === 'outpost' ? (wide[b.civId] ? -55 : -6) : b.type === 'hall' ? (crush ? (GUNS[wrecker!.type] ? -190 : -110) : c.bot.aim === 'conquest' ? -60 : state.siege.round >= SIEGE.starts.length ? -10 : 20) - (b.hp < b.maxHp * 0.4 ? 40 : 0) : 14;
     const score = dist(b.pos, u.pos) * 0.45 + guard * 0.12 + worth - (b.id === c.bot.targetId ? 12 : 0);
     if (score < bestScore) { bestScore = score; best = b; }
   }
