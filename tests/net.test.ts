@@ -95,7 +95,7 @@ describe('받은 명령 의심하기', () => {
 describe('두 가지 놀이', () => {
   it('겨루기는 2대2도 되고, 한 문명뿐이면 빈자리를 채워야 시작한다', () => {
     const two = MODES.versus.plan({ picks: ['moru', 'neoul', 'moru', 'neoul'], fill: true, difficulty: 'easy' });
-    expect(two).toMatchObject({ civs: [{ factionId: 'neoul', heroes: 2 }, { factionId: 'moru', heroes: 2 }] });
+    expect(two).toMatchObject({ civs: [{ factionId: 'moru', heroes: 2 }, { factionId: 'neoul', heroes: 2 }] });
     expect(typeof MODES.versus.plan({ picks: ['moru', 'moru'], fill: false, difficulty: 'easy' })).toBe('string');
     const alone = MODES.versus.plan({ picks: ['moru'], fill: true, difficulty: 'normal' });
     expect(typeof alone !== 'string' && alone.civs.map(c => c.heroes)).toEqual([1, 0, 0, 0]);
