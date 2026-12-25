@@ -33,6 +33,9 @@ interface Variant { fine: THREE.InstancedMesh; plain: THREE.InstancedMesh; shade
 export class Resources {
   readonly group = new THREE.Group();
   private time = { value: 0 };
+  /** 눈과 내 몸. 그 사이를 가리는 잎과 줄기는 성기게 비쳐 보인다. */
+  private eye = { value: new THREE.Vector3() };
+  private body = { value: new THREE.Vector3() };
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere(new THREE.Vector3(), 4.5);
   private kinds: { kind: ResourceKind; list: Variant[] }[] = [];
@@ -57,20 +60,27 @@ export class Resources {
   private leafy(from: number, sway: number): THREE.Material {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     mat.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { uTime: this.time, uSway: { value: new THREE.Vector2(from, sway) } });
+      Object.assign(shader.uniforms, { uTime: this.time, uEye: this.eye, uBody: this.body, uSway: { value: new THREE.Vector2(from, sway) } });
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec2 uSway;')
+        .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec2 uSway; varying vec3 vSpot;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           float bendy = max(0.0, transformed.y - uSway.x), beat = uTime * 1.3 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.3;
           transformed.xz += vec2(sin(beat), cos(beat * 0.8)) * min(bendy, 2.0) * uSway.y * 0.5;
-          transformed += min(bendy * 3.0, 1.0) * uSway.y * 0.35 * sin(uTime * 3.1 + position.zxy * 5.0 + beat);`);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
+          transformed += min(bendy * 3.0, 1.0) * uSway.y * 0.35 * sin(uTime * 3.1 + position.zxy * 5.0 + beat);
+          vSpot = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uEye; uniform vec3 uBody; varying vec3 vSpot;')
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          vec3 way = uBody - uEye; float along = clamp(dot(vSpot - uEye, way) / max(dot(way, way), 0.01), 0.0, 1.0);
+          float keep = along > 0.98 ? 1.0 : smoothstep(0.7, 2.1, length(vSpot - uEye - way * along));
+          if (keep < 0.92 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) + 0.04) discard;`)
+        .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     };
     return mat;
   }
 
   update(state: GameState, look: THREE.Vector3, time: number, camera: THREE.Camera): void {
-    this.time.value = time;
+    this.time.value = time; this.eye.value.copy(camera.position); this.body.value.set(look.x, look.y + 1.1, look.z);
     const m = new THREE.Matrix4();
     this.frustum.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3();

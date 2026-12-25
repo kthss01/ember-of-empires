@@ -11,7 +11,7 @@ export interface PlaceSpot { at: Vec2; rot: number; issue: PlaceIssue | null }
 const SEG = 40, OK = new THREE.Color('#b9f28c'), BAD = new THREE.Color('#ff5a3c'), CLEAR = new THREE.Color('#ffd36b'), MAX = 60;
 const ghostMat = (c: THREE.Color) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.5, depthWrite: false });
 
-/** 짓는 곳의 일감: 할 수 있는 것은 노란 고리, 지금 맡은 것은 크게 뛰는 고리, 끝난 것은 작은 초록 점 */
+/** 짓는 곳의 일감: 지금 맡은 것은 크게 뛰는 고리, 하다 만 것은 작은 고리, 끝난 것은 작은 초록 점 */
 export interface TaskView { tasks: Task[]; mine: number; now: number }
 
 /** 건설 미리 보기: 반투명한 건물, 밑변의 띠, 걸리는 귀퉁이와 건물과 돌(붉은색), 치워질 나무와 풀(노란색) */
@@ -59,6 +59,7 @@ export class Placing {
   private tasks({ tasks, mine, now }: TaskView): void {
     tasks.forEach((t, i) => {
       if (t.done >= 1) { this.ring(t.at, 0, 0, 0, true, 0.22, OK); return; }
+      if (i !== mine && t.done <= 0) return; // 다음 할 일은 하나만 빛난다.
       const r = i === mine ? 0.62 + 0.07 * Math.sin(now * 5) : 0.42;
       this.ring(t.at, 0, r, r, true, i === mine ? 0.16 : 0.09, CLEAR);
       if (t.done > 0) this.ring(t.at, 0, 0, 0, true, r * Math.sqrt(t.done), CLEAR); // 안쪽이 차오른다.

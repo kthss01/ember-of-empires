@@ -324,6 +324,12 @@ kbd { font: inherit; font-weight: 700; color: var(--ember); }
 .tempo span .on { background: var(--ember); border-color: var(--ember); }
 .pin { position: absolute; top: 0; left: 0; width: 0; height: 0; }
 .pin i { position: absolute; left: -.8rem; top: -2.1rem; width: 1.6rem; height: 1.6rem; background: var(--ember); border: 2px solid #2a1c08; border-radius: 50% 50% 0 50%; rotate: 45deg; animation: bob 1s ease-in-out infinite alternate; }
+.pin-note, .spot-tag { position: absolute; top: 0; left: 0; white-space: nowrap; background: rgb(24 38 40 / .9); font-weight: 700; }
+.pin-note { padding: .12rem .5rem; border-bottom: 2px solid var(--ember); font-size: .95rem; }
+.spot-tag { display: grid; gap: .15rem; padding: .3rem .6rem .35rem; min-width: 6.5rem; }
+.spot-tag b { display: flex; align-items: center; gap: .3rem; font-size: 1.05rem; } .spot-tag svg { width: 1.2rem; height: 1.2rem; }
+.spot-tag i { display: block; height: .25rem; background: rgb(255 255 255 / .18); } .spot-tag u { display: block; height: 100%; background: var(--ember); }
+.spot-tag em { font-style: normal; font-weight: 500; font-size: .86rem; color: var(--dim); } .spot-tag .bad, .spot-tag.bad b { color: var(--bad); }
 
 /* 창 */
 .sheet { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(14 24 26 / .62); pointer-events: auto; z-index: 3; }

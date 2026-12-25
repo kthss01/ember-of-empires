@@ -30,7 +30,7 @@ import { gunnerOf, openSeat } from './sim/ride-crew';
 import { everyOf } from './sim/ride-gun';
 import { mendable } from './sim/ride-care';
 import { CARE, GUNS, RIDES } from './sim/rides';
-import { nodeNear, nodeProblem } from './sim/work';
+import { HOP, nodeNear, nodeProblem, sourceNear } from './sim/work';
 import { createGame } from './sim/world';
 import { Chronicle } from './ui/chronicle';
 import { groupPlans, planAt, SquadReader, type Plan } from './ui/command';
@@ -40,6 +40,7 @@ import { rivalEra } from './ui/era-card';
 import { claimKey, claimView, type ClaimView } from './ui/flow';
 import { Guide } from './ui/guide';
 import { Hud, type Prompt, type RideJob, type Target } from './ui/hud';
+import { aimedNode, isFull, nodeTag, siteTag, Trail, type Tag } from './ui/next';
 import { canTurn, Overlay, type Reticle } from './ui/overlay';
 import { setUpPractice } from './ui/practice';
 import { dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read';
@@ -248,7 +249,7 @@ function restart(choice: StartChoice): void {
 /** 판에 들어선다. 멀티는 서버가 시간을 돌리므로 막으로 덮지 않는다. */
 function begin(h: Unit, mode: Mode): void {
   sound.civ(state.civs[h.civId].factionId); ears = new Ears(); herald = new Herald(); garage = new Garage(); hearAt = rollAt = 0; closing = null;
-  heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0; stallUntil = 0; planned = 0; goalsDoneUntil = 0;
+  heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0; stallUntil = 0; planned = 0; goalsDoneUntil = 0; hop = null; trail.reset();
   placing = null; map = paused = ended = tapped = autoWork = false; plans = []; look = null; chronicle = new Chronicle();
   watcher = new Watcher(state); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state); view.pageant.reset();
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
@@ -347,10 +348,32 @@ function handSway(h: Unit, now: number): { x: number; y: number } {
   return { x: amp * (Math.sin(t * 1.7) + 0.5 * Math.sin(t * 3.9 + 1)), y: amp * 1.5 * (Math.sin(t * 2.3 + 2) + 0.4 * Math.sin(t * 5.1)) };
 }
 
+/** 캐던 것이 다했을 때 이어서 걸어갈 같은 자원. E를 누르고 있거나 박자를 이어 가는 동안에만 잇는다. 톡 눌러 두기만 해서는 하나로 끝난다. */
+let hop: { at: Vec2; until: number } | null = null, heldAt = 0, lilting = false;
+const trail = new Trail();
+function follow(h: Unit, moving: boolean): Vec2 | null {
+  const held = keys.has('KeyE'), now = performance.now();
+  // 길게 눌렀다 떼면 멈추고, 톡 눌렀으면 이어서 일한다.
+  if (held) heldAt ||= now; else if (heldAt) { if (now - heldAt > 350) autoWork = false; heldAt = 0; }
+  trail.update(state, h);
+  if (h.activity === 'gather') { lilting = h.rhythm > 0; hop = null; return null; }
+  const kind = trail.kind;
+  if (moving || !handsOn() || placing || !kind || !(autoWork || held) || h.activity !== 'idle' || h.vehicleId !== null || h.act || buildNear(lookup(state), h)) { hop = null; return null; }
+  if (isFull(state, h) || nodeNear(state, h)?.kind === kind) { if (isFull(state, h)) autoWork = false; hop = null; return null; }
+  if (!hop) {
+    const n = held || lilting ? sourceNear(state, h, kind, HOP) : null;
+    if (!n) { autoWork = false; return null; }
+    hop = { at: { ...n.pos }, until: state.time + 3.5 };
+  }
+  if (state.time > hop.until || dist(hop.at, h.pos) < 1.6) { hop = null; if (!held) autoWork = false; return null; }
+  const d = dist(hop.at, h.pos);
+  return { x: (hop.at.x - h.pos.x) / d, z: (hop.at.z - h.pos.z) / d };
+}
+
 /** 키와 마우스를 규칙이 아는 입력으로 바꾼다. */
 function control(h: Unit): void {
-  const w = weaponOf(h), arms = armsOf(h), guards = arms.guard > 0 || !!arms.slip, shoots = ranged(w) || !!arms.toss, hands = handsOn() && !placing, car = steed(h), riding = !!car && !openSeat(state, h), gunner = !!car && !!GUNS[car.type] && gunnerOf(car) === h.id, busy = working(h);
-  const dir = map || (boarding && riding) ? { x: 0, z: 0 } : walk(), moving = dir.x !== 0 || dir.z !== 0;
+  const w = weaponOf(h), arms = armsOf(h), guards = arms.guard > 0 || !!arms.slip, shoots = ranged(w) || !!arms.toss, hands = handsOn() && !placing, car = steed(h), riding = !!car && !openSeat(state, h), gunner = !!car && !!GUNS[car.type] && gunnerOf(car) === h.id;
+  const steps = map || (boarding && riding) ? { x: 0, z: 0 } : walk(), moving = steps.x !== 0 || steps.z !== 0, on = follow(h, moving), dir = on ?? steps, busy = working(h) || !!on;
   if (moving || h.activity === 'fight' || h.activity === 'down') autoWork = false;
   const attack = hands && !busy && !boarding && (pointer.left || tapped), right = hands && pointer.right && (pointer.steering || !!riding || shoots || guards);
   const aiming = shoots && !riding && (right || (!!arms.draw && attack));
@@ -386,7 +409,7 @@ const pointer: Pointer = new Pointer(canvas, {
     if (placing) { if (button === 0) confirmPlace(); else if (button === 2) { if (lineFrom) lineFrom = null; else placing = null; } pointer.clear(); return; }
     if (button !== 0 || h.activity === 'down') return;
     boarding = 0;
-    if (working(h)) send({ type: 'beat', unitId: heroId }); else tapped = true;
+    if (working(h)) send({ type: 'beat', unitId: heroId }); else if (!hop) tapped = true;
   },
   freed: () => { tapped = false; },
   refused: () => hud.notify('마우스를 움직이면 둘러봅니다. 화면 가장자리에 대면 그쪽으로 계속 돕니다', false),
@@ -634,7 +657,7 @@ const RIDE_HINT: Record<VehicleType, string> = { horse: '[Shift] 빨리 달리�
   cannon: '세우고 겨눈 뒤 [클릭] 쏘기', steamer: '곁에서 캔 자원이 실립니다. 석탄을 땝니다', truck: '짐칸에 넷이 더 탑니다. 연료를 씁니다', armoured: '[클릭]을 누르고 있으면 잇달아 쏩니다', tank: '포탑이 겨눈 곳을 따라 돌면 [클릭] 쏘기' };
 function promptsFor(h: Unit, site: Building | null): Prompt[] {
   if (h.activity === 'down' || placing) return [];
-  const out: Prompt[] = [], k = (key: string) => `<kbd>${key}</kbd>`, press = settings.autoWork ? '한 번 누르면' : '누르고 있으면';
+  const out: Prompt[] = [], k = (key: string) => `<kbd>${key}</kbd>`, press = settings.autoWork ? '' : '누르고 있으면 ';
   const ridden = steed(h);
   if (boarding) return [{ html: ridden ? '멈추는 대로 내립니다' : '동작이 끝나면 바로 탑니다' }];
   if (ridden && openSeat(state, h)) return [{ html: ranged(weaponOf(h)) ? `${k('클릭')} 짐칸에서 쏘기` : '활이나 총을 들면 짐칸에서 쏠 수 있습니다' }, { html: `${k('R')} 내리기` }];
@@ -655,11 +678,11 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
   else if (site) {
     const short = site.progress < 1 ? buildProblem(state, site, h) : null;
     if (short && busy) out.push({ html: short, bad: true });
-    else out.push({ html: busy ? `${k('클릭')} 막대 끝에서 박자 맞추기` : `${k('E')} ${press} ${site.progress < 1 || site.upgrade !== null ? '짓습니다' : '고칩니다'}` });
+    else out.push({ html: busy ? `${k('클릭')} 막대 끝에서 박자 맞추기` : `${k('E')} ${press}${site.progress < 1 || site.upgrade !== null ? '짓기' : '고치기'}` });
   } else if (node) {
     const problem = nodeProblem(state, h, node), other = h.carry && h.carry.kind !== node.kind;
-    if (full || other) out.push({ html: full ? '짐이 가득합니다. 화톳마루나 곳간으로 가세요' : `먼저 들고 있는 ${josa(GOOD_NAMES[h.carry!.kind], '을를')} 맡기세요`, bad: true });
-    else out.push(problem ? { html: problem, bad: true } : { html: `${k('E')} ${press} ${josa(GOOD_NAMES[node.kind], '을를')} 얻습니다` });
+    if (full || other) out.push({ html: full ? '짐이 가득합니다. 화살표를 따라가면 저절로 맡깁니다' : `먼저 들고 있는 ${josa(GOOD_NAMES[h.carry!.kind], '을를')} 맡기세요`, bad: true });
+    else out.push(problem ? { html: problem, bad: true } : { html: `${k('E')} ${press}${GOOD_NAMES[node.kind]} 캐기` });
   }
   const b = !busy && stationNear(state, h), ride = !busy && mountNear(state, h);
   if (b) out.push({ html: `${k('F')} ${BUILDINGS[b.type].name} 열기` });
@@ -667,8 +690,8 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
   else {
     const prey = busy ? null : seizable(state, h), mend = site || node ? null : mendable(state, h);
     if (prey) out.push({ html: prey.seize?.by === heroId ? '맞지 않고 곁을 지키세요' : `${k('R')} ${VEHICLES[prey.type].name} 빼앗기` });
-    else if (mend?.readyAt !== undefined) out.push({ html: `${busy ? '함께 짜 맞추는 중' : `${k('E')} ${press} 빨리 짜 맞춥니다`}` });
-    else if (mend) out.push({ html: busy ? '고치는 중' : `${k('E')} ${press} ${josa(VEHICLES[mend.type].name, '을를')} 고칩니다` });
+    else if (mend?.readyAt !== undefined) out.push({ html: `${busy ? '함께 짜 맞추는 중' : `${k('E')} ${press}빨리 짜 맞추기`}` });
+    else if (mend) out.push({ html: busy ? '고치는 중' : `${k('E')} ${press}${VEHICLES[mend.type].name} 고치기` });
   }
   return out;
 }
@@ -714,10 +737,21 @@ function updatePlans(now: number, live: boolean): void {
   plans = at ? planAt(state, picked(), at) : [];
 }
 /** 곁에 있는 공사장의 일감. 조금 떨어져서도 어디로 갈지 보인다. */
-function taskView(h: Unit, now: number): TaskView | null {
+function nearSite(h: Unit): Building | null {
   if (h.activity === 'down' || h.vehicleId !== null) return null;
   let site: Building | null = null, near = 9;
   for (const b of state.buildings) if (b.civId === h.civId && b.progress < 1) { const d = gap(b, h.pos); if (d < near) { near = d; site = b; } }
+  return site;
+}
+/** 몸 가까이의 이름표 하나: 공사터의 다음 할 일이 먼저, 없으면 캘 자원 */
+function tagFor(h: Unit): Tag | null {
+  if (h.activity === 'down' || h.vehicleId !== null) return null;
+  const site = nearSite(h), node = aimedNode(state, h);
+  if (site && (gap(site, h.pos) < 2.4 || !node)) { const tasks = tasksOf(site), t = taskFor(tasks, h.pos); return siteTag(state, h, site, t ? tasks[t.index].at : site.pos); }
+  return node && !isFull(state, h) ? nodeTag(state, h, node) : null;
+}
+function taskView(h: Unit, now: number): TaskView | null {
+  const site = nearSite(h);
   if (!site) return null;
   const tasks = tasksOf(site);
   return { tasks, mine: taskFor(tasks, h.pos)?.index ?? -1, now };
@@ -783,7 +817,8 @@ function frame(now: number): void {
   look = running ? rig.look(view.camera, h, state, view.people.shown, sx, sy) : null;
   const goal = running && settings.guide && state.mode === 'match' ? guide.view(state, h) : null, target = handsOn() ? targetOf(h) : null, site = running && h.activity !== 'down' ? buildNear(lookup(state), h) : null;
   overlay.root.hidden = !running || ended;
-  overlay.update({ aims: map ? [] : plans.map(p => p.at), goal: windows.open ? null : goal?.at ?? null, reticle: reticleFor(h, target, sx, sy), hero: h, working: working(h) && !windows.open, yaw: rig.yaw });
+  const way = running && handsOn() && !placing ? trail.way(state, h, nearSite(h)) : null, tag = running && handsOn() && !placing ? tagFor(h) : null;
+  overlay.update({ aims: map ? [] : plans.map(p => p.at), goal: windows.open ? null : way?.at ?? goal?.at ?? null, note: way?.text ?? '', tag, reticle: reticleFor(h, target, sx, sy), hero: h, working: working(h) && !windows.open, yaw: rig.yaw });
   const tipAt = map ? mapPoint : pointer.steering ? { x: innerWidth / 2, y: innerHeight / 2 } : pointer;
   overlay.showChip(tipAt && plans.length ? groupPlans(plans) : null, tipAt?.x ?? 0, tipAt?.y ?? 0);
   canvas.style.cursor = pointer.steering ? 'none' : placing || selected.size ? 'crosshair' : '';
@@ -822,6 +857,8 @@ if (import.meta.env.DEV) {
     sound,
     get state() { return state; }, get net() { return net; }, get look() { return look; }, view, send, pointer,
     /** 화면 확인용으로 시간을 빨리 돌린다. */
+    /** 누르고 있는 키까지 넣어 시간을 돌린다. 눈으로 보는 것과 같은 길을 지난다. */
+    play(seconds: number) { if (net) return; for (let i = 0; i < seconds / TICK; i++) { control(hero()); step(state, TICK); } },
     advance(seconds: number) { if (net) return; for (let i = 0; i < seconds / TICK; i++) step(state, TICK); },
   } });
 }

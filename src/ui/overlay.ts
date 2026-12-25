@@ -6,6 +6,7 @@ import { isBarrier } from '../sim/shape';
 import type { BuildingType, Unit, Vec2 } from '../sim/types';
 import type { PlanGroup } from './command';
 import { el, set } from './dom';
+import type { Tag } from './next';
 
 export const VERB_ICON: Record<PlanGroup['verb'], string> = {
   guard: '<path d="M12 3 5 6v6q0 6 7 9 7-3 7-9V6z"/>',
@@ -26,7 +27,7 @@ export interface Reticle {
   drops: [number, number][];
   target: 'foe' | 'safe' | null;
 }
-export interface OverlayView { aims: Vec2[]; goal: Vec2 | null; reticle: Reticle; hero: Unit; working: boolean; /** 카메라가 보는 방향 */ yaw: number }
+export interface OverlayView { aims: Vec2[]; goal: Vec2 | null; /** goal 아래에 적는 말 */ note: string; /** 일감 위의 이름표 */ tag: Tag | null; reticle: Reticle; hero: Unit; working: boolean; /** 카메라가 보는 방향 */ yaw: number }
 
 /** 3D 화면 위에 겹쳐 그리는 표시. 3D 장면에는 손대지 않고 카메라로 위치만 옮겨 온다. */
 export class Overlay {
@@ -34,6 +35,8 @@ export class Overlay {
   readonly chip = el('div', 'chip');
   private svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   private pin = el('div', 'pin', '<i></i>');
+  private pinNote = el('span', 'pin-note');
+  private tag = el('div', 'spot-tag');
   private cross = el('div', 'cross', '<svg viewBox="-60 -60 120 120"></svg><em></em>');
   private crossArt = this.cross.querySelector('svg')!;
   private crossText = this.cross.querySelector('em')!;
@@ -50,7 +53,7 @@ export class Overlay {
     this.root.setAttribute('aria-hidden', 'true');
     this.chip.hidden = this.pin.hidden = this.cross.hidden = this.tempo.hidden = true;
     this.tempo.style.setProperty('--from', String(BEAT.from));
-    this.root.append(this.svg, this.pin, this.cross, this.tempo);
+    this.root.append(this.svg, this.pin, this.pinNote, this.tag, this.cross, this.tempo);
   }
 
   private project(x: number, z: number, up: number): { x: number; y: number; front: boolean } {
@@ -93,7 +96,8 @@ export class Overlay {
     let out = '';
     for (const a of o.aims) out += this.shape(Array.from({ length: 22 }, (_, i) => { const t = (i / 22) * Math.PI * 2; return this.project(a.x + Math.cos(t) * 1.9, a.z + Math.sin(t) * 1.9, 0.12); }), 'aim');
     set(this.svg, out);
-    this.placePin(o.goal);
+    this.placePin(o.goal, o.note);
+    this.placeTag(o.tag);
     this.drawCross(o.reticle);
     this.tempo.hidden = !o.working;
     if (o.working) {
@@ -142,8 +146,17 @@ export class Overlay {
     set(this.crossText, r.target === 'safe' ? '지금은 다치게 할 수 없음' : r.kind === 'gun' && !full ? '재는 중' : '');
   }
 
-  private placePin(at: Vec2 | null): void {
-    this.pin.hidden = !at;
+  private placeTag(t: Tag | null): void {
+    const p = t && this.project(t.at.x, t.at.z, t.up);
+    this.tag.hidden = !p?.front;
+    if (!t || !p?.front) return;
+    set(this.tag, t.html); this.tag.classList.toggle('bad', !!t.bad);
+    // 가까이 서면 자리가 화면 밖으로 나간다. 아래의 판과 겹치지 않는 가운데에 붙잡아 둔다.
+    const x = Math.max(innerWidth * 0.24, Math.min(innerWidth * 0.76, p.x)), y = Math.max(innerHeight * 0.2, Math.min(innerHeight * 0.66, p.y));
+    this.tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+  }
+  private placePin(at: Vec2 | null, note: string): void {
+    this.pin.hidden = !at; this.pinNote.hidden = !at || !note;
     if (!at) return;
     const p = this.project(at.x, at.z, 3.4), cx = innerWidth / 2, cy = innerHeight * 0.46, rx = innerWidth * 0.25, ry = innerHeight * 0.3;
     let dx = p.x - cx, dy = p.y - cy;
@@ -153,5 +166,6 @@ export class Overlay {
     const x = out ? cx + dx / far : p.x, y = out ? cy + dy / far : p.y;
     this.pin.classList.toggle('away', out);
     this.pin.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${out ? (Math.atan2(dy, dx) - Math.PI / 2).toFixed(3) : 0}rad)`;
+    if (note) { set(this.pinNote, note); this.pinNote.style.transform = `translate(${x.toFixed(1)}px, ${(y + 8).toFixed(1)}px) translate(-50%, 0)`; }
   }
 }
