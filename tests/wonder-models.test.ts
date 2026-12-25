@@ -1,7 +1,7 @@
 import type * as THREE from 'three';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { buildingModel, extraModel } from '../src/render/architecture';
-import { forceSizes, sizeOf } from '../src/render/builds/sizes';
+import { sizeOf } from '../src/render/builds/sizes';
 import { FACTIONS } from '../src/sim/config';
 import { WONDER_IDS } from '../src/sim/techs';
 import type { BuildingType, FactionId } from '../src/sim/types';
@@ -12,11 +12,8 @@ const boxOf = (g: THREE.BufferGeometry): THREE.Box3 => { g.computeBoundingBox();
 const tris = (g: THREE.BufferGeometry | null | undefined): number => (g ? g.getAttribute('position').count / 3 : 0);
 const CIVS = Object.keys(FACTIONS) as FactionId[];
 
-afterEach(() => forceSizes(null));
-
 describe('불가사의와 발사대의 모델', () => {
-  for (const next of [true, false]) it(`${next ? '새' : '옛'} 크기에서 밑변 안에 서고 높이가 표와 맞는다`, () => {
-    forceSizes(next);
+  it('밑변 안에 서고 높이가 규칙의 표와 맞는다', () => {
     for (const type of GREATS) {
       const size = sizeOf(type, 4), body = buildingModel(type, 'moru', 4), extra = extraModel(type, 'moru', 5);
       const boxes = [boxOf(body.solid), ...(extra ? [boxOf(extra.solid)] : [])], top = Math.max(...boxes.map(b => b.max.y));
@@ -31,7 +28,6 @@ describe('불가사의와 발사대의 모델', () => {
   });
 
   it('짓는 차례를 갖고, 한 채가 삼각형 3,200개를 넘지 않는다', () => {
-    forceSizes(true);
     for (const type of GREATS) {
       const body = buildingModel(type, 'moru', 4), extra = extraModel(type, 'moru', 5);
       expect(new Set(body.steps?.stage), type).toEqual(new Set([0, 1, 2, 3]));
@@ -40,7 +36,6 @@ describe('불가사의와 발사대의 모델', () => {
   });
 
   it('시대와 등급이 달라도 같은 모델이고, 문명에 따라서는 색만 다르다', () => {
-    forceSizes(true);
     for (const type of GREATS) {
       const base = buildingModel(type, 'moru', 1);
       expect(buildingModel(type, 'moru', 4, 3), type).toBe(base);
@@ -49,7 +44,6 @@ describe('불가사의와 발사대의 모델', () => {
   });
 
   it('우주선은 어느 문명 것이든 부품이 늘 때마다 자란다', () => {
-    forceSizes(true);
     const pad = sizeOf('launchpad', 4);
     for (const f of CIVS) {
       expect(extraModel('launchpad', f, 0), f).toBeNull();
@@ -63,13 +57,11 @@ describe('불가사의와 발사대의 모델', () => {
   });
 
   it('우주선은 문명마다 꼴이 다르다', () => {
-    forceSizes(true);
     const shape = (f: FactionId): string => { const m = extraModel('launchpad', f, 5)!, b = boxOf(m.solid); return `${tris(m.solid)} ${b.max.x.toFixed(2)} ${b.max.y.toFixed(2)}`; };
     expect(new Set(CIVS.map(shape)).size).toBe(CIVS.length);
   });
 
   it('등대의 불과 하늘 귀의 접시만 따로 돈다', () => {
-    forceSizes(true);
     for (const type of GREATS) {
       const extra = type === 'launchpad' ? null : extraModel(type, 'moru');
       if (type === 'lighthouse' || type === 'skyear') expect(extra?.spin, type).toBeGreaterThan(0); else expect(extra, type).toBeNull();

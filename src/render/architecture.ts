@@ -5,7 +5,7 @@ import type { BuildingType, Era, FactionId } from '../sim/types';
 import { READY } from './builds';
 import { anvil, around, awning, banner, barrel, bays, bench, clamp, crate, DARK, door, drape, dummy, fenceWall, fire, guardH, IRON, LOG, logs, lookout, MAN, NIGHT, pad, place, PLANK, ramp, ROCK, ROPE, sack, shade, SOIL, spears, steps, trough, wheel } from './builds/common';
 import { oldBuilding } from './builds/old/layouts';
-import { nextSizes, sizeOf } from './builds/sizes';
+import { sizeOf } from './builds/sizes';
 import type { Site } from './builds/types';
 import { greatModel, hasExtra, isGreat, rocketModel, turningModel } from './builds/wonders';
 import { Kit } from './kit';
@@ -239,7 +239,7 @@ const extras = new Map<string, ExtraModel | null>();
  */
 export function extraModel(type: BuildingType, f: FactionId, parts = 0): ExtraModel | null {
   if (!hasExtra(type) || (type === 'launchpad' && parts < 1)) return null;
-  const pad = type === 'launchpad', key = `${type}|${pad ? `${f}|${parts}` : ''}${nextSizes() ? '|n' : ''}`;
+  const pad = type === 'launchpad', key = `${type}|${pad ? `${f}|${parts}` : ''}`;
   let hit = extras.get(key);
   if (hit === undefined) extras.set(key, (hit = pad ? { ...rocketModel(parts, f, FACTIONS[f].color, sizeOf(type, 0)), spin: 0 } : turningModel(type, sizeOf(type, 0))));
   return hit;
@@ -250,13 +250,13 @@ export function extraModel(type: BuildingType, f: FactionId, parts = 0): ExtraMo
  */
 export function buildingModel(type: BuildingType, f: FactionId, age: Era, level = 1): BuildingModel {
   const era = lookEra(age); // 모습이 없는 새 시대는 앞 시대의 모습으로 그린다.
-  const next = nextSizes(), great = isGreat(type), key = `${type}|${f}|${great ? '' : `${era}|${level}`}${next ? '|n' : ''}`, hit = cache.get(key);
+  const great = isGreat(type), key = `${type}|${f}|${great ? '' : `${era}|${level}`}`, hit = cache.get(key);
   if (hit) return hit;
-  if (great) { const out = greatModel(type, FACTIONS[f].color, sizeOf(type, 0))!; cache.set(key, out); return out; } // 불가사의와 발사대는 문명의 색만 따른다
   const k = new Kit(), civ = READY[f], lv = Math.max(1, Math.min(3, Math.round(level))), plan = civ && (civ.special?.[type] ?? PLANS[type]);
-  if (civ && plan) plan({ k, f, civ, s: civ.styles[era], era, level: lv, cloth: FACTIONS[f].color, ...sizeOf(type, era, lv), eave: next ? 0.6 : 0 });
-  else if (!next) oldBuilding(k, type, f, era, lv); // 아직 새 크기로 옮기지 않은 문명과 건물
-  const out = civ && plan ? k.build() : next ? grown(type, f, era, lv) : k.build();
+  let out: BuildingModel;
+  if (great) out = greatModel(type, FACTIONS[f].color, sizeOf(type, 0))!; // 불가사의와 발사대는 문명의 색만 따른다
+  else if (civ && plan) { plan({ k, f, civ, s: civ.styles[era], era, level: lv, cloth: FACTIONS[f].color, ...sizeOf(type, era, lv), eave: 0.6 }); out = k.build(); }
+  else out = grown(type, f, era, lv); // 아직 새 크기로 옮기지 않은 문명과 건물
   cache.set(key, out);
   return out;
 }

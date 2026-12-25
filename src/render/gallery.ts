@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { BARRIER, BUILDINGS, ERA_NAMES, FACTIONS, UPGRADE } from '../sim/config';
+import { BUILDINGS, ERA_NAMES, FACTIONS, UPGRADE } from '../sim/config';
 import type { BuildingType, Era, FactionId } from '../sim/types';
 import { buildingModel, extraModel } from './architecture';
-import { forceSizes, nextSizes, sizeOf } from './builds/sizes';
+import { sizeOf } from './builds/sizes';
 
 // 건물을 시대, 진영, 등급별로 늘어놓고 보는 개발용 화면(gallery.html). 게임에는 들어가지 않는다.
 // 브라우저 콘솔에서 __gallery로 무엇을 볼지 고르고, 끌어서 돌리고 굴려서 당겨 본다.
@@ -60,15 +60,13 @@ const G = {
   built: 1,
   /** 발사대 위 우주선의 부품 수(0~5)와, 도는 부분(등대의 불, 하늘 귀의 접시)이 돈 각 */
   parts: 5, turn: 0,
-  /** 크기 표를 바꾼다: true 새 크기, false 옛 크기, null 지금 규칙 */
-  sizes(next: boolean | null): string { forceSizes(next); showSizes(); return (nextSizes() ? '새 크기' : '옛 크기') + ' · ' + G.grid(G.cells, false); },
   cells: [] as Cell[][],
   /** 줄과 칸으로 늘어놓는다. 카메라는 전체가 보이게 다시 잡는다. */
   grid(rows: Cell[][], fit = true): string {
     for (const o of [...shown.children]) { shown.remove(o); if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } }
     G.cells = rows;
     const foot = (c: Cell) => sizeOf(c.type, c.era, c.level);
-    const step = Math.max(...rows.flat().map(c => Math.max(foot(c).w, foot(c).d, BUILDINGS[c.type].radius * 2))) + G.opts.gap, cols = Math.max(...rows.map(r => r.length));
+    const step = Math.max(...rows.flat().map(c => Math.max(foot(c).w, foot(c).d))) + G.opts.gap, cols = Math.max(...rows.map(r => r.length));
     rows.forEach((row, j) => row.forEach((c, i) => {
       const x = (i - (cols - 1) / 2) * step, z = (j - (rows.length - 1) / 2) * step, m = buildingModel(c.type, c.f, c.era, c.level), size = foot(c);
       let geo = m.solid;
@@ -78,10 +76,8 @@ const G = {
       if (m.glow && G.built >= 1) { const g = new THREE.Mesh(m.glow, glow); g.position.set(x, 0, z); shown.add(g); }
       const extra = G.built >= 1 ? extraModel(c.type, c.f, G.parts) : null;
       if (extra) for (const [geo, look] of [[extra.solid, solid], [extra.glow, glow]] as const) if (geo) { const e = new THREE.Mesh(geo, look); e.castShadow = look === solid; e.position.set(x, 0, z); e.rotation.y = extra.spin ? G.turn : 0; shown.add(e); }
-      if (G.opts.rings) { // 밑변. 옛 크기에서는 부딪히는 원도 함께 그린다.
-        const line = c.type === 'wall' || c.type === 'gate', r = BUILDINGS[c.type].radius;
+      if (G.opts.rings) { // 밑변
         const ring = new THREE.Mesh(size.round ? new THREE.RingGeometry(size.w / 2, size.w / 2 + 0.08, 48).rotateX(-Math.PI / 2) : outline(size.w, size.d), ringLook); ring.position.set(x, 0.03, z); shown.add(ring);
-        if (!nextSizes() && !size.round) { const old = new THREE.Mesh(line ? outline(BARRIER.halfLength * 2, BARRIER.halfThick * 2) : new THREE.RingGeometry(r, r + 0.04, 48).rotateX(-Math.PI / 2), ringLook); old.position.set(x, 0.02, z); shown.add(old); }
       }
       if (G.opts.man) { const p = man(); p.position.set(x + size.w * 0.16, 0, z + size.d / 2 + 0.7); shown.add(p); }
       if (G.opts.labels) { const s = label(`${BUILDINGS[c.type].name} ${FACTIONS[c.f].name} ${ERA_NAMES[c.era]} ${c.level} · ${size.w}×${size.d}×${size.h}`); s.scale.multiplyScalar(step / 9); s.position.set(x, 0.4, z + step * 0.5 - 0.6); shown.add(s); }
@@ -144,11 +140,5 @@ canvas.addEventListener('pointermove', e => {
   G.draw();
 });
 canvas.addEventListener('wheel', e => { e.preventDefault(); G.cam.dist = Math.min(400, Math.max(3, G.cam.dist * Math.exp(e.deltaY * 0.001))); G.draw(); }, { passive: false });
-const sizeButton = document.querySelector<HTMLButtonElement>('#sizes');
-function showSizes(): void { if (sizeButton) sizeButton.textContent = `크기 표: ${nextSizes() ? '새 크기' : '옛 크기'} (눌러서 바꾸기)`; }
-sizeButton?.addEventListener('click', () => G.sizes(!nextSizes()));
-const asked = new URLSearchParams(location.search).get('sizes');
-if (asked === 'new' || asked === 'old') forceSizes(asked === 'new');
-showSizes();
 resize();
 G.type('house');
