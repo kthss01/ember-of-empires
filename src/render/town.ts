@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { BUILDINGS } from '../sim/config';
+import { SIZE } from '../sim/config';
 import { lookEra, type LookEra } from '../sim/era';
 import { isBlocked } from '../sim/land';
-import { gap } from '../sim/shape';
+import { gap, reachOf } from '../sim/shape';
 import { WONDER_IDS } from '../sim/techs';
 import type { Building, BuildingType, Civ, Era, GameState, Vec2 } from '../sim/types';
 import { MOOD } from './mood';
@@ -215,7 +215,8 @@ export class Town {
     const hx = hall.pos.x, hz = hall.pos.z;
     const ground = new Bake(hx, hz), things = new Bake(hx, hz), fire = new Bake(hx, hz), pool = new Bake(hx, hz), cloth = new Bake(hx, hz);
     const rest: number[] = [], dir: number[] = [], free: number[] = [];
-    const plaza = BUILDINGS.hall.radius + 2 + (road?.edge?.width ?? 0), half = road ? road.width / 2 : 0.85;
+    // 마당은 화톳마루의 네 귀퉁이까지 두르는 원이다.
+    const plaza = reachOf('hall') + 1.6 + (road?.edge?.width ?? 0), half = road ? road.width / 2 : 0.85;
 
     // 지나다니는 자리. 소품은 여기를 비켜 놓는다. 2m 칸에 나눠 담아 가까운 점만 본다.
     const walked = new Map<number, number[]>(), cell = (x: number, z: number) => Math.floor(x / 2) * 4096 + Math.floor(z / 2);
@@ -230,7 +231,7 @@ export class Town {
     const free_ = (x: number, z: number, r: number, own?: Way): boolean => {
       const p = { x, z };
       if (isBlocked(land, p) || Math.abs(heightAt(x + 0.6, z) - heightAt(x - 0.6, z)) + Math.abs(heightAt(x, z + 0.6) - heightAt(x, z - 0.6)) > 0.7) return false;
-      for (const b of state.buildings) if (Math.abs(b.pos.x - x) < 8 && Math.abs(b.pos.z - z) < 8 && gap(b, p) < r + 0.25) return false;
+      for (const b of state.buildings) { const far = reachOf(b.type) + r + 0.3; if (Math.abs(b.pos.x - x) < far && Math.abs(b.pos.z - z) < far && gap(b, p) < r + 0.25) return false; }
       // 제 길에서는 길 너비만큼, 남의 길에서는 지나갈 틈만큼 비킨다.
       const mineR = (half + r * 0.6) ** 2, otherR = (0.75 + r) ** 2;
       for (let cx = -2; cx <= 2; cx += 2) for (let cz = -2; cz <= 2; cz += 2) {
@@ -251,7 +252,7 @@ export class Town {
     // 어느 길에 돌을 깔지 고른다. 가까운 건물부터, 다른 건물이나 물에 막히지 않은 길만.
     let total = 0;
     for (const w of [...ways].sort((a, b) => a.len - b.len)) {
-      w.from = reach(w, hall, plaza, true); w.till = reach(w, w.to, BUILDINGS[w.to.type].radius * 0.9, false);
+      w.from = reach(w, hall, plaza, true); w.till = Math.min(w.len, upTo(w, w.to, 0.05) + 0.35); // 길은 건물의 벽 바로 안쪽에서 끝난다
       if (!road || !PAVED.has(w.to.type) || Math.hypot(w.to.pos.x - hx, w.to.pos.z - hz) > REACH || w.till - w.from < 1 || total + w.till - w.from > PAVE_MAX) continue;
       let clear = true;
       for (let d = w.from; d <= w.till && clear; d += 0.9) { const p = along(w, d); clear = !isBlocked(land, p) && !mine.some(b => b !== hall && b !== w.to && gap(b, p) < half + 0.2); }
@@ -261,7 +262,8 @@ export class Town {
 
     // 마당과 길
     if (road) {
-      const r0 = BUILDINGS.hall.radius - 0.5, r1 = plaza - (road.edge?.width ?? 0), rings = road.lanes > 1 ? 2 : 1, n = 40;
+      // 안쪽 끝은 화톳마루 밑에 숨는다. 돌 한 장이 너무 길어지지 않게 고리를 나눈다.
+      const r0 = Math.min(SIZE.hall.w, SIZE.hall.d) / 2 - 0.8, r1 = plaza - (road.edge?.width ?? 0), rings = Math.max(road.lanes > 1 ? 2 : 1, Math.round((r1 - r0) / 1.7)), n = 40;
       // 돌길이 나가는 쪽. 마당의 테두리는 여기서 끊는다.
       const exits = ways.filter(w => w.paved).map(w => { const p = along(w, w.from); return Math.atan2(p.x - hx, p.z - hz); });
       const shut = (a: number) => exits.every(e => Math.abs(Math.atan2(Math.sin(a - e), Math.cos(a - e))) > (half + (road.edge?.width ?? 0)) / plaza + 0.03);
@@ -308,7 +310,7 @@ export class Town {
         }
       }
       // 건물 앞: 길이 건물에 닿는 곳의 양옆
-      const door = reach(w, w.to, BUILDINGS[w.to.type].radius + 0.95, false), kinds = AT_DOOR[w.to.type]?.[era ? 1 : 0] ?? [];
+      const door = upTo(w, w.to, 0.95), kinds = AT_DOOR[w.to.type]?.[era ? 1 : 0] ?? [];
       kinds.forEach((kind, i) => {
         const q = i % 2 ? -side : side;
         for (const back of [0, 0.9, 1.8]) { const p = beside(w, door - back - i * 0.3, q * (half + 0.85)); if (place(kind, p.x, p.z, p.ry + (q > 0 ? Math.PI : 0), kind === 'cargo' || kind === 'pile' ? 0.62 : 0.5, w)) break; }
@@ -414,6 +416,12 @@ function reach(w: Way, b: Building, r: number, out: boolean): number {
   const far = (d: number) => { const p = along(w, d); return Math.hypot(p.x - b.pos.x, p.z - b.pos.z); };
   if (out) { for (let d = 0; d <= w.len; d += FINE) if (far(d) >= r) return d; return w.len; }
   for (let d = w.len; d >= 0; d -= FINE) if (far(d) >= r) return d;
+  return 0;
+}
+
+/** 길이 건물 b의 겉에서 g만큼 떨어지는 곳까지의 거리. 들어가는 쪽에서 잰다. */
+function upTo(w: Way, b: Building, g: number): number {
+  for (let d = w.len; d >= 0; d -= FINE) { const p = along(w, d); if (gap(b, p) >= g) return d; }
   return 0;
 }
 
