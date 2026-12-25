@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BARRIER, BUILDINGS } from '../sim/config';
 import { VEHICLES } from '../sim/items';
+import { baseOf } from '../sim/rides';
 import { mayBreak } from '../sim/law';
 import { lookup, nearBuildings } from '../sim/lookup';
 import { along, gap, isBarrier } from '../sim/shape';
@@ -15,7 +16,7 @@ export interface RamView { building: Building; ready: boolean; legal: boolean }
 export function ramView(state: GameState, v: Vehicle): RamView | null {
   const L = lookup(state), hit = ramTarget(L, v), found = (building: Building, ready: boolean): RamView => ({ building, ready, legal: mayBreak(state, v.civId, building.civId, building) });
   if (hit) return found(hit, true);
-  for (let d = VEHICLES.ram.radius + 1; d < 13; d += 1) {
+  for (let d = VEHICLES[v.type].radius + 1; d < 13; d += 1) {
     const p = { x: v.pos.x + Math.sin(v.facing) * d, z: v.pos.z + Math.cos(v.facing) * d }, b = nearBuildings(L, p).find(x => x.civId !== v.civId && gap(x, p) < 0.8);
     if (b) return found(b, false);
   }
@@ -60,19 +61,19 @@ export class EngineAim {
     p.needsUpdate = true;
   }
   private ram(state: GameState, v: Vehicle | undefined): void {
-    const view = v?.type === 'ram' ? ramView(state, v) : null;
+    const view = v && baseOf(v.type) === 'ram' ? ramView(state, v) : null;
     this.mark.visible = !!view;
     if (!view) { this.marked = -1; return; }
     if (view.building.id !== this.marked) this.outline(view.building);
     const { color, opacity } = !view.legal ? { color: '#9fb1b5', opacity: 0.45 } : view.ready ? { color: '#ffb35c', opacity: 0.95 } : { color: '#ffd9a0', opacity: 0.4 };
     this.mark.material.color.set(color); this.mark.material.opacity = opacity;
-    this.mark.geometry.setDrawRange(0, Math.round(SEG * (view.ready && view.legal ? 1 - v!.cooldown / VEHICLES.ram.cooldown : 1)) * 6);
+    this.mark.geometry.setDrawRange(0, Math.round(SEG * (view.ready && view.legal ? 1 - v!.cooldown / VEHICLES[v!.type].cooldown : 1)) * 6);
   }
 
   update(state: GameState, hero: Unit): void {
     const v = hero.vehicleId === null ? undefined : state.vehicles.find(x => x.id === hero.vehicleId);
     this.ram(state, v);
-    this.ring.visible = this.dots.visible = v?.type === 'catapult' && hero.draw > 0.02;
+    this.ring.visible = this.dots.visible = !!v && baseOf(v.type) === 'catapult' && hero.draw > 0.02;
     if (!v || !this.ring.visible) return;
     const { at, radius, seconds } = engineSpot(v, hero.draw), p = this.ring.geometry.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i <= SEG; i++) {

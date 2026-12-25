@@ -17,9 +17,9 @@ import { bigFell } from './wonders';
 import { recomputeTerritory } from './territory';
 import type { Act, Building, Command, GameState, Hit, Unit, Vec2 } from './types';
 import { clamp, dist, length, pushEvent, random } from './util';
-import { coverOf, facingOf, type Harm } from './rides';
+import { coverOf, facingOf, RIDES, type Harm } from './rides';
 import { dismount, hurtVehicle, snag } from './vehicle';
-import { openSeat, seated, vehicleOf } from './ride-crew';
+import { openSeat, roofOver, seated, vehicleOf } from './ride-crew';
 
 export const civName = (state: GameState, id: number) => (state.civs[id].wild ? WILD.name : FACTIONS[state.civs[id].factionId].name);
 
@@ -75,7 +75,7 @@ export const poiseOf = (u: Unit): number => (u.kind === 'hero' ? COMBAT.poise.ba
 /** 하던 동작을 끊고 seconds초 동안 비틀거리게 한다. 말을 타고 있었으면 떨어진다. */
 export function stagger(state: GameState, u: Unit, seconds: number): void {
   if (u.activity === 'down') return;
-  if (u.vehicleId !== null && state.vehicles.some(v => v.id === u.vehicleId && v.type === 'horse')) dismount(state, u);
+  if (u.vehicleId !== null && state.vehicles.some(v => v.id === u.vehicleId && RIDES[v.type].body === 'beast')) dismount(state, u);
   if (u.act?.kind === 'skill') state.dangers = state.dangers.filter(d => d.by !== u.id || (d.kind !== 'leap' && d.kind !== 'quake')); // 끊긴 공격의 예고는 지운다.
   u.act = { kind: 'stagger', skill: null, step: 0, at: state.time, hitAt: state.time, until: state.time + seconds, dir: { x: Math.sin(u.facing), z: Math.cos(u.facing) }, done: true, hit: [] };
   u.staggerAt = state.time; u.poise = 0; u.draw = 0; u.blocking = false; u.combo = 0; u.queued = null;
@@ -89,6 +89,7 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   if (by && !blow.wound) by.foughtAt = state.time;
   foe.foughtAt = state.time;
   const ride = foe.vehicleId === null || blow.wound ? undefined : state.vehicles.find(v => v.id === foe.vehicleId);
+  if (blow.shot && foe.vehicleId === null) damage *= roofOver(state, foe);
   if (ride) { // 타고 있는 것이 피해를 나누어 받는다. 충차의 지붕 아래는 안전하다.
     const cover = coverOf(ride.type, facingOf(ride, blow.from));
     if (ride.rider === foe.id) hurtVehicle(state, ride, damage * cover * (blow.ride ?? 1), blow.civId, by, blow); // 여럿이 타도 탈것은 한 번만 다친다.

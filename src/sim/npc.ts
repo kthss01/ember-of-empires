@@ -127,7 +127,7 @@ const shooting = (x: Unit): boolean => x.activity !== 'down' && (x.draw > 0.2 ||
 export function brace(state: GameState, u: Unit): boolean {
   if (u.act || !state.vehicles.length) return false;
   for (const v of state.vehicles) {
-    if (v.type !== 'horse' || v.rider === null || v.civId === u.civId || v.speed < HORSE.trample) continue;
+    if (RIDES[v.type].body !== 'beast' || v.rider === null || v.civId === u.civId || v.speed < HORSE.trample) continue;
     const dx = u.pos.x - v.pos.x, dz = u.pos.z - v.pos.z, d = length(dx, dz);
     if (d > 9 || dx * Math.sin(v.facing) + dz * Math.cos(v.facing) < d * 0.85) continue;
     face(u, v.pos); u.blocking = true; u.blockAt = state.time;

@@ -428,7 +428,7 @@ export class Hud {
     this.hpText.textContent = down ? `${Math.max(0, Math.ceil(u.reviveAt - state.time))}초 뒤 일어남` : `${Math.ceil(u.hp)} / ${u.maxHp}`;
     this.deck.classList.toggle('low', !down && part < 0.3);
     // 말을 타면 기력 막대가 말의 숨을 보여 준다.
-    const wind = ride?.type === 'horse' ? breathOf(ride) : null;
+    const wind = ride && RIDES[ride.type].body === 'beast' ? breathOf(ride) : null;
     this.stFill.style.width = `${(wind ?? (u.stamina / HERO.stamina) * 100).toFixed(1)}%`;
     this.stFill.parentElement!.classList.toggle('low', wind === null ? u.stamina < HERO.dodge.cost : wind < 15);
     const skills = [0, 1, 2].map(i => skillAt(u, i)!), rank = masteryView(u, u.job).level, slotHtml = (body: string, key: string, what: string, name: string, o: { cd?: number; total?: number; off?: boolean; count?: string; color?: string } = {}) => {

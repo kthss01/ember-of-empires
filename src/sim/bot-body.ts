@@ -4,7 +4,8 @@ import type { Lookup } from './lookup';
 import { route } from './move';
 import { gap } from './shape';
 import { canter, horseOf, mountUp } from './bot-ride';
-import type { Bot, Building, Civ, Command, Difficulty, GameState, HeroInput, Unit, Vec2 } from './types';
+import { rideFor } from './rides';
+import type { Bot, Building, Civ, Command, Difficulty, GameState, HeroInput, Unit, Vec2, VehicleType } from './types';
 import { dist, length, random } from './util';
 
 /** 난이도는 손놀림과 부지런함만 바꾼다. 자원이나 규칙은 사람과 같다. */
@@ -83,8 +84,10 @@ export function keyOf(cmd: Command): string {
     default: return cmd.type;
   }
 }
+/** 문명의 고유 탈것이 있으면 그 바탕을 또 만들러 가지 않는다. */
+const owned = (c: Ctx, type: VehicleType): boolean => { const own = rideFor(c.civ.factionId, type); return own !== type && c.state.vehicles.some(v => v.civId === c.civ.id && v.type === own); };
 /** 이 명령을 내려도 되는가. 종류 전체가 막혔거나 같은 것이 방금 거절당했으면 아니다. */
-export const may = (c: Ctx, cmd: Command): boolean => ready(c, `*${cmd.type}`) && ready(c, keyOf(cmd));
+export const may = (c: Ctx, cmd: Command): boolean => (cmd.type !== 'makeVehicle' || !owned(c, cmd.vehicle)) && ready(c, `*${cmd.type}`) && ready(c, keyOf(cmd));
 /** 사람이 화면의 글을 읽듯, 명령이 거절된 이유를 듣는다. */
 export function botHeard(state: GameState, u: Unit, cmd: Command, reply: string | null): void {
   const bot = u.bot;
