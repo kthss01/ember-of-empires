@@ -9,7 +9,7 @@ import type { AimMode, Look, Shot } from './render/camera';
 import { ramView } from './render/engineAim';
 import { GameView } from './render/scene';
 import { weatherOf } from './render/weather';
-import { armsOf, braced, reloading, spreadOf } from './sim/arms';
+import { armsOf, braced, reloading, spreadOf, spearsOf } from './sim/arms';
 import { buildNear, stageOf } from './sim/build';
 import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
@@ -291,7 +291,7 @@ const working = (h: Unit) => (h.activity === 'gather' || h.activity === 'build')
 function meleeAim(h: Unit, dir: Vec2): Vec2 {
   if (!settings.assist) return dir;
   let best = dir, score = Math.cos(0.62);
-  const reach = WEAPONS[weaponOf(h)].reach + 1.5;
+  const reach = armsOf(h).reach + 1.5;
   for (const u of state.units) {
     const dx = u.pos.x - h.pos.x, dz = u.pos.z - h.pos.z, d = Math.hypot(dx, dz);
     if (d < 0.3 || d > reach || !mayHurt(state, h.civId, u)) continue;
@@ -313,12 +313,12 @@ function handSway(h: Unit, now: number): { x: number; y: number } {
 
 /** 키와 마우스를 규칙이 아는 입력으로 바꾼다. */
 function control(h: Unit): void {
-  const w = weaponOf(h), shoots = ranged(w), hands = handsOn() && !placing, riding = h.vehicleId !== null, busy = working(h);
+  const w = weaponOf(h), arms = armsOf(h), guards = arms.guard > 0 || !!arms.slip, shoots = ranged(w) || !!arms.toss, hands = handsOn() && !placing, riding = h.vehicleId !== null, busy = working(h);
   const dir = map || (boarding && riding) ? { x: 0, z: 0 } : walk(), moving = dir.x !== 0 || dir.z !== 0;
   if (moving || h.activity === 'fight' || h.activity === 'down') autoWork = false;
-  const attack = hands && !busy && !boarding && (pointer.left || tapped), right = hands && pointer.right && (pointer.steering || !!riding || shoots || WEAPONS[w].guard > 0);
-  const aiming = shoots && !riding && (right || (w === 'bow' && attack));
-  rig.mode = !hands || riding ? 'none' : aiming ? (w as AimMode) : right && WEAPONS[w].guard > 0 ? 'guard' : 'none';
+  const attack = hands && !busy && !boarding && (pointer.left || tapped), right = hands && pointer.right && (pointer.steering || !!riding || shoots || guards);
+  const aiming = shoots && !riding && (right || (!!arms.draw && attack));
+  rig.mode = !hands || riding ? 'none' : aiming ? (arms.toss ? 'bow' : (w as AimMode)) : right && guards ? 'guard' : 'none';
   rig.scope = h.gear.weapon ? ITEMS[h.gear.weapon.item].style ?? null : null;
   const sprint = keys.has('ShiftLeft', 'ShiftRight') && moving;
   rig.sprint = sprint && h.stamina > 1 && !h.act;
@@ -485,6 +485,7 @@ function react(s: Signal, h: Unit): void {
       else if (s.splash > 0) sound.at(s.shot === 'flask' ? 'fire' : 'boom', s.at, 1, { reach: 50 });
       else play(s.shot === 'stone' ? 'land.stone' : 'land.arrow', s.at);
       if (s.splash > 0 && s.shot !== 'flask') rig.shake(clamp(0.6 - dist(s.at, h.pos) / 40, 0, 0.5)); return;
+    case 'charge': view.effects.charged(s.at, s.level); play('taut', s.at, 0.4 + 0.2 * s.level); if (s.mine) rig.shake(0.04 * s.level); return;
     case 'mark': return play(`bullet.${s.on}`, s.at, 0.8);
     case 'draw': return sound.draw(true);
     case 'gain': hud.gain(s.good, s.amount); sound.play(s.stored ? 'stored' : 'refined', 0.8); return;
@@ -631,14 +632,14 @@ function targetOf(h: Unit): Target | null {
 }
 const attackHeld = (h: Unit): boolean => h.draw > 0;
 function reticleFor(h: Unit, target: Target | null, sx: number, sy: number): Reticle {
-  const w = weaponOf(h), aiming = rig.mode === 'bow' || rig.mode === 'gun', show = handsOn() && !placing && h.activity !== 'down' && (pointer.steering || aiming);
+  const w = weaponOf(h), arms = armsOf(h), pulls = w === 'bow' && !!arms.draw, shoots = ranged(w) || (!!arms.toss && rig.mode === 'bow'), aiming = rig.mode === 'bow' || rig.mode === 'gun', show = handsOn() && !placing && h.activity !== 'down' && (pointer.steering || aiming);
   const perRad = innerHeight / 2 / Math.tan((view.camera.fov * Math.PI) / 360), moving = !!h.hero && (h.hero.dir.x !== 0 || h.hero.dir.z !== 0), foe = steed(h)?.type === 'ram' || (target?.kind === 'unit' && target.unit.civId === h.civId) ? null : target; // 충차는 아래 안내가 대신 알린다
   return {
-    kind: !show ? 'none' : ranged(w) && h.vehicleId === null && (aiming || w === 'gun') ? (w as 'bow' | 'gun') : 'dot',
+    kind: !show ? 'none' : shoots && h.vehicleId === null && (aiming || w === 'gun') ? (pulls ? 'bow' : 'gun') : 'dot',
     x: (sx + 1) * 0.5 * innerWidth, y: (1 - sy) * 0.5 * innerHeight,
-    ready: w === 'bow' ? h.draw : w === 'gun' ? reloading(h, state.time) ? clamp(1 - (h.reloadAt - state.time) / (armsOf(h).each ?? armsOf(h).reload ?? 1), 0, 1) : armsOf(h).brace && aiming && !moving ? braced(h, state.time) : 1 : 1,
-    spread: (w === 'gun' ? spreadOf(h, state.time, aiming, moving) : moving ? 0.016 : 0) * perRad,
-    drops: rig.mode === 'bow' ? [10, 20, 30].map(d => [dropAngle(d, WEAPONS.bow.speed! * (attackHeld(h) ? 0.5 + 0.5 * h.draw : 1)) * perRad, d]) : [],
+    ready: pulls ? h.draw : arms.toss ? (spearsOf(h) ? 1 : 0) : shoots ? reloading(h, state.time) ? clamp(1 - (h.reloadAt - state.time) / (armsOf(h).each ?? armsOf(h).reload ?? 1), 0, 1) : armsOf(h).brace && aiming && !moving ? braced(h, state.time) : 1 : 1,
+    spread: (shoots && !pulls ? spreadOf(h, state.time, aiming, moving) : moving ? 0.016 : 0) * perRad,
+    drops: rig.mode === 'bow' ? [10, 20, 30].map(d => [dropAngle(d, (arms.toss?.speed ?? arms.speed!) * (attackHeld(h) ? 0.5 + 0.5 * h.draw : 1)) * perRad, d]) : [],
     target: foe ? (foe.safe ? 'safe' : 'foe') : null,
   };
 }

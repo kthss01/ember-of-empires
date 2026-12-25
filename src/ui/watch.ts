@@ -12,6 +12,8 @@ export type Signal =
   | { kind: 'strike'; good: ResourceKind; at: Vec2; mine: boolean }
   | { kind: 'hammer'; at: Vec2; facing: number; mine: boolean }
   | { kind: 'act'; act: Act['kind']; skill: SkillId | null; weapon: WeaponKind; step: number; at: Vec2; mine: boolean }
+  /** 큰칼이 힘을 한 단계 더 모았다. */
+  | { kind: 'charge'; level: number; at: Vec2; mine: boolean }
   /** 무기가 실제로 지나가기 바로 앞. act는 동작을 시작할 때 온다. */
   | { kind: 'blow'; skill: SkillId | null; weapon: WeaponKind; club: boolean; at: Vec2; mine: boolean }
   /** 큰 공격이 땅에 떨어진 순간 */
@@ -87,6 +89,7 @@ export class Watcher {
   private down = false;
   private drawing = false;
   private taut = false;
+  private charges = new Map<number, number>();
   private seen: Seen | null = null;
 
   constructor(state: GameState) {
@@ -149,7 +152,8 @@ export class Watcher {
       if (beast) this.beast(u, beast, out, near);
       if (u.hero && weaponOf(u) === 'gun' && u.activity !== 'down') this.loading(state, u, out, near, mine);
       if (!u.act) { this.acts.delete(u.id); this.blows.delete(u.id); continue; }
-      const a = u.act, shot = !!WEAPONS[weaponOf(u)].range && !a.club;
+      const a = u.act, shot = a.toss || (!!WEAPONS[weaponOf(u)].range && !a.club), step = a.hold !== undefined && a.charge === undefined ? armsOf(u).charge : undefined;
+      if (step) { const level = Math.min(step.levels.length - 1, Math.floor((state.time - a.hold! + 1e-6) / step.step)); if (level > (this.charges.get(u.id) ?? 0) && near(u.pos)) out.push({ kind: 'charge', level, at: u.pos, mine }); this.charges.set(u.id, level); } else this.charges.delete(u.id);
       if ((a.kind === 'swing' ? !shot : a.kind === 'skill') && this.blows.get(u.id) !== a.at && state.time >= a.hitAt - 0.06) {
         this.blows.set(u.id, a.at);
         if (near(u.pos)) out.push(beast ? { kind: 'beast', beast, mood: 'bite', at: u.pos } : { kind: 'blow', skill: a.skill, weapon: weaponOf(u), club: !!a.club, at: u.pos, mine });

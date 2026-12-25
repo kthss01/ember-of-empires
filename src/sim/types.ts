@@ -44,12 +44,14 @@ export type Tier = 1 | 2 | 3 | 4 | 5;
 export type ToolTier = 1 | 2 | 3;
 /** 총은 종류마다 나오는 시대가 다르다. 쓰는 법은 arms.ts의 STYLES */
 export type GunId = 'gun3' | 'rifle4' | 'pistol4' | 'shotgun5' | 'auto5' | 'machine5' | 'sniper5';
-export type ItemId = GunId | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 'feet' | 'cloak'}${Tier}` | `${'axe' | 'pick' | 'hammer'}${ToolTier}` | 'fang' | 'shell' | 'ember' | 'feather';
+/** 쓰는 법이 다른 새 종류의 물건. 규격은 arms.ts의 STYLES */
+export type StyleItemId = `${'dagger' | 'flail' | 'javelin'}${ToolTier}` | `${'crossbow' | 'twin' | 'longblade'}${2 | 3}` | 'sling1' | 'handgun3' | 'scatter3';
+export type ItemId = GunId | StyleItemId | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 'feet' | 'cloak'}${Tier}` | `${'axe' | 'pick' | 'hammer'}${ToolTier}` | 'fang' | 'shell' | 'ember' | 'feather';
 /** 0 일반, 1 고급, 2 희귀, 3 최고급 */
 export type Grade = 0 | 1 | 2 | 3;
 /** 가진 장비 하나. plus는 벼린 횟수 */
 /** 쓰는 법이 다른 새 무기 종류. 수치는 arms.ts의 STYLES */
-export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter' | 'rifle' | 'pistol' | 'shotgun' | 'auto' | 'machine' | 'sniper';
+export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter' | 'rifle' | 'pistol' | 'shotgun' | 'auto' | 'machine' | 'sniper' | 'twin' | 'longblade' | 'javelin' | 'sling' | 'handgun';
 export interface Gear {
   item: ItemId; plus: number; grade: Grade;
   /** 문명 전용으로 만든 것이면 만든 문명. 이름과 쓰는 법이 달라진다(arms.ts) */
@@ -171,6 +173,10 @@ export interface Act {
   draw?: number;
   /** 구르기에서 이어 파고드는 거리 (단검) */
   dart?: number;
+  /** 큰칼을 치켜든 채 힘을 모으기 시작한 때와 모은 단계 0~3 */
+  hold?: number; charge?: number;
+  /** 휘두르지 않고 던지는 중 (투창) */
+  toss?: boolean;
 }
 
 /** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
@@ -255,6 +261,14 @@ export interface Unit {
   bombs?: number;
   /** 탄창을 채우는 중. 끝나는 때는 reloadAt */
   filling?: boolean;
+  /** 쌍칼이 잇달아 맞힌 수와, 이어지는 때 */
+  flow?: { n: number; until: number };
+  /** 흘리기 단추를 누르고 있다. 떼었다 다시 눌러야 또 흘린다. */
+  slip?: true;
+  /** 방패에 투창이 박혀 막는 힘이 준다. 구르면 떨어진다. */
+  pinned?: { until: number; power: number };
+  /** 던진 투창. 날아가는 동안에는 자리가 없고, 떨어진 것은 가까이 가면 줍는다. until이 지나면 새것이 손에 돌아온다. */
+  loose?: { id: number; at: Vec2 | null; until: number }[];
   /** 방패가 걸려 내려가 이때까지 막지 못한다. */
   openUntil?: number;
   /** 낮은 것 뒤에 몸을 숙인 시각. 총을 들고 멈춰 서면 저절로 숙이고, 움직이거나 겨누면 선다. */
@@ -478,7 +492,7 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number; /** 던진 투창. 떨어진 자리에 남고, 막은 방패에 박힌다. */ spear?: boolean }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat' | 'mark'; amount: number; by: number; to: number; good?: Good; /** 총알이 박힌 자리(kind가 mark일 때): 높이, 날아온 쪽, 박힌 것 */ mark?: { y: number; dir: Vec2; on: 'ground' | 'wood' | 'stone' | 'metal'; /** 자국이 남는 반듯한 겉면 */ sticks?: true } }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */

@@ -1,6 +1,6 @@
 import { lateness } from './clock';
-import { ALARM, BEACON, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, LATE, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
-import { armsOf, braced, heatOf, loaded, reloading, roundsOf } from './arms';
+import { ALARM, BEACON, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, LATE, NPC, RUIN, SIEGE, TICK, TOWER, WILD, WORLD } from './config';
+import { armsOf, braced, heatOf, loaded, reloading, roundsOf, spearsOf } from './arms';
 import { dropLoad, swapping } from './bag';
 import { cardGuard, cardStrike, cardSum, onDodge, onFell, onParry } from './cards';
 import { feelMomentum, wallOfShields } from './civs';
@@ -8,7 +8,7 @@ import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke, type WeaponSpec } 
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
-import { lowCover, aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, throwBomb } from './shots';
+import { lowCover, aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, regain, throwBomb, toss } from './shots';
 import { perkOf, perkSum } from './perks';
 import { gap, isBarrier, pushOut } from './shape';
 import { skillPose, stepSkill, useSkill } from './skills';
@@ -63,7 +63,7 @@ export interface Blow {
 }
 export type BlowResult = 'none' | 'dodge' | 'parry' | 'block' | 'break' | 'hit';
 /** 막을 때 줄어드는 피해 비율. 맨손이면 조금만 막는다. */
-export const guardPower = (u: Unit): number => (u.kind === 'hero' && !u.gear.weapon ? 0.3 : armsOf(u).guard);
+export const guardPower = (u: Unit): number => (u.kind === 'hero' && !u.gear.weapon ? 0.3 : Math.max(0, armsOf(u).guard - (u.pinned?.power ?? 0)));
 /** 흔들림이 이만큼 쌓이면 비틀거린다. */
 export const poiseOf = (u: Unit): number => (u.kind === 'hero' ? COMBAT.poise.base + guardOf(u) * COMBAT.poise.guard : 40 + npcOf(u).hp * 0.5);
 /** 하던 동작을 끊고 seconds초 동안 비틀거리게 한다. 말을 타고 있었으면 떨어진다. */
@@ -90,7 +90,7 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   }
   const dx = blow.from.x - foe.pos.x, dz = blow.from.z - foe.pos.z, d = length(dx, dz), front = d < 0.05 ? 0 : (dx * Math.sin(foe.facing) + dz * Math.cos(foe.facing)) / d;
   if (foe.blocking && front > 0.25 && !blow.sure) {
-    if (state.time - foe.blockAt <= HERO.parry) {
+    if (state.time - foe.blockAt <= (armsOf(foe).slip?.seconds ?? HERO.parry)) {
       foe.stamina = Math.min(HERO.stamina, foe.stamina + COMBAT.block.parryGain);
       if (by && !blow.shot && dist(by.pos, foe.pos) < 6) { stagger(state, by, COMBAT.stagger.parried); by.push.x += (dx / d) * 2.5; by.push.z += (dz / d) * 2.5; }
       onParry(state, foe);
@@ -292,7 +292,8 @@ export function startSwing(state: GameState, u: Unit, dir: Vec2, club = false): 
   if (u.act || u.cooldown > 0) return false;
   const w = armsOf(u), npc = u.kind === 'hero' ? null : npcOf(u);
   const step = npc || state.time >= u.comboUntil ? 0 : u.combo % w.combo.length, last = step > 0 && step === w.combo.length - 1;
-  const windup = npc?.windup ?? w.windup, total = (npc?.total ?? w.total) * (last ? FINISH : 1), len = length(dir.x, dir.z);
+  const quick = w.flow && u.flow && state.time < u.flow.until ? 1 - w.flow.each * u.flow.n : 1;
+  const windup = (npc?.windup ?? w.windup) * quick, total = (npc?.total ?? w.total) * quick * (last ? FINISH : 1), len = length(dir.x, dir.z);
   const to = len > 1e-4 ? { x: dir.x / len, z: dir.z / len } : { x: Math.sin(u.facing), z: Math.cos(u.facing) };
   u.facing = Math.atan2(to.x, to.z);
   u.act = { kind: 'swing', skill: null, step, at: state.time, hitAt: state.time + windup, until: state.time + total, dir: to, done: false, hit: [], ...(club && { club }), ...(w.dart && step === 0 && u.rolledAt !== undefined && state.time - u.rolledAt < HERO.dodge.time + 0.4 && { dart: w.dart }) };
@@ -308,15 +309,27 @@ export function stepAct(state: GameState, L: Lookup, u: Unit): void {
   u.activity = 'fight';
   if (a.kind === 'skill') stepSkill(state, L, u, a);
   else {
-    const swinging = a.kind === 'swing' && (a.club || !armsOf(u).range);
+    const swinging = a.kind === 'swing' && !a.toss && (a.club || !armsOf(u).range);
+    if (swinging && !a.done && gather(state, u, a)) return;
     if (swinging && !a.done && u.vehicleId === null) stride(state, L, u, a);
     if (!a.done && state.time >= a.hitAt - TINY) {
       if (swinging) sweep(state, L, u, a);
-      else { a.done = true; if (a.kind === 'swing') fire(state, L, u, 1); else if (a.kind === 'drink') sip(state, u); else if (a.kind === 'throw') throwBomb(state, L, u, a.dir); }
+      else { a.done = true; if (a.toss) toss(state, L, u); else if (a.kind === 'swing') fire(state, L, u, 1); else if (a.kind === 'drink') sip(state, u); else if (a.kind === 'throw') throwBomb(state, L, u, a.dir); }
     }
   }
   if (u.vehicleId === null) settle(L, u);
   if (u.act === a && state.time >= a.until - TINY) u.act = null;
+}
+/** 큰칼은 치켜든 채 단추를 누르고 있으면 힘을 모은다. 떼거나 다 모으고 조금 지나면 내려친다. 모으는 중이면 true */
+function gather(state: GameState, u: Unit, a: Act): boolean {
+  const c = armsOf(u).charge;
+  if (!c || !u.hero || a.charge !== undefined || (a.hold === undefined && state.time < a.hitAt - TINY)) return false;
+  a.hold ??= state.time;
+  const spent = state.time - a.hold, most = c.levels.length - 1;
+  if (u.hero.attack && spent < c.step * most + 0.4) { a.hitAt = state.time + 2 * TICK; a.until += TICK; u.comboUntil += TICK; u.foughtAt = state.time; return true; }
+  a.charge = Math.min(most, Math.floor((spent + TINY) / c.step));
+  if (spent > TINY) { a.hitAt = state.time + STEP; a.until += STEP; u.comboUntil += STEP; } // 내딛으며 내려친다.
+  return false;
 }
 function sip(state: GameState, u: Unit): void {
   if (u.potions <= 0) return;
@@ -375,11 +388,13 @@ function sweep(state: GameState, L: Lookup, u: Unit, a: Act): void {
   }
   const lo = Math.min(old.angle, end), hi = Math.max(old.angle, end), tip = { x: from.x + a.dir.x * reach * 0.72, z: from.z + a.dir.z * reach * 0.72 };
   const inside = (p: Vec2, r: number): boolean => stroke.shape === 'arc' ? inArc(from, a.dir, lo, hi, reach, p, r) : stroke.shape === 'thrust' ? inLine(from, a.dir, reach, 0.18, p, r) : p1 >= 1 && (dist(p, tip) < 1.05 + r || inLine(from, a.dir, reach, 0.2, p, r));
-  const power = (a.club && spec.mag ? 1 : spec.stagger) * (a.club && spec.stab ? 0.6 : 1) * (last ? 1.5 : 1), damage = damageOf(state, u) * spec.combo[a.step % spec.combo.length] * club, close = spec.close;
+  const full = !!spec.charge && a.charge === spec.charge.levels.length - 1; // 모은 힘은 연속 공격의 배율에 곱하지 않고 더 큰 쪽을 쓴다.
+  const power = (a.club && spec.mag ? 1 : spec.stagger) * (a.club && spec.stab ? 0.6 : 1) * (last ? 1.5 : 1) * (full ? 1.8 : 1), damage = damageOf(state, u) * Math.max(spec.combo[a.step % spec.combo.length], spec.charge?.levels[a.charge ?? 0] ?? 0) * club, close = spec.close;
   const far = !close || !L.units.some((list, c) => c !== u.civId && list.some(f => f.activity !== 'down' && dist(f.pos, from) < close.under && inside(f.pos, BODY.radius)));
-  const ok = strike(state, L, u, a, { inside, damage: damage * (far ? 1 : close!.power), siege: spec.siege, ride: spec.ride, through: spec.through, blow: { stagger: power, push: 1.6 * power, breaks: spec.breaks ?? 1, over: spec.over, back: spec.back }, onHit: spec.pull || spec.bleed || spec.unhook ? (foe, got) => {
+  const ok = strike(state, L, u, a, { inside, damage: damage * (far ? 1 : close!.power), siege: spec.siege, ride: spec.ride, through: spec.through, blow: { stagger: power, push: 1.6 * power, breaks: full ? spec.charge!.breaks : spec.breaks ?? 1, over: spec.over, back: spec.back }, onHit: spec.pull || spec.bleed || spec.unhook || spec.flow ? (foe, got) => {
     if (spec.unhook && last && got === 'block') { foe.blocking = false; foe.openUntil = state.time + spec.unhook; }
     if (got !== 'hit') return;
+    if (spec.flow) u.flow = { n: Math.min(spec.flow.most, (u.flow && state.time < u.flow.until ? u.flow.n : 0) + 1), until: state.time + 1.3 };
     if (spec.bleed) wound(state, foe, u, damage * spec.bleed.share, spec.bleed.seconds);
     if (spec.pull && last && foe.vehicleId === null) drag(state, u, foe, spec.pull);
   } : undefined });
@@ -424,10 +439,18 @@ export function paceOf(state: GameState, u: Unit): number {
   if (u.hero?.aiming || u.draw > 0) return 0.5;
   if (u.act) return 0.35;
   if (armsOf(u).mag && u.firedAt !== undefined && state.time - u.firedAt < 0.25) return 0.5;
-  return reloading(u, state.time) ? 0.68 : 1;
+  return reloading(u, state.time) ? (armsOf(u).spry ? 0.8 : 0.68) : 1;
 }
 /** 막기를 들고 내린다. 새로 들 때마다 기력이 조금 들어 마구 눌러서는 튕겨낼 수 없다. */
 export function stepGuard(state: GameState, u: Unit, wants: boolean): boolean {
+  const slip = u.gear.weapon ? armsOf(u).slip : undefined;
+  if (!wants) delete u.slip;
+  if (slip) {
+    if (u.blocking) return (u.blocking = !u.act && state.time - u.blockAt < slip.seconds - TINY);
+    if (!wants || u.slip || u.act || state.time - u.blockAt < slip.wait || u.stamina <= slip.cost) return false;
+    u.slip = true; u.blockAt = state.time; u.stamina -= slip.cost;
+    return (u.blocking = true);
+  }
   const on = wants && !u.act && state.time >= (u.openUntil ?? 0) && guardPower(u) > 0 && (u.blocking || u.stamina > COMBAT.block.raise);
   if (on && !u.blocking) { u.blockAt = state.time; u.stamina -= COMBAT.block.raise; u.draw = 0; }
   return (u.blocking = on);
@@ -436,8 +459,9 @@ export function stepGuard(state: GameState, u: Unit, wants: boolean): boolean {
 export function stepHands(state: GameState, L: Lookup, u: Unit, dt: number): boolean {
   const h = u.hero!, w = weaponOf(u), spec = armsOf(u);
   if (u.queued && u.queued.until < state.time) u.queued = null;
-  hide(state, L, u);
-  if (spec.reload && h.sprint && state.time < u.reloadAt && (!spec.mag || u.filling) && length(h.dir.x, h.dir.z) > 0.01) u.reloadAt += dt; // 달리면서는 재지 못한다.
+  hide(state, L, u); regain(state, u);
+  if (u.pinned && state.time >= u.pinned.until) delete u.pinned;
+  if (spec.reload && h.sprint && state.time < u.reloadAt && (!spec.mag || u.filling) && length(h.dir.x, h.dir.z) > 0.01) u.reloadAt += spec.spry ? dt / 2 : dt; // 달리면서는 재지 못한다. 손총은 절반 빠르기로 잰다.
   if (u.act) { if (u.act.kind === 'swing' && state.time < u.act.hitAt) track(state, L, u, u.act, dt); return true; }
   const next = u.queued;
   if (next && next.kind !== 'swing') { u.queued = null; u.draw = 0; return (next.kind === 'dodge' ? dodge(state, u, next.dir) : useSkill(state, L, u, next.slot)) === null; }
@@ -461,6 +485,11 @@ export function stepHands(state: GameState, L: Lookup, u: Unit, dt: number): boo
   if (want && spec.stab && !h.aiming) { const to = aimOf(state, L, u, spec.reach + 1); if (pickTarget(state, L, u, to, spec.reach + 0.5, 0.6)) { u.queued = null; return startSwing(state, u, to, true); } }
   if (spec.mag) { const busy = stepMag(state, L, u, spec, want); if (busy !== null) return busy; }
   if (!want) return false;
+  if (spec.toss && h.aiming && spearsOf(u) > 0) {
+    const dir = aimShot(state, L, u).dir, at = state.time + spec.toss.windup;
+    u.queued = null; u.facing = Math.atan2(dir.x, dir.z); u.act = { kind: 'swing', skill: null, step: 0, at: state.time, hitAt: at, until: at + spec.toss.rest, dir, done: false, hit: [], toss: true };
+    return true;
+  }
   if (spec.reload && !spec.mag && (w !== 'gun' || u.ammo > 0)) {
     if (state.time < u.reloadAt) return true;
     u.queued = null; if (w === 'gun') u.ammo--; u.reloadAt = state.time + spec.reload; u.firedAt = state.time;
@@ -531,7 +560,7 @@ function dodge(state: GameState, u: Unit, to: Vec2): string | null {
   const cost = HERO.dodge.cost * (armsOf(u).dodge ?? 1);
   if (u.stamina < cost) return '기력이 모자랍니다';
   const len = length(to.x, to.z), dir = len > 1e-4 ? { x: to.x / len, z: to.z / len } : { x: -Math.sin(u.facing), z: -Math.cos(u.facing) };
-  u.stamina -= cost; u.rolledAt = state.time; u.blocking = false; u.draw = 0; u.queued = null;
+  u.stamina -= cost; u.rolledAt = state.time; delete u.pinned; u.blocking = false; u.draw = 0; u.queued = null;
   u.act = { kind: 'dodge', skill: null, step: 0, at: state.time, hitAt: state.time, until: state.time + HERO.dodge.time, dir, done: true, hit: [] };
   return null;
 }
@@ -543,7 +572,7 @@ export function revive(state: GameState, L: Lookup, u: Unit): void {
   const a = (u.id * 2.4) % (Math.PI * 2);
   u.pos = { x: hall.pos.x + Math.cos(a) * 6.5, z: hall.pos.z + Math.sin(a) * 6.5 };
   u.maxHp = maxHpOf(state, u); u.hp = u.maxHp; u.stamina = HERO.stamina; u.activity = 'idle'; u.push = { x: 0, z: 0 }; u.poise = 0; u.act = null;
-  u.fed = Math.max(u.fed, 50); u.warmth = 100;
+  u.fed = Math.max(u.fed, 50); u.warmth = 100; delete u.pinned; delete u.loose; delete u.flow;
 }
 /** 화살탑과 화톳마루는 화살을, 투석탑은 넓게 터지는 돌을 쏘고, 가시덫은 밟은 적을 문다. */
 export function stepDefence(state: GameState, L: Lookup, b: Building, dt: number): void {

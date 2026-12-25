@@ -45,6 +45,11 @@ export const STYLES: Record<StyleId, Partial<WeaponSpec>> = {
   auto: { name: '자동 소총', range: 60, speed: 180, reload: 2.4, recoil: undefined, mag: 24, rounds: 6, every: 0.15, sight: 0.006, hip: 0.045, heat: { each: 0.007, most: 0.06, cool: 0.16 }, kick: { up: 0.009, side: 0.006 }, fade: { from: 30, to: 60, least: 0.6 }, stagger: 0.28, breaks: 1.6, heft: 5 },
   machine: { name: '기관총', range: 60, speed: 140, reload: 5, recoil: undefined, mag: 60, rounds: 10, every: 0.15, sight: 0.02, hip: 0.05, heat: { each: 0.002, most: 0.03, cool: 0.05 }, kick: { up: 0.004, side: 0.005 }, fade: { from: 35, to: 60, least: 0.5 }, stagger: 0.4, breaks: 1.8, heft: 5, brace: { seconds: 0.8, arc: 0.87 } },
   sniper: { name: '저격총', range: 130, speed: 240, reload: 3.2, recoil: 0.5, mag: 5, rounds: 1, every: 2.2, sight: 0, hip: 0.12, walk: 0.08, kick: { up: 0.06, side: 0.01 }, fade: { from: 100, to: 140, least: 0.9 }, power: 2.5, stagger: 2.4, breaks: 1.6, heft: 0.8 },
+  twin: { name: '쌍칼', reach: 1.95, arc: 1.8, windup: 0.16, active: 0.12, total: 0.46, combo: [1, 1, 1.1, 1.5], strokes: [slash(-0.5, 0.5, 0.7), slash(0.5, -0.5, 0.7), slash(-0.5, 0.5, 0.8), slash(0.6, -0.6, 1.2)], through: 0.7, guard: 0, siege: 0.9, stagger: 0.7, flow: { each: 0.07, most: 4 }, slip: { seconds: 0.3, wait: 0.9, cost: 12 } },
+  longblade: { name: '큰칼', reach: 2.8, arc: 2.2, windup: 0.32, active: 0.18, total: 0.95, combo: [1, 1.1, 1.5], strokes: [slash(-0.5, 0.5, 0.8), slash(0.5, -0.5, 0.8), slash(-0.6, 0.6, 1.2)], through: 0.85, guard: 0.5, siege: 1.2, stagger: 1.3, breaks: 1.2, charge: { step: 0.4, levels: [1, 1.35, 1.75, 2.2], breaks: 4 } },
+  javelin: { name: '투창', reach: 2.6, close: { under: 1.1, power: 0.8 }, guard: 0, siege: 0.7, sight: 0.01, hip: 0.03, toss: { speed: 24, range: 25, power: 1.6, windup: 0.3, rest: 0.35, count: 3, back: 20 } },
+  sling: { name: '돌팔매', draw: 0.7, hold: 0.2, recoil: 0.35, speed: 26, range: 28, stagger: 1.2, siege: 0.5, stone: true },
+  handgun: { name: '손총', reach: 1.9, range: 18, reload: 2.4, recoil: 0.25, club: 0.5, stab: true, stagger: 1.4, hip: 0.035, sight: 0.012, walk: 0.008, fade: { from: 10, to: 18, least: 0.6 }, spry: true },
   scatter: { name: '나팔총', range: 12, speed: 90, reload: 4, recoil: 0.55, stagger: 3, pellets: { count: 8, spread: 0.2, aimed: 0.11 } },
 };
 
@@ -97,5 +102,7 @@ export function spreadOf(u: Unit, time: number, aiming: boolean, walking: boolea
 }
 /** 기관총의 받침이 선 정도 0~1. 받침이 필요 없는 무기는 1 */
 export const braced = (u: Unit, time: number): number => { const b = armsOf(u).brace; return !b ? 1 : u.set ? Math.min(1, (time - u.set.at) / b.seconds) : 0; };
+/** 손에 남은 투창. 던질 수 없는 무기면 0 */
+export const spearsOf = (u: Unit): number => Math.max(0, (armsOf(u).toss?.count ?? 0) - (u.loose?.length ?? 0));
 /** 쉬지 않고 쏠 때 1초에 주는 피해가 한 발의 몇 배인가. AI가 힘을 잴 때 쓴다. */
 export const rateOf = (w: WeaponSpec): number => (w.mag ? w.mag / (w.mag * w.every! + (w.each ? (w.mag / (w.rounds ?? 1)) * w.each : w.reload!)) : w.combo.reduce((a, b) => a + b, 0) / w.combo.length / ((w.stab ? w.recoil! : w.total) + (w.reload ?? 0)));
