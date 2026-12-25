@@ -8,6 +8,7 @@ import { ownSeat, OWN_RIDES } from './own-rides';
 import { floating } from '../sim/ride-move';
 import { floorOf } from './vehicles';
 import { follow, type Followed } from './follow';
+import { cadence, swingOf } from './gait';
 import { Heroes } from './hero';
 import { sendInstances } from './instances';
 import { paint } from './kit';
@@ -23,6 +24,8 @@ const NEAR = 17, NEAR_MAX = 22, NEAR_CAP = NEAR_MAX * 2;
 const RIG_MAX = 6;
 /** 그림자만 드리우는 단순한 부품의 이름 앞에 붙인다. */
 const SHADE = 's:';
+/** 걸음이 이만큼(몸 크기로 나눈 m/s) 잦아들 때까지는 멈춘 뒤에도 걷는 모습으로 그린다. */
+const SLOW = 0.15;
 const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
 const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
 const pick = <T>(list: readonly T[], id: number, salt: number): T => list[((id * 2654435761 + salt * 40503) >>> 7) % list.length];
@@ -34,7 +37,7 @@ const CARGO_MODEL: Record<ResourceKind, 'wood' | 'stone' | 'food'> = { wood: 'wo
 export class People {
   readonly group = new THREE.Group();
   /** 화면에 보이는 위치. 규칙 계산 사이를 부드럽게 잇는다. */
-  readonly shown = new Map<number, Followed & { f: number; phase: number }>();
+  readonly shown = new Map<number, Followed & { f: number; phase: number; pace?: number }>();
   /** 가까이 있는 주인공은 뼈대가 있는 모델로 따로 그린다. */
   readonly heroes = new Heroes();
   private parts = new Map<string, THREE.InstancedMesh>();
@@ -123,7 +126,9 @@ export class People {
       if (!s) this.shown.set(u.id, (s = { x: u.pos.x, z: u.pos.z, f: u.facing, phase: u.id }));
       follow(s, u.pos.x, u.pos.z, state.time, ahead, dt); // 규칙 계산 사이를 고르게 이어, 달리는 몸이 잘게 끊기지 않게 한다
       s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
-      s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
+      // 걸음의 박자와 보폭은 실제로 가는 빠르기를 따른다(gait.ts). 느리게 가면 걸음도 느리고 작아져서 발이 땅에서 밀려 보이지 않는다.
+      const going = u.activity === 'walk' ? Math.hypot(s.vx ?? 0, s.vz ?? 0) / (u.hero ? 1.02 : 0.88) : 0, was = s.pace ?? 0, pace = (s.pace = was + (going - was) * (1 - Math.exp(-dt * (going > was ? 12 : 25)))); // 멈출 때는 몸이 서는 만큼 빨리 걸음을 거둔다
+      s.phase += dt * (u.activity === 'walk' || (u.activity === 'idle' && pace > SLOW) ? 2 * Math.PI * cadence(pace) : 7);
       const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), seat = on && on.type in OWN_RIDES ? ownSeat(on, u.id, floating(state, on)) : on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
       if (seat === null) continue; // 쇠 안에 들어앉아 보이지 않는다.
       if (seat) { // 차에 탄 사람은 제 자리에 선다.
@@ -158,25 +163,26 @@ export class People {
     return out.compose(this.v.set(x, y, z), this.q, this.one).premultiply(parent);
   }
 
-  private fine(u: Unit, phase: number, faction: string, color: string, band: Band | null): void {
-    const act = u.activity, walk = act === 'walk', down = act === 'down', fight = act === 'fight';
+  private fine(u: Unit, phase: number, pace: number, walk: boolean, faction: string, color: string, band: Band | null): void {
+    const act = u.activity, down = act === 'down', fight = act === 'fight';
     const work = act === 'gather' || act === 'build', guard = u.job === 'soldier' && !u.hero;
     const load = u.carry && u.carry.amount >= 1 && !work && !fight ? u.carry.kind : null;
     const wave = Math.sin(phase), hit = (wave + 1) / 2, breath = Math.sin(this.clock * 1.8 + u.id) * 0.012;
     const skin = pick(SKINS, u.id, 1), hair = pick(HAIRS, u.id, 2);
 
     // 다리: 앞으로 내디딜 때 무릎을 굽힌다
-    const stride = u.hero ? 0.72 : 0.6;
+    // 다리를 흔드는 각도는 가는 빠르기에서 나온다. 떠날 때와 멈출 때는 걸음이 작게 시작하고 작게 끝난다(full).
+    const stride = swingOf(pace, 0.95), full = Math.min(1, stride / 0.3);
     for (const q of [-1, 1]) {
-      const thigh = walk ? wave * q * stride - 0.1 : work || fight ? (q < 0 ? 0.24 : -0.3) : down ? q * 0.08 : 0;
-      const knee = walk ? 0.14 + 0.95 * Math.max(0, -Math.cos(phase) * q) : work || fight ? (q < 0 ? 0.12 : 0.34) : 0.02;
+      const thigh = walk ? wave * q * stride - 0.1 * full : work || fight ? (q < 0 ? 0.24 : -0.3) : down ? q * 0.08 : 0;
+      const knee = walk ? 0.02 + full * (0.12 + 0.95 * Math.max(0, -Math.cos(phase) * q)) : work || fight ? (q < 0 ? 0.12 : 0.34) : 0.02;
       this.bone(this.a, this.root, q * 0.105, 0.95, 0, thigh, 0, down ? q * 0.14 : q * 0.025); this.put('dThigh', this.a);
       this.bone(this.b, this.a, 0, -0.45, 0, knee); this.put('dShin', this.b);
     }
 
     // 몸통: 허리를 축으로 숙이고 비튼다
-    const lean = walk ? (u.hero ? 0.12 : 0.07) : work ? 0.04 + hit * 0.2 : fight ? 0.05 + hit * 0.12 : breath;
-    const twist = walk ? wave * 0.09 : fight ? 0.25 - hit * 0.4 : 0;
+    const lean = walk ? (u.hero ? 0.12 : 0.07) * full + breath * (1 - full) : work ? 0.04 + hit * 0.2 : fight ? 0.05 + hit * 0.12 : breath;
+    const twist = walk ? wave * 0.09 * full : fight ? 0.25 - hit * 0.4 : 0;
     this.bone(this.upper, this.root, 0, 0.95, 0, lean, twist);
     this.upper.multiply(this.a.makeTranslation(0, -0.95, 0));
     this.put('dTorso', this.upper, color); this.put('dTrim', this.upper); this.put('dHead', this.upper, skin);
@@ -193,8 +199,9 @@ export class People {
     else this.put(u.hero ? 'job_hero' : 'job_' + u.job, this.upper);
 
     // 팔: [어깨, 팔꿈치, 손목]
-    let right = [walk ? wave * 0.55 : 0.04 + breath, walk ? -0.55 : -0.24, 0.42];
-    let left = [walk ? -wave * 0.55 : 0.04 - breath, walk ? -0.55 : -0.24, 0];
+    const arm = 0.15 * full + 0.7 * stride, elbow = -0.24 - 0.31 * (walk ? full : 0); // 팔도 걸음만큼 흔든다
+    let right = [walk ? wave * arm : 0.04 + breath, elbow, 0.42];
+    let left = [walk ? -wave * arm : 0.04 - breath, elbow, 0];
     if (load) right = left = [-0.55, -1.0, 0];
     else if (work) { right = [-2.1 + hit * 1.35, -1.1 + hit * 0.85, 0.2 + hit * 1.0]; left = [-0.75, -0.6, 0]; }
     else if (fight) { const s = 0.45 - hit * 1.45, e = -1.5 + hit * 1.25; right = [s, e, -s - e - lean]; left = [-0.7, -1.0, 0]; }
@@ -215,15 +222,18 @@ export class People {
     }
   }
 
-  private person(state: GameState, u: Unit, s: { x: number; z: number; f: number; phase: number }, camera: THREE.Camera, selected: Set<number>): void {
-    const y = heightAt(s.x, s.z) + (this.lift.get(u.id) ?? 0), down = u.activity === 'down', walk = u.activity === 'walk';
+  private person(state: GameState, u: Unit, s: { x: number; z: number; f: number; phase: number; pace?: number }, camera: THREE.Camera, selected: Set<number>): void {
+    const y = heightAt(s.x, s.z) + (this.lift.get(u.id) ?? 0), down = u.activity === 'down', pace = s.pace ?? 0;
+    const walk = u.activity === 'walk' || (u.activity === 'idle' && pace > SLOW); // 멈춘 뒤에도 걸음이 잦아들 때까지는 걷는 모습이다
     const work = u.activity === 'gather' || u.activity === 'build' || u.activity === 'fight';
-    const swing = walk ? Math.sin(s.phase) * 0.75 : 0;
+    const wave = Math.sin(s.phase), swing = walk ? wave * swingOf(pace, 0.73) : 0, run = Math.min(1, Math.max(0, (pace - 2.6) / 2.4));
     const strike = work ? -1.5 + Math.max(0, Math.sin(s.phase)) * 1.4 : -swing;
     const band = bandOf(u), size = u.hero ? 1.02 : band?.chief ? 1.04 : 0.88;
     this.q.setFromEuler(this.e.set(down ? -Math.PI / 2 : 0, s.f, 0, 'YXZ'));
     this.e.order = 'XYZ';
-    this.root.compose(this.v.set(s.x, y + (down ? 0.25 : walk ? Math.abs(Math.sin(s.phase)) * 0.05 : 0), s.z), this.q, new THREE.Vector3(size, size, size));
+    // 걸을 때는 두 다리를 벌린 때에 몸이 낮아져 발이 땅에 닿고, 달릴 때는 그때 두 발이 떠서 몸이 떠오른다
+    const bob = walk ? Math.abs(wave) * (0.05 * run - (1 - run) * 0.95 * (1 - Math.cos(swingOf(pace, 0.95)))) * size : 0;
+    this.root.compose(this.v.set(s.x, y + (down ? 0.25 : bob), s.z), this.q, new THREE.Vector3(size, size, size));
     const color = band ? band.cloth : FACTIONS[state.civs[u.civId].factionId].color;
     this.ball.center.set(s.x, y + 1, s.z);
     const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id);
@@ -231,7 +241,7 @@ export class People {
     if (rigged) this.heroes.show(state, u, s, seen, this.dt, this.now, this.lift.get(u.id) ?? 0);
     else if (!beast) this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE, band);
     if (!seen) return; // 화면 밖에 있으면 그림자만 남긴다
-    if (near && !rigged && !beast) this.fine(u, s.phase, state.civs[u.civId].factionId, color, band);
+    if (near && !rigged && !beast) this.fine(u, s.phase, pace, walk, state.civs[u.civId].factionId, color, band);
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
       this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);
     }
