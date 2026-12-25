@@ -38,8 +38,8 @@ export interface BlockOpt {
   /** 앞면에서 창과 벽 꾸밈을 비우는 자리 [가운데 x, 너비, 층수(없으면 1)]. 문 대신 현관이나 아치가 설 때 쓴다. */
   gap?: [number, number, number?];
 }
-/** wall: 벽 꼭대기, top: 지붕 꼭대기, face: 앞면의 z */
-export interface Block { wall: number; top: number; face: number }
+/** wall: 벽 꼭대기, top: 지붕 꼭대기, face: 앞면(벽 밑)의 z. slope는 벽이 높이 1마다 안으로 드는 길이(곧은 벽이면 없다) */
+export interface Block { wall: number; top: number; face: number; slope?: number }
 
 /**
  * 문명 하나의 건물 부품. 사람 키 1.8m에 맞춘다: 문은 높이 2.4m 너비 1.4m 이상, 한 층은 3m쯤, 난간 1m, 계단 한 단 0.2m.
@@ -70,6 +70,8 @@ export interface Civ {
   drill?(c: Site, x0: number, x1: number, z0: number, z1: number, y: number): void;
   /** 성문의 뚫린 길 위(너비 pw, 높이 ph, 두께 t)를 막는 것. 없으면 곧은 인방을 건다. 막은 것의 꼭대기 높이를 돌려준다. */
   portal?(c: Site, pw: number, ph: number, t: number, y: number): number;
+  /** 가마 덮개와 굴뚝 머리처럼 불에 닿는 돌의 색. 없으면 꾸밈 색(trim)을 쓴다. 꾸밈 색이 물감 색인 문명이 정한다. */
+  hot?(c: Site): string;
   /** 이 문명만의 모습으로 그리는 건물 */
   special?: Partial<Record<BuildingType, (c: Site) => void>>;
 }

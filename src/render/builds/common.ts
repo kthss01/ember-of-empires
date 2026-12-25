@@ -102,7 +102,7 @@ export function joints(c: Site, w: number, d: number, y: number, h: number, rows
   const { k } = c, t = 0.04, rh = h / rows, inn = (i: number) => (lean * i) / rows;
   const lw = !sides || sides.includes(1) || sides.includes(3) ? 2 : 0, ld = !sides || sides.includes(0) || sides.includes(2) ? 2 : 0;
   k.stage(2, 1);
-  for (let i = 1; i < rows; i++) k.box(w + (0.013 - inn(i)) * lw, t, d + (0.013 - inn(i)) * ld, color, 0, y + rh * i - t / 2);
+  for (let i = 1; i < rows; i++) k.box(lw ? w + (0.013 - inn(i)) * lw : w - 0.02, t, ld ? d + (0.013 - inn(i)) * ld : d - 0.02, color, 0, y + rh * i - t / 2); // 꾸미지 않는 쪽의 끝은 벽 끝면 안에 둔다
   for (const f of faces(w, d)) if (!sides || sides.includes(f.side)) k.piece(() => {
     const n = Math.max(1, Math.round(f.len / every)), sp = f.len / n;
     for (let i = 0; i < rows; i++) for (let j = i % 2 ? 1 : 0; j < n; j++) {
@@ -120,6 +120,24 @@ export function roundel(k: Kit, r: number, rim: string, fill: string, x: number,
     }
   }));
 }
+/** 꼭짓점 좌표 묶음(세모마다 수 아홉)을 한 덩이로 더한다. 문명 파일이 제 모양을 만들 때 쓴다. */
+export const mesh = (k: Kit, v: number[], color: string, glow = false): Kit => k.add(geo(v), color, glow);
+/**
+ * 세워 놓은 판: 옆모습([x, y]. 볼록하고, 앞(+z)에서 보아 시계 반대로 돈다)을 z로 두께 t만큼 밀어 낸 덩어리.
+ * 둘레와 앞뒤 면을 만든다. 끝 점에서 첫 점으로 돌아가는 변(밑면)은 만들지 않는다. caps가 false면 둘레만 만든다(둥근 지붕의 면).
+ */
+export function plate(k: Kit, pts: [number, number][], t: number, color: string, x = 0, y = 0, z = 0, ry = 0, caps = true): void {
+  const v: number[] = [], a = t / 2, n = pts.length;
+  for (let i = 0; i < n - 1; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[i + 1]; v.push(x0, y0, a, x0, y0, -a, x1, y1, -a, x0, y0, a, x1, y1, -a, x1, y1, a); }
+  if (caps) for (let i = 1; i < n - 1; i++) { const [x0, y0] = pts[0], [x1, y1] = pts[i], [x2, y2] = pts[i + 1]; v.push(x0, y0, a, x1, y1, a, x2, y2, a, x0, y0, -a, x2, y2, -a, x1, y1, -a); }
+  k.add(geo(v).rotateY(ry).translate(x, y, z), color);
+}
+/**
+ * 기운 벽면에 붙는 네모 한 장. 면 위의 자리(onFace 안. 밖이 +z)에서 x0~x1, y0~y1을 덮는다.
+ * 벽은 높이 1마다 slope만큼 안으로 들고(음수면 밖으로 휜다), out만큼 벽에서 띄운다.
+ */
+export const onLean = (k: Kit, slope: number, x0: number, x1: number, y0: number, y1: number, out: number, color: string, glow = false): Kit =>
+  k.quad([x0, y0, out - slope * y0], [x1, y0, out - slope * y0], [x1, y1, out - slope * y1], [x0, y1, out - slope * y1], color, glow);
 /** 문: 문설주 둘과 인방, 문짝. (x, y, z)는 문턱 가운데이고 앞은 +z. glow면 안의 불빛이 문틈으로 샌다. */
 export function door(c: Site, x: number, y: number, z: number, w: number, h: number, jamb: string, leaf: string, o: { ry?: number; t?: number; bar?: string; glow?: boolean; open?: boolean } = {}): void {
   const { k } = c, t = o.t ?? 0.2;
@@ -252,13 +270,13 @@ export function standard(c: Site, x: number, y: number, z: number, h: number, w 
   const { k } = c, ch = Math.min(1.9, h * 0.36);
   k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => {
     k.drum(0.05, 0.08, h, 6, c.s.frame).box(w + 0.3, 0.08, 0.08, c.s.frame, 0, h - 0.3, 0).bead(0.11, GOLD, 0, h + 0.06, 0);
-    k.box(w, ch, 0.05, c.cloth, 0, h - 0.3 - ch, 0.03).box(w, ch * 0.1, 0.06, c.s.trim, 0, h - 0.3 - ch * 0.9, 0.035);
+    k.box(w, ch, 0.05, c.cloth, 0, h - 0.3 - ch, 0.03).box(w + 0.02, ch * 0.1, 0.07, c.s.trim, 0, h - 0.3 - ch * 0.9, 0.03); // 띠는 천보다 조금 두껍고 넓다(같은 평면에 포개지면 깜박인다)
   }));
 }
 /** 벽에 드리운 진영 색 천. 밖은 +z */
 export function drape(c: Site, x: number, y: number, z: number, w: number, h: number, ry = 0): void {
   const { k } = c;
-  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => k.box(w, h, 0.05, c.cloth, 0, 0, 0.04).box(w + 0.16, 0.08, 0.1, c.s.frame, 0, h, 0.04).box(w, h * 0.12, 0.06, c.s.trim, 0, h * 0.1, 0.045)));
+  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => k.box(w, h, 0.05, c.cloth, 0, 0, 0.04).box(w + 0.16, 0.08, 0.1, c.s.frame, 0, h, 0.04).box(w + 0.02, h * 0.12, 0.07, c.s.trim, 0, h * 0.1, 0.04)));
 }
 /** 천막 차양: 뒤(벽 쪽)가 높고 앞이 낮은 천과 앞 기둥 둘. (x, y, z)는 벽에 붙는 쪽의 바닥 가운데 */
 export function awning(c: Site, x: number, y: number, z: number, w: number, depth: number, h: number, cloth: string, ry = 0): void {
@@ -358,7 +376,7 @@ export function timberTower(c: Site, w: number, y: number, top: number, leg: str
 export function stoneTower(c: Site, w: number, y: number, top: number, colors: string[], quoin: string, band: string, lean = (top - y) * 0.03): { y: number; w: number } {
   const { k } = c, h = top - y, tw = w - lean * 2;
   k.stage(1);
-  for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([q * (w / 2 - 0.23), y, v * (w / 2 - 0.23)], [q * (tw / 2 - 0.23), top, v * (tw / 2 - 0.23)], 0.46, quoin);
+  for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([q * (w / 2 - 0.224), y, v * (w / 2 - 0.224)], [q * (tw / 2 - 0.224), top, v * (tw / 2 - 0.224)], 0.46, quoin); // 귓돌은 몸보다 6mm 내민다(같은 평면이면 깜박인다). 이음새 줄(13mm)보다는 안쪽이다.
   lifts(c, w, w, h, y, colors, lean);
   k.stage(2);
   for (const i of [1, 2]) { const ww = w - (lean * 2 * i) / 3 + 0.14; k.box(ww, 0.16, ww, band, 0, y + (h * i) / 3 - 0.08); }

@@ -156,7 +156,7 @@ function course(c: Site, w: number, d: number, y: number, h: number, lean: numbe
   if (era === 1) return joints(c, w, d, y, h, 3 * Math.max(1, Math.round(h / 2.7)), 1.2, shade(s.base, -0.12), lean, sides);
   joints(c, w, d, y, h / 3, Math.max(2, Math.round(h / 2.4)), 0.9, shade(s.base, -0.1), lean / 3, sides);
   const lw = !sides || sides.includes(1) || sides.includes(3) ? 2 : 0, ld = !sides || sides.includes(0) || sides.includes(2) ? 2 : 0, v = 0.82;
-  k.stage(2, 1).box(w + (0.025 - lean * v) * lw, 0.2, d + (0.025 - lean * v) * ld, s.frame, 0, y + h * v - 0.1);
+  k.stage(2, 1).box(lw ? w + (0.025 - lean * v) * lw : w - 0.02, 0.2, ld ? d + (0.025 - lean * v) * ld : d - 0.02, s.frame, 0, y + h * v - 0.1); // 꾸미지 않는 쪽의 끝은 벽 끝면 안에 둔다
 }
 
 function shaft(c: Site, w: number, y: number, top: number): { y: number; w: number } {
