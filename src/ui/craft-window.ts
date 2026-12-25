@@ -9,11 +9,11 @@ import { PERKS } from '../sim/perks';
 import { thrift } from '../sim/stats';
 import { canAfford } from '../sim/territory';
 import type { Command, GameState, Gear, ItemId, Slot, Unit } from '../sim/types';
-import { costHtml, gearCard, gearFace, gearLabel, SPOT_NAMES } from './bag-window';
+import { betterThan, costHtml, gearCard, gearFace, gearLabel, SPOT_NAMES } from './bag-window';
 import type { Tools } from './cards-window';
 import { goodIcon, uiIcon } from './icons';
 import { itemArt } from './item-art';
-import { gearName, gearRate, gearStats, itemLock } from './read';
+import { gearName, gearStats, itemLock } from './read';
 
 // 벼림터의 제작 창과 손보기 창. 한 번 누르면 고르고, 만들기를 누르거나 한 번 더 누르면 만든다.
 
@@ -92,8 +92,7 @@ export class CraftView {
     const g: Gear = { item: id, plus: 0, grade: 0, ...ownMark(state, u.civId, id) }, s = ITEMS[id];
     if (s.slot === 'charm') return false;
     const now = wornAt(u, spotFor(u, g));
-    if (!now) return true;
-    return s.weapon ? ITEMS[now.item].weapon === s.weapon && gearRate(g) > gearRate(now) : gearStats(g, now).some(l => (l.diff ?? 0) > 0) && !gearStats(g, now).some(l => (l.diff ?? 0) < 0);
+    return (!now || !s.weapon || ITEMS[now.item].weapon === s.weapon) && betterThan(g, now);
   }
   /** 고른 것의 수치, 재료, 나올 등급 */
   private plan(state: GameState, u: Unit, t: Tools, id: ItemId, first: ItemId, friends: Unit[]): string {

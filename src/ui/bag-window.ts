@@ -3,10 +3,11 @@ import { itemOf, useOf } from '../sim/arms';
 import { BELT, bagSize, changeWait, chestNear, chestSize, CHEST, growProblem, kindOf, marketNear, meltGain, meltSum, nextBag, outdatedIn, buyProblem, slotKind, spotFor, STALL, stallPrice, traderGold, unstashProblem, WEAR_SLOTS, wornAt } from '../sim/bag';
 import { FACTIONS, HERO } from '../sim/config';
 import { costEntries, GOOD_NAMES } from '../sim/goods';
-import { DISHES, GRADES, ITEMS, SLOT_NAMES } from '../sim/items';
+import { DISHES, gearWorth, GRADES, ITEMS, SLOT_NAMES } from '../sim/items';
 import { PERKS } from '../sim/perks';
 import { carryMax, damageOf, guardOf, speedOf, warmOf } from '../sim/stats';
 import type { BeltId, Civ, Command, Cost, DishId, GameState, Gear, LookId, LookPart, StallItem, Unit, WearSlot } from '../sim/types';
+import { canAfford } from '../sim/territory';
 import { dyeProblem, hasLook, LOOK_IDS, LOOK_PARTS, LOOKS } from '../sim/wardrobe';
 import type { Portrait } from '../render/portrait';
 import type { Tools } from './cards-window';
@@ -29,6 +30,8 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 export const gearFace = (g: Gear): string => `${itemArt(g.item)}<i class="pips" aria-hidden="true"></i>${ITEMS[g.item].slot === 'charm' ? '' : `<i class="tier">${ITEMS[g.item].tier}</i>`}${g.plus ? `<u>+${g.plus}</u>` : ''}${g.lock ? `<i class="locked">${uiIcon('lock')}</i>` : ''}`;
 export const gearLabel = (g: Gear): string => `${GRADES[g.grade].name} ${gearName(g)}`;
 export const costHtml = (stock: Civ['stock'] | null, cost: Cost): string => `<span class="cost">${costEntries(cost).map(([k, n]) => `<span class="${stock && stock[k] < n ? 'short' : ''}">${goodIcon(k)}<span>${GOOD_NAMES[k]}</span> <b>${n}</b></span>`).join('')}</span>`;
+/** 걸칠 자리의 것보다 나은가. 단계가 아니라 등급과 벼린 것까지 친 값으로 견준다. */
+export const betterThan = (g: Gear, now: Gear | null): boolean => !now || gearWorth(g) > gearWorth(now) * 1.001;
 /** 이름, 등급, 수치, 덤. other를 주면 오르내림을 함께 보인다. */
 export function gearCard(g: Gear, other?: Gear | null, vs = ''): string {
   const s = itemOf(g), kind = s.weapon ? `${useOf(g.item, g.own).name}` : SLOT_NAMES[s.slot], amount = (l: ReturnType<typeof gearStats>[number]) => (l.share ? pct(Math.abs(l.diff!)) : Math.abs(l.diff!).toFixed(l.name === '체력' ? 0 : 1));
@@ -181,7 +184,14 @@ export class BagView {
     }, { cls, on: id !== undefined && this.sel === id, label, data: `${id === undefined ? '' : ` data-gear="${id}"`}${o.drop ? ` data-drop="${o.drop}"` : ''}` });
   }
   private worn(t: Tools, u: Unit, at: WearSlot, tag = ''): string { return `<div class="spot">${this.cell(t, wornAt(u, at), { drop: `wear:${at}`, slot: at, tag })}<small>${at === 'weapon' ? '손에 듦' : at === 'spare' ? '둘째' : SLOT_NAMES[at]}</small></div>`; }
-  private grid(t: Tools, u: Unit): string { return `<div class="cells four bagcells">${Array.from({ length: bagSize(u) }, (_, i) => this.cell(t, u.bag.find(g => g.cell === i) ?? null, { drop: `cell:${i}` })).join('')}</div>`; }
+  private grid(t: Tools, u: Unit): string { return `<div class="cells four bagcells">${Array.from({ length: bagSize(u) }, (_, i) => this.cell(t, this.bagCell(u, i), { drop: `cell:${i}`, note: this.mark(u, i) })).join('')}</div>`; }
+
+  private bagCell(u: Unit, i: number): Gear | null { return u.bag.find(g => g.cell === i) ?? null; }
+  /** 지금 걸친 것보다 나으면 화살표를 붙인다. */
+  private mark(u: Unit, i: number): string {
+    const g = this.bagCell(u, i), now = g && wornAt(u, spotFor(u, g));
+    return g && ITEMS[g.item].slot !== 'charm' && betterThan(g, now) ? '<i class="better" aria-label="지금 것보다 좋음">▲</i>' : '';
+  }
 
   private gear(state: GameState, u: Unit, t: Tools): string {
     const civ = state.civs[u.civId], old = outdatedIn(u), next = nextBag(u), grow = growProblem(state, u);
@@ -192,7 +202,7 @@ export class BagView {
       <div class="toolrow">${(['axe', 'pick', 'hammer'] as const).map(s => this.worn(t, u, s)).join('')}</div>
       <dl class="stats">${stats.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></section>`;
     const bag = `<section class="sack"><div class="row"><h3>가방 <small>${u.bag.length}/${bagSize(u)}</small></h3>${this.melting ? '' : `${t.btn('<kbd>R</kbd> 가지런히', () => this.cmd({ type: 'tidy' }), { cls: 'quiet' })}${t.btn('녹이기', () => { this.melting = new Set(old.map(g => g.id!)); this.sel = this.beltSel = this.slotSel = null; }, { cls: 'quiet', off: !u.bag.length })}`}</div>${this.grid(t, u)}
-      ${next && !this.melting ? t.btn(`${uiIcon('up')}<span>${next.cells}칸으로 키우기</span>${costHtml(civ.stock, next.cost)}`, () => this.cmd({ type: 'growBag' }), { cls: 'line grow', off: !!grow, label: `${next.cells}칸으로 키우기` }) : ''}
+      ${next && !this.melting ? t.btn(`${uiIcon('up')}<span>${next.cells}칸으로 키우기</span>${grow && canAfford(civ.stock, next.cost) ? `<small>${grow}</small>` : costHtml(civ.stock, next.cost)}`, () => this.cmd({ type: 'growBag' }), { cls: 'line grow', off: !!grow, label: `${next.cells}칸으로 키우기` }) : ''}
       <div class="belt" aria-label="빠른 칸">${(u.belt ?? BELT).map((b, i) => this.beltCell(t, u, b, i)).join('')}</div></section>`;
     return `<div class="bagw">${doll}${bag}<section class="detail">${this.side(state, u, t)}</section></div>`;
   }
@@ -249,7 +259,7 @@ export class BagView {
   private chest(state: GameState, u: Unit, t: Tools): string {
     const civ = state.civs[u.civId], chest = civ.chest ?? [], size = chestSize(state, u.civId), here = !!chestNear(state, u);
     const tag = (g: Gear) => (g.keep ? `<em class="tag${g.keep.unit === u.id ? ' mine' : ''}">${g.keep.unit === u.id ? '내 것' : clock(g.keep.until - state.time)}</em>` : '');
-    return `<div class="bagw stash"><section class="sack"><div class="row"><h3>내 가방 <small>${u.bag.length}/${bagSize(u)}</small></h3></div>${this.grid(t, u)}</section>
+    return `<div class="bagw stash"><section class="sack"><div class="row"><h3>내 가방 <small>${u.bag.length}/${bagSize(u)}</small></h3></div>${this.grid(t, u)}${t.btn('잠그지 않은 것 모두 맡기기', () => this.cmd({ type: 'stash', ids: u.bag.filter(g => !g.lock).map(g => g.id!) }), { off: !here || !u.bag.some(g => !g.lock) })}</section>
       <section class="sack"><div class="row"><h3>함께 쓰는 보관함 <small>${chest.length}/${size}</small></h3><p class="dim">곳간마다 ${CHEST.store}칸</p></div><div class="cells six bagcells" data-drop="chest:0">${Array.from({ length: size }, (_, i) => this.cell(t, chest[i] ?? null, { drop: 'chest:0', note: chest[i] ? tag(chest[i]) : '' })).join('')}</div></section>
       <section class="detail">${this.sideOr(state, u, t, `<h3>보관함</h3><p>우리 문명 사람이면 누구나 맡기고 꺼냅니다.</p><ul class="tips"><li>두 번 누르거나 오른쪽 단추로 옮깁니다</li><li>부탁받아 만든 것에는 이름표가 붙어 ${CHEST.keep / 60}분 동안 받을 사람만 꺼냅니다</li></ul>${here ? '' : '<p class="bad">화톳마루나 곳간 가까이로 가세요.</p>'}`)}</section></div>`;
   }

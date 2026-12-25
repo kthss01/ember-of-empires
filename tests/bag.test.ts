@@ -9,7 +9,7 @@ import { damageOf, guardOf, maxHpOf } from '../src/sim/stats';
 import type { Command, FactionId, GameState, Gear, Grade, ItemId, Job, TechId, Unit } from '../src/sim/types';
 import { LOOK_IDS, shown } from '../src/sim/wardrobe';
 import { createGame } from '../src/sim/world';
-import { arena, done, hero, input, rich, run, startSiege } from './helpers';
+import { arena, done, game, hall, hero, input, rich, rivalHero, run, startSiege } from './helpers';
 
 const TECH: TechId[] = ['fire', 'frame', 'cord', 'kiln', 'bronze', 'ironwork', 'gunpowder', 'trade'];
 const gear = (item: ItemId, more: Partial<Gear> = {}): Gear => ({ item, plus: 0, grade: 0, ...more });
@@ -201,5 +201,18 @@ describe('뒤섞어도', () => {
       if (i % 50 === 0) { step(s, 0.05); step(copy, 0.05); rich(s); rich(copy); copy = JSON.parse(JSON.stringify(copy)); }
     }
     expect(JSON.parse(JSON.stringify(s))).toEqual(copy); expect(all(s).length).toBeGreaterThan(20); void gearWorth;
+  });
+});
+
+describe('AI의 장비 장터', () => {
+  it('헌것은 내놓고, 다른 문명이 내놓은 더 좋은 것을 산다', () => {
+    const s = game(5), bot = rivalHero(s), civ = s.civs[bot.civId], home = hall(s, bot.civId).pos, us = s.civs[0];
+    civ.era = 1; us.era = 1; civ.techs = [...TECH]; for (const k of ['gold', 'food', 'wood', 'stone'] as const) civ.stock[k] = 900;
+    done(s, bot.civId, 'market', { x: home.x + 12, z: home.z }); done(s, bot.civId, 'workshop', { x: home.x, z: home.z + 14 });
+    bot.gear.weapon = gear('blade2', { grade: 1 }); bot.gear.head = gear('head1'); bot.keepOld = true; bot.bag = [gear('blade1'), gear('blade1')]; bot.fed = 100; settleBag(s, bot);
+    us.stall = [{ gear: gear('head2', { id: 90001, grade: 2 }), price: 60, until: 9999, by: hero(s).id }, { gear: gear('body1', { id: 90002 }), price: 99999, until: 9999, by: hero(s).id }];
+    let sold = 0; for (let i = 0; i < 120 && (us.stall.length > 1 || !sold); i++) { run(s, 1); sold = Math.max(sold, civ.stall?.length ?? 0); }
+    expect(sold).toBeGreaterThan(0); expect(us.stall.map(x => x.gear.id)).toEqual([90002]);
+    run(s, 8); expect(bot.gear.head?.id).toBe(90001);
   });
 });

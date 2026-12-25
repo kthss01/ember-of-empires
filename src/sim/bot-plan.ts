@@ -3,7 +3,7 @@ import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAS
 import { cultureGoal, OBSERVE, starNear, starProblem, victories, type VictoryKind } from './victory';
 import { cardChores, swapTo } from './bot-cards';
 import { skillAt } from './skills';
-import { changeWait, spotFor, wornAt } from './bag';
+import { bagSize, changeWait, outdatedIn, spotFor, STALL, wornAt } from './bag';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
 import { BUILDINGS, ERAS, LAND, LAST_ERA, SIEGE, STAGES, TILE, UPGRADE } from './config';
@@ -108,6 +108,18 @@ const item = (c: Ctx, id: ItemId): Want | null => {
   if (!has(c, 'workshop') || c.civ.era < spec.tier - 1 || (spec.tech && !knows(c.civ, spec.tech)) || !may(c, { type: 'craft', unitId: c.u.id, item: id })) return null;
   return { key: id, cost: spec.cost, act: () => setGoal(c, 'craft', id) };
 };
+/** 장터에서 헌 장비를 내놓고, 다른 문명이 내놓은 것 가운데 지금 것보다 뚜렷이 나은 것을 산다. */
+const wares = (c: Ctx): Gear[] => outdatedIn(c.u).filter(g => !g.lock).slice(0, Math.max(0, STALL.max - (c.civ.stall?.length ?? 0)));
+const bargain = (c: Ctx): { civ: number; id: number } | null => {
+  if (c.state.siege.phase === 'active' || c.u.bag.length >= bagSize(c.u)) return null;
+  let best: { civ: number; id: number } | null = null, gain = 1.12;
+  for (const o of c.state.civs) if (o !== c.civ && !o.wild) for (const { gear: g, price } of o.stall ?? []) {
+    const old = wornAt(c.u, botSpot(c.u, g)), more = old ? gearWorth(g) / Math.max(1, gearWorth(old)) : 1.5;
+    if (more > gain && price <= c.civ.stock.gold * 0.5 && ITEMS[g.item].weapon !== 'gun') { gain = more; best = { civ: o.id, id: g.id! }; }
+  }
+  return best;
+};
+const stallTrip = (c: Ctx): Want | null => (has(c, 'market') && ready(c, 'stall') && (wares(c).length > 0 || bargain(c)) ? { key: 'stall', cost: {}, act: () => { putOff(c.state, c.bot, 'stall', 150); setGoal(c, 'market', 'stall'); } } : null);
 const building = (c: Ctx, type: BuildingType, n = 1, toward?: ResourceKind): Want | null => {
   const { state, u } = c;
   if (buildingCount(state, u.civId, type) >= n || buildingLock(state, u.civId, type) || !ready(c, `place:${type}`)) return null;
@@ -245,7 +257,7 @@ function wants(c: Ctx): (Want | null)[] {
     building(c, 'house', 2), temper(c, 'axe', 1),
   ];
   const base = [
-    food, muster(c, 200), dawn, ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
+    food, muster(c, 200), dawn, stallTrip(c), ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
     building(c, 'house', 2), building(c, 'mine', 1, era ? 'copper' : undefined), item(c, 'axe2'), weapon(c, 2), item(c, 'body2'), building(c, 'outpost', 5), dish(c, 2), item(c, 'body1'), item(c, 'head1'), item(c, 'feet1'),
   ];
   if (era === 1) return [
@@ -262,9 +274,9 @@ function wants(c: Ctx): (Want | null)[] {
   const modern = [era >= 3 && knows(civ, 'steam') ? building(c, 'mine', 3, 'iron') : null, era >= 4 && knows(civ, 'drilling') ? building(c, 'mine', 4, 'oil') : null, era >= 3 ? building(c, 'academy', 3) : null];
   return [
     // 땅을 노리면 먹을 것과 최소한의 용병만 챙기고 봉화대부터 늘리고 올린다.
-    ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
+    ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), stallTrip(c), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
     // 문화와 과학은 큰 건축이 오래 걸리므로 갖출 것만 갖추면 곧바로 시작한다.
-    ...(aim === 'culture' || aim === 'science' ? [food, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, dawn, item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), hire(c, n(2, 4)), ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
+    ...(aim === 'culture' || aim === 'science' ? [food, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, dawn, stallTrip(c), item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), hire(c, n(2, 4)), ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
     temper(c, 'weapon', 3), temper(c, 'body', 2), building(c, 'slingtower', n(0, 2)), building(c, 'market'), marvel(c, easy ? 0 : 1), raise(c, 'house', 2), raise(c, 'barracks', 2), raise(c, 'tower', 2), building(c, 'monument', 2), building(c, 'stage'),
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 6)]),
   ];
@@ -443,6 +455,12 @@ export function perform(c: Ctx): boolean {
       if (!at) return true;
       if (!walkTo(c, at, 2.5)) return false;
       press(c);
+      if (bot.kind === 'stall') {
+        for (const g of wares(c)) c.out.push({ type: 'sell', unitId: u.id, id: g.id!, price: 0 });
+        const buy = bargain(c);
+        if (buy) c.out.push({ type: 'buyGear', unitId: u.id, ...buy });
+        return true;
+      }
       const id = u.id, kind = bot.kind!, cmd: Command = bot.goal === 'cook' ? { type: 'cook', unitId: id, dish: kind as DishId } : bot.goal === 'hire' ? { type: 'hire', unitId: id, kind: kind as UnitKind } : bot.goal === 'market' ? { type: 'trade', unitId: id, good: kind as Good, buy: true }
         : bot.goal === 'temper' ? { type: 'temper', unitId: id, slot: kind as Slot } : { type: 'craft', unitId: id, item: kind as ItemId, ...(civ.stock.gem > 9 && ITEMS[kind as ItemId]?.tier > 1 && { gem: true }) };
       if (may(c, cmd)) c.out.push(cmd);
@@ -528,13 +546,15 @@ export function chores(c: Ctx): void {
   if (policy !== civ.policy && state.time >= civ.policyAt) send({ type: 'setPolicy', civId: civ.id, policy });
   villageOrders(c, send);
   if (u.fed < 55 && state.time - u.foughtAt > 7) { const d = (['feast', 'stew', 'bread', 'roast', 'tea'] as DishId[]).find(x => (u.dishes[x] ?? 0) > 0 && ready(c, `eat:${x}`)); if (d) send({ type: 'eat', unitId: u.id, dish: d }); }
+  // 장터가 생기면 헌것을 녹이지 않고 모아 두었다가 내놓는다.
+  if (has(c, 'market') !== !!u.keepOld) send({ type: 'keepOld', unitId: u.id, on: has(c, 'market') });
   if (u.act || !ready(c, '*equip')) return;
   const spare = wornAt(u, 'spare'), hand = u.gear.weapon;
   if (spare && ITEMS[spare.item].weapon !== 'gun' && gearWorth(spare) > (hand ? gearWorth(hand) : 0)) { send({ type: 'swapArms', unitId: u.id }); return; }
   if (!u.bag.length || changeWait(state, u) > 0) return;
   const better = u.bag.findIndex(g => { const old = wornAt(u, botSpot(u, g)); return ITEMS[g.item].weapon !== 'gun' && (!old || gearWorth(g) > gearWorth(old)); });
   if (better >= 0) send({ type: 'equip', unitId: u.id, index: better, slot: botSpot(u, u.bag[better]) });
-  else if (u.bag.length > 8) send({ type: 'discard', unitId: u.id, index: 0 });
+  else if (u.bag.length > 8) { const old = outdatedIn(u)[0]; send(old ? { type: 'melt', unitId: u.id, ids: [old.id!] } : { type: 'discard', unitId: u.id, index: 0 }); }
 }
 /** 상대 AI는 좋은 무기를 곧바로 손에 든다. */
 const botSpot = (u: Unit, g: Gear): WearSlot => (ITEMS[g.item].slot === 'weapon' ? 'weapon' : spotFor(u, g));
