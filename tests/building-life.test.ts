@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIRST, moveCost, workOn } from '../src/sim/build';
+import { readCommand } from '../src/net/guard';
 import { BUILDINGS, SPACING, TICK } from '../src/sim/config';
 import { LINK_MAX, LINKS, linkPower, linksAt, linksOf } from '../src/sim/links';
 import { lookup } from '../src/sim/lookup';
@@ -40,6 +41,11 @@ describe('놓기', () => {
 });
 
 describe('옮기기', () => {
+  it('서버도 밑그림과 옮기기를 받고, 이상한 값은 버린다', () => {
+    const who = { unitId: 1, civId: 0, allies: [] }, move = { type: 'move', civId: 3, buildingId: 9, at: AT, rot: 1 };
+    expect(readCommand({ type: 'place', building: 'house', at: AT, rot: 1, plan: true }, who)).toEqual({ type: 'place', civId: 0, building: 'house', at: AT, rot: 1, plan: true });
+    expect(readCommand(move, who)).toEqual({ ...move, civId: 0 }); expect(readCommand({ ...move, rot: 'x' }, who)).toBeNull(); expect(readCommand({ ...move, at: { x: 1e9, z: 0 } }, who)).toBeNull();
+  });
   it('값의 일부와 일의 40%로 단계를 지킨 채 다시 선다', () => {
     const s = arena(); rich(s); const u = hero(s), b = done(s, 0, 'workshop', AT), built = s.civs[0].deeds.built, wood = s.civs[0].stock.wood; b.level = 2; b.hp = b.maxHp / 2;
     const to = { x: -20, z: 66 }; expect(applyCommand(s, { type: 'move', civId: 0, buildingId: b.id, at: to, rot: 1 })).toBeNull();
