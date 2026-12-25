@@ -1,3 +1,4 @@
+import { CARD_IDS } from '../sim/card-list';
 import { AMMO } from '../sim/items';
 import { recomputeTerritory } from '../sim/territory';
 import type { GameState, Gear, ItemId } from '../sim/types';
@@ -20,9 +21,11 @@ export function setUpPractice(state: GameState): void {
     const side = u.civId ? -1 : 1;
     u.pos = { x: 0, z: side * 4 }; u.facing = side > 0 ? Math.PI : 0;
     u.job = 'soldier';
-    u.mastery = { gatherer: 400, builder: 400, crafter: 400, soldier: 400 };
+    u.mastery = { gatherer: 900, builder: 900, crafter: 900, soldier: 900 };
     u.gear = { ...u.gear, weapon: gear(u.civId ? 'spear2' : 'blade2'), head: gear('head2'), body: gear('body2'), feet: gear('feet2') };
     if (!u.bot) u.bag = RACK.filter(i => i !== 'blade2').map(gear);
+    // 모든 카드를 바로 꽂아 볼 수 있다. 상대는 처음 스킬로 싸운다.
+    if (u.cards) { u.cards.level = 16; if (!u.bot) for (const id of CARD_IDS) u.cards.own[id] = 1; }
     u.potions = 5; u.ammo = AMMO.max; u.fed = u.warmth = 100;
   }
   state.events = [];

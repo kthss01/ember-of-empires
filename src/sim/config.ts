@@ -105,7 +105,7 @@ export const JOBS: Record<Job, { name: string; desc: string }> = {
 };
 export const JOB_NAMES: Record<Job, string> = { gatherer: '채집가', builder: '건축가', crafter: '장인', soldier: '전사' };
 /** 숙련 1~5단계에 필요한 점수 */
-export const MASTERY = [0, 60, 170, 360, 640];
+export const MASTERY = [0, 60, 180, 420, 850];
 
 export const POLICIES: Record<Policy, { name: string; desc: string }> = {
   labour: { name: '부지런한 손', desc: '채집과 건설이 12% 빨라집니다' },

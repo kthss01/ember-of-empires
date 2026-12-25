@@ -181,7 +181,7 @@ export function previewShot(state: GameState, L: Lookup, u: Unit, draw = 1): { p
 
 // ---------- 쏘기 ----------
 
-type Load = Pick<Shot, 'civId' | 'by' | 'damage' | 'kind' | 'left'> & Partial<Pick<Shot, 'splash' | 'pierce' | 'slow' | 'siege' | 'stagger' | 'breaks'>>;
+type Load = Pick<Shot, 'civId' | 'by' | 'damage' | 'kind' | 'left'> & Partial<Pick<Shot, 'splash' | 'pierce' | 'slow' | 'siege' | 'stagger' | 'breaks' | 'fire'>>;
 const shotFrom = (a: Aim, load: Load): Shot => ({
   id: 0, pos: { ...a.from }, y: a.y, vy: Math.sin(a.pitch) * a.speed, dir: { ...a.dir }, speed: Math.cos(a.pitch) * a.speed, splash: 0, pierce: false, slow: 0, hit: [], ...load,
 });
@@ -201,7 +201,7 @@ export function launchLob(state: GameState, from: Vec2, y: number, to: Vec2, sec
 }
 const jitter = (state: GameState, size: number): number => (random(state) + random(state) - 1) * size;
 /** 손에 든 활이나 총을 쏜다. turn은 겹화살처럼 옆으로 벌린 각도 */
-export function fire(state: GameState, L: Lookup, u: Unit, draw: number, over: { damage?: number; speed?: number; turn?: number; pierce?: boolean; slow?: number; stagger?: number } = {}): Shot {
+export function fire(state: GameState, L: Lookup, u: Unit, draw: number, over: { damage?: number; speed?: number; turn?: number; pierce?: boolean; slow?: number; stagger?: number; /** 날아가는 거리 */ left?: number } = {}): Shot {
   const w = weaponOf(u), spec = armsOf(u), h = u.hero, focus = state.time < u.focus.until;
   const aim = aimShot(state, L, u, draw), aiming = h?.aiming, walking = h && length(h.dir.x, h.dir.z) > 0.01;
   const sway = focus ? 0 : !h ? 0.045 : spec.draw ? 0.035 * (1 - draw) + (aiming ? 0 : 0.015) + (walking ? 0.012 : 0) : (aiming ? 0.004 : spec.hip ?? 0.06) + (walking ? 0.02 : 0);
@@ -211,7 +211,7 @@ export function fire(state: GameState, L: Lookup, u: Unit, draw: number, over: {
   // 여러 알이 나가면 피해와 힘을 나누어 싣고 저마다 퍼진다.
   const many = spec.pellets, n = many?.count ?? 1, wide = many ? (aiming ? many.aimed : many.spread) : 0;
   const one = (yaw: number, tilt: number): Shot => launch(state, { ...aim, dir: { x: Math.sin(yaw), z: Math.cos(yaw) }, pitch: aim.pitch + tilt + (sway ? jitter(state, sway * 0.4) : 0), speed: aim.speed * (over.speed ?? 1) }, {
-    civId: u.civId, by: u.id, damage: damage / n, kind: u.kind === 'slinger' ? 'stone' : w === 'gun' ? 'bullet' : 'arrow', left: (spec.range ?? 30) * 1.5, pierce: over.pierce ?? false, slow: over.slow ?? 0, siege: spec.siege * HERO.buildingDamage, stagger: (over.stagger ?? spec.stagger * (h ? 0.4 + 0.6 * draw : 1)) / n, ...(spec.breaks !== undefined && { breaks: spec.breaks }),
+    civId: u.civId, by: u.id, damage: damage / n, kind: u.kind === 'slinger' ? 'stone' : w === 'gun' ? 'bullet' : 'arrow', left: over.left ?? (spec.range ?? 30) * 1.5, pierce: over.pierce ?? false, slow: over.slow ?? 0, siege: spec.siege * HERO.buildingDamage, stagger: (over.stagger ?? spec.stagger * (h ? 0.4 + 0.6 * draw : 1)) / n, ...(spec.breaks !== undefined && { breaks: spec.breaks }),
   });
   const first = one(yaw, 0);
   for (let i = 1; i < n; i++) one(yaw + jitter(state, wide), jitter(state, wide * 0.5));
@@ -232,11 +232,11 @@ function burst(state: GameState, L: Lookup, s: Shot, at: Vec2): void {
   }
 }
 /** 불꽃병이 깨진 자리에 불길이 남는다. */
-function ignite(state: GameState, s: Shot, at: Vec2): void {
-  state.dangers.push({ id: state.nextId++, by: s.by, civId: s.civId, at: { ...at }, radius: s.splash, from: state.time, until: state.time + 4, kind: 'fire', burn: { damage: s.damage, next: state.time } });
+function ignite(state: GameState, s: Shot, at: Vec2, damage = s.damage): void {
+  state.dangers.push({ id: state.nextId++, by: s.by, civId: s.civId, at: { ...at }, radius: s.splash, from: state.time, until: state.time + 4, kind: 'fire', burn: { damage, next: state.time } });
 }
 function land(state: GameState, L: Lookup, s: Shot, c: Contact): boolean {
-  if (s.splash > 0) { if (s.kind === 'flask') ignite(state, s, c.at); else burst(state, L, s, c.at); return true; }
+  if (s.splash > 0) { if (s.kind === 'flask') ignite(state, s, c.at); else burst(state, L, s, c.at); if (s.fire) ignite(state, s, c.at, s.fire); return true; }
   const by = state.units.find(u => u.id === s.by) ?? null, from = { x: c.at.x - s.dir.x, z: c.at.z - s.dir.z };
   if ('unit' in c) {
     const u = c.unit, head = u.vehicleId === null && c.y > HEAD && (u.kind === 'hero' || !['deer', 'boar', 'wolf'].includes(u.kind));

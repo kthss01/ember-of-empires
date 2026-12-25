@@ -1,4 +1,5 @@
 import { BEAT, BUILDINGS, ERA_NAMES, STAGES, UPGRADE } from './config';
+import { jobShare } from './cards';
 import { traitOf } from './civs';
 import { addCost, costEntries, GOOD_NAMES, payCost, RECIPES, scaleCost } from './goods';
 import type { Lookup } from './lookup';
@@ -66,7 +67,7 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
   const gain = b.progress - before;
   b.hp = Math.min(b.maxHp, b.hp + gain * b.maxHp * 0.9);
   // 지붕을 올릴 때 가락이 이어질수록 솜씨 좋게 끝난다.
-  if (stage === STAGES[STAGES.length - 1]) b.fine = Math.min(1, b.fine + (gain / (1 - STAGES[STAGES.length - 2].upto)) * Math.min(1, (u.rhythm + (u.job === 'builder' ? 1 : 0)) / BEAT.max));
+  if (stage === STAGES[STAGES.length - 1]) b.fine = Math.min(1, b.fine + (gain / (1 - STAGES[STAGES.length - 2].upto)) * Math.min(1, (u.rhythm + jobShare(u, 'builder')) / BEAT.max));
   train(u, 'builder', dt * 1.1);
   if (b.progress >= 1) finish(state, b);
 }
