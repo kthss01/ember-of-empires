@@ -6,7 +6,7 @@ import { cardGuard, cardStrike, cardSum, onDodge, onFell, onParry } from './card
 import { feelMomentum, wallOfShields } from './civs';
 import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke, type WeaponSpec } from './items';
 import { keepOff } from './land';
-import { atWar, mayBreak, mayHurt, mayWreck } from './law';
+import { atWar, mayBreak, mayHurt, mayWreck, unharmed } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
 import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, lowCover, regain, throwBomb, toss } from './shots';
 import { gap, isBarrier, pushOut, pushPosts } from './shape';
@@ -120,6 +120,7 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   damage *= (1 - guardOf(foe)) * (state.time < foe.tough.until ? 1 - foe.tough.power : 1) * wallOfShields(state, foe);
   if (foe.hero && !blow.shot && !blow.wound && result !== 'block') flinch(state, foe);
   if (d > 0.05) { foe.push.x -= (dx / d) * push; foe.push.z -= (dz / d) * push; }
+  if (unharmed(state, foe.id)) damage = 0;
   foe.hp -= damage; foe.hurtAt = state.time;
   if (by) {
     train(by, 'soldier', damage * 0.06);

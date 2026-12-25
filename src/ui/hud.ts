@@ -92,7 +92,7 @@ const WAR_NEAR = 180;
 
 const TOOLS: [string, IconName, string, (a: HudActions) => void][] = [
   ['B', 'auto', '짓기', a => a.toggleWindow('build')], ['I', 'bag', '가방', a => a.toggleWindow('bag')], ['K', 'card', '카드', a => a.toggleWindow('card')], ['T', 'book', '기술', a => a.toggleWindow('tech')], ['J', 'follow', '직업', a => a.toggleWindow('job')],
-  ['L', 'trophy', '승리', a => a.toggleWindow('victory')], ['M', 'map', '지도', a => a.toggleMap(true)], ['P', 'gear', '멈춤', a => a.togglePause(true)],
+  ['O', 'hand', '시험', a => a.toggleWindow('test')], ['L', 'trophy', '승리', a => a.toggleWindow('victory')], ['M', 'map', '지도', a => a.toggleMap(true)], ['P', 'gear', '멈춤', a => a.togglePause(true)],
 ];
 
 export class Hud {
@@ -329,7 +329,8 @@ export class Hud {
     const ready = TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs)), open = next !== null && !eraProblem(state, civ);
     const left = next === null ? 0 : Math.max(0, ERAS[civ.era].techs - techsOf(civ, civ.era)), study = `<span>지식 <b>${Math.floor(civ.knowledge)}</b> <small class="up">${rateText(studyRate(state, civ) * 60)}</small></span>`;
     const say = open ? `<kbd>T</kbd> '${ERA_NAMES[next]}' 시대를 열 수 있습니다` : ready ? '<kbd>T</kbd> 배울 수 있는 기술이 있습니다' : next === null ? '' : left ? `다음 시대까지 기술 ${left}개` : '자재를 모으면 새 시대를 엽니다';
-    set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready || open ? 'ready' : ''}">${say}</span></p></div><div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`);
+    const test = state.mode === 'sandbox', time = test ? '<b>시험 모드</b><span><kbd>O</kbd> 시험 창</span>' : `<b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span>`;
+    set(this.age, `<div class="time">${time}</div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready || open ? 'ready' : ''}">${say}</span></p></div>${test ? '' : `<div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`}`);
   }
   /** 한 판의 흐름: 지난 시간과 공방전이 열리는 때 */
   private reel(state: GameState): string {
@@ -347,7 +348,7 @@ export class Hud {
     const { phase, until, round } = state.siege, left = until - state.time, key = `${phase}:${round}:${until}`;
     if (this.siegeSeen.key !== key) this.siegeSeen = { key, from: state.time };
     const calm = phase === 'peace' && (SIEGE.starts[round] === undefined || SIEGE.starts[round] - state.time > WAR_NEAR);
-    this.siege.hidden = left <= 0 || calm;
+    this.siege.hidden = left <= 0 || calm || state.mode === 'sandbox';
     if (this.siege.hidden) return;
     this.siege.dataset.phase = phase;
     // 평화로울 때는 예고가 아니라 공방전이 열리는 때까지를 센다. 사람이 궁금한 것은 그 시각이다.
@@ -453,6 +454,8 @@ export class Hud {
       const tag = this.toolRow.querySelector<HTMLElement>(`[data-key="${key}"]`)!, many = tag.querySelector('.many') ?? tag.appendChild(el('i', 'many'));
       set(many, n ? String(n) : ''); (many as HTMLElement).hidden = !n;
     }
+    // 시험 모드에는 승패가 없어 그 자리에 시험 창을 둔다. 단추 수가 같아야 좁은 화면에서 무기 칸을 덮지 않는다.
+    this.toolRow.querySelector<HTMLElement>('[data-key="O"]')!.hidden = state.mode !== 'sandbox'; this.toolRow.querySelector<HTMLElement>('[data-key="L"]')!.hidden = state.mode === 'sandbox';
     for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'K' && picks > 0) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
   }
 

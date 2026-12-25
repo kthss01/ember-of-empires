@@ -2,7 +2,7 @@ import { BODY, BUILDINGS, HERO, WORLD } from './config';
 import { hurtBuilding, hurtUnit, note, stagger, startSwing, aimOf } from './combat';
 import { costEntries, costText } from './goods';
 import { landOf, sample } from './land';
-import { mayWreck } from './law';
+import { mayWreck, unharmed } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
 import { gap, isBarrier, isOpen, reachOf } from './shape';
 import { careFor, readyOf, seizable, startSeize } from './ride-care';
@@ -141,7 +141,7 @@ const HARMS: Record<ReturnType<typeof weaponOf>, Harm> = { blade: 'cut', spear: 
 const harmOf = (by: Unit | null, how: Hurt): Harm | null => how.harm ?? (how.bullet ? 'bullet' : how.shot ? 'arrow' : by ? HARMS[weaponOf(by)] : null);
 /** 탈것이 다치는 유일한 길. 맞은 것과 맞은 쪽에 따라 아픈 정도가 다르다. */
 export function hurtVehicle(state: GameState, v: Vehicle, damage: number, civId: number, by: Unit | null, how: Hurt = {}): void {
-  if (!mayWreck(state, civId, v) || v.hp <= 0 || damage <= 0) return;
+  if (!mayWreck(state, civId, v) || v.hp <= 0 || damage <= 0 || aboard(v).some(id => unharmed(state, id))) return;
   const from = how.from ?? by?.pos, harm = harmOf(by, how);
   damage *= (harm ? TOUGH[RIDES[v.type].stuff][harm] : 1) * (from ? sidePower(v.type, facingOf(v, from)) : 1);
   // 곁을 지키는 우리 편이 맞붙은 공격을 몸으로 막아 준다. 부수려면 지키는 사람부터 떼어 내야 한다.

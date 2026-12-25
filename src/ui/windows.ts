@@ -19,20 +19,23 @@ import { CRAFT_TABS, CraftView } from './craft-window';
 import { clock, el, moveFocus, patch } from './dom';
 import { buildingIcon, dishIcon, goodIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
 import { jobsHtml } from './jobs-window';
+import { SandboxView, TEST_TABS, type TestPage } from './sandbox-window';
 import { BUILD_GROUPS, landTiles, marketPrice, mercs, needs, ownCount } from './read';
 
-export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place';
+export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place' | 'test';
 export interface WindowHooks {
   send(cmd: Command): boolean;
   /** 지을 건물을 골랐다. */
   pick(type: BuildingType): void;
   closed(): void;
+  /** 시험 모드를 처음 상태로 되돌린다. */
+  reset(): void;
   tick(): void;
 }
 interface Ctx { state: GameState; hero: Unit; civ: Civ }
 interface Tab { id: string; name: string }
 
-const TITLES: Record<Exclude<WinId, 'place'>, string> = { bag: '가방과 장비', card: '카드', tech: '문명', job: '직업', victory: '승리', build: '짓기' };
+const TITLES: Record<Exclude<WinId, 'place'>, string> = { bag: '가방과 장비', card: '카드', tech: '문명', job: '직업', victory: '승리', build: '짓기', test: '시험 창' };
 
 /** 건물마다 열리는 창의 탭 */
 const PLACE_TABS: Partial<Record<BuildingType, Tab[]>> = {
@@ -53,6 +56,7 @@ export class Windows {
   private cards = new CardsView();
   private bags = new BagView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd));
   private crafts = new CraftView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd), id => this.bags.seen(id));
+  private tests = new SandboxView({ close: () => this.close(), reset: () => this.hook.reset() });
   private met: string | null = null;
   private sure: { key: string; until: number } | null = null;
   private hovered: ItemId | null = null;
@@ -155,6 +159,7 @@ export class Windows {
       case 'job': return this.head(TITLES.job, uiIcon('follow'), [], '', 'job') + this.jobs(c);
       case 'victory': return this.head(TITLES.victory, uiIcon('trophy'), [], '', 'victory') + this.victory(c);
       case 'build': return this.build(c);
+      case 'test': { const tab = this.tab('test', TEST_TABS); return this.head(TITLES.test, uiIcon('gear'), TEST_TABS, tab, 'test') + this.tests.render(c.state, c.hero, this.tools, tab as TestPage); }
       case 'tech': {
         const tabs = [{ id: 'tech', name: '기술' }, { id: 'policy', name: '정책' }], tab = this.tab('tech', tabs);
         return this.head(`${ERA_NAMES[c.civ.era]} 시대`, uiIcon('book'), tabs, tab, 'tech', `<span class="note">지식 <b>${Math.floor(c.civ.knowledge)}</b> <small>1분에 +${Math.round(studyRate(c.state, c.civ) * 60)}</small></span>`) + (tab === 'tech' ? this.tech(c) : this.policy(c));

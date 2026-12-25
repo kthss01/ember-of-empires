@@ -41,6 +41,7 @@ import { claimKey, claimView, type ClaimView } from './ui/flow';
 import { Guide } from './ui/guide';
 import { Hud, type Prompt, type RideJob, type Target } from './ui/hud';
 import { canTurn, Overlay, type Reticle } from './ui/overlay';
+import { SANDBOX_SEED, setUpSandbox } from './sim/sandbox';
 import { setUpPractice } from './ui/practice';
 import { dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
@@ -241,8 +242,8 @@ function applySettings(): void {
 }
 function restart(choice: StartChoice): void {
   const { faction, rival, difficulty, mode } = (setup = choice);
-  state = createGame({ difficulty, mode, seed: (Math.random() * 2 ** 31) | 0, civs: [{ factionId: faction, heroes: 1 }, { factionId: rival, heroes: 0 }] });
-  if (mode === 'duel') setUpPractice(state);
+  state = createGame({ difficulty, mode, seed: mode === 'sandbox' ? SANDBOX_SEED : (Math.random() * 2 ** 31) | 0, civs: [{ factionId: faction, heroes: 1 }, { factionId: rival, heroes: 0 }] });
+  if (mode === 'duel') setUpPractice(state); else if (mode === 'sandbox') setUpSandbox(state);
   begin(state.units.find(u => u.hero && !u.bot)!, mode);
 }
 /** 판에 들어선다. 멀티는 서버가 시간을 돌리므로 막으로 덮지 않는다. */
@@ -252,8 +253,8 @@ function begin(h: Unit, mode: Mode): void {
   placing = null; map = paused = ended = tapped = autoWork = false; plans = []; look = null; chronicle = new Chronicle();
   watcher = new Watcher(state); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state); view.pageant.reset();
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
-  const at = mode === 'duel' ? state.units.find(u => u.civId !== h.civId)!.pos : state.buildings.find(b => b.civId === h.civId && b.type === 'hall')!.pos;
-  rig.yaw = Math.atan2(h.pos.x - at.x, h.pos.z - at.z) + (mode === 'duel' ? 0 : 0.5); rig.pitch = 0.24;
+  const at = mode === 'sandbox' ? { x: h.pos.x, z: h.pos.z - 10 } : mode === 'duel' ? state.units.find(u => u.civId !== h.civId)!.pos : state.buildings.find(b => b.civId === h.civId && b.type === 'hall')!.pos;
+  rig.yaw = Math.atan2(h.pos.x - at.x, h.pos.z - at.z) + (mode === 'match' ? 0.5 : 0); rig.pitch = 0.24;
   keys.clear(); running = true; curtain = !net; rig.stage = null; rig.mode = 'none';
   // 터전을 높은 곳에서 한 번 보여 준 뒤 몸으로 내려온다. 무엇이든 누르면 바로 내려온다.
   if (mode === 'match' && !calm() && state.time < 5) rig.show({ at, aim: 2, yaw: rig.yaw + 0.9, distance: 46, height: 24, go: 0, hold: 1.5, back: 2.4, spin: -0.12 });
@@ -262,7 +263,7 @@ function begin(h: Unit, mode: Mode): void {
   regrip();
 }
 
-const windows = new Windows({ send: cmd => { const ok = send(cmd); if (ok) sound.play('select'); return ok; }, pick: pickBuilding, closed: () => regrip(), tick: () => sound.play('select') });
+const windows = new Windows({ send: cmd => { const ok = send(cmd); if (ok) sound.play('select'); return ok; }, pick: pickBuilding, closed: () => regrip(), reset: () => { windows.close(); restart(setup!); raise(); hud.notify('처음 상태로 되돌렸습니다', false); }, tick: () => sound.play('select') });
 
 const hud = new Hud(uiRoot, {
   selectSquad, selectAll: cycleSquads, orderSelected: quick, orderAt: command, orderFolk,
@@ -407,7 +408,7 @@ const keys: Keys = new Keys((code, e) => {
   if (code === 'KeyN') { change({ sound: !settings.sound }); return hud.notify(settings.sound ? '소리를 켰습니다' : '소리를 껐습니다', false); }
   if (paused) { if (code === 'Escape') togglePause(false); return; }
   if (code === 'Escape') { if (map) toggleMap(false); else if (lineFrom) lineFrom = null; else if (placing) placing = null; else if (selected.size) selected = new Set(); else togglePause(true); return; }
-  const screen = SCREENS[code];
+  const screen = SCREENS[code] ?? (code === 'KeyO' && state.mode === 'sandbox' ? 'test' : undefined);
   if (screen) return toggleWindow(screen);
   switch (code) {
     case 'KeyM': return toggleMap(!map);
@@ -563,8 +564,10 @@ function react(s: Signal, h: Unit): void {
       const c = state.civs[s.civId];
       if (s.at) { view.pageant.dawn(c, s.from, s.at, s.mine); view.ageSky(s.era, Object.keys(ERA_NAMES).length - 1, s.at, s.mine ? 1 : 0.4); }
       if (!s.mine) { const n = rivalEra(state, s.civId, h.civId, s.first); hud.eras.other(c.factionId, n.title, n.text); return; } // 상대의 시대와 걸작 소식은 herald가 울린다.
-      windows.close(); hud.turnEra(s.era, c.factionId, s.first, calm());
-      if (s.at) glance(h, s.at, { aim: 6, distance: 24, height: 7, go: 0.5, hold: 2, back: 1.1 });
+      const testing = state.mode === 'sandbox'; // 창을 열어 둔 채 시대를 이리저리 바꾼다.
+      if (!testing) windows.close();
+      hud.turnEra(s.era, c.factionId, s.first, calm() || testing);
+      if (s.at && !testing) glance(h, s.at, { aim: 6, distance: 24, height: 7, go: 0.5, hold: 2, back: 1.1 });
       return sound.cue('era', 1, s.era);
     }
     case 'wonder': {
@@ -750,7 +753,7 @@ function frame(now: number): void {
   let h = hero();
   if (live) {
     pointer.tick(dt); control(h);
-    for (debt += dt; debt >= TICK; debt -= TICK) { if (net) { net.tick(); state = net.state; } else step(state, TICK); boardLater(); tapped = false; }
+    for (debt += dt * (state.sandbox?.speed ?? 1); debt >= TICK; debt -= TICK) { if (net) { net.tick(); state = net.state; } else step(state, TICK); boardLater(); tapped = false; }
     h = hero();
     for (const s of watcher.update(state, h)) react(s, h);
     const reached = state.mode === 'match' ? guide.update(state, h) : null;

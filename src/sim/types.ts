@@ -23,8 +23,19 @@ export type WonderId = 'lighthouse' | 'garden' | 'archive' | 'greatgate' | 'glas
 export type Era = 0 | 1 | 2 | 3 | 4;
 export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number; /** 마지막 버티기가 연 공방전인가 */ called?: boolean; /** 이때까지는 마지막 버티기로 공방전을 다시 열 수 없다 */ rest?: number; /** 이번 공방전에서 문명마다 무너진 봉화대 수 */ lost?: Record<number, number> }
 export type Difficulty = 'easy' | 'normal';
-/** match는 문명 한 판, duel은 전투 연습 */
-export type Mode = 'match' | 'duel';
+/** match는 문명 한 판, duel은 전투 연습, sandbox는 시험 모드 */
+export type Mode = 'match' | 'duel' | 'sandbox';
+/** 시험 모드의 설정. 그 판에만 있다. by는 시험하는 사람, speed는 시간의 빠르기(화면이 읽는다), endless는 자재를 저절로 채우기 */
+export interface Sandbox { by: number; speed: number; safe: boolean; endless: boolean }
+/** 시험 모드에서만 통하는 일. 뜻은 sandbox.ts에 있다. */
+export type TestAct =
+  | { act: 'era'; era: Era; /** 상대 문명의 시대를 바꾼다. */ foe?: boolean }
+  | { act: 'civ'; faction: FactionId }
+  | { act: 'techs'; all: boolean }
+  | { act: 'fill' }
+  | { act: 'ride'; vehicle: VehicleType; /** 꺼내자마자 올라탄다. */ sit: boolean }
+  | { act: 'mendRides' } | { act: 'clearRides' }
+  | { act: 'set'; speed?: number; safe?: boolean; endless?: boolean; war?: boolean };
 /** 문명이 힘을 쏟는 방향 */
 export type Policy = 'labour' | 'arms' | 'study' | 'trade';
 export type Activity = 'idle' | 'walk' | 'gather' | 'build' | 'fight' | 'down';
@@ -537,6 +548,8 @@ export interface GameState {
   winReason: string;
   /** 맵의 씨앗. 땅은 저장하지 않고 이 값에서 다시 만든다(land.ts). 없으면 평평한 빈 땅이다. */
   landSeed?: number;
+  /** 시험 모드의 판에만 있다. */
+  sandbox?: Sandbox;
 }
 
 /** 상태를 바꾸는 유일한 통로. 멀티에서는 이 명령을 서버로 보낸다. */
@@ -614,4 +627,6 @@ export type Command =
   /** from에서 to까지 성벽을 한 줄로 놓는다. 걸리는 칸은 건너뛰고, 한 칸도 못 놓으면 까닭을 돌려준다. */
   | { type: 'placeLine'; civId: number; from: Vec2; to: Vec2 }
   /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
-  | { type: 'demolish'; civId: number; buildingId: number };
+  | { type: 'demolish'; civId: number; buildingId: number }
+  /** 시험 모드의 명령. 다른 판에서는 거절된다. */
+  | { type: 'test'; unitId: number; test: TestAct };

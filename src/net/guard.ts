@@ -40,6 +40,7 @@ function order(v: unknown, who: Owner): Order | null {
 }
 /** 명령마다의 확인. 새 명령을 types.ts에 더하면 여기에도 한 줄을 더해야 타입 검사를 지난다. */
 const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = {
+  test: () => null, // 시험 모드의 명령은 서버에서 받지 않는다.
   heroInput: () => null, // 누르고 있는 것은 Frame으로만 받는다.
   dodge: (r, w) => { const dir = spot(r.dir, 2); return dir && { type: 'dodge', unitId: w.unitId, dir }; },
   skill: (r, w) => (count(r.slot, 9) ? { type: 'skill', unitId: w.unitId, slot: r.slot } : null),
