@@ -1,6 +1,6 @@
 import { itemOf, rateOf, useOf } from '../sim/arms';
 import { bestDish, kindOf } from '../sim/bag';
-import { BODY, DAY, ERAS, ERA_NAMES, HERO, MASTERY } from '../sim/config';
+import { BODY, DAY, ERAS, ERA_NAMES, FACTIONS, HERO, MASTERY } from '../sim/config';
 import { costEntries, GOOD_NAMES, LOT, PRICES } from '../sim/goods';
 import { gearPower, GRADES, ITEMS } from '../sim/items';
 import { atWar, ownerAt } from '../sim/law';
@@ -9,7 +9,7 @@ import { gap } from '../sim/shape';
 import { level } from '../sim/stats';
 import { knows, TECHS, WONDER_IDS } from '../sim/techs';
 import { lotPrice, priceOf } from '../sim/trade';
-import type { Building, BuildingType, Civ, Cost, Era, GameState, Gear, Good, ItemId, Job, Stock, Unit, Vec2 } from '../sim/types';
+import type { Building, BuildingType, Civ, Cost, Era, GameEvent, GameState, Gear, Good, ItemId, Job, Stock, Unit, Vec2 } from '../sim/types';
 
 // 화면이 상태를 읽어 사람이 볼 말과 숫자로 바꾸는 곳. 상태를 바꾸지 않는다.
 
@@ -23,6 +23,14 @@ export function josa(word: string, pair: '을를' | '이가' | '은는' | '과�
 /** 규칙이 적은 글의 '을(를)' 같은 자리를 앞말의 받침에 맞춰 하나로 고른다. */
 export const fitJosa = (text: string): string => (text.includes('(') ? text.replace(/([가-힣])(['’"]?)(을\(를\)|이\(가\)|은\(는\)|과\(와\)|와\(과\))/g, (_, last: string, quote: string, pair: string) => last + quote + josa(last, ({ 을: '을를', 이: '이가', 은: '은는', 과: '과와', 와: '과와' } as const)[pair[0] as '을']).slice(1))
   .replace(/([가-힣])(['’"]?)\(으\)로/g, (_, last: string, quote: string) => `${last}${quote}${[0, 8].includes((last.charCodeAt(0) - 0xac00) % 28) ? '' : '으'}로`) : text);
+
+/** 쓰러진 소식을 보는 사람에 맞춰 적는다. 이름은 멀티에서만 있다. */
+export function fallText(state: GameState, e: GameEvent, hero: Unit): string {
+  const f = e.fall!, ours = state.units.some(u => u.id === f.who && u.civId === hero.civId); // 우리 편은 늘 보이므로 없으면 상대다.
+  if (!ours) return f.by === hero.id ? e.text : `우리 편${f.byName ? ` ${f.byName}` : ''}이(가) ${e.text}`;
+  const by = f.byName ? `${f.byName}에게 ` : !f.name || f.civId === hero.civId ? '' : state.civs[f.civId].wild ? '야만인에게 ' : `${FACTIONS[state.civs[f.civId].factionId].name}의 공격에 `;
+  return f.who === hero.id ? by + e.text : `우리 편${f.name ? ` ${f.name}` : ''}이(가) ${by}쓰러졌습니다`;
+}
 
 // ---------- 하루와 땅 ----------
 

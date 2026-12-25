@@ -4,6 +4,9 @@ import type { GameState, ResourceKind, Unit } from '../sim/types';
 import { bandOf, BANDS, type Band } from './bands';
 import { isBeast } from './beasts';
 import { ENGINES, seatSpot } from './engines';
+import { ownSeat, OWN_RIDES } from './own-rides';
+import { floating } from '../sim/ride-move';
+import { floorOf } from './vehicles';
 import { Heroes } from './hero';
 import { sendInstances } from './instances';
 import { paint } from './kit';
@@ -119,11 +122,11 @@ export class People {
       s.x += (u.pos.x - s.x) * k; s.z += (u.pos.z - s.z) * k;
       s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
-      const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), seat = on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
+      const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), seat = on && on.type in OWN_RIDES ? ownSeat(on, u.id, floating(state, on)) : on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
       if (seat === null) continue; // 쇠 안에 들어앉아 보이지 않는다.
       if (seat) { // 차에 탄 사람은 제 자리에 선다.
         const [x, y, z] = seat, sin = Math.sin(on!.facing), cos = Math.cos(on!.facing), at = { ...s, x: s.x + x * cos + z * sin, z: s.z - x * sin + z * cos };
-        this.lift.set(u.id, y + heightAt(s.x, s.z) - heightAt(at.x, at.z));
+        this.lift.set(u.id, y + floorOf(on!.type, s.x, s.z) - heightAt(at.x, at.z));
         if (Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < 170) this.person(state, u, at, camera, selected);
         continue;
       }

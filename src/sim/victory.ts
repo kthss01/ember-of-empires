@@ -167,7 +167,7 @@ const LAND_NEWS = [0.35, 0.45];
 export const standingOf = (state: GameState, civId: number): VictoryView => victories(state, civId).reduce((a, b) => (b.share > a.share ? b : a));
 
 export function checkWinner(state: GameState, second: boolean): void {
-  if (state.mode === 'duel') return;
+  if (state.mode === 'duel' || state.mode === 'sandbox') return;
   const alive = state.civs.filter(c => !c.wild && state.buildings.some(b => b.civId === c.id && b.type === 'hall'));
   const win = (id: number, why: string) => { state.winner = id; state.winReason = why; pushEvent(state, `${civName(state, id)}의 승리`, null, undefined, 'victory', id); };
   if (alive.length === 1) return win(alive[0].id, '마지막까지 불씨를 지켰습니다');

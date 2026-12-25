@@ -9,7 +9,7 @@ import { hostile } from './npc';
 import { vehicleOf } from './ride-crew';
 import { leadAt } from './ride-gun';
 import { dry } from './ride-move';
-import { GUNS, RIDES, VEHICLES } from './rides';
+import { baseOf, GUNS, RIDES, VEHICLES } from './rides';
 import { gap } from './shape';
 import { EYE, firstWall, tallOf } from './shots';
 import { weaponOf } from './stats';
@@ -31,7 +31,7 @@ function quarry(c: Ctx, v: Vehicle, range: number): Unit | null {
     if (x.civId === u.civId || x.activity === 'down' || !hostile(x) || !mayHurt(state, u.civId, x)) continue;
     const d = dist(x.pos, v.pos);
     if (d > range || (state.civs[x.civId].wild && d > 14)) continue;
-    const ride = x.vehicleId === null ? null : vehicleOf(state, x), armed = !!ride && ride.type !== 'horse' && ride.type !== 'cart';
+    const ride = x.vehicleId === null ? null : vehicleOf(state, x), armed = !!ride && !['horse', 'cart'].includes(baseOf(ride.type));
     if (big ? !armed && d > 24 : plated(ride) && d > 15) continue;
     const score = d - (armed ? (big ? 30 : 0) : 0) - (x.hero ? 6 : 0) + (ride && ride.rider !== x.id ? 5 : 0);
     if (score < bestScore) { bestScore = score; best = x; }

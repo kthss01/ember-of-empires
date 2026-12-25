@@ -32,7 +32,7 @@ export const DROP = { seconds: 60, near: 2.4 };
 const MELT: Record<Grade, number> = { 0: 0.4, 1: 0.4, 2: 0.5, 3: 0.6 };
 /** 올려 벼리는 데 드는 재료의 비율 */
 export const REFORGE = 0.7;
-export const BELT: (BeltId | null)[] = ['potion', 'meal', 'bomb', null];
+export const BELT: (BeltId | null)[] = ['potion', 'meal', 'bomb', 'stone'];
 
 // ---------- 찾기 ----------
 

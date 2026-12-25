@@ -2,6 +2,7 @@ import { GRAND } from '../render/pageant';
 import { armsOf, itemOf } from '../sim/arms';
 import { BUILDINGS, MASTERY, STAGES } from '../sim/config';
 import { isBeast, ITEMS, WEAPONS, type WeaponSpec } from '../sim/items';
+import { baseOf } from '../sim/rides';
 import { weaponOf } from '../sim/stats';
 import type { Act, BuildingType, Danger, Era, GameState, Gear, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, StyleId, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
 import { dist } from '../sim/util';
@@ -66,6 +67,9 @@ const MAG: [number, 'out' | 'in'][] = [[0.14, 'out'], [0.62, 'in']], EACH: [numb
 const beastOf = (u: Unit | undefined): BeastKind | null => (u && isBeast(u.kind) ? (u.kind as BeastKind) : null);
 interface Seen { gear: string; slots: Record<string, string>; ids: (number | undefined)[]; crafted: number; potions: number; ammo: number; dishes: number; meal: number; techs: number; ideas: number; refined: number; coin: number; levels: Record<string, number>; vehicle: number | null }
 
+/** 이 탈것이 하는 일의 종류. 고유 탈것은 그 바탕으로 센다. */
+const baseAt = (state: GameState, id: number): VehicleType | null => { const v = state.vehicles.find(x => x.id === id); return v ? baseOf(v.type) : null; };
+
 export class Watcher {
   private lastEvent = 0;
   private lastHit = 0;
@@ -113,7 +117,7 @@ export class Watcher {
       if (!near(h.at)) continue;
       if (h.kind === 'mark') { out.push({ kind: 'mark', on: h.mark!.on, at: h.at }); continue; }
       const by = state.units.find(u => u.id === h.by), to = h.kind === 'building' ? undefined : state.units.find(u => u.id === h.to);
-      const beast = beastOf(by), engine = by && by.vehicleId !== null ? state.vehicles.find(v => v.id === by.vehicleId)?.type ?? null : null;
+      const beast = beastOf(by), engine = by && by.vehicleId !== null ? baseAt(state, by.vehicleId) : null;
       const prey = beastOf(to);
       if (prey && h.amount > 0 && h.kind !== 'heal') out.push({ kind: 'beast', beast: prey, mood: h.kind === 'kill' ? 'dead' : 'hurt', at: h.at });
       out.push({ kind: 'hit', hit: h, engine: engine === 'ram' || engine === 'catapult' || (engine === 'horse' && !by?.act) ? engine : null, beast, club: !!by?.act?.club, at: h.at, weapon: by && !beast ? weaponOf(by) : null, hard: h.kind === 'building' || (!!to?.gear.body && ITEMS[to.gear.body.item].tier >= 2), dealt: h.by === hero.id, taken: h.to === hero.id && h.kind !== 'building', from: by ? { ...by.pos } : null });
@@ -182,13 +186,13 @@ export class Watcher {
     for (const v of state.vehicles) {
       live.add(v.id);
       const was = this.rides.get(v.id), mine = v.rider === hero.id, strike = v.strikeAt !== undefined, busy = v.cooldown > 0, moved = was ? dist(was.at, v.pos) : 0;
-      const now = { type: v.type, at: { ...v.pos }, gone: (was?.gone ?? 0) + (moved < 4 ? moved : 0), strike, busy, crank: was?.crank ?? 0, far: !near(v.pos) };
+      const type = baseOf(v.type), now = { type, at: { ...v.pos }, gone: (was?.gone ?? 0) + (moved < 4 ? moved : 0), strike, busy, crank: was?.crank ?? 0, far: !near(v.pos) };
       this.rides.set(v.id, now);
       if (now.far || !was) continue;
-      const pace = v.type !== 'horse' ? 1.5 : Math.abs(v.speed) > HORSE_RUN ? 3.4 : 1.9;
-      if (now.gone >= pace) { now.gone %= pace; out.push({ kind: 'gait', vehicle: v.type, speed: Math.abs(v.speed), at: now.at, mine }); }
-      if (v.type !== 'ram' && v.type !== 'catapult') continue;
-      if (strike && !was.strike) out.push({ kind: 'engine', part: v.type === 'ram' ? 'haul' : 'latch', at: now.at, mine });
+      const pace = type !== 'horse' ? 1.5 : Math.abs(v.speed) > HORSE_RUN ? 3.4 : 1.9;
+      if (now.gone >= pace) { now.gone %= pace; out.push({ kind: 'gait', vehicle: type, speed: Math.abs(v.speed), at: now.at, mine }); }
+      if (type !== 'ram' && type !== 'catapult') continue;
+      if (strike && !was.strike) out.push({ kind: 'engine', part: type === 'ram' ? 'haul' : 'latch', at: now.at, mine });
       if (mine && was.busy && !busy) out.push({ kind: 'engine', part: 'ready', at: now.at, mine });
       this.crank(state, v, now, out, mine);
     }
@@ -202,7 +206,7 @@ export class Watcher {
   }
   /** 투석기는 당기는 만큼 톱니가 걸리는 소리가 난다. */
   private crank(state: GameState, v: Vehicle, now: { crank: number }, out: Signal[], mine: boolean): void {
-    const draw = v.type === 'catapult' && v.rider !== null ? state.units.find(u => u.id === v.rider)?.draw ?? 0 : 0, notch = Math.floor(draw * 11);
+    const draw = baseOf(v.type) === 'catapult' && v.rider !== null ? state.units.find(u => u.id === v.rider)?.draw ?? 0 : 0, notch = Math.floor(draw * 11);
     if (notch > now.crank) out.push({ kind: 'engine', part: 'crank', at: v.pos, mine });
     now.crank = notch;
   }

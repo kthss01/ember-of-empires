@@ -22,6 +22,7 @@ import { openSeat } from './ride-crew';
 import { armsOf } from './arms';
 import { finaleCommand } from './finale';
 import { folkCommand, stepFolk } from './folk';
+import { stepSandbox, testCommand } from './sandbox';
 import { checkWinner, cultureGoal } from './victory';
 import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
@@ -32,6 +33,7 @@ const sketch = (b: Building): void => { b.plan = true; b.hp = 1; };
 
 export function applyCommand(state: GameState, cmd: Command): string | null {
   if (state.winner !== null) return '이미 끝난 판입니다';
+  if (cmd.type === 'test') return testCommand(state, cmd.unitId, cmd.test);
   if ('unitId' in cmd) {
     const u = state.units.find(x => x.id === cmd.unitId);
     if (!u?.hero) return '조종할 수 없는 대상입니다';
@@ -103,6 +105,7 @@ export function step(state: GameState, dt: number, around?: Around): void {
   for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
   if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepCards(state); stepBag(state); }
+  if (state.mode === 'sandbox') stepSandbox(state, dt, passed > 0);
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
   const n = state.units.length, flip = Math.round(state.time / dt) % 2 === 1;
   for (let i = 0; i < n; i++) stepUnit(state, L, state.units[flip ? n - 1 - i : i], dt, around);
@@ -140,7 +143,7 @@ function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
   }
   stepSwap(state, u);
   const swap = swapping(state, u), guard = stepGuard(state, u, h.block && !swap);
-  if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink') steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);
+  if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink' || u.act.stone) steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);
   if ((h.aiming || guard) && length(h.aim.x, h.aim.z) > 0.01) u.facing = Math.atan2(h.aim.x, h.aim.z);
   if (u.act) u.facing = u.act.kind === 'dodge' ? u.facing : Math.atan2(u.act.dir.x, u.act.dir.z);
   deposit(state, L, u);

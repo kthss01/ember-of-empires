@@ -16,6 +16,7 @@ import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap, isBarrier } from '../sim/shape';
 import { knows, TECHS } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
+import { baseOf, rideFor } from '../sim/rides';
 import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Good, ItemId, Policy, Unit, VehicleType } from '../sim/types';
 import { cultureGoal, landGoal, victories } from '../sim/victory';
 import { BagView, type BagPage } from './bag-window';
@@ -25,22 +26,25 @@ import { clock, el, moveFocus, patch } from './dom';
 import { buildingIcon, dishIcon, goodIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
 import { jobsHtml } from './jobs-window';
 import { TechView } from './tech-window';
+import { SandboxView, TEST_TABS, type TestPage, type Trial } from './sandbox-window';
 import { BUILD_GROUPS, landTiles, marketPrice, mercs, needs, ownCount } from './read';
 
-export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place';
+export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place' | 'test';
 export interface WindowHooks {
   send(cmd: Command): boolean;
   /** 지을 건물을 골랐다. */
-  pick(type: BuildingType): void;
+  pick(type: BuildingType, /** 시험 모드에서 재료 없이 세울 때 */ trial?: Trial): void;
   /** 옮길 건물을 골랐다. */
   move(b: Building): void;
   closed(): void;
+  /** 시험 모드를 처음 상태로 되돌린다. */
+  reset(): void;
   tick(): void;
 }
 interface Ctx { state: GameState; hero: Unit; civ: Civ }
 interface Tab { id: string; name: string }
 
-const TITLES: Record<Exclude<WinId, 'place'>, string> = { bag: '가방과 장비', card: '카드', tech: '문명', job: '직업', victory: '승리', build: '짓기' };
+const TITLES: Record<Exclude<WinId, 'place'>, string> = { bag: '가방과 장비', card: '카드', tech: '문명', job: '직업', victory: '승리', build: '짓기', test: '시험 창' };
 
 /** 건물마다 열리는 창의 탭 */
 const PLACE_TABS: Partial<Record<BuildingType, Tab[]>> = {
@@ -62,6 +66,7 @@ export class Windows {
   private techs = new TechView();
   private bags = new BagView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd));
   private crafts = new CraftView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd), id => this.bags.seen(id));
+  private tests = new SandboxView({ close: () => this.close(), reset: () => this.hook.reset(), pick: (type, trial) => this.hook.pick(type, trial) });
   private met: string | null = null;
   private sure: { key: string; until: number } | null = null;
   private hovered: ItemId | null = null;
@@ -167,6 +172,7 @@ export class Windows {
       case 'job': return this.head(TITLES.job, uiIcon('follow'), [], '', 'job') + this.jobs(c);
       case 'victory': return this.head(TITLES.victory, uiIcon('trophy'), [], '', 'victory') + this.victory(c);
       case 'build': return this.build(c);
+      case 'test': { const tab = this.tab('test', TEST_TABS); return this.head(TITLES.test, uiIcon('gear'), TEST_TABS, tab, 'test') + this.tests.render(c.state, c.hero, this.tools, tab as TestPage); }
       case 'tech': {
         const tabs = [{ id: 'tech', name: '기술' }, { id: 'policy', name: '정책' }], tab = this.tab('tech', tabs);
         return this.head(`${ERA_NAMES[c.civ.era]} 시대`, uiIcon('book'), tabs, tab, 'tech', `<span class="note">지식 <b>${Math.floor(c.civ.knowledge)}</b> <small>1분에 +${Math.round(studyRate(c.state, c.civ) * 60)}</small></span>`) + (tab === 'tech' ? this.techs.render(c.state, c.civ, this.tools) : this.policy(c));
@@ -256,7 +262,7 @@ export class Windows {
     }).join('')}</div>`;
   }
   private vehicles(c: Ctx, at: 'stable' | 'siegeyard'): string {
-    const list = (Object.keys(VEHICLES) as VehicleType[]).filter(v => VEHICLES[v].at === at);
+    const list = (Object.keys(VEHICLES) as VehicleType[]).filter(v => VEHICLES[v].at === at && baseOf(v) === v).map(v => rideFor(c.civ.factionId, v));
     return `<p class="dim">만든 것은 건물 앞에 놓입니다. 곁에서 R을 눌러 타고 내립니다.</p><div class="grid two-c">${list.map((v, i) => {
       const s = VEHICLES[v], n = c.state.vehicles.filter(x => x.civId === c.civ.id && x.type === v).length, lock = knows(c.civ, s.tech) ? null : `'${TECHS[s.tech].name}' 기술 필요`;
       return this.btn(`${vehicleIcon(v)}<span><b>${s.name}</b> <small>${n}/${s.limit}</small></span><small class="dim">${s.desc}</small><small>체력 ${s.hp}, 빠르기 ${s.speed} m/s${s.damage ? `, 피해 ${s.damage}` : ''}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, rideCost(c.state, c.hero, v))}`, () => this.hook.send({ type: 'makeVehicle', unitId: c.hero.id, vehicle: v }), { cls: 'tile', off: !!lock || n >= s.limit || !canAfford(c.civ.stock, rideCost(c.state, c.hero, v)), n: i + 1 });

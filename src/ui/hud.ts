@@ -1,6 +1,7 @@
 import './style.css';
 import { armsOf, itemOf, roundsOf, spearsOf } from '../sim/arms';
 import { BELT, SWAP } from '../sim/bag';
+import { STONE } from '../sim/shots';
 import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
 import { studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
@@ -28,7 +29,7 @@ import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, uiIcon,
 import { MapSheet } from './map-sheet';
 import { canTurn } from './overlay';
 import { PauseSheet } from './pause-sheet';
-import { dayView, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
+import { dayView, fallText, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
 import type { Settings } from './settings';
 import { techMood } from './tech-window';
 import type { WinId } from './windows';
@@ -96,7 +97,7 @@ const WAR_NEAR = 180;
 
 const TOOLS: [string, IconName, string, (a: HudActions) => void][] = [
   ['B', 'auto', '짓기', a => a.toggleWindow('build')], ['I', 'bag', '가방', a => a.toggleWindow('bag')], ['K', 'card', '카드', a => a.toggleWindow('card')], ['T', 'book', '기술', a => a.toggleWindow('tech')], ['J', 'follow', '직업', a => a.toggleWindow('job')],
-  ['L', 'trophy', '승리', a => a.toggleWindow('victory')], ['M', 'map', '지도', a => a.toggleMap(true)], ['P', 'gear', '멈춤', a => a.togglePause(true)],
+  ['O', 'hand', '시험', a => a.toggleWindow('test')], ['L', 'trophy', '승리', a => a.toggleWindow('victory')], ['M', 'map', '지도', a => a.toggleMap(true)], ['P', 'gear', '멈춤', a => a.togglePause(true)],
 ];
 
 export class Hud {
@@ -240,7 +241,7 @@ export class Hud {
     this.updateWhere(state, hero);
     // 공방전과 우리 시대 소식은 가운데에 크게 띄우므로 목록에서는 뺀다.
     const news = state.events.filter(e => (e.civId === null || e.civId === civ.id) && state.time - e.time < 9 && e.kind !== 'siege' && e.kind !== 'era').slice(-3);
-    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.fall && e.fall.who !== hero.id ? '우리 편이 쓰러졌습니다' : e.text}</div>`).join(''));
+    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.fall ? fallText(state, e, hero) : e.text}</div>`).join(''));
     this.squads.hidden = !v.squads.length;
     this.squadButtons.forEach((b, i) => this.updateSquad(b, i, v));
     this.folk.update(state, hero);
@@ -332,7 +333,8 @@ export class Hud {
     const track = ERA_LIST.map((e, i) => `${i === at + 1 ? `<li class="way"><i style="width:${done}%"></i></li>` : ''}<li class="fire${i <= at ? ' lit' : ''}${i === at ? ' now' : ''}" title="${ERA_NAMES[e]}">${i === at || i === at + 1 ? ERA_NAMES[e] : ''}</li>`).join('');
     const ready = learnable(state, civ), todo = eraTodo(state, civ), study = `<span>지식 <b>${Math.floor(civ.knowledge)}</b> <small class="up">${rateText(studyRate(state, civ) * 60)}</small></span>`;
     const say = ready ? `<kbd>T</kbd> 배울 기술 ${ready}개` : todo?.learn ? `다음 기술까지 ${clock(todo.learn.wait)}` : '';
-    set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready ? 'ready' : ''}">${say}</span></p>${todo ? `<p class="toward">${todoLine(todo)}</p>` : ''}</div><div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`);
+    const test = state.mode === 'sandbox', time = test ? '<b>시험 모드</b><span><kbd>O</kbd> 시험 창</span>' : `<b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span>`;
+    set(this.age, `<div class="time">${time}</div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready ? 'ready' : ''}">${say}</span></p>${todo ? `<p class="toward">${todoLine(todo)}</p>` : ''}</div>${test ? '' : `<div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`}`);
   }
   /** 한 판의 흐름: 지난 시간과 공방전이 열리는 때 */
   private reel(state: GameState): string {
@@ -350,7 +352,7 @@ export class Hud {
     const { phase, until, round } = state.siege, left = until - state.time, key = `${phase}:${round}:${until}`;
     if (this.siegeSeen.key !== key) this.siegeSeen = { key, from: state.time };
     const calm = phase === 'peace' && (SIEGE.starts[round] === undefined || SIEGE.starts[round] - state.time > WAR_NEAR);
-    this.siege.hidden = left <= 0 || calm;
+    this.siege.hidden = left <= 0 || calm || state.mode === 'sandbox';
     if (this.siege.hidden) return;
     this.siege.dataset.phase = phase;
     // 평화로울 때는 예고가 아니라 공방전이 열리는 때까지를 센다. 사람이 궁금한 것은 그 시각이다.
@@ -431,7 +433,7 @@ export class Hud {
     this.hpText.textContent = down ? `${Math.max(0, Math.ceil(u.reviveAt - state.time))}초 뒤 일어남` : `${Math.ceil(u.hp)} / ${u.maxHp}`;
     this.deck.classList.toggle('low', !down && part < 0.3);
     // 말을 타면 기력 막대가 말의 숨을 보여 준다.
-    const wind = ride?.type === 'horse' ? breathOf(ride) : null;
+    const wind = ride && RIDES[ride.type].body === 'beast' ? breathOf(ride) : null;
     this.stFill.style.width = `${(wind ?? (u.stamina / HERO.stamina) * 100).toFixed(1)}%`;
     this.stFill.parentElement!.classList.toggle('low', wind === null ? u.stamina < HERO.dodge.cost : wind < 15);
     const skills = [0, 1, 2].map(i => skillAt(u, i)!), rank = masteryView(u, u.job).level, slotHtml = (body: string, key: string, what: string, name: string, o: { cd?: number; total?: number; off?: boolean; count?: string; color?: string } = {}) => {
@@ -444,6 +446,7 @@ export class Hud {
     patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < skillStamina(u, s) }); }).join('')}<i class="split"></i>${(u.belt ?? BELT).map((b, i) => {
       if (!b || (b === 'bomb' && !u.bombs && !knows(civ, BOMBS.tech))) return '';
       if (b === 'bomb') return slotHtml(itemIcon('bomb'), String(i + 4), `belt${i}`, '수류탄', { count: String(u.bombs ?? 0), off: !u.bombs });
+      if (b === 'stone') return slotHtml(itemIcon('pebble'), String(i + 4), `belt${i}`, '돌던지기', { cd: Math.max(0, (u.stoneAt ?? 0) - state.time), total: STONE.wait, off: u.vehicleId !== null });
       const dish = b === 'meal' ? quickDish(u) : b === 'potion' ? null : b, n = b === 'potion' ? u.potions : dish ? u.dishes[dish] ?? 0 : 0;
       return slotHtml(b === 'potion' ? itemIcon('potion') : dishIcon(dish ?? 'stew'), String(i + 4), `belt${i}`, b === 'potion' ? '물약' : dish ? DISHES[dish].name : '음식', { count: String(n), off: !n });
     }).join('')}`);
@@ -456,6 +459,8 @@ export class Hud {
       const tag = this.toolRow.querySelector<HTMLElement>(`[data-key="${key}"]`)!, many = tag.querySelector('.many') ?? tag.appendChild(el('i', 'many'));
       set(many, n ? String(n) : ''); (many as HTMLElement).hidden = !n;
     }
+    // 시험 모드에는 승패가 없어 그 자리에 시험 창을 둔다. 단추 수가 같아야 좁은 화면에서 무기 칸을 덮지 않는다.
+    this.toolRow.querySelector<HTMLElement>('[data-key="O"]')!.hidden = state.mode !== 'sandbox'; this.toolRow.querySelector<HTMLElement>('[data-key="L"]')!.hidden = state.mode === 'sandbox';
     for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'K' && picks > 0) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
   }
 

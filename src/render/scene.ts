@@ -163,6 +163,7 @@ export class GameView {
     this.rig.update(this.camera, this.look, dt, state);
     const rich = this.sun.castShadow && this.ratio > 0.8 ? 1 : 0.5; // 그림자를 끄거나 해상도가 내려가면 배경도 가볍게 그린다.
     this.engineAim.update(state, hero);
+    this.effects.aim = this.rig.mode === 'gun' || this.rig.mode === 'bow' ? this.rig.sway : null;
     this.effects.update(state, hero, this.people.shown, this.camera, dt, ahead);
     this.resources.update(state, this.look, this.clock, this.camera);
     this.grass.update(state, this.look, this.camera, rich);
