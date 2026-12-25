@@ -17,14 +17,16 @@ import { heightAt } from './terrain';
 // 주인공을 뼈대가 있는 모델로 그린다. 화면 한가운데 늘 보이는 사람이라 따로 공을 들인다.
 /** 가까운 수도 멀리 흩어 놓는다. */
 const mix = (n: number): number => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return (n ^ (n >>> 16)) >>> 0; };
-const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? ITEMS[u.gear[slot]!.item].tier : 0);
+/** 모습이 마련된 마지막 장비 단계. 그보다 높은 단계의 장비는 이 단계의 모습으로 그린다. 새 단계의 모델이 들어오면 올린다. */
+const LOOK_TIER = 3;
+const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? Math.min(LOOK_TIER, ITEMS[u.gear[slot]!.item].tier) : 0);
 
 /** 유닛의 겉모습. 진영, 직업, 시대, 입은 장비가 모두 드러난다. */
 export function lookOf(state: GameState, u: Unit): Look {
   const civ = state.civs[u.civId], c = CIVS[civ.factionId];
   // 같은 문명이라도 사람마다, 판마다 살빛과 머리색이 갈린다
   const who = mix(mix(u.id * 31 + u.civId * 7 + civ.factionId.charCodeAt(0)) ^ (state.landSeed ?? 0));
-  return { faction: civ.factionId, job: u.job, era: lookEra(civ.era), skin: c.skins[who % c.skins.length], hair: c.hairs[(who >>> 9) % c.hairs.length], head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
+  return { faction: civ.factionId, job: u.job, era: lookEra(civ.era), late: Math.max(0, Math.min(civ.era, c.tones.length - 1) - 2) as 0 | 1 | 2, skin: c.skins[who % c.skins.length], hair: c.hairs[(who >>> 9) % c.hairs.length], head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
 }
 
 /** 쇠붙이에 비치는 하늘. 해가 있는 쪽이 밝다. */

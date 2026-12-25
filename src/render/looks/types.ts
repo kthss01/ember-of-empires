@@ -13,8 +13,12 @@ export interface Tones { main: string; accent: string; accent2: string; linen: s
 /** 한 문명의 주인공 차림. 비워 둔 것은 heroDress.ts와 heroTools.ts의 공통 모습으로 그린다. */
 export interface CivLook {
   name: string;
-  /** 시대별 옷 색: 첫불, 돌터, 큰길 */
-  tones: [Tones, Tones, Tones];
+  /**
+   * 시대별 옷 색: 첫불, 돌터, 큰길, 그리고 굴뚝, 번갯불. 뒤의 둘은 그 시대의 차림을 만든 문명만 적는다.
+   * 넷째 칸이 있으면 굴뚝부터, 다섯째 칸까지 있으면 번갯불에서도 l.late(1 굴뚝, 2 번갯불)가 켜져서 부품들이 새 차림을 그릴 수 있다.
+   * 칸이 없는 시대는 l.late가 0이라 큰길 모습 그대로 그려진다. 문명마다 따로 늘리면 되고 다른 문명을 기다릴 것이 없다.
+   */
+  tones: [Tones, Tones, Tones, ...Tones[]];
   skins: string[];
   hairs: string[];
   /** 시대별 자락 끝의 높이. 없으면 공통 값(HEM) */
