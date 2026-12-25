@@ -40,6 +40,7 @@ import { StartScreen, veilFor, type StartChoice } from './ui/start-screen';
 import { dayNews, HORSE_RUN, siegeNews, Watcher, type Signal } from './ui/watch';
 import { levelNews } from './ui/cards-window';
 import { rankNews } from './ui/jobs-window';
+import { bellText, nextFolk, type FolkChoice } from './ui/folk-read';
 import { Windows, type WinId } from './ui/windows';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -137,6 +138,10 @@ function reply(ids: number[], text: string, at?: Vec2): void {
   hud.notify(text, false); hud.confirmOrder(indexesOf(ids), at); sound.play('order');
 }
 
+// ---------- 주민 명령 ----------
+
+function orderFolk(c: FolkChoice): void { if (send(c.cmd)) { hud.notify(`주민: ${c.name}. ${c.desc}`, false); sound.play('order'); } }
+
 // ---------- 건설 ----------
 
 const TURN = Math.PI / 12;
@@ -222,7 +227,7 @@ function begin(h: Unit, mode: Mode): void {
 const windows = new Windows({ send: cmd => { const ok = send(cmd); if (ok) sound.play('select'); return ok; }, pick: pickBuilding, closed: () => regrip(), tick: () => sound.play('select') });
 
 const hud = new Hud(uiRoot, {
-  selectSquad, selectAll: cycleSquads, orderSelected: quick, orderAt: command,
+  selectSquad, selectAll: cycleSquads, orderSelected: quick, orderAt: command, orderFolk,
   hoverMap: (at, x, y) => { mapPoint = at && { at, x, y }; planned = 0; },
   toggleWindow, toggleMap, togglePause, change,
   restartGuide: () => { guide.restart(state, hero().civId); change({ guide: true }); },
@@ -359,6 +364,7 @@ const keys: Keys = new Keys((code, e) => {
     case 'KeyY': return hud.toggleStock();
     case 'KeyZ': return cycleSquads();
     case 'KeyC': if (mySquads().length) quick('follow'); return;
+    case 'KeyU': { const c = nextFolk(state, hero()); if (c) orderFolk(c); return; }
     case 'KeyV': if (mySquads().length) quick('auto'); return;
     case 'Backquote': if (pointer.locked) pointer.release(); else regrip(); return;
   }
@@ -506,7 +512,7 @@ function react(s: Signal, h: Unit): void {
       glance(h, s.at, { aim: 7, distance: 25, height: 4, go: 0.9, hold: 4.6, back: 1.4, spin: 0.045 });
       return rig.shake(0.35);
     }
-    case 'siege': hud.announce(siegeNews[s.phase]); return sound.cue(s.phase === 'warning' ? 'warning' : s.phase === 'active' ? 'siege' : 'peace');
+    case 'siege': hud.announce(s.phase === 'warning' ? { ...siegeNews.warning, text: bellText(state, h.civId) } : siegeNews[s.phase]); return sound.cue(s.phase === 'warning' ? 'warning' : s.phase === 'active' ? 'siege' : 'peace');
   }
 }
 /** 큰 순간에 카메라가 잠깐 그쪽을 본다. 싸우는 중이거나 움직이는 중이거나 너무 멀면 그대로 둔다. 무엇이든 누르면 바로 돌아온다. */

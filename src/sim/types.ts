@@ -339,7 +339,10 @@ export type FolkWork = 'even' | 'gather' | 'build';
 /** 전쟁 때 주민이 할 일: 우리 땅 지키기, 따라오기, 집에 숨기 */
 export type FolkWar = 'guard' | 'follow' | 'hide';
 /** leadId는 따라갈 캐릭터, nextAt은 다음 주민이 올 수 있는 시각 */
-export interface Folk { work: FolkWork; war: FolkWar; leadId?: number; nextAt: number }
+export interface Folk { work: FolkWork; war: FolkWar; leadId?: number; nextAt: number;
+  /** 이때부터 명령으로 쉬는 주민을 다시 깨울 수 있다. */
+  wakeAt?: number;
+}
 
 export interface Civ {
   id: number;

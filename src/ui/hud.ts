@@ -18,6 +18,8 @@ import { button, clock, el, patch, set } from './dom';
 import { drawMap, type MapView, type Ping } from './draw-map';
 import { EraCard } from './era-card';
 import { ERA_LIST, eraCost, flowOf, JUMP, lacks, nextEra, rateText, shortName, type ClaimView } from './flow';
+import { FolkPanel } from './folk-panel';
+import type { FolkChoice } from './folk-read';
 import type { GoalView } from './guide';
 import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, uiIcon, unitIcon, vehicleIcon, type IconName } from './icons';
 import { MapSheet } from './map-sheet';
@@ -34,6 +36,8 @@ export interface HudActions {
   selectAll(): void;
   orderSelected(kind: 'follow' | 'auto'): void;
   orderAt(at: Vec2): void;
+  /** 주민에게 명령한다. */
+  orderFolk(c: FolkChoice): void;
   /** 지도 위에서 가리킨 곳. 벗어나면 null */
   hoverMap(at: Vec2 | null, x: number, y: number): void;
   toggleWindow(id: WinId): void;
@@ -105,6 +109,7 @@ export class Hud {
   private self = el('div', 'panel self');
   private squads = el('section', 'panel squads');
   private squadButtons: HTMLButtonElement[] = [];
+  private folk: FolkPanel;
   private deck = el('div', 'panel deck');
   private slots = el('div', 'slots');
   private hpFill!: HTMLElement; private hpLag!: HTMLElement; private hpText!: HTMLElement; private stFill!: HTMLElement;
@@ -149,6 +154,8 @@ export class Hud {
     row.append(button('<kbd>Z</kbd> 고르기', () => act.selectAll()), button('<kbd>C</kbd> 따라와', () => act.orderSelected('follow')), button('<kbd>V</kbd> 알아서', () => act.orderSelected('auto')));
     this.squads.append(list, row, el('p', 'dim', '<kbd>X</kbd> 가리킨 곳으로 보내기'));
 
+    this.folk = new FolkPanel(act.orderFolk);
+
     this.deck.innerHTML = '<div class="bars"><div class="hp" role="img"><u></u><i></i><span></span></div><div class="stamina"><i></i></div></div>';
     this.hpFill = this.deck.querySelector('.hp i')!; this.hpLag = this.deck.querySelector('.hp u')!; this.hpText = this.deck.querySelector('.hp span')!; this.stFill = this.deck.querySelector('.stamina i')!;
     this.deck.append(this.slots);
@@ -163,7 +170,7 @@ export class Hud {
     this.goal.setAttribute('aria-label', '처음 안내'); this.goal.append(this.goalBody, hide); this.goalBody.className = 'goal-body';
     const left = el('div', 'left'), middle = el('div', 'middle'), low = el('div', 'low'), corner = el('div', 'corner'), top = el('div', 'panel stock');
     top.append(this.stock, this.lack, this.more);
-    left.append(top, this.goal); middle.append(this.age, this.siege, this.eras.brief, this.target, this.eras.root, this.banner); low.append(this.scout, this.site, this.tip, this.deck); corner.append(this.squads, this.self);
+    left.append(top, this.goal); middle.append(this.age, this.siege, this.eras.brief, this.target, this.eras.root, this.banner); low.append(this.scout, this.site, this.tip, this.deck); corner.append(this.squads, this.folk.root, this.self);
     this.game.append(this.eras.light, left, middle, side, corner, low, this.gains, this.toolRow);
     this.map = new MapSheet(act); this.pause = new PauseSheet(act);
     root.append(this.game, this.map.root, this.pause.root);
@@ -222,6 +229,7 @@ export class Hud {
     set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.fall && e.fall.who !== hero.id ? '우리 편이 쓰러졌습니다' : e.text}</div>`).join(''));
     this.squads.hidden = !v.squads.length;
     this.squadButtons.forEach((b, i) => this.updateSquad(b, i, v));
+    this.folk.update(state, hero);
     this.updateSelf(state, hero);
     this.updateDeck(state, hero, civ);
     this.updateTarget(state, v);
