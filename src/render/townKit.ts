@@ -61,7 +61,8 @@ const chest = (k: Kit, x: number, z: number, w: number, h: number, d: number, co
 /** 기둥 둘 사이에 가로대를 건 틀 */
 const frame = (k: Kit, w: number, h: number, wood: string, z = 0) => { for (const q of [-1, 1]) post(k, h, wood, (q * w) / 2, z); k.box(w + 0.16, 0.06, 0.06, wood, 0, h - 0.07, z); };
 const shrub = (k: Kit, x: number, y: number, z: number, r: number, color: string, sy = 1) => k.bead(r, color, x, y + r * sy * 0.8, z, sy);
-const stone: Draw = (k, s) => k.frustum(0.34, 0.26, 0.17, 0.2, 0.14, s.base);
+/** 길가의 들돌: 납작하게 눌러 땅에 반쯤 묻은 각진 덩이. 네모난 토막으로 그리면 흙길에 떨어진 나무토막처럼 보인다. */
+const stone: Draw = k => { k.add(new THREE.IcosahedronGeometry(0.21, 0).scale(1.05, 0.6, 0.8).rotateY(0.5).translate(0, 0.035, 0), '#8e8b82'); };
 const logSeat: Draw = k => k.add(new THREE.CylinderGeometry(0.17, 0.19, 1, 6).rotateZ(Math.PI / 2).translate(0, 0.17, 0), LOG);
 /** 걸이에 기대 세운 판(방패). 옆모습을 [x, y]로 적는다. */
 const plate = (k: Kit, pts: P2[], color: string, x: number) =>

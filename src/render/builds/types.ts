@@ -2,68 +2,83 @@ import type { LookEra } from '../../sim/era';
 import type { BuildingType, FactionId } from '../../sim/types';
 import type { Kit } from '../kit';
 
-/** 한 시대의 건물 색. 이름은 문명 설계 글의 건물 표와 같다. */
+/** 한 문명이 한 시대에 쓰는 재료의 색 */
 export interface Style { wall: string; frame: string; base: string; pave: string; roof: string; roof2: string; trim: string; accent: string; leaf: string }
 
-/** 건물 하나를 그리는 자리. 앞은 z+ */
+/** 건물 하나를 그리는 자리. 치수는 모두 w, d, h(builds/sizes.ts)에서 얻는다. 앞은 +z, 땅은 y 0 */
 export interface Site {
-  k: Kit; f: FactionId; civ: CivBuild; s: Style; era: LookEra;
-  /** 건물 등급 1~3 */
-  level: number;
-  /** 문명 색 천 */
-  cloth: string;
-  /** 바닥 반지름. 이 밖으로는 아무것도 내밀지 않는다. */
-  r: number;
+  k: Kit; f: FactionId; civ: Civ; s: Style; era: LookEra; level: number; cloth: string;
+  /** 밑변과 다 지었을 때의 꼭대기 높이. round면 밑변이 지름 w인 원이다. */
+  w: number; d: number; h: number; round: boolean;
+  /** 처마가 밑변 밖으로 나가도 되는 길이. 높이 3m 위에서만 쓴다. */
+  eave: number;
 }
 
-/** main은 건물의 으뜸 지붕, under는 위에 한 층이 더 얹히는 지붕, small은 곁채와 망대의 작은 지붕 */
-export type RoofKind = 'main' | 'under' | 'small';
+/** main: 건물의 큰 지붕, small: 곁채와 망대의 작은 지붕, under: 위층 둘레에 두르는 낮은 지붕, none: 지붕 없이 벽만 */
+export type RoofKind = 'main' | 'small' | 'under' | 'none';
 export interface BlockOpt {
-  /** 옆면과 뒷면에 내는 창의 수 */
-  windows?: number;
-  /** 앞문: [x, 너비, 높이] */
+  /** 앞면(+z)의 문: [가운데 x, 너비, 높이] */
   door?: [number, number, number];
-  /** 지붕. none이면 벽만 세운다. */
-  roof?: RoofKind | 'none';
-  /** 처마가 벽 밖으로 나갈 수 있는 한도 */
-  eave?: number;
+  /** 창을 낼 면(0 앞, 1 오른쪽, 2 뒤, 3 왼쪽). 없으면 네 면 모두, 빈 배열이면 창이 없다. */
+  windows?: number[];
+  roof?: RoofKind;
+  /** 박공(지붕의 세모 벽)이 앞을 본다 */
+  turn?: boolean;
+  /** 층수. 없으면 벽 높이에서 정한다. */
+  floors?: number;
+  /** 벽에서 밑변 끝까지의 틈. 처마는 이만큼(높이 3m 위에서는 Site.eave만큼 더) 나갈 수 있다. */
+  room?: number;
+  /** roof가 under일 때 지붕이 올라 닿는 위층 벽의 크기 [너비, 깊이] */
+  inner?: [number, number];
+  /** 창턱 높이와 창 사이의 간격 */
+  sill?: number;
+  bay?: number;
+  /** 창을 내기 시작하는 층(0이 맨 아래). 아래층이 다른 것에 가릴 때 쓴다. */
+  from?: number;
+  /** 앞면에서 창과 벽 꾸밈을 비우는 자리 [가운데 x, 너비, 층수(없으면 1)]. 문 대신 현관이나 아치가 설 때 쓴다. */
+  gap?: [number, number, number?];
+  /**
+   * 여럿이 함께 쓰는 긴 집(수련터의 뒤채). 첫불 시대에 살림집과 윤곽이 달라지도록 문명마다 지붕을 달리 얹는다:
+   * 로마는 한 점이 아니라 긴 마루로 모이는 가파른 이엉에 엇건 나무를 줄지어 올리고, 이집트는 칸마다 둥근 지붕을 따로 얹는다. 뒤 시대에는 달라지지 않는다.
+   */
+  long?: boolean;
 }
-export interface Block {
-  /** 벽 꼭대기 */
-  wall: number;
-  /** 지붕 꼭대기 */
-  top: number;
-  /** 위층을 얹을 높이 */
-  seat: number;
-  /** 앞벽의 z */
-  face: number;
-}
+/** wall: 벽 꼭대기, top: 지붕 꼭대기, face: 앞면(벽 밑)의 z. slope는 벽이 높이 1마다 안으로 드는 길이(곧은 벽이면 없다) */
+export interface Block { wall: number; top: number; face: number; slope?: number }
 
 /**
- * 한 문명의 건축 부품. 공통 건물 짜임(architecture.ts, landmarks.ts)이 이 부품으로 건물을 짓는다.
- * 문명을 더할 때는 파일 하나를 만들고 index.ts에 한 줄을 더한다. special을 비워 두면 모든 건물이 공통 짜임으로 지어진다.
+ * 문명 하나의 건물 부품. 사람 키 1.8m에 맞춘다: 문은 높이 2.4m 너비 1.4m 이상, 한 층은 3m쯤, 난간 1m, 계단 한 단 0.2m.
+ * 부품은 짓는 단계를 스스로 정한다(Kit.stage): 0 터, 1 뼈대, 2 벽, 3 지붕과 마무리.
  */
-export interface CivBuild {
+export interface Civ {
   name: string;
-  /** 시대별 색: 첫불, 돌터, 큰길 */
   styles: [Style, Style, Style];
-  /**
-   * 건물 밑의 단. w×d는 바닥 크기이고 이 밖으로 나가지 않는다(계단만 앞으로 나간다). 윗면은 적어도 (w-0.55)×(d-0.55)이다.
-   * stairs가 있으면 앞에 그 너비의 계단을 낸다. 단의 윗면 높이를 돌려준다.
-   */
+  /** 단(기단). stairs가 있으면 앞(+z)에 그 너비의 계단을 단 안쪽으로 파고들지 않게 붙인다. 윗면 높이를 돌려준다. */
   podium(c: Site, w: number, d: number, h: number, y: number, stairs?: number): number;
-  /** 벽과 문과 지붕을 갖춘 채 하나. w, d는 벽 바깥 크기 */
-  block(c: Site, w: number, d: number, h: number, y: number, o?: BlockOpt): Block;
-  /** 지붕만. w, d는 덮을 자리의 크기이고 처마는 eave 한도 안에서 스스로 내민다. */
-  roof(c: Site, w: number, d: number, y: number, kind?: RoofKind, eave?: number): Block;
-  /** 기둥 */
+  /** 벽 몸과 지붕. y에서 시작해 지붕 꼭대기가 top에 오게 한다. 벽은 세 켜로 오른다. */
+  block(c: Site, w: number, d: number, y: number, top: number, o?: BlockOpt): Block;
+  /** 너비 w, 깊이 d의 몸에 얹는 지붕이 차지하는 높이 */
+  rise(c: Site, w: number, d: number, o?: BlockOpt): number;
+  /** 지붕만. 벽 꼭대기 y에 얹어 꼭대기가 top에 오게 한다. */
+  roof(c: Site, w: number, d: number, y: number, top: number, o?: BlockOpt): void;
+  /** 기둥 하나. r은 아래 반지름 */
   column(c: Site, x: number, z: number, y: number, h: number, r?: number): void;
-  /** 망대의 몸통. 밑너비 w, 높이 h. 꼭대기 바닥의 높이 y와 너비 w를 돌려준다. */
-  shaft(c: Site, w: number, h: number, y: number): { y: number; w: number };
-  /** 벽 위의 가슴막이. x로 len만큼 뻗고 두께 t인 벽 꼭대기(높이 y)에 얹는다. 총안은 z+ 쪽 가장자리에 선다. 꼭대기 높이를 돌려준다. */
+  /** 망대의 몸. 한 변 w인 네모 안에서 y부터 top까지 오른다. 올라선 자리의 높이와 너비를 돌려준다. */
+  shaft(c: Site, w: number, y: number, top: number): { y: number; w: number };
+  /** 가슴막이. 길이 len(x 방향), 두께 t의 벽 위(y)에 얹는다. 바깥은 +z. 꼭대기 높이를 돌려준다. */
   parapet(c: Site, len: number, t: number, y: number): number;
-  /** 마당의 살림 소품 */
-  clutter(c: Site, x: number, z: number, y?: number): void;
-  /** 이 문명만의 건물 모습. true를 돌려주면 공통 짜임으로는 짓지 않는다. */
-  special?: Partial<Record<BuildingType, (c: Site) => boolean>>;
+  /** 마당의 살림 소품 한 무더기 (1.6m 안팎) */
+  clutter(c: Site, x: number, z: number, y?: number, n?: number): void;
+  /** 성벽이나 망대처럼 창 없는 돌 몸(w × d, y에서 h만큼, 꼭대기가 면마다 lean만큼 안으로 든다)의 이음새와 띠. sides가 있으면 그 면에만(0 앞, 1 오른쪽, 2 뒤, 3 왼쪽) */
+  course?(c: Site, w: number, d: number, y: number, h: number, lean: number, sides?: number[]): void;
+  /** 수련터 마당(x0~x1, z0~z1)에 놓는 것. 없으면 훈련 인형과 창 걸이를 놓는다. */
+  drill?(c: Site, x0: number, x1: number, z0: number, z1: number, y: number): void;
+  /** 성문의 뚫린 길 위(너비 pw, 높이 ph, 두께 t)를 막는 것. 없으면 곧은 인방을 건다. 막은 것의 꼭대기 높이를 돌려준다. */
+  portal?(c: Site, pw: number, ph: number, t: number, y: number): number;
+  /** 가마 덮개와 굴뚝 머리처럼 불에 닿는 돌의 색. 없으면 꾸밈 색(trim)을 쓴다. 꾸밈 색이 물감 색인 문명이 정한다. */
+  hot?(c: Site): string;
+  /** 마당을 두르는 울 한 줄: (x0, z0)에서 (x1, z1)까지, 높이 h. 그렸으면 true를 돌려준다. 없거나 false면 공통 담(fenceWall)을 쓴다. */
+  fence?(c: Site, x0: number, z0: number, x1: number, z1: number, y: number, h: number): boolean;
+  /** 이 문명만의 모습으로 그리는 건물. false를 돌려주면(아무것도 그리지 않고) 공통 짜임으로 그린다: 한 시대에만 모습이 다를 때 쓴다. */
+  special?: Partial<Record<BuildingType, (c: Site) => void | false>>;
 }

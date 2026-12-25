@@ -3,18 +3,18 @@ import type { LookEra } from '../sim/era';
 import type { FactionId, Job } from '../sim/types';
 import { emblem } from './emblem';
 import { face, hair, hands, type Look, type Pal } from './heroBody';
-import { ARM, BASKET, BODY, BONE, CLOAK, cloth, cord, CROWN, dark, fur, headband, HELM, HEM, LEG, loop, MANTLE, mantleBind, PLATE, pt, radial, REED, SB, SCALE, sideOf, SKIRT, soft, strap, STRAW, UP, vee } from './heroForm';
+import { ARM, ARM_ROWS, BASKET, BODY, BONE, bump, CLOAK, cloth, cord, CROWN, dark, fur, headband, HELM, HEM, LEG, LEG_ROWS, loop, MANTLE, mantleBind, PLATE, pt, radial, REED, SB, SCALE, sideOf, SKIRT, soft, strap, STRAW, UP, vee } from './heroForm';
 import { CIVS } from './looks';
 import type { Part } from './looks/types';
-import { armBind, blend, CAPE, GLOW, legBind, METAL, shaded, SkinKit, TORSO, type Bind } from './rig';
+import { armBind, blend, CAPE, GLOW, legBind, METAL, shaded, SkinKit, TORSO, type Bind, type Paint } from './rig';
 import { ball, band, CELLS, ease, facet, lerp, lid, shell, sweep, TAU, type Cell, type P3 } from './sculpt';
 
 // 주인공의 옷. 문명마다 다른 차림은 looks 폴더의 파일이 만들고, 거기서 비워 둔 것은 여기 있는 공통 모습으로 그린다.
 // 시대가 오르면 가죽에서 베옷, 물들인 옷으로 바뀌고 직업과 입은 장비가 겉으로 드러난다.
 
 /** 옷과 장신구에 쓰는 색. 옷 색은 문명과 시대가 정하고, 쇠붙이는 시대에 따라 뼈와 돌에서 청동, 강철로 바뀐다. */
-export function palette(f: FactionId, era: LookEra, dye?: string): Pal {
-  const t = CIVS[f].tones[era], main = dye ?? t.main;
+export function palette(f: FactionId, era: LookEra, late = 0, dye?: string): Pal {
+  const all = CIVS[f].tones, t = all[Math.min(era + late, all.length - 1)], main = dye ?? t.main; // 굴뚝과 번갯불의 옷 색은 넷째, 다섯째 칸
   return {
     main, deep: blend(main, '#1d1a22', 0.42), accent: t.accent, accent2: t.accent2,
     linen: t.linen, hide: t.hide, fur: '#cdb89a', leather: era === 2 ? '#5e3b29' : '#6f4a33', strap: '#8c6242', wood: '#80593a',
@@ -29,7 +29,7 @@ export const cellOf = (l: Look): Cell => { const c = CIVS[l.faction].cell; retur
 
 /** 주인공 한 사람의 모델. shade는 그림자만 드리우는 단순한 모습이다. */
 export function heroModel(l: Look): { body: THREE.BufferGeometry; shade: THREE.BufferGeometry } {
-  const k = new SkinKit(), c = CIVS[l.faction], p = palette(l.faction, l.era, l.dye);
+  const k = new SkinKit(), c = CIVS[l.faction], p = palette(l.faction, l.era, l.late, l.dye);
   /** 문명의 것이 있으면 그것을, 없거나 false를 돌려주면 공통 모습을 쓴다. */
   const use = (own: Part | undefined, base: Part) => { if (!own || own(k, l, p) === false) base(k, l, p); };
   face(k, l); use(c.hair, () => hair(k, l, p.scarf)); hands(k, l.skin);
@@ -42,13 +42,24 @@ export function heroModel(l: Look): { body: THREE.BufferGeometry; shade: THREE.B
   return { body: k.build(), shade: shadow(l) };
 }
 
-/** 팔다리의 살 */
+/** 팔다리의 살. 무릎과 팔꿈치는 조금 붉고 밝으며, 접히는 곳과 몸 안쪽은 그늘진다. */
 const skin: Part = (k, l) => {
+  const base = new THREE.Color(l.skin), under = base.clone().multiplyScalar(0.55), fold = new THREE.Color(blend(l.skin, '#7a3a2c', 0.5)), warm = new THREE.Color(blend(l.skin, '#c4573f', 0.26)), lit = new THREE.Color(blend(l.skin, '#ffe6c9', 0.22));
   const tone = soft(l.skin, 0.3);
   for (const q of [-1, 1]) {
     const s = sideOf(q), arm = ARM(q), leg = LEG(q);
-    k.add(shell(arm, 0.875, 1.445, 10, 11), tone, armBind(s)).add(lid(arm, 1.445, 10, true, 0.012), tone, `upperArm${s}`);
-    k.add(shell(leg, 0.06, 0.99, 10, 12), tone, legBind(s));
+    const armTone: Paint = (p, n, out) => {
+      const front = Math.max(0, n.z), back = Math.max(0, -n.z), inner = Math.max(0, -n.x * q);
+      out.copy(base).lerp(warm, 0.5 * bump(p.y, 1.11, 0.04) * back).lerp(lit, 0.3 * bump(p.y, 1.39, 0.05) * (1 - inner) * Math.max(0, n.y + 0.4));
+      out.lerp(under, ease(n.y, 0.2, -0.9) * 0.3).lerp(fold, Math.min(0.7, 0.55 * bump(p.y, 1.122, 0.024) * front + 0.3 * bump(p.y, 0.886, 0.016) + 0.22 * inner * ease(p.y, 1.15, 1.4)));
+    };
+    const legTone: Paint = (p, n, out) => {
+      const front = Math.max(0, n.z), back = Math.max(0, -n.z), inner = Math.max(0, -n.x * q);
+      out.copy(base).lerp(warm, 0.5 * bump(p.y, 0.515, 0.05) * front).lerp(lit, 0.4 * bump(p.y, 0.528, 0.03) * front * front);
+      out.lerp(under, ease(n.y, 0.2, -0.9) * 0.3).lerp(fold, Math.min(0.7, 0.5 * bump(p.y, 0.452, 0.022) * front + 0.5 * bump(p.y, 0.5, 0.036) * back + 0.2 * bump(p.y, 0.25, 0.05) * back + 0.2 * inner * ease(p.y, 0.35, 0.95)));
+    };
+    k.add(shell(arm, 0.875, 1.445, 12, 0, { ys: ARM_ROWS }), armTone, armBind(s)).add(lid(arm, 1.445, 12, true, 0.012), tone, `upperArm${s}`);
+    k.add(shell(leg, 0.06, 0.99, 12, 0, { ys: LEG_ROWS }), legTone, legBind(s));
   }
 };
 
@@ -62,7 +73,7 @@ const sleeves: Part = (k, l, p) => {
       k.add(shell(arm, end, 1.447, 10, long ? 10 : 5, { lift: 0.011 }), soft(sleeve, 0.45), ab).add(lid(arm, 1.447, 10, true, 0.014, 0.011), sleeve, `upperArm${s}`);
       k.add(cord(arm, end, 0.011, 0.014, 12), l.era === 2 ? p.gold : p.accent, ab);
     } else k.add(cord(arm, 1.2, 0.009, 0.006, 12), p.strap, ab).add(cord(arm, 1.172, 0.006, 0.005, 12), p.accent2, ab); // 맨팔에 감은 끈
-    if (l.era === 2) k.add(shell(leg, 0.2, 0.99, 10, 9, { lift: 0.008 }), soft(dark(p.linen, 0.25), 0.45), lb);
+    if (l.era === 2) k.add(shell(leg, 0.2, 0.99, 10, 9, { lift: 0.01 }), soft(dark(p.linen, 0.25), 0.45), lb);
     else if (l.era === 0) for (const y of [0.3, 0.36, 0.42]) k.add(cord(leg, y, 0.007, 0.005, 10), p.strap, lb); // 종아리에 감은 끈
   }
 };
@@ -268,8 +279,14 @@ const charm: Part = (k, l, p) => {
 /** 그림자만 드리우는 단순한 몸. 뼈대를 같이 쓰므로 자세가 그대로 그림자에 비친다. */
 function shadow(l: Look): THREE.BufferGeometry {
   const k = new SkinKit(), c = '#000000';
-  k.add(ball(0.176, 0, 1.71, -0.012, 1, 1.1, 1.1, 8), c, 'head').add(shell(BODY, 0.98, 1.475, 8, 4), c, TORSO).add(shell(SKIRT, hemOf(l), 1, 10, 2), c, SB);
-  for (const q of [-1, 1]) { const s = sideOf(q); k.add(shell(ARM(q), 0.79, 1.44, 5, 5), c, armBind(s)).add(shell(LEG(q), 0.01, 0.99, 5, 6), c, legBind(s)); }
+  k.add(ball(0.176, 0, 1.71, -0.012, 1, 1.1, 1.1, 8), c, 'head').add(shell(BODY, 0.98, 1.475, 8, 4), c, TORSO);
+  const open = CIVS[l.faction].shade?.(l);
+  if (open) { // 옆이 트인 옷: 허리를 감은 천과 늘어진 자락만 그늘을 드리운다
+    k.add(shell(SKIRT, open.wrap, 1, 10, 1), c, SB);
+    for (const [mid, half, low] of open.drops) k.add(shell(SKIRT, low, 1, 2, 2, { a0: mid - half, a1: mid + half }), c, SB);
+  } else k.add(shell(SKIRT, hemOf(l), 1, 10, 2), c, SB);
+  // 팔다리는 살보다 조금 가늘게 한다. 줄이 성겨서 오목한 곳에서는 살 밖으로 나와 제 몸에 그늘을 드리우기 때문이다.
+  for (const q of [-1, 1]) { const s = sideOf(q); k.add(shell(ARM(q), 0.79, 1.44, 5, 5, { lift: -0.01 }), c, armBind(s)).add(shell(LEG(q), 0.01, 0.99, 5, 6, { lift: -0.01 }), c, legBind(s)); }
   k.add(ball(0.06, 0, 1.53, -0.24, 0.8, 1.6, 0.8, 5), c, 'tail0');
   if (l.job === 'gatherer') k.add(shell(BASKET, 0.99, 1.365, 6, 1), c, 'back');
   else if (l.cloak > 1) k.add(shell(CLOAK, l.cloak === 3 ? 0.44 : 0.8, 1.46, 8, 5, { a0: Math.PI / 2 + 0.3, a1: Math.PI * 1.5 - 0.3 }), c, CAPE);
