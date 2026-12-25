@@ -204,10 +204,10 @@ describe('승리로 가는 길', () => {
     done(s, c.id, 'wonder', { x: h.x + 45, z: h.z }); done(s, c.id, 'workshop', { x: h.x, z: h.z + 16 }); done(s, c.id, 'barracks', { x: h.x + 18, z: h.z + 4 });
     // 창고는 넉넉하고 금만 잔치 값보다 조금 많다. 지킬 용병 넷을 갖춘 뒤에는 어디에도 그 아래로 쓰지 않는다.
     c.stock.gold = 900; let least = Infinity, full = false;
-    for (let i = 0; i < 240 && mercCount(s, c.id) < 4; i++) { c.culture = 3100; run(s, 1); }
+    for (let i = 0; i < 240 && mercCount(s, c.id) < 4; i++) { c.culture = cultureGoal(s.time) - 100; run(s, 1); }
     expect(mercCount(s, c.id)).toBeGreaterThanOrEqual(4); c.stock.gold = WORLD_FEAST.gold! + 40;
     // 공방전이 곧이라 전에는 이 금으로 용병을 더 샀다.
-    for (let i = 0; i < 150; i++) { c.culture = 3100; s.siege = { phase: 'peace', until: s.time + 100, round: 3 }; run(s, 1); if (mercCount(s, c.id) >= 4) least = Math.min(least, c.stock.gold); }
+    for (let i = 0; i < 150; i++) { c.culture = cultureGoal(s.time) - 100; s.siege = { phase: 'peace', until: s.time + 100, round: 3 }; run(s, 1); if (mercCount(s, c.id) >= 4) least = Math.min(least, c.stock.gold); }
     expect(least).toBeGreaterThanOrEqual(WORLD_FEAST.gold!);
     for (let i = 0; i < 5 && !full; i++) { c.culture = cultureGoal(s.time) + 5; run(s, 1); full = c.feastHold !== undefined; }
     expect(full).toBe(true);
