@@ -1,0 +1,16 @@
+{
+  // 만남 서버의 설정. 비밀값은 하나도 없다. 올리는 방법은 docs/20-server.md
+  "name": "meet",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // 무료 요금제에서 되는 것은 SQLite 방식뿐이다.
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": {
+    // 이 화면에서 온 사람만 받는다. 쉼표로 여럿 적을 수 있다.
+    "ALLOW_ORIGINS": "",
+    // 두 브라우저가 서로의 바깥 주소를 알아내는 곳. 공짜이고 한도가 없다.
+    "STUN": "stun:stun.cloudflare.com:3478"
+  }
+}

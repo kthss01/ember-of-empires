@@ -1,5 +1,6 @@
 import { readMessage } from '../src/net/guard';
 import { PROTOCOL, ticks } from '../src/net/protocol';
+import { LETTERS } from '../src/p2p/words';
 import { Room, tell, WAIT, type SavedRoom, type Wire } from './room';
 
 export { addressOf, Gate, RATES } from './gate';
@@ -10,8 +11,6 @@ export { PROTOCOL };
 
 export { isHome, mayRead, welcome } from './door';
 
-/** 헷갈리는 글자(0과 O, 1과 I)를 뺀 방 이름의 글자 */
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const LIMIT = { rooms: 20, /** 초당 받는 말. 넘으면 끊는다. */ messages: 60, /** 초당 받는 글자. 네 배까지는 몰려와도 된다. */ letters: 16_000, /** 말이 틀린 횟수. 넘으면 끊는다. */ wrong: 20, /** 방에 들어가지 않고 머물 수 있는 초 */ outside: 30, /** 시작하지 않은 방에서 아무도 아무것도 누르지 않아도 되는 틱 */ idle: ticks(1200) };
 
 /** 이 사람에게 더 허락할 수 있는가. 주소마다의 한도(gate.ts)를 세는 쪽이 건네준다. */
@@ -20,7 +19,7 @@ const FREE: Pass = { room: () => true, guess: () => true, missed: () => {} };
 /** 꺼질 때 적어 두는 것 */
 export interface Saved { stamp: string; v: number; at: number; rooms: SavedRoom[] }
 
-export interface Chance { key(): string; seed(): number; pick(n: number): number }
+export interface Chance { key(): string; seed(): number; pick(n: number): number; /** 방 이름을 밖에서 정할 때. 없으면 아무렇게나 짓는다. */ code?(): string }
 
 /** 기록에는 방 이름을 다 적지 않는다. 기록을 본 사람이 들어갈 수 있기 때문이다. */
 const veil = (code: string): string => `${code.slice(0, 2)}***`;
@@ -71,7 +70,7 @@ export class Lobby {
       second: () => { heard = Math.max(0, heard - LIMIT.messages); letters = Math.max(0, letters - LIMIT.letters); if (room) outside = 0; else if (++outside > LIMIT.outside) wire.close(); },
     };
   }
-  private name(): string { for (;;) { let s = ''; for (let i = 0; i < 5; i++) s += LETTERS[this.chance.pick(LETTERS.length)]; if (!this.rooms.has(s)) return s; } }
+  private name(): string { if (this.chance.code) return this.chance.code(); for (;;) { let s = ''; for (let i = 0; i < 5; i++) s += LETTERS[this.chance.pick(LETTERS.length)]; if (!this.rooms.has(s)) return s; } }
   tick(): void {
     for (const [code, r] of this.rooms) {
       // 한 방에서 잘못이 나도 다른 방은 이어 간다.
