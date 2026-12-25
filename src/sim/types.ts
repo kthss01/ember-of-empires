@@ -122,6 +122,8 @@ export interface Bot {
   mood?: { kind: 'press' | 'guard' | 'back'; until: number }; guardId?: number | null;
   /** 활과 총: 이번에 어긋난 각도와 고쳐 겨눌 때, 이번에 시위를 당길 정도 */
   sight?: { yaw: number; pitch: number; until: number }; pull?: number;
+  /** 가다가 못 이길 적을 만나 물러난 목적지. until까지 다시 가지 않는다. times는 거푸 물러난 횟수 */
+  shun?: { at: Vec2; until: number; times: number }[];
   /** 한 일의 수. 살림이 멈췄는지 볼 때 쓴다. */
   tally?: Record<string, number>;
 }

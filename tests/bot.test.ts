@@ -116,6 +116,19 @@ describe('싸움', () => {
     const far = dist(b.pos, h.pos); run(s, 3);
     expect(b.activity === 'down' || dist(b.pos, h.pos) < far - 8).toBe(true); expect(b.bot!.tally!.fled).toBeGreaterThan(0);
   });
+  it('공사터로 가다 못 이길 적에게 막히면 그곳을 한동안 접는다', () => {
+    const { s, b } = duelGround(), wild = s.civs.length - 1, site = done(s, b.civId, 'outpost', { x: 0, z: 0 });
+    site.progress = 0.5; b.pos = { x: 10, z: -10 };
+    Object.assign(b.bot!, { goal: 'build', kind: 'outpost', targetId: site.id, at: { ...site.pos }, planAt: 1e9 });
+    for (let i = 0; i < 6; i++) { const f = makeNpc(s, wild, 'chief', { x: 4 + i, z: -5 }, 3); f.mind = { ...f.mind!, mode: 'raid' }; }
+    run(s, 1);
+    expect(b.bot!.goal).not.toBe('build'); expect(b.bot!.shun).toHaveLength(1);
+    // 적이 사라져도 접어 둔 동안에는 가지 않고, 때가 지나면 다시 간다.
+    s.units = s.units.filter(u => u.kind !== 'chief'); b.hp = b.maxHp; b.bot!.planAt = 0; const until = b.bot!.shun![0].until;
+    while (s.time < until - 1) { run(s, 1); expect(b.bot!.targetId).not.toBe(site.id); }
+    let back = false; for (let i = 0; i < 60 && !back; i++) { run(s, 1); back = b.bot!.targetId === site.id; }
+    expect(back).toBe(true);
+  });
   it('덤비는 야만인과 싸워 이긴다', () => {
     const { s, b, me } = duelGround(); me.pos = { x: 60, z: 60 }; b.pos = { x: 0, z: 0 };
     const w = makeNpc(s, s.civs.length - 1, 'raider', { x: 5, z: 0 }); run(s, 40);
