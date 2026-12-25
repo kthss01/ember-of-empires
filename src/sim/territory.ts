@@ -1,4 +1,4 @@
-import { BARRIER, BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, GRID, LAND, RUIN, STAGES, TILE, UPGRADE } from './config';
+import { BARRIER, BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FOLK, GRID, LAND, RUIN, STAGES, TILE, UPGRADE } from './config';
 import { extraLimit, mayCamp } from './civs';
 import { landOf, siteProblem } from './land';
 import { along, gapTo, isBarrier, toLocal } from './shape';
@@ -7,7 +7,7 @@ import { powerOf } from './stats';
 import { knows, NEEDS, TECHS } from './techs';
 import { wonderLock } from './wonders';
 import type { Building, BuildingType, Cost, Era, GameState, Ruin, Stock, Vec2 } from './types';
-import { dist, length, nearest, tileCenter, tileIndex } from './util';
+import { clamp, dist, length, nearest, tileCenter, tileIndex } from './util';
 
 /** 영토는 건물에서 다시 계산한다. 건물이 선 칸은 그 건물의 것이고, 나머지는 먼저 지은 쪽이 차지한다. */
 export function recomputeTerritory(state: GameState): void {
@@ -56,8 +56,17 @@ export function landYield(state: GameState, civId: number): Cost {
   return out;
 }
 /** 고용할 수 있는 용병 수: 시대, 살림집, 넓힌 땅, 진법 */
-export const mercLimit = (state: GameState, civId: number): number =>
+const mercRoom = (state: GameState, civId: number): number =>
   ERAS[state.civs[civId].era].mercs + Math.floor(powerOf(state, civId, 'house') + 1e-9) + Math.floor(tileCount(state, civId) / LAND.step) + (knows(state.civs[civId], 'drill') ? 2 : 0);
+
+const crowd = (state: GameState): number => clamp(state.civs.filter(c => !c.wild).length, 2, 4);
+/** 주민의 수: 처음 몇 명에 다 지은 살림집마다 한 명, 시대마다 정한 한도까지 */
+export const folkLimit = (state: GameState, civId: number): number =>
+  !state.civs[civId].folk ? 0 : Math.min(FOLK.cap[crowd(state)][state.civs[civId].era], FOLK.first + state.buildings.filter(b => b.civId === civId && b.type === 'house' && b.progress >= 1).length);
+/** 붐비지 않게 주민과 용병을 더한 수에도 한도가 있다. 주민의 자리를 먼저 뺀 나머지가 용병의 몫이다. */
+export const mercLimit = (state: GameState, civId: number): number => Math.min(mercRoom(state, civId), FOLK.total[crowd(state)] - folkLimit(state, civId));
+/** 땅과 살림집을 늘려도 용병 자리가 더 늘지 않는가 */
+export const mercFull = (state: GameState, civId: number): boolean => mercRoom(state, civId) >= FOLK.total[crowd(state)] - folkLimit(state, civId);
 
 /** 땅이 지금 주는 이득. culture는 문화 배율에 더해지는 값, goods는 1분에 저절로 모이는 자원, next는 건물 한도와 용병 자리가 하나 더 늘 때까지 남은 칸 */
 export interface LandGains { tiles: number; share: number; gold: number; study: number; culture: number; goods: Cost; limit: number; mercs: number; next: number }

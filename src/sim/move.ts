@@ -141,7 +141,7 @@ function nudge(us: Unit[], i: number, j: number): void {
 }
 /** 서로 겹친 몸을 떼어 놓고, 건물과 지도 밖으로 밀어낸다. 가만히 선 사람은 everyone일 때만 살핀다. */
 export function separate(state: GameState, L: Lookup, everyone: boolean): void {
-  const us = state.units.filter(u => u.activity !== 'down'), n = us.length, limit = WORLD / 2 - 1.5;
+  const us = state.units.filter(u => u.activity !== 'down' && u.inside === undefined), n = us.length, limit = WORLD / 2 - 1.5;
   if (xs.length < n) { const f = () => new Float64Array(n * 2); xs = f(); zs = f(); rs = f(); ms = f(); link = new Int32Array(n * 2); moved = new Uint8Array(n * 2); }
   for (let i = 0; i < n; i++) {
     const u = us[i];

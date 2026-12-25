@@ -1,0 +1,169 @@
+import { BUILDINGS, CAMPS, FOLK, HERO, STAGES } from './config';
+import { buildProblem, workOn } from './build';
+import { ownerAt } from './law';
+import type { Lookup } from './lookup';
+import { face, goTo, goToBuilding } from './move';
+import { hostile, makeNpc, mindOf } from './npc';
+import { gap } from './shape';
+import { folkGather, maxHpOf } from './stats';
+import { folkLimit } from './territory';
+import type { Building, GameState, ResourceKind, ResourceNode, Unit, Vec2 } from './types';
+import { dist, nearest, random } from './util';
+
+// 주민. 평소에는 우리 땅에서 흔한 자원을 캐고 플레이어가 시작한 공사를 거든다.
+// 주인공이 할 일을 빼앗지 않게 수, 솜씨, 할 수 있는 일을 모두 좁혀 둔다(docs/15-npc.md).
+
+const alive = (u: Unit): boolean => u.kind === 'villager' && u.activity !== 'down';
+export const folkOf = (state: GameState, civId: number): Unit[] => state.units.filter(u => u.civId === civId && alive(u));
+
+// ---------- 수 ----------
+
+/** 처음 주민을 불러 모은다. */
+export function settle(state: GameState): void {
+  for (const c of state.civs) if (!c.wild) {
+    c.folk = { work: 'even', war: 'guard', nextAt: FOLK.back.peace };
+    for (let i = 0; i < FOLK.first; i++) arrive(state, c.id, i);
+  }
+}
+/** 화톳마루나 살림집 문간에 한 명이 나온다. */
+function arrive(state: GameState, civId: number, i: number): void {
+  const homes = state.buildings.filter(b => b.civId === civId && b.progress >= 1 && b.hp > 0 && (b.type === 'hall' || b.type === 'house'));
+  if (!homes.length) return;
+  const b = homes[i % homes.length], a = 0.8 + i * 1.1, r = BUILDINGS[b.type].radius + 1.2;
+  const u = makeNpc(state, civId, 'villager', { x: b.pos.x + Math.cos(a) * r, z: b.pos.z + Math.sin(a) * r });
+  u.job = 'gatherer'; dress(state, u);
+}
+/** 시대에 맞는 옷과 연장으로 갈아입는다. */
+function dress(state: GameState, u: Unit): void {
+  u.garb = state.civs[u.civId].era;
+  const max = maxHpOf(state, u);
+  if (max !== u.maxHp) { u.hp *= max / u.maxHp; u.maxHp = max; }
+}
+/** 빈자리를 채운다 (1초에 한 번). 쓰러진 사람의 자리도 여기서 하나씩 돌아온다. */
+export function stepFolk(state: GameState): void {
+  for (const c of state.civs) {
+    if (!c.folk) continue;
+    const mine = folkOf(state, c.id), wait = state.siege.phase === 'active' ? FOLK.back.war : FOLK.back.peace;
+    for (const u of mine) dress(state, u);
+    if (mine.length >= folkLimit(state, c.id)) c.folk.nextAt = state.time + wait;
+    else if (state.time >= c.folk.nextAt) { arrive(state, c.id, mine.length); c.folk.nextAt = state.time + wait; }
+  }
+}
+
+// ---------- 한 틱 ----------
+
+export function folkMove(state: GameState, L: Lookup, u: Unit, dt: number): void {
+  const folk = state.civs[u.civId].folk, hall = L.halls[u.civId];
+  if (!folk || !hall) return;
+  if (state.siege.phase !== 'peace') return shelter(state, L, u, dt);
+  if (u.inside !== undefined) leave(u);
+  if (scared(state, L, u, hall, dt)) return;
+  const m = mindOf(u);
+  if (state.time < m.until) return; // 한숨 돌리는 중
+  if (u.carry && (u.carry.amount >= FOLK.carry - 1e-6 || u.target === null)) return haul(state, L, u, dt);
+  if (u.target === null) { if (state.time >= u.thinkAt) choose(state, L, u); if (u.target === null) return loiter(state, L, u, hall, dt); }
+  // 가는 길이 막혔으면 다른 일을 찾는다.
+  if (state.time > m.turnUntil && state.time - u.workedAt > FOLK.patience) return give(state, u);
+  const node = u.job === 'gatherer' ? L.nodes.get(u.target!) : undefined;
+  if (node) return dig(state, L, u, node, dt);
+  const site = u.job === 'builder' ? L.buildings[u.civId].find(b => b.id === u.target) : undefined;
+  if (site && needsHands(state, site)) return build(state, L, u, site, dt);
+  u.target = null;
+}
+const give = (state: GameState, u: Unit): void => { mindOf(u).spot = null; u.target = null; u.nav = null; u.thinkAt = state.time + 6; };
+
+/** 덤비는 야만인이나 짐승을 보면 화톳마루로 달아난다. */
+function scared(state: GameState, L: Lookup, u: Unit, hall: Building, dt: number): boolean {
+  const m = mindOf(u);
+  if (state.time >= m.turnAt) {
+    m.turnAt = state.time + 0.5;
+    for (const x of L.units[L.units.length - 1]) {
+      if (x.activity === 'down' || !hostile(x) || !x.mind || x.mind.mode === 'rest' || x.mind.mode === 'back' || dist(x.pos, u.pos) > FOLK.fear) continue;
+      m.mode = 'flee'; m.heavyAt = state.time + 5; u.target = null; break;
+    }
+  }
+  if (m.mode !== 'flee') return false;
+  if (state.time >= m.heavyAt) { m.mode = 'rest'; return false; }
+  goToBuilding(state, L, u, hall, 1.2, dt);
+  return true;
+}
+/** 전쟁을 알리는 종이 울리면 가까운 집으로 들어간다. 안에서는 다치지 않는다. */
+function shelter(state: GameState, L: Lookup, u: Unit, dt: number): void {
+  if (u.inside !== undefined) {
+    if (!L.buildings[u.civId].some(b => b.id === u.inside && b.hp > 0)) leave(u);
+    return;
+  }
+  const home = nearest(L.buildings[u.civId], u.pos, Infinity, b => b.progress >= 1 && b.hp > 0 && (b.type === 'hall' || b.type === 'house'));
+  u.target = null;
+  if (home && goToBuilding(state, L, u, home, 1, dt)) { unload(state, u); u.inside = home.id; u.nav = null; }
+}
+function leave(u: Unit): void { delete u.inside; }
+/** 할 일이 없으면 화덕이나 화톳마루 곁에 모인다. */
+function loiter(state: GameState, L: Lookup, u: Unit, hall: Building, dt: number): void {
+  const fire = nearest(L.buildings[u.civId], hall.pos, 30, b => b.type === 'cookfire' && b.progress >= 1) ?? hall, a = u.id * 2.4, r = BUILDINGS[fire.type].radius + 1.6;
+  if (goTo(state, L, u, { x: fire.pos.x + Math.cos(a) * r, z: fire.pos.z + Math.sin(a) * r }, 0.6, dt, FOLK.pace)) face(u, fire.pos);
+}
+
+// ---------- 할 일 고르기 ----------
+
+/** 주민이 거들 수 있는 공사인가. 터 닦기와 지붕은 사람의 몫이다. */
+export function needsHands(state: GameState, b: Building): boolean {
+  if (b.hp <= 0 || ownerAt(state, b.pos) !== b.civId) return false;
+  const from = STAGES[0].upto, to = STAGES[STAGES.length - 2].upto - 1e-6;
+  if (b.progress < 1) return b.progress >= from - 1e-6 && b.progress < to && !buildProblem(state, b);
+  if (b.upgrade !== null) return b.upgrade >= from && b.upgrade < to;
+  return b.hp < b.maxHp * 0.99 && state.time - b.hurtAt > 8;
+}
+function choose(state: GameState, L: Lookup, u: Unit): void {
+  u.thinkAt = state.time + 2;
+  const mates = L.units[u.civId].filter(x => x !== u && alive(x)), order = state.civs[u.civId].folk!.work, taken = (id: number) => mates.reduce((n, x) => n + (x.target === id ? 1 : 0), 0);
+  const room = order === 'gather' ? 0 : order === 'build' ? 99 : Math.ceil((mates.length + 1) / 2), builders = mates.filter(x => x.job === 'builder' && x.target !== null).length;
+  const site = builders < room ? nearest(L.buildings[u.civId], u.pos, Infinity, b => needsHands(state, b) && taken(b.id) < FOLK.crew) : null;
+  const node = site ? null : pickNode(state, L, u, mates, taken), to = site ?? node;
+  if (!to) return;
+  u.job = site ? 'builder' : 'gatherer'; u.target = to.id; mindOf(u).turnUntil = state.time + FOLK.patience;
+}
+/** 창고에 가장 모자란 흔한 자원을 고르고, 그 가운데 맡기러 가기 가까운 자리를 고른다. */
+function pickNode(state: GameState, L: Lookup, u: Unit, mates: Unit[], taken: (id: number) => number): ResourceNode | null {
+  const stock = state.civs[u.civId].stock, busy = (k: ResourceKind) => mates.reduce((n, x) => n + (x.target !== null && x.job === 'gatherer' && L.nodes.get(x.target)?.kind === k ? 1 : 0), 0);
+  const kinds = (Object.keys(FOLK.want) as ResourceKind[]).map(k => ({ k, low: (stock[k] + busy(k) * 40) / FOLK.want[k]! })).sort((a, b) => a.low - b.low);
+  for (const { k } of kinds) {
+    let best: ResourceNode | null = null, bestD = Infinity;
+    for (const n of state.nodes) {
+      if (n.kind !== k || n.amount < 2 || ownerAt(state, n.pos) !== u.civId || taken(n.id)) continue;
+      let d = dist(n.pos, u.pos) * 0.4;
+      let far = Infinity; for (const b of L.stores[u.civId]) far = Math.min(far, dist(b.pos, n.pos));
+      d += far;
+      if (d >= bestD || L.heroes.some(h => h.civId === u.civId && dist(h.pos, n.pos) < FOLK.shy) || state.camps.some(c => !c.cleared && dist(c.pos, n.pos) < CAMPS[c.level].wake + FOLK.shy)) continue;
+      best = n; bestD = d;
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+// ---------- 일 ----------
+
+function dig(state: GameState, L: Lookup, u: Unit, n: ResourceNode, dt: number): void {
+  if (n.amount <= 0 || ownerAt(state, n.pos) !== u.civId || (u.carry && u.carry.kind !== n.kind)) { u.target = null; return; }
+  if (!goTo(state, L, u, n.pos, 1.5, dt, FOLK.pace)) return;
+  u.activity = 'gather'; u.workedAt = state.time;
+  const got = Math.min(FOLK.carry - (u.carry?.amount ?? 0), folkGather(state, u, n.kind) * dt, n.amount / FOLK.use);
+  n.amount = Math.max(0, n.amount - got * FOLK.use);
+  u.carry = { kind: n.kind, amount: (u.carry?.amount ?? 0) + got };
+  if (u.carry.amount >= FOLK.carry - 1e-6) u.target = null;
+}
+function haul(state: GameState, L: Lookup, u: Unit, dt: number): void {
+  const store = nearest(L.stores[u.civId], u.pos);
+  if (!store || !goToBuilding(state, L, u, store, HERO.near - 0.4, dt)) return;
+  unload(state, u); rest(state, u);
+}
+function unload(state: GameState, u: Unit): void { if (u.carry) state.civs[u.civId].stock[u.carry.kind] += u.carry.amount; u.carry = null; }
+const rest = (state: GameState, u: Unit): void => { mindOf(u).until = state.time + FOLK.rest * (0.6 + random(state) * 0.8); };
+function build(state: GameState, L: Lookup, u: Unit, b: Building, dt: number): void {
+  // 여럿이 한곳에 겹치지 않게 저마다 다른 쪽에 선다.
+  const a = u.id * 2.4, r = BUILDINGS[b.type].radius + 0.8, side: Vec2 = { x: b.pos.x + Math.cos(a) * r, z: b.pos.z + Math.sin(a) * r };
+  if (gap(b, u.pos) > 1.7 && !goTo(state, L, u, side, 0.7, dt, FOLK.pace)) return;
+  face(u, b.pos); u.activity = 'build'; u.workedAt = state.time;
+  workOn(state, u, b, dt);
+}

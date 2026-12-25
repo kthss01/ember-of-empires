@@ -107,7 +107,7 @@ export function stationNear(state: GameState, u: Unit, extra = 0): Building | nu
   return best;
 }
 export const landTiles = (state: GameState, civId: number): number => state.tiles.reduce((n, t) => n + (t === civId ? 1 : 0), 0);
-export const mercs = (state: GameState, civId: number): Unit[] => state.units.filter(u => u.civId === civId && u.kind !== 'hero' && u.activity !== 'down');
+export const mercs = (state: GameState, civId: number): Unit[] => state.units.filter(u => u.civId === civId && u.squadId !== null && u.activity !== 'down');
 
 export const BUILD_GROUPS: { id: string; name: string; list: BuildingType[] }[] = [
   { id: 'life', name: '살림', list: ['workshop', 'cookfire', 'house', 'storehouse', 'farm', 'mine', 'market', 'stable'] },

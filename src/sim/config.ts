@@ -232,6 +232,21 @@ export const MERC = {
   leash: { auto: 16, guard: 9, attack: 20, follow: 13 },
 };
 
+/**
+ * 주민: 평소에 일하고 전쟁 때 민병이 된다. 규칙은 folk.ts, 정한 까닭은 docs/15-npc.md.
+ * gather와 build는 맨손 플레이어에 견준 솜씨, use는 캔 양에 비해 자원이 줄어드는 비율, crew는 한 공사에 붙는 수,
+ * shy는 캐는 플레이어와 야영지에서 떨어지는 거리, fear는 덤비는 적을 보고 달아나는 거리, want는 창고에 바라는 양의 비
+ */
+export const FOLK = {
+  first: 3, gather: 0.25, build: 0.25, carry: 5, use: 0.4, crew: 2, rest: 13, pace: 0.8, shy: 5, fear: 12, patience: 40,
+  /** 빈자리에 다음 사람이 오기까지의 초 */
+  back: { peace: 12, war: 45 },
+  want: { wood: 200, stone: 180, food: 110, fiber: 60 } as Partial<Record<ResourceKind, number>>,
+  /** 문명 수마다, 시대별 주민의 한도와 용병까지 더한 한도 */
+  cap: { 2: [5, 6, 7, 8, 8], 3: [5, 5, 6, 7, 7], 4: [4, 4, 5, 5, 5] } as Record<number, number[]>,
+  total: { 2: 18, 3: 15, 4: 11 } as Record<number, number>,
+};
+
 export interface CampSpec { name: string; crew: UnitKind[]; power: number; /** 다시 모이는 초 */ back: number; /** 알아채는 거리 */ wake: number; gold: number; loot: Cost; /** 장비가 나올 확률 */ gear: number; /** 큰 공격의 반경 */ slam: number }
 /** 야영지의 등급. 중앙과 귀한 자원 곁일수록 세다. */
 export const CAMPS: Record<number, CampSpec> = {

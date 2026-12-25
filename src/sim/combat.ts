@@ -2,7 +2,7 @@ import { lateness } from './clock';
 import { ALARM, BEACON, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, LATE, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
 import { armsOf, reloading } from './arms';
 import { feelMomentum, wallOfShields } from './civs';
-import { FINISH, isBeast, NPCS, VEHICLES, type Stroke } from './items';
+import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke } from './items';
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
@@ -60,7 +60,7 @@ export type BlowResult = 'none' | 'dodge' | 'parry' | 'block' | 'break' | 'hit';
 /** 막을 때 줄어드는 피해 비율. 맨손이면 조금만 막는다. */
 export const guardPower = (u: Unit): number => (u.kind === 'hero' && !u.gear.weapon ? 0.3 : armsOf(u).guard);
 /** 흔들림이 이만큼 쌓이면 비틀거린다. */
-export const poiseOf = (u: Unit): number => (u.kind === 'hero' ? COMBAT.poise.base + guardOf(u) * COMBAT.poise.guard : 40 + NPCS[u.kind].hp * 0.5);
+export const poiseOf = (u: Unit): number => (u.kind === 'hero' ? COMBAT.poise.base + guardOf(u) * COMBAT.poise.guard : 40 + npcOf(u).hp * 0.5);
 /** 하던 동작을 끊고 seconds초 동안 비틀거리게 한다. 말을 타고 있었으면 떨어진다. */
 export function stagger(state: GameState, u: Unit, seconds: number): void {
   if (u.activity === 'down') return;
@@ -145,7 +145,7 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
   foe.hp = 0; foe.activity = 'down'; foe.act = null; foe.blocking = false; foe.carry = null; foe.nav = null; foe.target = null; foe.deaths++;
   delete foe.bleed; foe.draw = 0; foe.poise = 0; foe.queued = null; foe.push = { x: 0, z: 0 };
   if (foe.vehicleId !== null) dismount(state, foe);
-  foe.reviveAt = state.time + (foe.kind === 'hero' ? HERO.revive : state.civs[foe.civId].wild ? 4 : NPC.revive);
+  foe.reviveAt = state.time + (foe.kind === 'hero' ? HERO.revive : state.civs[foe.civId].wild || foe.kind === 'villager' ? 4 : NPC.revive);
   const killer = state.civs[blow.civId];
   if (blow.by) { blow.by.kills++; feelMomentum(state, blow.by, HERO.stamina); }
   if (!killer.wild) {
@@ -268,7 +268,7 @@ const LOAD = [0.3, 0.8];
 /** 무기를 휘두르기 시작한다. 실제로 맞는 것은 stepAct가 무기가 지나가는 동안 가린다. */
 export function startSwing(state: GameState, u: Unit, dir: Vec2, club = false): boolean {
   if (u.act || u.cooldown > 0) return false;
-  const w = armsOf(u), npc = u.kind === 'hero' ? null : NPCS[u.kind];
+  const w = armsOf(u), npc = u.kind === 'hero' ? null : npcOf(u);
   const step = npc || state.time >= u.comboUntil ? 0 : u.combo % w.combo.length, last = step > 0 && step === w.combo.length - 1;
   const windup = npc?.windup ?? w.windup, total = (npc?.total ?? w.total) * (last ? FINISH : 1), len = length(dir.x, dir.z);
   const to = len > 1e-4 ? { x: dir.x / len, z: dir.z / len } : { x: Math.sin(u.facing), z: Math.cos(u.facing) };
@@ -510,7 +510,7 @@ function clump(state: GameState, L: Lookup, b: Building, range: number): Unit | 
 export function clearFallen(state: GameState): void {
   if (state.ruins.some(r => r.until <= state.time)) state.ruins = state.ruins.filter(r => r.until > state.time);
   if (state.hits.length && state.hits[0].time < state.time - 1.2) state.hits = state.hits.filter(h => h.time >= state.time - 1.2);
-  // 쓰러진 용병과 야만인은 잠시 뒤 사라진다. 용병은 다시 고용해야 한다.
+  // 쓰러진 용병과 야만인은 잠시 뒤 사라진다. 용병은 다시 고용해야 하고, 주민은 folk.ts가 하나씩 돌려보낸다.
   if (state.units.some(u => u.activity === 'down' && u.kind !== 'hero' && state.time > u.reviveAt)) state.units = state.units.filter(u => u.activity !== 'down' || u.kind === 'hero' || state.time <= u.reviveAt);
   if (!state.buildings.some(b => b.hp <= 0)) return;
   for (const b of state.buildings) if (b.hp <= 0) {

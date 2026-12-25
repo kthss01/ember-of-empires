@@ -8,7 +8,7 @@ import { batter, brawl, isRanged, leaveDanger, makeNpc, march, mindOf, seek, ski
 import { gap, isBarrier, pushOut } from './shape';
 import { maxHpOf, speedOf, upkeepRate } from './stats';
 import { knows } from './techs';
-import { mercLimit } from './territory';
+import { mercFull, mercLimit } from './territory';
 import type { Building, Civ, Command, GameState, Order, Unit, UnitKind, Vec2 } from './types';
 import { dist, length, pushEvent } from './util';
 import { runFrom } from './wild';
@@ -30,7 +30,7 @@ export function hireProblem(state: GameState, u: Unit, kind: UnitKind): string |
   if (kind === 'musketeer' && !knows(civ, 'gunpowder')) return "'화약' 기술을 먼저 배워야 합니다";
   if (!barracksNear(state, u)) return '수련터 가까이에서 고용할 수 있습니다';
   const limit = mercLimit(state, u.civId);
-  if (mercCount(state, u.civId) >= limit) return `용병은 지금 ${limit}명까지 거느릴 수 있습니다. 살림집을 짓거나 땅을 넓히면 늘어납니다`;
+  if (mercCount(state, u.civId) >= limit) return mercFull(state, u.civId) ? `용병은 ${limit}명까지 거느릴 수 있습니다` : `용병은 지금 ${limit}명까지 거느릴 수 있습니다. 살림집을 짓거나 땅을 넓히면 늘어납니다`;
   return civ.stock.gold < mercPrice(civ, kind) ? `금이 ${mercPrice(civ, kind)} 필요합니다` : null;
 }
 const barracksNear = (state: GameState, u: Unit): Building | undefined => state.buildings.find(b => b.civId === u.civId && b.type === 'barracks' && b.progress >= 1 && gap(b, u.pos) < HERO.near);
