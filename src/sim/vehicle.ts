@@ -1,6 +1,7 @@
 import { BODY, BUILDINGS, HERO, WORLD } from './config';
 import { hurtBuilding, hurtUnit, note, stagger, startSwing, aimOf } from './combat';
-import { costEntries, costText } from './goods';
+import { costEntries, costText, scaleCost } from './goods';
+import { linkPower } from './links';
 import { landOf, sample } from './land';
 import { mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
@@ -15,7 +16,7 @@ import { crossBuilding, launchLob } from './shots';
 import { weaponOf } from './stats';
 import { knows, TECHS } from './techs';
 import { canAfford } from './territory';
-import type { Building, Command, GameState, Unit, Vec2, Vehicle, VehicleType } from './types';
+import type { Building, Command, Cost, GameState, Unit, Vec2, Vehicle, VehicleType } from './types';
 import { clamp, dist, length, nearest, pushEvent } from './util';
 import { isBig } from './wonders';
 
@@ -30,6 +31,11 @@ export const ENGINE = { /** 공방전을 기다리는 자리에서 노리는 건
 const ramPower = (b: Building): number => (isBarrier(b.type) || b.type === 'outpost' ? 1 : b.type === 'hall' || isBig(b.type) ? 0.5 : 0.75);
 const REACH = 2.4;
 
+/** 드는 값. 밭 곁의 마구간과 벼림터 곁의 공성터는 싸게 만든다. */
+export function rideCost(state: GameState, u: Unit, type: VehicleType): Cost {
+  const shop = shopFor(state, u, type), off = shop ? linkPower(state, shop, 'rides') : 0;
+  return off ? scaleCost(VEHICLES[type].cost, 1 - off) : VEHICLES[type].cost;
+}
 /** 이 탈것을 지금 만들 수 없는 이유 */
 export function vehicleProblem(state: GameState, u: Unit, type: VehicleType): string | null {
   const spec = VEHICLES[type], c = state.civs[u.civId];
@@ -37,7 +43,8 @@ export function vehicleProblem(state: GameState, u: Unit, type: VehicleType): st
   if (!knows(c, spec.tech)) return `'${TECHS[spec.tech].name}' 기술을 먼저 배워야 합니다`;
   if (!shopFor(state, u, type)) return `${BUILDINGS[spec.at].name} 가까이에서 만들 수 있습니다`;
   if (state.vehicles.filter(v => v.civId === u.civId && v.type === type).length >= spec.limit) return `${spec.name}은(는) ${spec.limit}까지 가질 수 있습니다`;
-  return canAfford(c.stock, spec.cost) ? null : `재료가 모자랍니다 (${costText(spec.cost)})`;
+  const cost = rideCost(state, u, type);
+  return canAfford(c.stock, cost) ? null : `재료가 모자랍니다 (${costText(cost)})`;
 }
 const shopFor = (state: GameState, u: Unit, type: VehicleType) => state.buildings.find(b => b.civId === u.civId && b.type === VEHICLES[type].at && b.progress >= 1 && gap(b, u.pos) < HERO.near);
 
@@ -50,11 +57,11 @@ export function vehicleCommand(state: GameState, u: Unit, cmd: Command): string 
   if (problem) return problem;
   const spec = VEHICLES[cmd.vehicle], c = state.civs[u.civId], shop = shopFor(state, u, cmd.vehicle)!, r = reachOf(shop.type) + spec.radius + 0.4;
   // 만드는 사람 쪽부터 돌아가며 빈자리를 찾는다.
-  const base = Math.atan2(u.pos.x - shop.pos.x, u.pos.z - shop.pos.z), edge = WORLD / 2 - 3;
+  const base = Math.atan2(u.pos.x - shop.pos.x, u.pos.z - shop.pos.z), edge = WORLD / 2 - 3, cost = rideCost(state, u, cmd.vehicle);
   for (let i = 0; i < 12; i++) {
     const a = base + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * (Math.PI / 6), at = { x: shop.pos.x + Math.sin(a) * r, z: shop.pos.z + Math.cos(a) * r };
     if (Math.abs(at.x) > edge || Math.abs(at.z) > edge || sample(landOf(state), at) < spec.radius || !roomFor(state, at, spec.radius)) continue;
-    for (const [g, n] of costEntries(spec.cost)) c.stock[g] -= n;
+    for (const [g, n] of costEntries(cost)) c.stock[g] -= n;
     const v = makeVehicle(state, u.civId, cmd.vehicle, at, a), wait = RIDES[cmd.vehicle].build;
     if (wait) v.readyAt = state.time + wait;
     pushEvent(state, wait ? `${spec.name}을(를) 짜 맞추고 있습니다. 곁에서 일하면 두 배로 빠릅니다` : `${spec.name}을(를) 마련했습니다`, u.civId, at);

@@ -3,12 +3,17 @@ import { isBig } from '../sim/wonders';
 import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
 import { extraLimit } from '../sim/civs';
 import { landOf } from '../sim/land';
-import { stageNeeds, stageOf, upgradeCost } from '../sim/build';
+import { moveCost, moveProblem, stageNeeds, stageOf, upgradeCost } from '../sim/build';
+import { linksOf } from '../sim/links';
+import { cookCost } from '../sim/survival';
+import { rideCost } from '../sim/vehicle';
+import { howToGet } from './next';
+import { linkHint, upText } from './uses';
 import { studyRate } from '../sim/era';
-import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES, startCost } from '../sim/goods';
+import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES } from '../sim/goods';
 import { DISHES, HIRABLE, NPCS, VEHICLES, WEAPONS } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
-import { gap } from '../sim/shape';
+import { gap, isBarrier } from '../sim/shape';
 import { knows, TECHS } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
 import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Good, ItemId, Policy, Unit, VehicleType } from '../sim/types';
@@ -27,6 +32,8 @@ export interface WindowHooks {
   send(cmd: Command): boolean;
   /** 지을 건물을 골랐다. */
   pick(type: BuildingType): void;
+  /** 옮길 건물을 골랐다. */
+  move(b: Building): void;
   closed(): void;
   tick(): void;
 }
@@ -183,9 +190,21 @@ export class Windows {
   private info(c: Ctx, b: Building): string {
     const spec = BUILDINGS[b.type], done = b.progress >= 1, can = UPGRADE.types.includes(b.type), max = UPGRADE.max[c.civ.era], cost = upgradeCost(b.type, b.level + 1), up = b.upgrade !== null;
     const why = !done ? '다 지은 뒤에 올려 지을 수 있습니다' : up ? '올려 짓는 중입니다' : b.level >= 3 ? '가장 높은 단계입니다' : b.level >= max ? `'${ERA_NAMES[Math.min(LAST_ERA, c.civ.era + 1) as Era]}' 시대에 더 올려 지을 수 있습니다` : null;
-    return `<div class="info"><section><p>${spec.desc}</p>${meter('체력', b.hp / b.maxHp, `${Math.ceil(b.hp)}/${Math.ceil(b.maxHp)}`)}${stageHtml(b, c.civ)}${done ? this.aimOf(c, b) : ''}${b.braceUntil > c.state.time ? `<p class="dim">버팀목: ${Math.ceil(b.braceUntil - c.state.time)}초 동안 피해 절반</p>` : ''}<p class="dim">${done && b.hp < b.maxHp ? '곁에서 E를 누르고 있으면 고칩니다.' : ''}</p></section>
-      <section>${can ? `<h3>올려 짓기</h3><p>체력 +${Math.round(UPGRADE.hp * 100)}%, 하는 일 +${Math.round(UPGRADE.power * 100)}%</p>${why ? `<p class="dim">${why}</p>` : this.cost(c, cost)}${this.btn(`${uiIcon('up')} ${b.level + 1}단계로 올려 짓기`, () => this.hook.send({ type: 'upgrade', civId: c.civ.id, buildingId: b.id }), { cls: 'go', off: !!why || !canAfford(c.civ.stock, cost) })}` : '<p class="dim">올려 짓지 않는 건물입니다.</p>'}
-      ${b.type === 'hall' ? '' : `<h3>허물기</h3><p class="dim">${isBig(b.type) && b.progress >= STAGES[0].upto ? '자재를 돌려받지 못합니다.' : '자재 절반을 돌려받습니다.'} 되돌릴 수 없습니다.</p>${this.twice(`raze${b.id}`, '허물기', '한 번 더 누르면 허뭅니다', () => { if (this.hook.send({ type: 'demolish', civId: c.civ.id, buildingId: b.id })) this.close(); })}`}</section></div>`;
+    return `<div class="info"><section><p>${spec.desc}</p>${this.ties(c, b)}${meter('체력', b.hp / b.maxHp, `${Math.ceil(b.hp)}/${Math.ceil(b.maxHp)}`)}${stageHtml(b, c.civ)}${done ? this.aimOf(c, b) : ''}${b.braceUntil > c.state.time ? `<p class="dim">버팀목: ${Math.ceil(b.braceUntil - c.state.time)}초 동안 피해 절반</p>` : ''}<p class="dim">${done && b.hp < b.maxHp ? '곁에서 E를 누르고 있으면 고칩니다.' : ''}</p></section>
+      <section>${can ? `<h3>올려 짓기</h3><p>${upText(b.type)}</p>${why ? `<p class="dim">${why}</p>` : this.cost(c, cost)}${this.btn(`${uiIcon('up')} ${b.level + 1}단계로 올려 짓기`, () => this.hook.send({ type: 'upgrade', civId: c.civ.id, buildingId: b.id }), { cls: 'go', off: !!why || !canAfford(c.civ.stock, cost) })}` : '<p class="dim">올려 짓지 않는 건물입니다.</p>'}
+      ${this.shift(c, b)}${b.type === 'hall' ? '' : `<h3>${b.progress < STAGES[0].upto ? '지우기' : '허물기'}</h3><p class="dim">${isBig(b.type) && b.progress >= STAGES[0].upto ? '자재를 돌려받지 못합니다. 되돌릴 수 없습니다.' : b.progress < STAGES[0].upto ? '들어간 자재를 모두 돌려받습니다.' : '자재 절반을 돌려받습니다. 되돌릴 수 없습니다.'}</p>${this.twice(`raze${b.id}`, b.progress < STAGES[0].upto ? '지우기' : '허물기', '한 번 더 누르면 허뭅니다', () => { if (this.hook.send({ type: 'demolish', civId: c.civ.id, buildingId: b.id })) this.close(); })}`}</section></div>`;
+  }
+
+  /** 지금 받는 이웃 덤과 더 받을 수 있는 것 */
+  private ties(c: Ctx, b: Building): string {
+    const got = linksOf(c.state, b), hint = linkHint(b.type);
+    if (got.length) return `<p class="good">${got.map(l => `${BUILDINGS[l.to.type].name} 곁: ${l.rule.text}`).join('<br>')}</p>`;
+    return hint ? `<p class="dim">이웃 덤: ${hint}</p>` : '';
+  }
+  private shift(c: Ctx, b: Building): string {
+    if (b.type === 'hall' || BUILDINGS[b.type].claim > 0 || isBig(b.type) || isBarrier(b.type)) return '';
+    const why = moveProblem(c.state, b), cost = moveCost(b), free = !costEntries(cost).length;
+    return `<h3>옮기기</h3><p class="dim">${free ? '아직 터만 있어 거저 옮깁니다.' : '단계는 그대로 두고, 새 자리에서 벽과 지붕을 다시 올립니다.'}</p>${free ? '' : this.cost(c, cost)}${this.btn(why ?? '새 자리 고르기', () => this.hook.move(b), { off: !!why })}`;
   }
 
   /** 승리로 가는 건물이면 얼마나 왔고 다음에 무엇을 할지 보여 준다. */
@@ -219,7 +238,7 @@ export class Windows {
     const u = c.hero, meal = u.meal && u.meal.until > c.state.time ? `${DISHES[u.meal.dish].name} 효과 ${clock(u.meal.until - c.state.time)} 남음` : '지금은 음식 효과가 없습니다';
     return `<div class="row"><p>배부름 <b>${Math.round(u.fed)}</b>, 온기 <b>${Math.round(u.warmth)}</b></p><p class="dim">${meal}. 새로 먹으면 바뀝니다.</p></div><div class="grid two-c">${(Object.keys(DISHES) as DishId[]).map((d, i) => {
       const s = DISHES[d], have = u.dishes[d] ?? 0, lock = c.civ.era < s.era ? `'${ERA_NAMES[s.era]}' 시대부터` : null;
-      return `<div class="dish">${this.btn(`${dishIcon(d)}<span><b>${s.name}</b> <small>배부름 +${s.fed}, ${clock(s.seconds)}</small></span><small class="dim">${s.desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, s.cost)}`, () => this.hook.send({ type: 'cook', unitId: u.id, dish: d }), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, s.cost), n: i + 1 })}${this.btn(`먹기<small>${have}개</small>`, () => this.hook.send({ type: 'eat', unitId: u.id, dish: d }), { cls: 'eat', off: !have })}</div>`;
+      return `<div class="dish">${this.btn(`${dishIcon(d)}<span><b>${s.name}</b> <small>배부름 +${s.fed}, ${clock(s.seconds)}</small></span><small class="dim">${s.desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, cookCost(c.state, u, d))}`, () => this.hook.send({ type: 'cook', unitId: u.id, dish: d }), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, cookCost(c.state, u, d)), n: i + 1 })}${this.btn(`먹기<small>${have}개</small>`, () => this.hook.send({ type: 'eat', unitId: u.id, dish: d }), { cls: 'eat', off: !have })}</div>`;
     }).join('')}</div>`;
   }
   private market(c: Ctx, b: Building): string {
@@ -240,7 +259,7 @@ export class Windows {
     const list = (Object.keys(VEHICLES) as VehicleType[]).filter(v => VEHICLES[v].at === at);
     return `<p class="dim">만든 것은 건물 앞에 놓입니다. 곁에서 R을 눌러 타고 내립니다.</p><div class="grid two-c">${list.map((v, i) => {
       const s = VEHICLES[v], n = c.state.vehicles.filter(x => x.civId === c.civ.id && x.type === v).length, lock = knows(c.civ, s.tech) ? null : `'${TECHS[s.tech].name}' 기술 필요`;
-      return this.btn(`${vehicleIcon(v)}<span><b>${s.name}</b> <small>${n}/${s.limit}</small></span><small class="dim">${s.desc}</small><small>체력 ${s.hp}, 빠르기 ${s.speed} m/s${s.damage ? `, 피해 ${s.damage}` : ''}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, s.cost)}`, () => this.hook.send({ type: 'makeVehicle', unitId: c.hero.id, vehicle: v }), { cls: 'tile', off: !!lock || n >= s.limit || !canAfford(c.civ.stock, s.cost), n: i + 1 });
+      return this.btn(`${vehicleIcon(v)}<span><b>${s.name}</b> <small>${n}/${s.limit}</small></span><small class="dim">${s.desc}</small><small>체력 ${s.hp}, 빠르기 ${s.speed} m/s${s.damage ? `, 피해 ${s.damage}` : ''}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, rideCost(c.state, c.hero, v))}`, () => this.hook.send({ type: 'makeVehicle', unitId: c.hero.id, vehicle: v }), { cls: 'tile', off: !!lock || n >= s.limit || !canAfford(c.civ.stock, rideCost(c.state, c.hero, v)), n: i + 1 });
     }).join('')}</div>`;
   }
 
@@ -264,8 +283,13 @@ export class Windows {
     const tabs = BUILD_GROUPS.map(g => ({ id: g.id, name: g.name })), tab = this.tab('build', tabs), land = landTiles(c.state, c.civ.id);
     return this.head(TITLES.build, uiIcon('auto'), tabs, tab, 'build') + `<div class="grid four">${BUILD_GROUPS.find(g => g.id === tab)!.list.map((t, i) => {
       const s = BUILDINGS[t], lock = buildingLock(c.state, c.civ.id, t), n = ownCount(c.state, c.civ.id, t), max = buildingLimit(t, c.civ.era, land) + extraLimit(c.civ, t);
-      return this.btn(`${buildingIcon(t)}<span><b>${s.name}</b> <small>${max === Infinity ? n || '' : `${n}/${max}`}</small></span><small class="dim">${s.desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${shortLock(lock)}</span>` : this.cost(c, s.cost)}`, () => this.hook.pick(t), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, startCost(t)), n: i + 1 });
-    }).join('')}</div><p class="dim">터를 닦을 자재만 있으면 시작할 수 있습니다. 나무는 뼈대와 지붕에, 돌은 터와 벽에 들어갑니다.</p>`;
+      return this.btn(`${buildingIcon(t)}<span><b>${s.name}</b> <small>${max === Infinity ? n || '' : `${n}/${max}`}</small></span><small class="use">${s.desc}</small>${linkHint(t) ? `<small class="tie">${linkHint(t)}</small>` : ''}${lock ? `<span class="why">${uiIcon('lock')}${shortLock(lock)}</span>` : this.cost(c, s.cost) + this.lack(c, s.cost)}`, () => this.hook.pick(t), { cls: 'tile', off: !!lock, n: i + 1 });
+    }).join('')}</div><p class="dim">자재가 모자라도 밑그림을 먼저 놓을 수 있습니다. 들고 온 자재는 짓는 동안 저절로 들어갑니다.</p>`;
+  }
+  /** 모자란 자재를 어디서 얻는지. 손에 든 것은 가진 것으로 친다. */
+  private lack(c: Ctx, cost: Cost): string {
+    const held = (g: Good) => (c.hero.carry?.kind === g ? c.hero.carry.amount : 0), short = costEntries(cost).filter(([g, n]) => c.civ.stock[g] + held(g) < n - 1e-6);
+    return short.length ? `<small class="lacks">${short.slice(0, 2).map(([g]) => `${GOOD_NAMES[g]}: ${howToGet(c.state, c.hero, g)}`).join(' · ')}</small>` : '';
   }
 }
 
