@@ -1,0 +1,18 @@
+/* 시험 창. 모양은 style.css의 공통 이름을 쓰고 여기에는 줄과 칸의 배치만 둔다. */
+.w-test .opts { display: grid; grid-template-columns: 8.5rem 1fr; gap: .55rem .8rem; align-items: center; }
+.w-test .opts > b { font-size: var(--t2); color: var(--dim); font-weight: 400; }
+.w-test .opts > div { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; min-width: 0; }
+.w-test .opts button { white-space: nowrap; }
+.w-test .opts i.chip { display: inline-block; width: .7rem; height: .7rem; rotate: 45deg; margin-right: .5rem; }
+.w-test .rides { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
+.w-test .ride { display: grid; gap: .3rem; align-content: space-between; background: var(--well); padding: .55rem .65rem; }
+.w-test .ride > div:first-child { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; align-items: center; }
+.w-test .ride .ico { grid-row: 1 / 3; width: 2rem; height: 2rem; } .w-test .ride small { color: var(--dim); font-size: var(--t2); }
+.w-test .ride > div:last-child { display: flex; gap: .3rem; } .w-test .ride > div:last-child button { flex: 1; white-space: nowrap; }
+.w-test .acts { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+@media (max-width: 1180px) { .w-test .opts { grid-template-columns: 7rem 1fr; } }
+.w-test .opts button .ico { width: 1.1rem; height: 1.1rem; margin-right: .35rem; vertical-align: -.2rem; }
+.w-test .rides.folk { grid-template-columns: repeat(5, 1fr); }
+.w-test .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.6rem, 1fr)); gap: .35rem; }
+.w-test .picks button { display: grid; grid-template-columns: auto 1fr; gap: .45rem; align-items: center; text-align: left; min-width: 0; }
+.w-test .picks .ico { width: 1.6rem; height: 1.6rem; } .w-test .picks span { font-size: var(--t2); line-height: 1.2; }

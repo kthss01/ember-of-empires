@@ -222,7 +222,7 @@ export function stepCards(s: GameState): void {
 
 const calm = (s: GameState, u: Unit): boolean => s.time - u.foughtAt >= HERO.calm;
 /** 꽂은 것을 바꾸거나 뺄 수 있는 자리인가. 연습에서는 어디서든 된다. */
-export const mayRefit = (s: GameState, u: Unit): boolean => s.mode === 'duel' || byFire(lookup(s), u);
+export const mayRefit = (s: GameState, u: Unit): boolean => s.mode !== 'match' || byFire(lookup(s), u);
 const AWAY = '우리 불 곁에서 바꿀 수 있습니다', BUSY = '싸움이 끝난 뒤에 할 수 있습니다';
 const writable = (u: Unit, job: Job): CardBoard => (u.cards!.boards[job] ??= { body: [], job: [] });
 const at = (list: (CardId | null)[], i: number): CardId | null => list[i] ?? null;

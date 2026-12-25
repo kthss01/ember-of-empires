@@ -24,7 +24,7 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
   bot.thinkAt = state.time + skill.tick;
   if ((bot.tally?.deaths ?? 0) !== u.deaths) fallen(c);
   if (state.time >= (bot.later?.chores ?? 0)) { putOff(state, bot, 'chores', 1); chores(c); }
-  if (state.mode === 'duel') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
+  if (state.mode !== 'match') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
 
   if (u.vehicleId !== null && !horseOf(c)) { // 충차를 모는 동안에는 곁의 적을 용병에게 맡긴다. 투석기는 적이 붙으면 버리고 싸운다.
     const type = vehicleOf(state, u)?.type;
