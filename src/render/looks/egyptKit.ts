@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BODY, pt } from '../heroForm';
-import { TORSO, type SkinKit } from '../rig';
-import { lerp, surface, TAU, type Cell, type Surface } from '../sculpt';
+import { blend, shaded, TORSO, type Paint, type SkinKit } from '../rig';
+import { ease, lerp, surface, TAU, type Cell, type Surface } from '../sculpt';
 
 // 이집트 차림을 만드는 파일들이 함께 쓰는 겉면과 작은 도구
 
@@ -19,8 +19,20 @@ export const SHAWL = surface([[1.16, 0.385, 0.27], [1.24, 0.385, 0.265], [1.33, 
 export const HEMS: [number, number, number] = [0.66, 0.62, 0.52];
 /** 머리 장비가 없을 때 두르는 띠의 자리: [아래, 위, 띄움]. 첫불은 짧은 곱슬머리 위, 그 뒤로는 가발의 이마 위다. 투구 자리(HELM)에 맞춘다. */
 export const BROW: [number, number, number][] = [[1.802, 1.824, -0.003], [1.774, 1.799, 0.004], [1.774, 1.797, 0.004]];
-// 구슬과 칠에 쓰는 색: 청록, 붉은 돌, 남색, 띠의 푸른색, 조개, 청동, 금, 흰 아마포
-export const TURQUOISE = '#2fa39a', CARNELIAN = '#b5432c', LAPIS = '#27508c', SASH = '#2f6f9e', SHELL = '#f4e6d0', BRONZE = '#c98a48', GOLD = '#e2b23c', WHITE = '#f6f1e2';
+// 구슬과 칠에 쓰는 색: 청록, 붉은 돌, 남색, 띠의 푸른색, 조개, 청동과 밝은 청동, 금, 흰 아마포. 흰색도 눈이 부시지 않게 밝기를 0.93 아래로 둔다
+export const TURQUOISE = '#2fa39a', CARNELIAN = '#b5432c', LAPIS = '#27508c', SASH = '#2f6f9e', SHELL = '#ecdfc8', BRONZE = '#c49158', BRONZE2 = '#d2a268', GOLD = '#e2b23c', WHITE = '#ebe3cb';
+/** 주름 골과 겹친 자리에 쓰는 어두운 아마포 색. 그늘은 검게 죽이지 않고 누런 쪽으로 가라앉힌다. */
+export const fold = (c: string, t = 0.3) => blend(c, '#94825e', t);
+
+/** 주름의 물결. 골의 간격이 고르지 않다. n은 한 바퀴의 주름 수 */
+const ripple = (a: number, n: number) => 0.5 + 0.5 * Math.cos(a * n + 1.1 * Math.sin(a * 2));
+/** 주름이 깊어지는 정도. 팽팽한 허리에서는 0이고, 단에서 한 뼘 위부터는 다 깊어진다. */
+const sag = (y: number, hem: number) => ease(y, 0.98, hem + 0.13);
+/** 굵은 주름이 진 치마의 겉면. 팽팽한 허리에서 단(hem)으로 갈수록 주름의 등이 amp까지 솟는다. 골은 치마의 본래 겉면에 남는다. */
+export const folded = (hem: number, n: number, turn = 0, amp = 0.008): Surface => (a, y, lift = 0) => KILT(a, y, lift + amp * sag(y, hem) * ripple(a + turn, n));
+/** 주름진 치마의 칠. folded와 같은 값을 주면 골마다 그늘이 진다. 그늘은 단으로 갈수록 짙다. */
+export const drapery = (c: string, hem: number, n: number, turn = 0, depth = 0.85): Paint =>
+  shaded(c, (v, nor) => ease(nor.y, 0.2, -0.9) * 0.3 + (1 - ripple(Math.atan2(v.x / KILT(Math.PI / 2, v.y).x, v.z / KILT(0, v.y).z) + turn, n)) * sag(v.y, hem) * depth, fold(c, 0.85));
 
 function build(pos: number[], idx?: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -68,12 +80,17 @@ export function fringe(s: Surface, n: number, edge: (u: number) => [number, numb
   return build(pos);
 }
 
-/** 세로 줄을 번갈아 칠해 잔주름처럼 보이게 한다. per는 가로 한 줄의 꼭짓점 수(짝수여야 이음매가 맞는다). */
-export function pleat(g: THREE.BufferGeometry, per: number, light: string, deep: string): THREE.BufferGeometry {
-  const n = g.getAttribute('position').count, col = new Float32Array(n * 3), a = new THREE.Color(light), b = new THREE.Color(deep);
-  for (let i = 0; i < n; i++) ((i % per) % 2 ? b : a).toArray(col, i * 3);
+/** 조각의 꼭짓점마다 자리(가로 i째, 세로 j째 줄)를 보고 색을 정한다. per는 가로 한 줄의 꼭짓점 수 */
+export function tint(g: THREE.BufferGeometry, per: number, color: (i: number, j: number, out: THREE.Color) => unknown): THREE.BufferGeometry {
+  const n = g.getAttribute('position').count, col = new Float32Array(n * 3), c = new THREE.Color();
+  for (let i = 0; i < n; i++) { color(i % per, Math.floor(i / per), c); c.toArray(col, i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
+}
+/** 세로 줄을 번갈아 칠해 잔주름처럼 보이게 한다. per는 가로 한 줄의 꼭짓점 수(한 바퀴를 도는 껍질은 짝수여야 이음매가 맞는다). */
+export function pleat(g: THREE.BufferGeometry, per: number, light: string, deep: string): THREE.BufferGeometry {
+  const a = new THREE.Color(light), b = new THREE.Color(deep);
+  return tint(g, per, (i, _j, out) => out.copy(i % 2 ? b : a));
 }
 
 /** 무늬 한 조각. 점의 차례가 어느 쪽으로 돌든 바깥을 보게 맞춘다. */
@@ -97,11 +114,12 @@ export const STUD: Cell = [poly(1, 0.5, 0.08, 0.92, 0.5, 0.5, 0.92, 0.08, 0.5)];
 /** 위로 뾰족한 세모 줄. 바구니와 띠의 꾸밈에 쓴다. */
 export const TOOTH: Cell = [poly(1, 0.04, 0.06, 0.96, 0.06, 0.5, 0.94)];
 
-/** 큰길 치마 앞의 빳빳한 세모 덮개. 허리에서 좁고 아래로 넓어지며 앞으로 선다. t만큼 안으로 줄이고 out만큼 앞으로 민다. */
-export function apron(hem: number, t: number, out: number): THREE.BufferGeometry {
+/** 큰길 치마 앞의 빳빳한 세모 덮개. 허리에서 좁고 아래로 넓어지며 앞으로 선다. t만큼 안으로 줄이고 out만큼 앞으로 민다. cut이 1보다 작으면 위에서부터 그만큼만 만든다. */
+export function apron(hem: number, t: number, out: number, cut = 1): THREE.BufferGeometry {
   const mid = KILT(0, hem + 0.03, 0.075), heart = new THREE.Vector3(0, 0.74, mid.z * 0.8 + 0.02);
   const at = (v: THREE.Vector3, w: number) => v.lerp(heart, w * t).add(new THREE.Vector3(0, 0, out));
-  const T = at(KILT(0, 0.975, 0.02), 1), M = at(mid, 0.85), L = at(KILT(0.46, hem + 0.045, 0.03), 1.15), R = at(KILT(-0.46, hem + 0.045, 0.03), 1.15);
+  const T = at(KILT(0, 0.975, 0.02), 1), low = (v: THREE.Vector3, w: number) => T.clone().lerp(at(v, w), cut);
+  const M = low(mid, 0.85), L = low(KILT(0.46, hem + 0.045, 0.03), 1.15), R = low(KILT(-0.46, hem + 0.045, 0.03), 1.15);
   return build([T, R, M, T, M, L].flatMap(v => pt(v) as number[]));
 }
 

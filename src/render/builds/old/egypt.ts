@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { P2 } from '../kit';
+import type { P2 } from '../../kit';
 import { around, banner, BRONZE, fire, flatRoof, GOLD, NIGHT, plinth, ring, ROCK, still, WATER, yard } from './common';
 import type { Block, BlockOpt, CivBuild, RoofKind, Site, Style } from './types';
 

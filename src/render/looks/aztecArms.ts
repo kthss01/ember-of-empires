@@ -4,7 +4,7 @@ import { dark, REED, STRAW } from '../heroForm';
 import { blend, METAL, shaded, SkinKit } from '../rig';
 import { ball, ease, facet, lerp, sweep, TAU, type Cell, type P3 } from '../sculpt';
 import { BOW, CORD, GRADE, Maker, plate, rod, STONE, WOOD, wrap, type ToolKind, type ToolModel } from '../toolKit';
-import { COPPER, DOTS, DOWN, FRET, GLINT, JADE, nub, OBSIDIAN, plume, QUETZAL, RED, tape, TURQUOISE, YELLOW } from './aztecKit';
+import { COPPER, DOTS, DOWN, FRET, GLINT, MILD_JADE, nub, OBSIDIAN, plume, QUETZAL, RED, tape, TURQUOISE, YELLOW } from './aztecKit';
 
 // 아즈텍의 방패와 무기. 손아귀가 원점이고 자루는 z+로 뻗으며 날은 y- 쪽을 본다.
 // 쇠붙이를 쓰지 않는다. 날은 나무에 박은 흑요석이고, 테는 2단계가 구리, 3단계가 금빛이다.
@@ -107,7 +107,7 @@ export function shield(tier: number): THREE.BufferGeometry {
     k.add(dish(16, rings), null, 'root');
     for (let i = 0; i < 8; i++) { // 갈대 고리를 꿰어 묶은 끈
       const a = (i / 8) * TAU + 0.2, at = (q: number): P3 => [rise(q) + 0.004, q * Math.cos(a), q * Math.sin(a)];
-      k.add(tape([at(0.03), at(0.1), at(0.18), at(r - 0.016)], 0.005, OUT, 4), CORD, 'root');
+      k.add(tape([at(0.03), at(0.1), at(0.18), at(r - 0.016)], 0.006, OUT, 4), CORD, 'root');
     }
     k.add(nub(0.024, { x: 0.024, y: 0, z: 0 }, 0.6, 1, 1), HIDE, 'root');
   } else if (tier === 2) {
@@ -115,8 +115,8 @@ export function shield(tier: number): THREE.BufferGeometry {
     k.add(dish(18, rings), null, 'root');
     k.add(painted(FRET, 8, 0.135, 0.285, riseOf(rings), i => (i % 2 ? SOOT : RED)), null, 'root');
   } else {
-    const face: Ring[] = [[0, 0.03, JADE], [0.255, 0.03, JADE], [0.325, 0.017, dark(JADE, 0.25)]], rise = riseOf([...face, [r, 0.004, GOLD]]);
-    k.add(dish(18, face), null, 'root').add(dish(18, [[r, back, HIDE], [0, back, dark(JADE, 0.5)]]), null, 'root');
+    const face: Ring[] = [[0, 0.03, MILD_JADE], [0.255, 0.03, MILD_JADE], [0.325, 0.017, dark(MILD_JADE, 0.22)]], rise = riseOf([...face, [r, 0.004, GOLD]]);
+    k.add(dish(18, face), null, 'root').add(dish(18, [[r, back, HIDE], [0, back, dark(MILD_JADE, 0.4)]]), null, 'root');
     k.add(dish(18, [[0.325, 0.017, GOLD], [r, 0.004, GOLD], [r, back, GOLD]]), null, 'root', METAL); // 금빛 테
     k.add(emblem('neoul', (x, y) => new THREE.Vector3(0.0318, y * 0.2, -x * 0.2)), YELLOW, 'root');
     k.add(painted(DOTS, 20, 0.264, 0.318, rise, () => YELLOW), null, 'root');
@@ -143,15 +143,15 @@ export function tool(kind: ToolKind, tier: number, grade: number): ToolModel | n
   if (kind === 'blade' && tier >= 2) {
     const tip = tier === 2 ? 0.64 : 0.7, w = 0.022, z0 = 0.19, z1 = tip - 0.075;
     m.shaft(-0.075, 0.1, 0.014, 0.1);
-    m.soft(plate([[0.085, -0.015], [0.17, -w], [z1 + 0.01, -w], [tip, 0], [z1 + 0.01, w], [0.17, w], [0.085, 0.015]], 0.02, 0.005), WOOD[tier]);
+    m.soft(plate([[0.085, -0.015], [0.17, -w], [z1 + 0.01, -w], [tip, 0], [z1 + 0.01, w], [0.17, w], [0.085, 0.015]], 0.02, 0.008), WOOD[tier]);
     teeth(chips, z0, z1, 5, () => w, tier === 2 ? 0.02 : 0.023, 0.011);
     m.chips(chips).hard(rod(0.07, 0.092, 0.021, 0.021, 6), m.metal); // 날 밑의 테
     if (tier === 2) m.soft(nub(0.02, { x: 0, y: 0, z: -0.086 }, 1, 1, 1.1), WOOD[3]);
-    else m.hard(new THREE.BoxGeometry(0.024, 0.007, z1 - z0).translate(0, 0, (z0 + z1) / 2), m.metal); // 가운데에 박은 금빛 줄
+    else m.hard(plate([[z0 - 0.014, 0], [z0, -0.006], [z1, -0.006], [z1 + 0.014, 0], [z1, 0.006], [z0, 0.006]], 0.027, 0.004), m.metal); // 가운데에 박은 금빛 줄. 두 끝이 뾰족하고 등이 솟았다.
   } else if (kind === 'spear' && tier >= 2) {
     const tip = tier === 2 ? 1.42 : 1.5, c = tip - 0.06, w = 0.04, n = tier === 2 ? 2 : 3, step = (c - 1.27) / n, half = (z: number) => w - 0.004 * ((z - 1.2) / (c - 1.27));
     m.shaft(-0.72, 1.16, 0.014, 0.9);
-    m.soft(plate([[1.12, -0.014], [1.2, -w], [c - 0.07, -w + 0.004], [c, -0.014], [c, 0.014], [c - 0.07, w - 0.004], [1.2, w], [1.12, 0.014]], 0.022, 0.006), WOOD[tier]);
+    m.soft(plate([[1.12, -0.014], [1.2, -w], [c - 0.07, -w + 0.004], [c, -0.014], [c, 0.014], [c - 0.07, w - 0.004], [1.2, w], [1.12, 0.014]], 0.022, 0.009), WOOD[tier]);
     for (const q of [-1, 1]) {
       for (let i = 0; i < n; i++) { const a = 1.2 + i * step + 0.003, b = a + step - 0.006; flake(chips, [a, q * (half(a) - 0.004)], [b, q * (half(b) - 0.004)], q, 0.026, 0.012); }
       flake(chips, [c - 0.066, q * (w - 0.008)], [c - 0.004, q * 0.012], q, 0.024, 0.011); // 어깨에서 끝으로 모이는 날
@@ -164,10 +164,10 @@ export function tool(kind: ToolKind, tier: number, grade: number): ToolModel | n
   } else if (kind === 'cleaver' && tier >= 2) {
     const tip = tier === 2 ? 0.82 : 0.84, half = (z: number) => 0.04 + 0.011 * ease(z, 0.26, tip), end = half(tip);
     m.shaft(-0.34, 0.2, 0.017, 0.1);
-    m.soft(plate([[0.15, -0.016], [0.26, -0.04], [tip - 0.025, -end], [tip, -end + 0.022], [tip, end - 0.022], [tip - 0.025, end], [0.26, 0.04], [0.15, 0.016]], 0.026, 0.006), WOOD[tier]);
+    m.soft(plate([[0.15, -0.016], [0.26, -0.04], [tip - 0.025, -end], [tip, -end + 0.022], [tip, end - 0.022], [tip - 0.025, end], [0.26, 0.04], [0.15, 0.016]], 0.026, 0.01), WOOD[tier]);
     teeth(chips, 0.27, tip - 0.03, 7, half, tier === 2 ? 0.03 : 0.034, 0.014);
     m.chips(chips).hard(rod(0.15, 0.18, 0.023, 0.026, 6), m.metal); // 자루와 판 사이의 테
-    const line = new THREE.BoxGeometry(0.0275, 0.012, tip - 0.4).translate(0, 0, (tip + 0.3) / 2); // 판 가운데의 줄: 붉은 칠, 3단계는 금빛
+    const line = plate([[0.335, 0], [0.35, -0.007], [tip - 0.05, -0.007], [tip - 0.035, 0], [tip - 0.05, 0.007], [0.35, 0.007]], 0.034, 0.004); // 판 가운데에 솟은 줄: 붉은 칠, 3단계는 금빛
     if (tier === 2) m.soft(line, dark(RED, 0.2)).soft(nub(0.023, { x: 0, y: 0, z: -0.345 }, 1, 1, 1.1), WOOD[3]);
     else {
       m.hard(line, m.metal);
@@ -188,7 +188,7 @@ export function tool(kind: ToolKind, tier: number, grade: number): ToolModel | n
       else {
         m.hard(band, m.metal).hard(nub(0.022, { x: 0, y: 0, z: zc + 0.097 }), m.metal).hard(rod(0.585, 0.615, 0.024, 0.024, 6), m.metal);
         const stud = shaded(OBSIDIAN, v => ease(Math.hypot(v.x, v.y), 0.1, 0.14) * 0.32, GLINT);
-        for (let i = 0; i < 6; i++) m.k.add(new THREE.ConeGeometry(0.02, 0.05, 4).translate(0, 0.117, 0).rotateZ((i / 6) * TAU).translate(0, 0, zc), stud, 'root', METAL);
+        for (let i = 0; i < 6; i++) m.k.add(facet(new THREE.ConeGeometry(0.021, 0.052, 6).scale(1, 1, 0.55).translate(0, 0.117, 0).rotateZ((i / 6) * TAU).translate(0, 0, zc)), stud, 'root', METAL); // 떼어 낸 흑요석 조각을 납작한 쪽이 자루를 보게 박았다
         m.feathers(-0.02, 0.6, 0.18, QUETZAL, YELLOW);
       }
     }

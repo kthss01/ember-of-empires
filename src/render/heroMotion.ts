@@ -201,8 +201,8 @@ export class Motion {
     if (d.load > 0) P.add('spine', 0.04 * d.load).add('upperArmL', -0.25 * d.load, 0, 0).add('foreArmL', -0.9 * d.load).add('upperArmR', -0.25 * d.load * (d.held ? 0 : 1)).add('foreArmR', -0.9 * d.load * (d.held ? 0 : 1));
     // 무기를 들고 살필 때
     if (d.ready > 0) {
-      const long = d.weapon !== 'blade', bow = d.weapon === 'bow';
-      P.to(bow ? K.GUARD_BOW : long ? K.GUARD_LONG : K.GUARD_SHIELD, d.ready * (1 - 0.6 * run * move)).to(K.BRACE, d.ready * still * 0.7);
+      const long = d.weapon !== 'blade', bow = d.weapon === 'bow', heavy = d.weapon === 'cleaver' || d.weapon === 'maul';
+      P.to(bow ? K.GUARD_BOW : heavy ? K.GUARD_HEAVY : long ? K.GUARD_LONG : K.GUARD_SHIELD, d.ready * (1 - 0.6 * run * move)).to(K.BRACE, d.ready * still * 0.7);
       if (long && !bow && d.support !== null) P.v[HOLD] = d.ready;
     }
   }

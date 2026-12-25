@@ -119,8 +119,8 @@ export const hat: Part = (k, l, p) => {
   const peak = (a: number) => 0.018 * Math.cos((a / 1.3) * (Math.PI / 2)) ** 0.5;
   k.add(sheet(HELM, 8, 1, (u, v) => { const a = lerp(1.3, -1.3, u); return [a, 1.786, 0.002 + peak(a) * v]; }), BRASS, 'head', METAL);
   k.add(sheet(HELM, 8, 1, (u, v) => { const a = lerp(1.3, -1.3, u); return [a, 1.786 - 0.02 * v, 0.002 + peak(a)]; }), dark(BRASS, 0.15), 'head', METAL);
-  // 뒤로 0.08 뻗은 넓은 목 가리개
-  k.add(sheet(HELM, 10, 2, (u, v) => { const a = lerp(Math.PI + 1.1, Math.PI - 1.1, u), w = Math.sin(u * Math.PI) ** 0.9; return [a, rim(a) - 0.024 * v * w, 0.004 + 0.08 * v * w]; }), plate, 'head', METAL);
+  // 뒤로 뻗은 넓은 목 가리개. 등에 멘 방패를 뚫지 않게 0.08보다 조금 짧고 아래로 처진다
+  k.add(sheet(HELM, 10, 2, (u, v) => { const a = lerp(Math.PI + 1.1, Math.PI - 1.1, u), w = Math.sin(u * Math.PI) ** 0.9; return [a, rim(a) - 0.034 * v * w, 0.004 + 0.058 * v * w]; }), plate, 'head', METAL);
   // 앞뒤로 선 붉은 말총 볏(높이 0.10). 양 끝은 낮아지며 투구에 붙는다
   const crest = Array.from({ length: 10 }, (_, i) => {
     const s = i / 9, th = lerp(-0.85, 1.4, s), h = 0.1 * Math.sin(s * Math.PI) ** 0.35, c = Math.cos(th), sn = Math.sin(th), y = 1.72 + 0.198 * c, z = -0.0145 - 0.191 * sn;
@@ -250,8 +250,11 @@ export const ringPin = (k: SkinKit, color: string, mat: number): SkinKit => k.ad
 const COLS = 32, STEP = TAU / COLS;
 /** 등 가운데의 문양 자리. 여기서는 주름을 편다. */
 const calm = (a: number, y: number) => ease(Math.PI - turn(a), 0.62, 0.44) * ease(y, 0.78, 0.86) * ease(y, 1.24, 1.16);
-/** 겉옷이 놓이는 자리: 어깨는 SHAWL과 같고 아래로는 등 뒤로 퍼져 내려간다. 등 자락에는 격자 한 칸 걸러 마루와 골이 지는 세로 주름이 있다. */
-const WRAP = surface([[0.4, 0.44, 0.37, 0, 0], [0.55, 0.41, 0.345, 0, 0], [0.8, 0.365, 0.305, 0, 0.01], [1.05, 0.325, 0.26, 0, 0.03], [1.2, 0.31, 0.225, 0, 0.045], [1.3, 0.31, 0.21, 0, 0.045], [1.4, 0.305, 0.19, 0, 0.045], [1.45, 0.255, 0.165, 0, 0.072], [1.49, 0.13, 0.105, 0, 0]],
+/**
+ * 겉옷이 놓이는 자리: 어깨는 SHAWL과 같고 아래로는 등 뒤로 퍼져 내려간다. 등 자락에는 격자 한 칸 걸러 마루와 골이 지는 세로 주름이 있다.
+ * 등 쪽은 옆보다 덜 퍼지게 해서, 등에 멘 방패(romeArms.ts) 밑에 자락이 깔린다.
+ */
+const WRAP = surface([[0.4, 0.44, 0.32, 0, 0], [0.55, 0.41, 0.3, 0, 0], [0.8, 0.365, 0.272, 0, 0.01], [1.05, 0.325, 0.255, 0, 0.03], [1.2, 0.31, 0.225, 0, 0.045], [1.3, 0.31, 0.21, 0, 0.045], [1.4, 0.305, 0.19, 0, 0.045], [1.45, 0.255, 0.165, 0, 0.072], [1.49, 0.13, 0.105, 0, 0]],
   (a, y) => 1 + Math.max(0, 1.28 - y) * 0.07 * Math.cos((a - Math.PI) * (COLS / 2)) * (1 - calm(a, y)));
 /** 양털 가죽의 아래 끝: 어깨와 등 위쪽만 덮는다. */
 const HIDE = around([[0, 1.36], [0.9, 1.25], [1.6, 1.22], [2.3, 1.2], [3.14, 1.19], [3.75, 1.21], [4.05, 1.27], [4.35, 1.44], [5.2, 1.44], [5.5, 1.41]]);

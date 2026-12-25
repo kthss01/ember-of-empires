@@ -2,16 +2,29 @@ import * as THREE from 'three';
 import type { Era } from '../../sim/types';
 import { dark, radial, SB } from '../heroForm';
 import { blend, shaded, TORSO, type Bind, type Paint, type Weights } from '../rig';
-import { ease, lerp, surface, TAU, type Cell, type P3, type Surface } from '../sculpt';
+import { clamp, ease, lerp, surface, TAU, type Cell, type P3, type Surface } from '../sculpt';
 
 // 아즈텍 차림의 여러 부품이 함께 쓰는 겉면, 색, 무늬, 작은 도구
 
 /** 시대별 허리옷 끝의 높이 */
 export const HEMS: [number, number, number] = [0.62, 0.55, 0.52];
 /** 청록 돌, 흑요석과 그 푸른 빛, 붉은 꼰 띠, 누빈 무명, 깃털의 초록과 노랑, 독수리 깃의 갈색과 흰색 */
-export const TURQUOISE = '#2fa8a0', OBSIDIAN = '#1d2226', GLINT = '#5d8fb0', RED = '#b8322f', QUILT = '#eadfc4', QUETZAL = '#2f9a56', YELLOW = '#e6b83f', EAGLE = '#7a5433', DOWN = '#f1e9d6';
+export const TURQUOISE = '#2fa8a0', OBSIDIAN = '#1d2226', GLINT = '#5d8fb0', RED = '#b8322f', QUILT = '#eadfc4', QUETZAL = '#2f9a56', YELLOW = '#e6b83f', EAGLE = '#7a5433', DOWN = '#ede5d3';
 /** 장비의 비취색과 구리. 옷의 비취색은 시대의 색을 따르지만, 장비는 어느 시대에 입어도 같은 색이다. */
 export const JADE = '#25a88c', COPPER = '#c98a48';
+
+/**
+ * 색의 채도와 밝기(HSV)를 테두리 안으로 당긴다. 빛깔은 그대로 둔다.
+ * 넓은 면은 채도 0.15~0.55, 밝기 0.40~0.85 안에 두기로 했다(모델 모습 기준 4절).
+ * 문명 글의 진한 색은 띠와 깃 끝 같은 좁은 곳에만 그대로 쓰고, 넓은 면에는 이것을 거친 색을 칠한다.
+ */
+export function tame(color: string, sMax = 0.5, vMax = 0.84, vMin = 0.42, sMin = 0.15): string {
+  const n = parseInt(color.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => v / 255);
+  const mx = Math.max(...c), mn = Math.min(...c), S = clamp(mx ? (mx - mn) / mx : 0, sMin, sMax), V = clamp(mx, vMin, vMax);
+  return '#' + c.map(v => Math.round(V * (1 - (mx > mn ? (S * (mx - v)) / (mx - mn) : 0)) * 255).toString(16).padStart(2, '0')).join('');
+}
+/** 넓은 면에 칠하는 비취색과 붉은색, 누빈 무명 */
+export const MILD_JADE = tame(JADE), MILD_RED = tame(RED, 0.5, 0.64), MILD_QUILT = tame(QUILT);
 
 /** 허리옷이 감기는 자리. 공통 자락(SKIRT)보다 좁고 주름이 없어 몸에 붙는다. */
 export const HIP = surface([[0.4, 0.268, 0.184], [0.5, 0.264, 0.181], [0.6, 0.259, 0.178], [0.7, 0.252, 0.174], [0.8, 0.241, 0.167], [0.9, 0.224, 0.155], [0.97, 0.207, 0.143], [1, 0.2, 0.138]]);
@@ -68,12 +81,12 @@ export function tiles(s: Surface, cols: number, rows: number, at: At, tone: (i: 
   return out;
 }
 
-/** 겉면의 한 줄(edge)을 따라 아래로 늘어진 세모 술. edge는 그 줄의 [방향, 높이, 띄움]. tone을 주면 술마다 색을 달리한다. */
-export function fringe(s: Surface, n: number, edge: (u: number) => [number, number, number?], drop: number, tone?: (i: number) => string): THREE.BufferGeometry {
+/** 겉면의 한 줄(edge)을 따라 아래로 늘어진 세모 술. edge는 그 줄의 [방향, 높이, 띄움]. drop은 술의 길이로, 술마다 다르게 줄 수 있다. tone을 주면 술마다 색을 달리한다. */
+export function fringe(s: Surface, n: number, edge: (u: number) => [number, number, number?], drop: number | ((i: number) => number), tone?: (i: number) => string): THREE.BufferGeometry {
   const pos: number[] = [], col: number[] = [], c = new THREE.Color();
   for (let i = 0; i < n; i++) {
-    const [a0, y0, l0] = edge(i / n), [a1, y1, l1] = edge((i + 1) / n);
-    for (const p of [s(a0, y0, l0), s(a1, y1, l1), s((a0 + a1) / 2, (y0 + y1) / 2 - drop, ((l0 ?? 0) + (l1 ?? 0)) / 2)]) pos.push(p.x, p.y, p.z);
+    const [a0, y0, l0] = edge(i / n), [a1, y1, l1] = edge((i + 1) / n), d = typeof drop === 'number' ? drop : drop(i);
+    for (const p of [s(a0, y0, l0), s(a1, y1, l1), s((a0 + a1) / 2, (y0 + y1) / 2 - d, ((l0 ?? 0) + (l1 ?? 0)) / 2)]) pos.push(p.x, p.y, p.z);
     if (tone) { c.set(tone(i)); for (let q = 0; q < 3; q++) col.push(c.r, c.g, c.b); }
   }
   return mesh(pos, undefined, tone ? col : undefined);
@@ -97,6 +110,8 @@ export function ribbon(s: Surface, pts: [number, number][], w: number, lift: num
   for (let i = 0; i < line.length - 1; i++) for (let q = 0; q < 3; q++) { const a = i * 4 + q, b = a + 1, c = a + 4, d = c + 1; idx.push(a, b, c, b, d, c); }
   return mesh(pos, idx);
 }
+/** 해진 끝처럼 길이가 고르지 않은 술. 길이 d를 술마다 조금씩 달리한다. */
+export const ragged = (d: number) => (i: number): number => d * [1, 0.76, 1.18, 0.88, 1.08][i % 5];
 /** a0에서 a1까지 도는 길. y는 높이이거나 방향에 따른 높이다. */
 export const ring = (a0: number, a1: number, y: number | ((a: number) => number), n = 6): [number, number][] =>
   Array.from({ length: n + 1 }, (_, i) => { const a = lerp(a0, a1, i / n); return [a, typeof y === 'number' ? y : y(a)]; });
@@ -160,11 +175,18 @@ export const bare = (skin: string): Paint => shaded(skin, (v, n) => {
   if (v.z > 0) return f + mid * 0.2 + 0.2 * Math.exp(-(((v.y - 1.258) / 0.03) ** 2)) * ease(ax, 0.21, 0.1);
   return f + mid * 0.14 + 0.1 * Math.exp(-(((ax - 0.11) / 0.04) ** 2 + ((v.y - 1.3) / 0.07) ** 2));
 }, blend(skin, '#8f4a38', 0.34));
-/** 한쪽 어깨에서 늘어진 천. 아래로 갈수록 세로 주름의 골이 어둡고, rough가 클수록 올이 거칠다. 주름의 자리는 망토의 굴곡과 맞춘다. */
+/** 망토의 세로 주름. 방향 a에서 골이면 -1, 마루면 1이다. 왼팔 밑(π/2)과 등 가운데(π)가 골이 된다. */
+export const fold = (a: number) => -Math.cos(a * 8);
+/** 한쪽 어깨에서 늘어진 천. 주름은 모양이 만들고 빛이 드러낸다. 색은 골에 낀 때와 끌리는 아랫단만 조금 어둡게 한다. rough가 클수록 올이 거칠다. */
 export const draped = (color: string, rough = 0.06, deep = dark(color, 0.42)): Paint => shaded(color, (v, n) => {
   const a = Math.atan2(v.x / 0.27, (v.z - 0.005) / 0.19);
-  return ease(n.y, 0.2, -0.9) * 0.32 + (0.5 - 0.5 * Math.sin(a * 8 + 1)) * ease(v.y, 1.3, 0.85) * 0.34 + rough * (0.5 + 0.5 * Math.sin(v.x * 173 + v.y * 131) * Math.sin(v.z * 157 - v.y * 97));
+  return ease(n.y, 0.2, -0.9) * 0.3 + (0.5 - 0.5 * fold(a)) * ease(v.y, 1.32, 0.85) * 0.1 + ease(v.y, 0.98, 0.76) * 0.1 + rough * (0.5 + 0.5 * Math.sin(v.x * 173 + v.y * 131) * Math.sin(v.z * 157 - v.y * 97));
 }, deep);
+/**
+ * 색으로 칠한 금붙이. 평소 옷과 직업 차림의 장신구에 쓴다. 진짜 금속 재질은 장비에만 쓰기로 했다(모델 모습 기준 5절).
+ * 바탕보다 밝고 채도가 낮은 색을 쓰고, 위를 보는 면을 더 밝게 한다.
+ */
+export const gilt = (color: string): Paint => shaded(blend(color, '#fff6dc', 0.5), (_v, n) => ease(n.y, 0.55, -0.15), tame(color, 0.52, 0.86));
 /** 꼬아 만든 띠. 둘레를 segs칸으로 나눈 띠의 칸마다 밝고 어두운 결을 비스듬히 번갈아 넣는다. */
 export const twisted = (color: string, segs: number, y: number, w: number): Paint =>
   shaded(color, v => 0.34 - 0.3 * Math.cos((Math.atan2(v.x / 0.214, v.z / 0.152) * segs) / 2 + ((v.y - y) / w) * 1.1), dark(color, 0.5));

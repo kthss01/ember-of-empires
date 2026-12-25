@@ -136,14 +136,15 @@ export const KILT = surface([[0.5, 0.345, 0.236], [0.6, 0.326, 0.222], [0.66, 0.
 /**
  * 공통 문양을 굽은 면에 찍는다. 긴 조각은 잘게 갈라 면을 따라 휘게 한다(가르지 않으면 조각의 가운데가 면 속에 묻힌다).
  * at은 문양 좌표(-1~1, 오른쪽이 x+, 위가 y+)를 놓일 자리로 바꾼다. max는 가르지 않는 가장 긴 변이다.
+ * out을 주면 그 자리에서 면이 보는 방향으로 쓴다. 쇠붙이처럼 빛나는 문양이 조각마다 다르게 번들거리지 않는다.
  */
-export function stamp(f: FactionId, at: (x: number, y: number) => THREE.Vector3, max = 0.45): THREE.BufferGeometry {
+export function stamp(f: FactionId, at: (x: number, y: number) => THREE.Vector3, max = 0.45, out?: (x: number, y: number) => THREE.Vector3): THREE.BufferGeometry {
   type V = [number, number];
-  const flat = emblem(f, (x, y) => new THREE.Vector3(x, y, 0)).getAttribute('position'), pos: number[] = [];
+  const flat = emblem(f, (x, y) => new THREE.Vector3(x, y, 0)).getAttribute('position'), pos: number[] = [], nor: number[] = [];
   const far = (a: V, b: V) => Math.hypot(a[0] - b[0], a[1] - b[1]), half = (a: V, b: V): V => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const put = (a: V, b: V, c: V): void => {
     const ab = far(a, b), bc = far(b, c), ca = far(c, a), m = Math.max(ab, bc, ca);
-    if (m <= max) for (const p of [a, b, c]) pos.push(...at(p[0], p[1]).toArray());
+    if (m <= max) for (const p of [a, b, c]) { pos.push(...at(p[0], p[1]).toArray()); if (out) nor.push(...out(p[0], p[1]).toArray()); }
     else if (m === ab) { const h = half(a, b); put(a, h, c); put(h, b, c); }
     else if (m === bc) { const h = half(b, c); put(a, b, h); put(a, h, c); }
     else { const h = half(c, a); put(a, b, h); put(h, b, c); }
@@ -151,7 +152,7 @@ export function stamp(f: FactionId, at: (x: number, y: number) => THREE.Vector3,
   for (let i = 0; i < flat.count; i += 3) put([flat.getX(i), flat.getY(i)], [flat.getX(i + 1), flat.getY(i + 1)], [flat.getX(i + 2), flat.getY(i + 2)]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
+  if (out) g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); else g.computeVertexNormals();
   return g;
 }
 

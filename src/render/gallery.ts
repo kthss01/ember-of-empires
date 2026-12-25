@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { BARRIER, BUILDINGS, ERA_NAMES, FACTIONS, UPGRADE } from '../sim/config';
 import type { BuildingType, Era, FactionId } from '../sim/types';
 import { buildingModel } from './architecture';
+import { forceSizes, nextSizes, sizeOf } from './builds/sizes';
 
 // 건물을 시대, 진영, 등급별로 늘어놓고 보는 개발용 화면(gallery.html). 게임에는 들어가지 않는다.
 // 브라우저 콘솔에서 __gallery로 무엇을 볼지 고르고, 끌어서 돌리고 굴려서 당겨 본다.
+// 왼쪽 위의 단추(또는 주소 끝의 ?sizes=new, ?sizes=old)로 새 크기 표와 옛 크기 표를 바꿔 본다. 콘솔에서는 __gallery.sizes(true | false | null).
+// __gallery.built = 0~1로 짓는 차례를 본다(바꾼 뒤 grid나 type을 다시 부른다).
 type Cell = { type: BuildingType; f: FactionId; era: Era; level: number };
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -19,6 +22,16 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI
 ground.receiveShadow = true;
 const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }), glow = new THREE.MeshBasicMaterial({ vertexColors: true });
 const ringLook = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, depthWrite: false }), shown = new THREE.Group();
+const manLook = new THREE.MeshStandardMaterial({ color: '#d8452e', roughness: 1 });
+/** 키 1.8m의 사람 */
+const man = (): THREE.Mesh => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.36, 3, 8).translate(0, 0.9, 0), manLook); m.castShadow = true; return m; };
+/** 밑변의 테두리(네모) */
+function outline(w: number, d: number): THREE.BufferGeometry {
+  const t = 0.08, parts = [new THREE.PlaneGeometry(w + t, t).translate(0, d / 2, 0), new THREE.PlaneGeometry(w + t, t).translate(0, -d / 2, 0), new THREE.PlaneGeometry(t, d).translate(w / 2, 0, 0), new THREE.PlaneGeometry(t, d).translate(-w / 2, 0, 0)];
+  const v: number[] = [];
+  for (const p of parts) v.push(...(p.toNonIndexed().getAttribute('position').array as Float32Array));
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3)).rotateX(-Math.PI / 2);
+}
 scene.add(hemi, sun, sun.target, ground, shown);
 
 const FACTION_IDS = Object.keys(FACTIONS) as FactionId[], TYPES = Object.keys(BUILDINGS) as BuildingType[], ERAS: Era[] = [0, 1, 2];
@@ -41,26 +54,33 @@ const G = {
   scene, camera, renderer, THREE, buildingModel,
   /** 카메라: 보는 곳(x, y, z)을 yaw, pitch 방향에서 dist만큼 떨어져 본다. yaw 0이면 문(+z) 쪽에서 본다. */
   cam: { yaw: 0.35, pitch: 0.5, dist: 40, x: 0, y: 1.5, z: 0 },
-  opts: { rings: true, labels: true, gap: 1.6 },
+  opts: { rings: true, labels: true, gap: 2.4, man: true },
   night: 0,
+  /** 짓는 차례 보기: 0이면 터도 없고 1이면 다 지은 모습 */
+  built: 1,
+  /** 크기 표를 바꾼다: true 새 크기, false 옛 크기, null 지금 규칙 */
+  sizes(next: boolean | null): string { forceSizes(next); showSizes(); return (nextSizes() ? '새 크기' : '옛 크기') + ' · ' + G.grid(G.cells, false); },
   cells: [] as Cell[][],
   /** 줄과 칸으로 늘어놓는다. 카메라는 전체가 보이게 다시 잡는다. */
   grid(rows: Cell[][], fit = true): string {
     for (const o of [...shown.children]) { shown.remove(o); if (o instanceof THREE.Sprite) { o.material.map?.dispose(); o.material.dispose(); } }
     G.cells = rows;
-    const sizeOf = (c: Cell) => (c.type === 'wall' || c.type === 'gate' ? BARRIER.halfLength : BUILDINGS[c.type].radius);
-    const step = Math.max(...rows.flat().map(sizeOf)) * 2 + G.opts.gap, cols = Math.max(...rows.map(r => r.length));
+    const foot = (c: Cell) => sizeOf(c.type, c.era, c.level);
+    const step = Math.max(...rows.flat().map(c => Math.max(foot(c).w, foot(c).d, BUILDINGS[c.type].radius * 2))) + G.opts.gap, cols = Math.max(...rows.map(r => r.length));
     rows.forEach((row, j) => row.forEach((c, i) => {
-      const x = (i - (cols - 1) / 2) * step, z = (j - (rows.length - 1) / 2) * step, m = buildingModel(c.type, c.f, c.era, c.level);
-      const body = new THREE.Mesh(m.solid, solid); body.castShadow = body.receiveShadow = true; body.position.set(x, 0, z);
+      const x = (i - (cols - 1) / 2) * step, z = (j - (rows.length - 1) / 2) * step, m = buildingModel(c.type, c.f, c.era, c.level), size = foot(c);
+      let geo = m.solid;
+      if (m.steps && G.built < 1) { geo = m.solid.clone(); const n = Math.round(G.built * m.steps.ends.length); geo.setDrawRange(0, n ? m.steps.ends[n - 1] : 0); } // 짓는 차례대로 앞의 조각만 그린다
+      const body = new THREE.Mesh(geo, solid); body.castShadow = body.receiveShadow = true; body.position.set(x, 0, z);
       shown.add(body);
-      if (m.glow) { const g = new THREE.Mesh(m.glow, glow); g.position.set(x, 0, z); shown.add(g); }
-      if (G.opts.rings) {
+      if (m.glow && G.built >= 1) { const g = new THREE.Mesh(m.glow, glow); g.position.set(x, 0, z); shown.add(g); }
+      if (G.opts.rings) { // 밑변. 옛 크기에서는 부딪히는 원도 함께 그린다.
         const line = c.type === 'wall' || c.type === 'gate', r = BUILDINGS[c.type].radius;
-        const geo = line ? new THREE.PlaneGeometry(BARRIER.halfLength * 2, BARRIER.halfThick * 2).rotateX(-Math.PI / 2) : new THREE.RingGeometry(r, r + 0.06, 48).rotateX(-Math.PI / 2);
-        const ring = new THREE.Mesh(geo, ringLook); ring.position.set(x, 0.02, z); shown.add(ring);
+        const ring = new THREE.Mesh(size.round ? new THREE.RingGeometry(size.w / 2, size.w / 2 + 0.08, 48).rotateX(-Math.PI / 2) : outline(size.w, size.d), ringLook); ring.position.set(x, 0.03, z); shown.add(ring);
+        if (!nextSizes() && !size.round) { const old = new THREE.Mesh(line ? outline(BARRIER.halfLength * 2, BARRIER.halfThick * 2) : new THREE.RingGeometry(r, r + 0.04, 48).rotateX(-Math.PI / 2), ringLook); old.position.set(x, 0.02, z); shown.add(old); }
       }
-      if (G.opts.labels) { const s = label(`${BUILDINGS[c.type].name} ${FACTIONS[c.f].name} ${ERA_NAMES[c.era]} ${c.level}`); s.scale.multiplyScalar(step / 9); s.position.set(x, 0.4, z + step * 0.47); shown.add(s); }
+      if (G.opts.man) { const p = man(); p.position.set(x + size.w * 0.16, 0, z + size.d / 2 + 0.7); shown.add(p); }
+      if (G.opts.labels) { const s = label(`${BUILDINGS[c.type].name} ${FACTIONS[c.f].name} ${ERA_NAMES[c.era]} ${c.level} · ${size.w}×${size.d}×${size.h}`); s.scale.multiplyScalar(step / 9); s.position.set(x, 0.4, z + step * 0.5 - 0.6); shown.add(s); }
     }));
     if (fit) Object.assign(G.cam, { x: 0, z: 0, y: 1.5, dist: Math.max(cols * step * 0.82, rows.length * step * 1.5) + 8 });
     return G.draw();
@@ -120,5 +140,11 @@ canvas.addEventListener('pointermove', e => {
   G.draw();
 });
 canvas.addEventListener('wheel', e => { e.preventDefault(); G.cam.dist = Math.min(400, Math.max(3, G.cam.dist * Math.exp(e.deltaY * 0.001))); G.draw(); }, { passive: false });
+const sizeButton = document.querySelector<HTMLButtonElement>('#sizes');
+function showSizes(): void { if (sizeButton) sizeButton.textContent = `크기 표: ${nextSizes() ? '새 크기' : '옛 크기'} (눌러서 바꾸기)`; }
+sizeButton?.addEventListener('click', () => G.sizes(!nextSizes()));
+const asked = new URLSearchParams(location.search).get('sizes');
+if (asked === 'new' || asked === 'old') forceSizes(asked === 'new');
+showSizes();
 resize();
-G.type('hall');
+G.type('house');
