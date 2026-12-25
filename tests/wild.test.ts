@@ -257,6 +257,14 @@ describe('야만인의 시대', () => {
     };
     expect([0, 1, 2, 3, 4].map(shot)).toEqual(['stone', 'arrow', 'arrow', 'bullet', 'bullet']);
   });
+  it('첫불의 떠돌이는 멀어지는 사람에게 돌을 던지고, 돌터부터는 던지지 않는다', () => {
+    const stones = (e: number) => {
+      const { s, camp, me } = band(e, 1); s.units = s.units.filter(u => u.kind !== 'slinger'); const seen = new Set<number>();
+      for (let i = 0; i < 400; i++) { const u = s.units.find(x => x.kind === 'raider')!; me.pos = i < 20 ? { x: camp.pos.x + 7, z: camp.pos.z } : { x: u.pos.x + 9, z: u.pos.z }; if (Math.abs(me.pos.x - camp.pos.x) > 18) me.pos.x = camp.pos.x - 9; me.hp = me.maxHp; step(s, 0.05); for (const x of s.shots) if (x.thrown) seen.add(x.id); }
+      return seen.size;
+    };
+    expect(stones(0)).toBeGreaterThan(0); expect(stones(0)).toBeLessThan(12); expect(stones(1)).toBe(0);
+  });
   it('방패 든 도적은 막고, 첫불의 떠돌이는 막지 않는다', () => {
     const blocks = (e: number) => {
       const { s, camp, me } = band(e, 1); s.units = s.units.filter(u => u.kind !== 'slinger'); let n = 0;

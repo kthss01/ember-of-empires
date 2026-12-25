@@ -317,6 +317,8 @@ export const CAMP = {
   shift: { wait: 60, spread: 180, unseen: 60 },
   /** 총 든 무리가 쏘는 거리, 두목이 화약 단지를 던지는 거리 */
   gun: 15, bomb: { from: 4.5, to: 15 },
+  /** 첫불의 떠돌이가 돌을 던지는 거리와 쉬는 초. 사람보다 느리게 치켜들어 보고 피할 수 있다. */
+  stone: { from: 6.5, to: 13, wait: 6, windup: 0.5 },
 };
 /** 무리의 시대마다 더 얻는 것. 야영지 등급을 곱한다. */
 export const SPOILS: Cost[] = [{}, { bronze: 2 }, { bronze: 1, steel: 2 }, { steel: 2, powder: 2 }, { steel: 3, parts: 1 }];

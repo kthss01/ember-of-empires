@@ -11,8 +11,9 @@ import { ownerAt } from './law';
 import { landOf, sample } from './land';
 import type { Lookup } from './lookup';
 import { face, goTo, sidle } from './move';
-import { batter, brawl, circle, isRanged, leaveDanger, makeNpc, mindOf, seek, skirmish, unitById } from './npc';
+import { batter, brawl, circle, endTurn, isRanged, leaveDanger, makeNpc, mindOf, seek, skirmish, takeTurn, unitById } from './npc';
 import { gap, isBarrier } from './shape';
+import { STONE } from './shots';
 import { damageOf, maxHpOf, weaponOf } from './stats';
 import type { Building, Camp, Cost, Era, GameState, Grade, ItemId, Mind, Unit, UnitKind, Vec2 } from './types';
 import { clamp, dist, length, nearest, pushEvent, random } from './util';
@@ -323,11 +324,19 @@ function raider(state: GameState, L: Lookup, u: Unit, m: Mind, dt: number): void
   }
   // 크게 다치면 잠깐 달아났다가 돌아온다. 같은 사람이 되풀이하지는 않는다.
   if (u.hp < u.maxHp * 0.28 && state.time >= m.heavyAt) { m.heavyAt = state.time + 30; return runFrom(state, u, m, foe.pos, 3, 11); }
+  // 첫불의 떠돌이는 멀어지는 사람에게 돌을 던진다. 누구나 쓰는 돌던지기(throwStone) 그대로이고, 더 뜸하게 던진다.
+  if (!era && !u.act && state.time >= (u.stoneAt ?? 0) && dist(foe.pos, u.pos) > CAMP.stone.from && dist(foe.pos, u.pos) < CAMP.stone.to && takeTurn(state, L, u, foe)) return hurlStone(state, u, foe.pos);
   // 몽둥이는 때리고 빠지고, 창은 조금 떨어져 찌르고, 방패는 막으며 버티고, 도끼는 쉬지 않고 달려든다.
   const spear = weaponOf(u) === 'spear', axe = weaponOf(u) === 'cleaver';
   brawl(state, L, u, foe, shield ? { rest: 1, ring: 3.4, shield } : { rest: axe ? 0.75 : 0.9, ring: spear ? 4.6 : 3.9, dart: true, rush: axe ? 1.2 : 1.1 }, dt);
 }
 
+function hurlStone(state: GameState, u: Unit, at: Vec2): void {
+  const d = dist(at, u.pos) || 1, dir = { x: (at.x - u.pos.x) / d, z: (at.z - u.pos.z) / d };
+  face(u, at); u.nav = null; u.stoneAt = state.time + CAMP.stone.wait * (0.8 + random(state) * 0.4);
+  u.act = { kind: 'throw', skill: null, step: 0, at: state.time, hitAt: state.time + CAMP.stone.windup, until: state.time + CAMP.stone.windup + STONE.rest, dir, done: false, hit: [], stone: { aimed: false } };
+  endTurn(state, u, 0.9);
+}
 /** 화약을 쓰는 두목은 멀리 있는 사람의 발밑으로 화약 단지를 던진다. 떨어질 자리는 던지는 순간 땅에 표시된다(throwBomb). */
 function hurlBomb(state: GameState, u: Unit, m: Mind, at: Vec2, wait: number): void {
   const d = dist(at, u.pos) || 1, dir = { x: (at.x - u.pos.x) / d, z: (at.z - u.pos.z) / d };
