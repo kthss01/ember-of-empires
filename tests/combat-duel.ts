@@ -84,6 +84,8 @@ function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, 
     applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack, dir: { x: to.x * back + side.x * 0.6, z: to.z * back + side.z * 0.6 } }) });
     return;
   }
+  // 방패를 들었으면 화승총이 재어져 있는 동안 두 번에 한 번은 막고 다가가다가, 쏘고 나면 달려든다.
+  if (w === 'blade' && spec.guard > 0.8 && !spec.ward && weaponOf(foe) === 'gun' && !armsOf(foe).mag && foe.ammo > 0 && Math.floor(foe.reloadAt * 20) % 2 === 0 && s.time >= foe.reloadAt - 0.15 && d > spec.reach + 0.3 && d < 16 && u.stamina > 25) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ block: true, aim: to, dir: { x: to.x + side.x * 0.3, z: to.z + side.z * 0.3 } }) }); return; }
   // 총알을 막는 방패를 들었으면 막은 채로 다가간다.
   if (spec.ward && armsOf(foe).range && d > spec.reach + 0.6 && d < 14 && u.stamina > 30 && !foe.filling) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ block: true, aim: to, dir: { x: to.x + side.x * 0.3, z: to.z + side.z * 0.3 } }) }); return; }
   // 투창은 다가오는 동안 겨누어 던지고, 큰칼은 상대가 막거나 비틀거릴 때, 그리고 가끔 힘을 모은다.
