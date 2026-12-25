@@ -18,6 +18,7 @@ import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
 import { finaleCommand } from './finale';
+import { folkCommand, stepFolk } from './folk';
 import { checkWinner, cultureGoal } from './victory';
 import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
@@ -63,7 +64,7 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       return null;
     }
   }
-  for (const run of [eraCommand, buildCommand, (s: GameState, c: Command) => finaleCommand(s, c, cultureGoal(s.time))]) { const r = run(state, cmd); if (r !== undefined) return r; }
+  for (const run of [eraCommand, buildCommand, folkCommand, (s: GameState, c: Command) => finaleCommand(s, c, cultureGoal(s.time))]) { const r = run(state, cmd); if (r !== undefined) return r; }
   return null;
 }
 function setInput(state: GameState, u: Unit, input: import('./types').HeroInput): string | null {
@@ -86,7 +87,7 @@ export function step(state: GameState, dt: number, around?: Around): void {
   if (state.mode === 'match') stepSiege(state);
   for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
-  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepWild(state); }
+  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); }
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
   const n = state.units.length, flip = Math.round(state.time / dt) % 2 === 1;
   for (let i = 0; i < n; i++) stepUnit(state, L, state.units[flip ? n - 1 - i : i], dt, around);

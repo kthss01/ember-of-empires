@@ -8,11 +8,12 @@ import { eraCost } from './era';
 import { costEntries, LOT, NODES, PRICES, RECIPES } from './goods';
 import { DISHES, gearWorth, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
 import { mercCount, mercLimit, mercPrice, upkeepPay } from './merc';
+import { needsHands } from './folk';
 import { gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf, WONDER_IDS } from './techs';
 import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem } from './territory';
-import type { Building, BuildingType, Civ, Command, Cost, DishId, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId } from './types';
+import type { Building, BuildingType, Civ, Command, Cost, DishId, FolkWar, FolkWork, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId } from './types';
 import { dist, nearest, random } from './util';
 import { isBig, isWonder } from './wonders';
 import { nodeNear, nodeProblem } from './work';
@@ -521,11 +522,22 @@ export function chores(c: Ctx): void {
   if (next && civ.knowledge >= techCost(civ, next, state.civs)) send({ type: 'learn', civId: civ.id, tech: next });
   const { phase } = state.siege, policy: Policy = phase !== 'peace' && mercCount(state, civ.id) ? 'arms' : civ.debt ? 'trade' : civ.era >= 1 && bot.aim === 'science' ? 'study' : 'labour';
   if (policy !== civ.policy && state.time >= civ.policyAt) send({ type: 'setPolicy', civId: civ.id, policy });
+  villageOrders(c, send);
   if (u.fed < 55 && state.time - u.foughtAt > 7) { const d = (['feast', 'stew', 'bread', 'roast', 'tea'] as DishId[]).find(x => (u.dishes[x] ?? 0) > 0 && ready(c, `eat:${x}`)); if (d) send({ type: 'eat', unitId: u.id, dish: d }); }
   if (u.act || !u.bag.length || !ready(c, '*equip')) return;
   const better = u.bag.findIndex(g => { const old = u.gear[ITEMS[g.item].slot]; return ITEMS[g.item].weapon !== 'gun' && (!old || gearWorth(g) > gearWorth(old)); });
   if (better >= 0) send({ type: 'equip', unitId: u.id, index: better });
   else if (u.bag.length > 8) send({ type: 'discard', unitId: u.id, index: 0 });
+}
+/** 주민에게 내리는 명령 둘. 정복을 노리면 무기를 든 주민을 데리고 나선다. */
+function villageOrders(c: Ctx, send: (cmd: Command) => void): void {
+  const { state, u, civ, bot } = c, folk = civ.folk;
+  if (!folk) return;
+  const war: FolkWar = bot.aim === 'conquest' && state.difficulty !== 'easy' && state.siege.round >= 2 ? 'follow' : 'guard';
+  if (war !== folk.war) send(war === 'follow' ? { type: 'folkWar', civId: civ.id, war, leadId: u.id } : { type: 'folkWar', civId: civ.id, war });
+  if (!ready(c, 'folk')) return;
+  const works = c.L.buildings[civ.id].filter(b => needsHands(state, b)).length, work: FolkWork = Math.min(civ.stock.wood, civ.stock.stone) < 60 ? 'gather' : works > 2 ? 'build' : 'even';
+  if (work !== folk.work) { putOff(state, bot, 'folk', 45); send({ type: 'folkWork', civId: civ.id, work }); }
 }
 /** 돌터부터 노릴 승리를 정하고, 형편이 바뀌면 고친다. */
 function pickAim(c: Ctx): void {

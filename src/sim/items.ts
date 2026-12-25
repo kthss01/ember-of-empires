@@ -198,7 +198,16 @@ export const NPCS: Record<Exclude<UnitKind, 'hero'>, NpcSpec> = {
   deer: { name: '사슴', desc: '', hp: 36, damage: 0, weapon: 'blade', windup: 1, total: 2, speed: 7, gold: 0, upkeep: 0, era: 0, wild: true },
   boar: { name: '멧돼지', desc: '', hp: 84, damage: 17, weapon: 'blade', windup: 0.6, total: 1.6, speed: 6, gold: 0, upkeep: 0, era: 0, wild: true },
   wolf: { name: '이리', desc: '', hp: 60, damage: 13, weapon: 'blade', windup: 0.4, total: 1.3, speed: 6.6, gold: 0, upkeep: 0, era: 0, wild: true },
+  villager: { name: '주민', desc: '', hp: 36, damage: 4, weapon: 'spear', windup: 0.55, total: 1.6, speed: 4.3, gold: 0, upkeep: 0, era: 0, wild: false },
 };
 export const HIRABLE: Exclude<UnitKind, 'hero'>[] = ['pikeman', 'archer', 'bulwark', 'musketeer'];
+/** 시대마다 주민이 드는 무기. 같은 시대 용병의 절반이 안 되게 둔다. */
+const MILITIA: Pick<NpcSpec, 'hp' | 'damage' | 'weapon' | 'windup' | 'total'>[] = [
+  { hp: 36, damage: 4, weapon: 'spear', windup: 0.55, total: 1.6 }, { hp: 40, damage: 5, weapon: 'spear', windup: 0.55, total: 1.6 }, { hp: 44, damage: 6, weapon: 'spear', windup: 0.5, total: 1.5 },
+  { hp: 46, damage: 11, weapon: 'gun', windup: 1.1, total: 5.4 }, { hp: 50, damage: 13, weapon: 'gun', windup: 1, total: 5 },
+];
+const VILLAGERS: NpcSpec[] = MILITIA.map(m => ({ ...NPCS.villager, ...m }));
+/** NPC 하나의 능력. 주민은 시대에 따라 달라지므로 NPCS를 바로 읽지 않고 이것으로 읽는다. */
+export const npcOf = (u: { kind: UnitKind; garb?: Era }): NpcSpec => (u.kind === 'villager' ? VILLAGERS[u.garb ?? 0] : NPCS[u.kind as Exclude<UnitKind, 'hero'>]);
 /** 짐승도 유닛으로 다룬다. 쓰러뜨리면 그 자리에 고기(meat) 자원이 남는다. */
 export const isBeast = (k: UnitKind): boolean => k === 'deer' || k === 'boar' || k === 'wolf';

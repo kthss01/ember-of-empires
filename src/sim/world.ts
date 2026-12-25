@@ -1,6 +1,7 @@
 import { GRID, HERO, noStock } from './config';
 import { BUILDINGS } from './config';
 import { buildingHp } from './era';
+import { settle } from './folk';
 import { NODES } from './goods';
 import { HOME, landOf } from './land';
 import { firstSiege } from './siege';
@@ -78,6 +79,7 @@ export function createGame(setup: GameSetup): GameState {
   for (const c of state.camps) fillCamp(state, c);
   fillBeasts(state);
   recomputeTerritory(state);
+  if (state.mode === 'match') settle(state);
   pushEvent(state, '첫 불씨가 켜졌습니다. 자원을 모아 터전을 넓히세요.');
   return state;
 }

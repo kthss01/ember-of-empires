@@ -31,7 +31,7 @@ function outside(u: Unit): Unit {
 }
 const own = (u: Unit): Unit => ({ ...u, bot: null });
 /** 상대 문명은 모두에게 알리는 승리 진행만 보인다. 판이 끝나면 결과 화면에서 견줄 수 있게 다 보여 준다. */
-const rival = (c: Civ): Civ => ({ ...c, stock: noStock(), knowledge: 0, research: 0, techs: [], insights: [], policy: 'labour', policyAt: 0, prices: {}, debt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 } });
+const rival = (c: Civ): Civ => ({ ...c, stock: noStock(), knowledge: 0, research: 0, techs: [], insights: [], policy: 'labour', policyAt: 0, prices: {}, debt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, ...(c.folk && { folk: { work: 'even' as const, war: 'guard' as const, nextAt: 0 } }) });
 const rivalWork = (b: Building): Building => ({ ...b, cooldown: 0, queue: [], braceUntil: 0 });
 const ownWork = (b: Building): Building => (b.cooldown ? { ...b, cooldown: 0 } : b);
 const rivalRide = (v: Vehicle): Vehicle => ({ ...v, load: {} });
@@ -108,6 +108,7 @@ export class Lens {
 /** 이 사람이 저 유닛을 볼 수 있는가. 남에게 보내지 않을 것은 모두 여기서 정한다. */
 export function visible(state: GameState, me: Vec2, scouts: Vec2[], u: Unit, wild: number): boolean {
   const d = dist(me, u.pos);
+  if (u.inside !== undefined) return false;
   if (d <= SIGHT.forest) return true;
   if (u.civId === wild) return d < SIGHT.far;
   const eyes = (r: number) => d < r || scouts.some(p => dist(p, u.pos) < Math.min(r, SIGHT.eyes));

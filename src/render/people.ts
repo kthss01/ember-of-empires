@@ -98,6 +98,7 @@ export class People {
     this.frustum.setFromProjectionMatrix(this.a.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const k = 1 - Math.exp(-dt * 16), alive = new Set<number>();
     for (const u of state.units) {
+      if (u.inside !== undefined) continue; // 집에 숨어 있다
       alive.add(u.id);
       let s = this.shown.get(u.id);
       if (!s) this.shown.set(u.id, (s = { x: u.pos.x, z: u.pos.z, f: u.facing, phase: u.id }));

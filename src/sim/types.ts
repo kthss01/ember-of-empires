@@ -61,8 +61,8 @@ export type DishId = 'roast' | 'stew' | 'bread' | 'tea' | 'feast';
 /** 요리를 먹고 얻은 효과 */
 export interface Meal { dish: DishId; until: number }
 
-/** hero는 사람이나 AI가 조종하는 캐릭터. 나머지는 용병과 야만인 */
-export type UnitKind = 'hero' | 'pikeman' | 'archer' | 'bulwark' | 'musketeer' | 'raider' | 'slinger' | 'chief' | 'deer' | 'boar' | 'wolf';
+/** hero는 사람이나 AI가 조종하는 캐릭터. villager는 주민, 나머지는 용병과 야만인 */
+export type UnitKind = 'hero' | 'pikeman' | 'archer' | 'bulwark' | 'musketeer' | 'raider' | 'slinger' | 'chief' | 'deer' | 'boar' | 'wolf' | 'villager';
 
 export type Order =
   | { type: 'auto' }
@@ -234,6 +234,10 @@ export interface Unit {
   mind?: Mind | null;
   /** 야만인과 짐승의 센 정도. 체력과 피해에 곱한다. 없으면 1 */
   power?: number;
+  /** 주민의 무기와 옷이 따르는 시대 */
+  garb?: Era;
+  /** 숨어 들어간 건물. 그동안 다치지 않고 보이지 않는다. */
+  inside?: number;
 }
 
 export interface Squad { id: number; civId: number; name: string; kind: UnitKind; order: Order }
@@ -288,6 +292,13 @@ export interface Raid { civId: number; targetId: number; goAt: number; until: nu
 /** 한 번 살펴볼 수 있는 옛터 */
 export interface Relic { id: number; pos: Vec2; found: number | null; progress: number }
 
+/** 주민에게 평소에 먼저 시킬 일: 고르게, 자원 먼저, 짓기 먼저 */
+export type FolkWork = 'even' | 'gather' | 'build';
+/** 전쟁 때 주민이 할 일: 우리 땅 지키기, 따라오기, 집에 숨기 */
+export type FolkWar = 'guard' | 'follow' | 'hide';
+/** leadId는 따라갈 캐릭터, nextAt은 다음 주민이 올 수 있는 시각 */
+export interface Folk { work: FolkWork; war: FolkWar; leadId?: number; nextAt: number }
+
 export interface Civ {
   id: number;
   factionId: FactionId;
@@ -328,6 +339,8 @@ export interface Civ {
   /** 온누리 잔치를 지켜 낸 초. 열지 않았으면 없다. */
   feastHold?: number;
   yard?: YardFeast;
+  /** 없으면 주민이 없는 판이다. */
+  folk?: Folk;
 }
 /** 만드는 우주선. work는 지금 부품에 들인 초, paid는 그 재료를 넣었는가, count는 센 초 */
 export interface Rocket { parts: number; work: number; paid: boolean; /** 발사 준비를 눌렀는가 */ go: boolean; count: number }
@@ -412,6 +425,10 @@ export type Command =
   | { type: 'worldFeast'; civId: number }
   | { type: 'squadOrder'; civId: number; squadId: number; order: Order }
   | { type: 'setPolicy'; civId: number; policy: Policy }
+  /** 주민에게 평소에 먼저 할 일을 시킨다. */
+  | { type: 'folkWork'; civId: number; work: FolkWork }
+  /** 전쟁 때 주민이 할 일을 정한다. 따라오기는 누구를 따를지 함께 보낸다. */
+  | { type: 'folkWar'; civId: number; war: FolkWar; leadId?: number }
   | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }
   /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
   | { type: 'demolish'; civId: number; buildingId: number };

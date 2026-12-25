@@ -1,7 +1,8 @@
 import { atWar, mayHurt } from './law';
 import { BODY, NPC } from './config';
 import { startSwing } from './combat';
-import { isBeast, NPCS, WEAPONS } from './items';
+import { folkMove } from './folk';
+import { isBeast, npcOf, WEAPONS } from './items';
 import type { Lookup } from './lookup';
 import { mercMove } from './merc';
 import { blocker, face, goTo, goToBuilding, sidle } from './move';
@@ -17,7 +18,7 @@ import { makeUnit } from './world';
 
 const newMind = (u: Unit): Mind => ({ mode: 'rest', until: 0, home: { ...u.pos }, turnUntil: 0, turnAt: 0, heavyAt: 0, side: u.id % 2 ? 1 : -1, spot: null, slams: [] });
 export const mindOf = (u: Unit): Mind => (u.mind ??= newMind(u));
-export const specOf = (u: Unit) => NPCS[u.kind as Exclude<UnitKind, 'hero'>];
+export const specOf = npcOf;
 export const isRanged = (u: Unit): boolean => u.kind !== 'hero' && WEAPONS[specOf(u).weapon].range !== undefined;
 
 /** 생각과 세기를 갖춘 NPC 하나. 세기는 체력과 피해에 곱해진다. */
@@ -176,12 +177,12 @@ export function march(state: GameState, L: Lookup, u: Unit, dt: number, walk: ()
   startSwing(state, u, { x: wall.pos.x - u.pos.x, z: wall.pos.z - u.pos.z });
 }
 
-/** 용병, 야만인, 짐승의 한 틱 */
+/** 주민, 용병, 야만인, 짐승의 한 틱 */
 export function stepNpc(state: GameState, L: Lookup, u: Unit, dt: number): void {
   const m = mindOf(u);
   u.stamina = Math.min(100, u.stamina + 9 * dt);
   const home = m.mode === 'back' || (m.mode === 'rest' && state.civs[u.civId].wild && state.time - u.hurtAt > 2);
   if ((home || state.time - u.foughtAt > 6) && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * (home ? NPC.back : NPC.regen) * dt);
   if (state.civs[u.civId].wild) wildMove(state, L, u, dt);
-  else if (!u.act) { u.activity = 'idle'; u.blocking = false; mercMove(state, L, u, dt); }
+  else if (!u.act) { u.activity = 'idle'; u.blocking = false; if (u.kind === 'villager') folkMove(state, L, u, dt); else mercMove(state, L, u, dt); }
 }
