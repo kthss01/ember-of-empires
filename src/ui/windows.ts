@@ -1,5 +1,6 @@
 import { itemOf, ownMark, specOfItem, useOf } from '../sim/arms';
 import { BUILDINGS, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, POLICIES, STAGES, TERRITORY_WIN, UPGRADE } from '../sim/config';
+import { extraLimit } from '../sim/civs';
 import { landOf } from '../sim/land';
 import { stageOf, upgradeCost } from '../sim/build';
 import { gradeOdds } from '../sim/craft';
@@ -300,7 +301,7 @@ export class Windows {
   private build(c: Ctx): string {
     const tabs = BUILD_GROUPS.map(g => ({ id: g.id, name: g.name })), tab = this.tab('build', tabs), land = landTiles(c.state, c.civ.id);
     return this.head(TITLES.build, uiIcon('auto'), tabs, tab, 'build') + `<div class="grid four">${BUILD_GROUPS.find(g => g.id === tab)!.list.map((t, i) => {
-      const s = BUILDINGS[t], lock = buildingLock(c.state, c.civ.id, t), n = ownCount(c.state, c.civ.id, t), max = buildingLimit(t, c.civ.era, land), start = Object.fromEntries(costEntries(s.cost).map(([g, v]) => [g, v * STAGES[0].mats]));
+      const s = BUILDINGS[t], lock = buildingLock(c.state, c.civ.id, t), n = ownCount(c.state, c.civ.id, t), max = buildingLimit(t, c.civ.era, land) + extraLimit(c.civ, t), start = Object.fromEntries(costEntries(s.cost).map(([g, v]) => [g, v * STAGES[0].mats]));
       return this.btn(`${buildingIcon(t)}<span><b>${s.name}</b> <small>${max === Infinity ? n || '' : `${n}/${max}`}</small></span><small class="dim">${s.desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${shortLock(lock)}</span>` : this.cost(c, s.cost)}`, () => this.hook.pick(t), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, start), n: i + 1 });
     }).join('')}</div><p class="dim">자재가 처음 ${Math.round(STAGES[0].mats * 100)}%만 있어도 터를 닦을 수 있습니다. 나머지는 단계마다 들어갑니다.</p>`;
   }

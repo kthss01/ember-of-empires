@@ -263,6 +263,8 @@ export interface Building {
   scar?: number;
   /** 마무리 솜씨 0~1. 지붕을 올릴 때 박자를 잘 맞추면 더 튼튼해진다. */
   fine: number;
+  /** 다 지은 시각. 오래될수록 좋아지는 건물에 쓴다. */
+  doneAt?: number;
 }
 
 /** 무너진 봉화대 자리. until까지 byCiv 문명이 여기에 봉화대를 세울 수 있다. */
@@ -274,7 +276,7 @@ export interface Regrowth { kind: ResourceKind; pos: Vec2; max: number; at: numb
 export interface ResourceNode { id: number; kind: ResourceKind; pos: Vec2; amount: number; max: number }
 
 /** 야만인 야영지. 비면 respawnAt에 다시 모인다. */
-export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null }
+export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null; /** 몰아낸 뒤 조공을 받는 문명. 야만인이 돌아오면 비운다. */ heldBy?: number | null }
 /** 예고했거나 벌이고 있는 습격. goAt에 떠나서 until까지 싸운다. */
 export interface Raid { civId: number; targetId: number; goAt: number; until: number }
 /** 한 번 살펴볼 수 있는 옛터 */

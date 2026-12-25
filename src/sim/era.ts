@@ -1,4 +1,5 @@
 import { BUILDINGS, ERAS, ERA_NAMES, LAND, UPGRADE } from './config';
+import { insightGift } from './civs';
 import { civName } from './combat';
 import { knows, TECHS, techCost, techsOf } from './techs';
 import { powerOf } from './stats';
@@ -31,7 +32,7 @@ export function stepKnowledge(state: GameState): void {
     c.knowledge += studyRate(state, c);
     c.research = c.era === 2 ? 1 : Math.min(1, techsOf(c, c.era) / ERAS[c.era].techs);
     for (const [id, t] of Object.entries(TECHS) as [keyof typeof TECHS, (typeof TECHS)[keyof typeof TECHS]][]) if (t.era <= c.era && !c.insights.includes(id) && !c.techs.includes(id) && t.met(state, c)) {
-      c.insights.push(id);
+      c.insights.push(id); c.knowledge += insightGift(c);
       pushEvent(state, `깨달음: '${t.name}'을(를) 싸게 배울 수 있습니다`, c.id, undefined, 'tech');
     }
   }

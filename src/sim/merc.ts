@@ -1,4 +1,5 @@
 import { BUILDINGS, HERO, MERC, NPC } from './config';
+import { splitPay } from './civs';
 import { HIRABLE, NPCS } from './items';
 import { atWar, ownerAt } from './law';
 import { nearBuildings, type Lookup } from './lookup';
@@ -19,6 +20,8 @@ export { mercLimit };
 export const mercPrice = (civ: Civ, kind: Merc): number => Math.round(NPCS[kind].gold * (knows(civ, 'trade') ? MERC.discount : 1));
 /** 1분마다 드는 유지비 */
 export const upkeepOf = (state: GameState, civId: number): number => mercsOf(state, civId).reduce((n, u) => n + NPCS[u.kind as Merc].upkeep, 0) * upkeepRate(state, civId);
+/** 유지비로 1분마다 나가는 곡식과 금. 곡식으로 내는 문명이 아니면 모두 금이다. */
+export const upkeepPay = (state: GameState, civId: number): { food: number; gold: number } => splitPay(state.civs[civId], upkeepOf(state, civId));
 /** 지금 이 용병을 고용할 수 없는 이유. 고용 화면에도 쓴다. */
 export function hireProblem(state: GameState, u: Unit, kind: UnitKind): string | null {
   const civ = state.civs[u.civId];
@@ -56,7 +59,8 @@ export function stepMercs(state: GameState): void {
     // 진법을 배우면 이미 거느린 용병도 튼튼해진다.
     for (const u of mine) { const max = maxHpOf(state, u); if (max !== u.maxHp) { u.hp *= max / u.maxHp; u.maxHp = max; } }
     if (!mine.length) { if (civ.debt) civ.debt = 0; continue; }
-    const due = upkeepOf(state, civ.id) / 60;
+    const pay = splitPay(civ, upkeepOf(state, civ.id) / 60), due = pay.gold;
+    civ.stock.food -= pay.food;
     if (civ.stock.gold >= due) { civ.stock.gold -= due; if (civ.debt) civ.debt--; continue; }
     civ.stock.gold = 0; civ.debt = (civ.debt ?? 0) + 1;
     if (civ.debt >= MERC.leave && (civ.debt - MERC.leave) % MERC.every === 0) {
