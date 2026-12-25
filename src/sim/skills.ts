@@ -1,8 +1,9 @@
 import { BODY, ERAS, HERO } from './config';
 import { buildNear, workOn } from './build';
 import { cardSkill, cardSum, skillPower } from './cards';
-import { aimOf, glide, inArc, inLine, note, strike, TINY, type Strike, type SwingPose } from './combat';
+import { aimOf, fillUp, glide, inArc, inLine, note, startFill, strike, TINY, type Strike, type SwingPose } from './combat';
 import { hastenRefine } from './craft';
+import { armsOf } from './arms';
 import { SKILL_LEVEL, SKILLS, skillsFor, WEAPONS, type Stroke } from './items';
 import { mayHurt } from './law';
 import type { Lookup } from './lookup';
@@ -47,7 +48,7 @@ interface Ctx { state: GameState; L: Lookup; u: Unit; a: Act }
 
 const ahead = (u: Unit, a: Act, d: number, angle = 0): Vec2 => { const s = Math.sin(angle), k = Math.cos(angle); return { x: u.pos.x + (a.dir.x * k + a.dir.z * s) * d, z: u.pos.z + (a.dir.z * k - a.dir.x * s) * d }; };
 const siegeOf = (u: Unit): number => WEAPONS[weaponOf(u)].siege;
-const hit = (c: Ctx, power: number, s: Omit<Strike, 'damage' | 'siege'> & { siege?: number }): boolean => strike(c.state, c.L, c.u, c.a, { siege: siegeOf(c.u), ...s, damage: damageOf(c.state, c.u) * power * skillPower(c.u, c.a.skill!) });
+const hit = (c: Ctx, power: number, s: Omit<Strike, 'damage' | 'siege'> & { siege?: number }): boolean => strike(c.state, c.L, c.u, c.a, { siege: siegeOf(c.u), ...s, damage: damageOf(c.state, c.u) * (armsOf(c.u).heft ?? 1) * power * skillPower(c.u, c.a.skill!) });
 /** 중심에서 반지름 radius 안 */
 const round = (at: Vec2, radius: number): Pick<Strike, 'inside' | 'touches'> => ({ inside: (p, r) => dist(p, at) < radius + r, touches: b => gap(b, at) < radius });
 /** 길을 p0에서 p1까지 지나는 동안 무기에 닿는 것 */
@@ -144,7 +145,7 @@ const PLAYS: Record<SkillId, Play> = {
   // 총
   steady: { run: c => { c.u.focus = { until: c.state.time + 8, power: 0.4 }; } },
   butt: { path: shove(1.6, 0.9), run: c => { hit(c, 0.3, { ...sweep(c), siege: 0, blow: { stagger: 3.6, push: 10, breaks: 2 } }); } },
-  volley: { run: c => { c.u.reloadAt = c.state.time; } },
+  volley: { run: c => { const { u, state } = c, mag = armsOf(u).mag; u.reloadAt = state.time; if (mag && startFill(state, u) === null) for (let i = 0; i < 20 && u.filling; i++) fillUp(state, u); } },
   nail: { run: c => { c.u.ammo--; fire(c.state, c.L, c.u, 1, { damage: 0.5 * skillPower(c.u, 'nail'), slow: 0.3, stagger: 1 }); } },
   scatter: { run: c => { c.u.ammo--; for (const turn of [-0.16, -0.08, 0, 0.08, 0.16]) fire(c.state, c.L, c.u, 1, { damage: 0.21 * skillPower(c.u, 'scatter'), turn, left: 9, stagger: 0.5 }); } },
   // 채집가

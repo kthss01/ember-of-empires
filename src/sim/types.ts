@@ -39,17 +39,23 @@ export type TechId =
 /** axe는 나무를 베는 도구라 싸움도끼는 cleaver라고 부른다. */
 export type WeaponKind = 'blade' | 'spear' | 'cleaver' | 'maul' | 'bow' | 'gun';
 export type Slot = 'weapon' | 'head' | 'body' | 'feet' | 'cloak' | 'axe' | 'pick' | 'hammer' | 'charm' | 'charm2';
-export type Tier = 1 | 2 | 3;
-export type ItemId = 'gun3' | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 'feet' | 'cloak' | 'axe' | 'pick' | 'hammer'}${Tier}` | 'fang' | 'shell' | 'ember' | 'feather';
+export type Tier = 1 | 2 | 3 | 4 | 5;
+/** 도구는 아직 3단계까지다. */
+export type ToolTier = 1 | 2 | 3;
+/** 총은 종류마다 나오는 시대가 다르다. 쓰는 법은 arms.ts의 STYLES */
+export type GunId = 'gun3' | 'rifle4' | 'pistol4' | 'shotgun5' | 'auto5' | 'machine5' | 'sniper5';
+export type ItemId = GunId | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 'feet' | 'cloak'}${Tier}` | `${'axe' | 'pick' | 'hammer'}${ToolTier}` | 'fang' | 'shell' | 'ember' | 'feather';
 /** 0 일반, 1 고급, 2 희귀, 3 최고급 */
 export type Grade = 0 | 1 | 2 | 3;
 /** 가진 장비 하나. plus는 벼린 횟수 */
 /** 쓰는 법이 다른 새 무기 종류. 수치는 arms.ts의 STYLES */
-export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter';
+export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter' | 'rifle' | 'pistol' | 'shotgun' | 'auto' | 'machine' | 'sniper';
 export interface Gear {
   item: ItemId; plus: number; grade: Grade;
   /** 문명 전용으로 만든 것이면 만든 문명. 이름과 쓰는 법이 달라진다(arms.ts) */
   own?: FactionId;
+  /** 총에 남은 알. 없으면 가득 차 있다. 탄창이 없는 총은 비었을 때만 0이다. */
+  load?: number;
   /** 장비마다 붙는 번호. 여럿이 함께 쓰는 보관함에서 같은 것을 가리킨다. 없으면 bag.ts가 붙인다. */
   id?: number;
   perks?: PerkId[];
@@ -67,7 +73,7 @@ export type PerkId = 'sharp' | 'heavy' | 'breaker' | 'light' | 'thick' | 'knot' 
 /** 장비를 걸치는 자리. spare는 쉬고 있는 둘째 무기 */
 export type WearSlot = Slot | 'spare';
 /** 빠른 칸에 넣는 것. meal은 그때 가장 알맞은 요리 */
-export type BeltId = 'potion' | 'meal' | DishId;
+export type BeltId = 'potion' | 'meal' | 'bomb' | DishId;
 /** 의상을 입는 자리와 의상의 이름. 목록은 wardrobe.ts에 있다. */
 export type LookPart = 'body' | 'head' | 'back' | 'dye';
 export type LookId = string;
@@ -145,7 +151,8 @@ export interface HeroInput { dir: Vec2; sprint: boolean; work: boolean; attack: 
 
 /** 지금 하고 있는 동작. 끝날 때까지 다른 동작을 시작할 수 없다. */
 export interface Act {
-  kind: 'swing' | 'skill' | 'dodge' | 'stagger' | 'drink';
+  /** throw는 수류탄 던지기 */
+  kind: 'swing' | 'skill' | 'dodge' | 'stagger' | 'drink' | 'throw';
   skill: SkillId | null;
   /** 연속 공격의 몇 번째인가 */
   step: number;
@@ -244,6 +251,18 @@ export interface Unit {
   draw: number;
   reloadAt: number;
   ammo: number;
+  /** 가진 수류탄 */
+  bombs?: number;
+  /** 탄창을 채우는 중. 끝나는 때는 reloadAt */
+  filling?: boolean;
+  /** 마지막으로 총을 쏜 시각과 다음 알을 쏠 수 있는 시각 */
+  firedAt?: number;
+  fireAt?: number;
+  /** 잇달아 쏘아 달아오른 정도(라디안)와 그것을 잰 시각. arms.ts의 heatOf로 읽는다. */
+  heat?: number;
+  heatAt?: number;
+  /** 기관총의 받침을 세우기 시작한 시각과 향한 각도 */
+  set?: { at: number; yaw: number };
   blocking: boolean;
   blockAt: number;
   cooldown: number;
@@ -259,7 +278,7 @@ export interface Unit {
   gear: Record<Slot, Gear | null>;
   bag: Gear[];
   /** 쉬고 있는 둘째 무기. Q로 손에 든 것과 맞바꾼다. 손에 든 것은 늘 gear.weapon이다. */
-  spare?: { weapon: Gear | null };
+  spare?: { weapon: Gear | null; /** 방금 쏘고 넣은 총을 다시 쏠 수 있는 시각 */ fireAt?: number };
   /** 바꿔 드는 동작이 끝나는 시각, 하던 동작이 끝나면 바꿔 들기로 한 것이 풀리는 시각 */
   swapAt?: number;
   swapNext?: number;
@@ -452,7 +471,7 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat'; amount: number; by: number; to: number; good?: Good }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
@@ -497,6 +516,10 @@ export type Command =
   | { type: 'dodge'; unitId: number; dir: Vec2 }
   | { type: 'skill'; unitId: number; slot: number }
   | { type: 'drink'; unitId: number }
+  /** 탄창을 미리 채운다. */
+  | { type: 'reload'; unitId: number }
+  /** 수류탄을 던진다. */
+  | { type: 'throw'; unitId: number }
   /** 일하는 박자에 맞춰 한 번 누른다. */
   | { type: 'beat'; unitId: number }
   | { type: 'setJob'; unitId: number; job: Job }
@@ -529,7 +552,7 @@ export type Command =
   | { type: 'reforge'; unitId: number; id: number }
   | { type: 'reroll'; unitId: number; id: number; perk: PerkId }
   | { type: 'dressUp'; unitId: number; part: LookPart; look: LookId | null }
-  | { type: 'craft'; unitId: number; item: ItemId | 'potion' | 'ammo'; /** 별돌을 하나 더 넣어 좋은 등급을 노린다 */ gem?: boolean; /** 부탁한 사람. 보관함에 이름표를 달아 넣는다 */ for?: number }
+  | { type: 'craft'; unitId: number; item: ItemId | 'potion' | 'ammo' | 'bomb'; /** 별돌을 하나 더 넣어 좋은 등급을 노린다 */ gem?: boolean; /** 부탁한 사람. 보관함에 이름표를 달아 넣는다 */ for?: number }
   | { type: 'cook'; unitId: number; dish: DishId }
   | { type: 'eat'; unitId: number; dish: DishId }
   | { type: 'temper'; unitId: number; slot: Slot; /** 있으면 자리 대신 이 번호의 장비 */ id?: number }

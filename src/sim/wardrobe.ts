@@ -52,7 +52,7 @@ export function grantLooks(state: GameState, u: Unit): void {
     const s = LOOKS[id];
     if (s.cost || hasLook(u, id)) continue;
     const g = s.worn && u.gear[s.worn[0]];
-    if (!(s.era !== undefined ? civ.era >= s.era : s.job ? level(u, s.job) >= 3 : g && ITEMS[g.item].tier === s.worn![1])) continue;
+    if (!(s.era !== undefined ? civ.era >= s.era : s.job ? level(u, s.job) >= 3 : g && Math.min(3, ITEMS[g.item].tier) === s.worn![1])) continue; // 4, 5단계는 아직 3단계의 모습으로 보인다(render의 tierOf).
     (u.looks ??= []).push(id);
     if (s.job) pushEvent(state, `옷장에 새 옷이 들어왔습니다: ${s.name}`, u.civId, u.pos, 'reward');
   }

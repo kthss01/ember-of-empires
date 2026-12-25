@@ -2,8 +2,8 @@
 
 /* 장비 그림의 재질. h 밝은 면, m 가운데, s 그늘 */
 .gi { --o: #14100c; stroke: var(--o); stroke-width: 1.1; stroke-linejoin: round; stroke-linecap: round; fill: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / .45)); }
-.m1 { --h: #d3d8d2; --m: #a3aba8; --s: #6f7977; } .m2 { --h: #f6cd7c; --m: #cd9240; --s: #8c5a24; } .m3 { --h: #f1f6fa; --m: #aebdc9; --s: #687a87; }
-.mh { --h: #e0b987; --m: #b88a5c; --s: #7f5a3a; } .mc { --h: #efe4c8; --m: #cdbd98; --s: #94825f; } .mr { --h: #d06a4c; --m: #a8412e; --s: #6e2620; } .mb2 { --h: #b57a4c; --m: #cd9240; --s: #74482b; } .mb3 { --h: #8a6248; --m: #aebdc9; --s: #553828; }
+.m1 { --h: #d3d8d2; --m: #a3aba8; --s: #6f7977; } .m2 { --h: #f6cd7c; --m: #cd9240; --s: #8c5a24; } .m3 { --h: #f1f6fa; --m: #aebdc9; --s: #687a87; } .m4 { --h: #a9bccb; --m: #6f8494; --s: #40515e; } .m5 { --h: #b5bf9f; --m: #75805f; --s: #434b36; }
+.mh { --h: #e0b987; --m: #b88a5c; --s: #7f5a3a; } .mc { --h: #efe4c8; --m: #cdbd98; --s: #94825f; } .mr { --h: #d06a4c; --m: #a8412e; --s: #6e2620; } .mb2 { --h: #b57a4c; --m: #cd9240; --s: #74482b; } .mb3 { --h: #8a6248; --m: #aebdc9; --s: #553828; } .mb4 { --h: #9a7049; --m: #7f94a3; --s: #5c4029; } .mb5 { --h: #6b6f5c; --m: #75805f; --s: #3b3e32; } .mg { --h: #a3a7ab; --m: #787d83; --s: #4c5157; } .mo { --h: #97a07a; --m: #6b7552; --s: #434a33; }
 .gi .h { fill: var(--h); } .gi .m { fill: var(--m); } .gi .s { fill: var(--s); }
 .gi .w { fill: #b9804d; } .gi .wd { fill: #7a5130; } .gi .l { fill: #a06a44; } .gi .ld { fill: #5c3b25; } .gi .r { fill: #e2603a; } .gi .gold { fill: #e6b450; }
 .gi .glass { fill: #cfe3dd; } .gi .bone { fill: #f3e7cb; } .gi .boned { fill: #cdb98f; }

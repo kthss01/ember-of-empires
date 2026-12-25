@@ -9,6 +9,7 @@ import type { AimMode, Look, Shot } from './render/camera';
 import { ramView } from './render/engineAim';
 import { GameView } from './render/scene';
 import { weatherOf } from './render/weather';
+import { armsOf, braced, reloading, spreadOf } from './sim/arms';
 import { buildNear, stageOf } from './sim/build';
 import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
@@ -236,6 +237,9 @@ const online = new Online(uiRoot, { enter: game => { net = game; state = game.st
 // ---------- 몸 쓰기 ----------
 
 function useSkill(slot: number): void { boarding = 0; if (send({ type: 'skill', unitId: heroId, slot })) autoWork = false; else hud.refuse(String(slot)); }
+/** 탄창을 채운다. 곁에 탈것이 있으면 R은 타기가 먼저다. */
+function reload(): void { if (!hero().filling) send({ type: 'reload', unitId: heroId }); }
+function throwBomb(key: string): void { if (!send({ type: 'throw', unitId: heroId })) hud.refuse(key); }
 function drink(key: string): void { if (send({ type: 'drink', unitId: heroId })) sound.play('drink'); else hud.refuse(key); }
 function eat(dish: DishId | null, key: string): void {
   if (!dish || !(hero().dishes[dish] ?? 0)) { hud.refuse(key); return refuse('먹을 요리가 없습니다. 화덕에서 만드세요'); }
@@ -244,8 +248,8 @@ function eat(dish: DishId | null, key: string): void {
 /** 4~7 키의 빠른 칸 */
 function useBelt(i: number): void {
   const what = (hero().belt ?? BELT)[i], key = `belt${i}`;
-  if (!what) { hud.refuse(key); return refuse('빈 칸입니다. 가방(I)에서 물약이나 음식을 놓으세요'); }
-  if (what === 'potion') drink(key); else eat(what === 'meal' ? quickDish(hero()) : what, key);
+  if (!what) { hud.refuse(key); return refuse('빈 칸입니다. 가방(I)에서 물약, 음식, 수류탄을 놓으세요'); }
+  if (what === 'potion') drink(key); else if (what === 'bomb') throwBomb(key); else eat(what === 'meal' ? quickDish(hero()) : what, key);
 }
 function swap(): void {
   const h = hero(), g = h.spare?.weapon ? null : otherWeapon(h);
@@ -379,7 +383,7 @@ const keys: Keys = new Keys((code, e) => {
   if (digit) { if (Number(digit) > 3) useBelt(Number(digit) - 4); else useSkill(Number(digit) - 1); return; }
   if (code === 'KeyQ') return swap();
   if (code === 'KeyH') { if (send({ type: 'swapJob', unitId: heroId })) { hud.notify(`${JOBS[h.job].name}${h.job === 'crafter' ? '으로' : '로'} 맞바꿨습니다`, false); sound.play('equip'); } return; }
-  if (code === 'KeyR') return board(h);
+  if (code === 'KeyR') { if (h.vehicleId === null && !mountNear(state, h) && armsOf(h).mag) return reload(); return board(h); }
   if (code === 'KeyE') { if (settings.autoWork) autoWork = !autoWork; return; }
   if (code === 'KeyF') {
     if (working(h)) { send({ type: 'beat', unitId: heroId }); return; }
@@ -414,7 +418,8 @@ const BEAST_SOUND: Record<Extract<Signal, { kind: 'beast' }>['beast'], Record<Ex
   boar: { alert: 'boar.grunt', charge: 'boar.charge', bite: 'boar.grunt', hurt: 'boar.squeal', dead: 'boar.squeal', flee: 'boar.squeal' },
   deer: { alert: 'deer.call', charge: 'deer.patter', bite: 'deer.call', hurt: 'deer.call', dead: 'deer.call', flee: 'deer.patter' },
 };
-const SHOT_SOUND = { arrow: 'loose', bullet: 'gun', stone: 'throw', flask: 'throw', boulder: 'heave' } as const;
+const LOAD_SOUND = { powder: 'powder', rod: 'rod', cock: 'cock', out: 'empty', in: 'cock', shell: 'empty' } as const;
+const SHOT_SOUND = { arrow: 'loose', bullet: 'gun', stone: 'throw', flask: 'throw', boulder: 'heave', bomb: 'throw' } as const;
 
 function react(s: Signal, h: Unit): void {
   /** 내 것은 가운데에서 또렷하게, 남의 것은 그 자리에서 */
@@ -450,7 +455,7 @@ function react(s: Signal, h: Unit): void {
     }
     case 'engine': return play(s.part === 'ready' ? 'latch' : s.part, s.at, s.part === 'ready' ? 0.45 : 0.9);
     case 'wreck': if (s.vehicle === 'horse') { play('neigh', s.at); play('kill', s.at); } else { loud('collapse', s.at, 0.8); view.effects.dust(s.at, 1.4, false); } return;
-    case 'load': return play(s.part, s.at, s.mine ? 0.9 : 0.6);
+    case 'load': return play(LOAD_SOUND[s.part], s.at, s.mine ? 0.9 : 0.6);
     case 'hit': return feelHit(s, h, play);
     case 'shot': {
       const k = clamp((s.speed / WEAPONS.bow.speed! - 0.5) * 2, 0, 1); // 활은 시위를 많이 당겼을수록 손에 크게 튀고 높이 운다.
@@ -458,12 +463,12 @@ function react(s: Signal, h: Unit): void {
       else if (s.shot === 'boulder') loud('heave', s.at);
       else play(SHOT_SOUND[s.shot], s.at, s.shot === 'arrow' ? (s.mine ? 0.6 + 0.4 * k : 0.8) : s.mine ? 1 : 0.8, s.shot === 'arrow' ? 0.88 + 0.16 * k : 1);
       if (s.mine && s.shot === 'arrow') sound.draw(false);
-      if (s.mine && s.shot === 'bullet') { rig.recoil(0.05); rig.shake(0.38); rig.punch(3.2); }
+      if (s.mine && s.shot === 'bullet') { const k = s.by?.kick, up = k?.up ?? 0.05; rig.recoil(up); rig.shake(up * 7.6); rig.punch(up * 64); }
       else if (s.mine && s.shot === 'arrow') { rig.recoil(0.004 + 0.011 * k); rig.shake(0.08 + 0.12 * k); rig.punch(0.6 + 1.4 * k); }
       return;
     }
     case 'land':
-      if (s.shot === 'boulder') loud('boom', s.at);
+      if (s.shot === 'boulder' || s.shot === 'bomb') { loud('boom', s.at); if (s.shot === 'bomb') rig.shake(clamp(0.8 - dist(s.at, h.pos) / 22, 0, 0.6)); }
       else if (s.splash > 0) sound.at(s.shot === 'flask' ? 'fire' : 'boom', s.at, 1, { reach: 50 });
       else play(s.shot === 'stone' ? 'land.stone' : 'land.arrow', s.at);
       if (s.splash > 0 && s.shot !== 'flask') rig.shake(clamp(0.6 - dist(s.at, h.pos) / 40, 0, 0.5)); return;
@@ -617,8 +622,8 @@ function reticleFor(h: Unit, target: Target | null, sx: number, sy: number): Ret
   return {
     kind: !show ? 'none' : ranged(w) && h.vehicleId === null && (aiming || w === 'gun') ? (w as 'bow' | 'gun') : 'dot',
     x: (sx + 1) * 0.5 * innerWidth, y: (1 - sy) * 0.5 * innerHeight,
-    ready: w === 'bow' ? h.draw : w === 'gun' ? clamp(1 - (h.reloadAt - state.time) / (WEAPONS.gun.reload ?? 1), 0, 1) : 1,
-    spread: ((w === 'gun' ? (aiming ? 0.004 : 0.03) : 0) + (moving ? 0.016 : 0)) * perRad,
+    ready: w === 'bow' ? h.draw : w === 'gun' ? reloading(h, state.time) ? clamp(1 - (h.reloadAt - state.time) / (armsOf(h).each ?? armsOf(h).reload ?? 1), 0, 1) : armsOf(h).brace && aiming && !moving ? braced(h, state.time) : 1 : 1,
+    spread: (w === 'gun' ? spreadOf(h, state.time, aiming, moving) : moving ? 0.016 : 0) * perRad,
     drops: rig.mode === 'bow' ? [10, 20, 30].map(d => [dropAngle(d, WEAPONS.bow.speed! * (attackHeld(h) ? 0.5 + 0.5 * h.draw : 1)) * perRad, d]) : [],
     target: foe ? (foe.safe ? 'safe' : 'foe') : null,
   };

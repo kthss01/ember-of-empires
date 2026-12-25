@@ -28,7 +28,7 @@ type Act = Of<'card'>['act'];
 /** 한 번에 고를 수 있는 장비의 수. 가방과 보관함보다 넉넉하다. */
 const idsOf = (v: unknown): number[] | null => (Array.isArray(v) && v.length > 0 && v.length <= 64 && v.every(x => count(x, ID)) ? [...new Set(v as number[])] : null);
 const wearAt = (v: unknown): v is WearSlot => WEAR_SLOTS.includes(v as WearSlot);
-const belted = (v: unknown): v is BeltId | null => v === null || v === 'potion' || v === 'meal' || named(DISHES, v);
+const belted = (v: unknown): v is BeltId | null => v === null || v === 'potion' || v === 'meal' || v === 'bomb' || named(DISHES, v);
 const ACTS: readonly Act[] = ['pick', 'gold', 'reroll', 'slot', 'clear', 'auto'];
 
 function order(v: unknown, who: Owner): Order | null {
@@ -52,6 +52,8 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
     return { type: 'card', unitId: w.unitId, act: r.act as Act, ...(r.index !== undefined && { index: r.index as number }), ...(r.card !== undefined && { card: r.card as CardId }), ...(r.job !== undefined && { job: r.job as Job }) };
   },
   sideJob: (r, w) => (r.job === null || named(JOBS, r.job) ? { type: 'sideJob', unitId: w.unitId, job: r.job } : null),
+  reload: (_, w) => ({ type: 'reload', unitId: w.unitId }),
+  throw: (_, w) => ({ type: 'throw', unitId: w.unitId }),
   swapJob: (_, w) => ({ type: 'swapJob', unitId: w.unitId }),
   equip: (r, w) => (count(r.index, 99) && (r.id === undefined || count(r.id, ID)) && (r.slot === undefined || wearAt(r.slot)) ? { type: 'equip', unitId: w.unitId, index: r.index, ...(r.id !== undefined && { id: r.id }), ...(r.slot !== undefined && { slot: r.slot }) } : null),
   unequip: (r, w) => (wearAt(r.slot) && (r.cell === undefined || count(r.cell, 99)) ? { type: 'unequip', unitId: w.unitId, slot: r.slot, ...(r.cell !== undefined && { cell: r.cell }) } : null),
@@ -72,7 +74,7 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   reroll: (r, w) => (count(r.id, ID) && named(PERKS, r.perk) ? { type: 'reroll', unitId: w.unitId, id: r.id, perk: r.perk } : null),
   dressUp: (r, w) => (named(LOOK_PARTS, r.part) && (r.look === null || named(LOOKS, r.look)) ? { type: 'dressUp', unitId: w.unitId, part: r.part, look: r.look } : null),
   discard: (r, w) => (count(r.index, 99) ? { type: 'discard', unitId: w.unitId, index: r.index } : null),
-  craft: (r, w) => (r.item === 'potion' || r.item === 'ammo' || named(ITEMS, r.item) ? { type: 'craft', unitId: w.unitId, item: r.item, gem: r.gem === true, ...(count(r.for, ID) && { for: r.for }) } : null),
+  craft: (r, w) => (r.item === 'potion' || r.item === 'ammo' || r.item === 'bomb' || named(ITEMS, r.item) ? { type: 'craft', unitId: w.unitId, item: r.item, gem: r.gem === true, ...(count(r.for, ID) && { for: r.for }) } : null),
   cook: (r, w) => (named(DISHES, r.dish) ? { type: 'cook', unitId: w.unitId, dish: r.dish } : null),
   eat: (r, w) => (named(DISHES, r.dish) ? { type: 'eat', unitId: w.unitId, dish: r.dish } : null),
   temper: (r, w) => (named(SLOT_NAMES, r.slot) && (r.id === undefined || count(r.id, ID)) ? { type: 'temper', unitId: w.unitId, slot: r.slot, ...(r.id !== undefined && { id: r.id }) } : null),

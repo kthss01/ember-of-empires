@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { bagSize, CHEST, chestSize, giveGear, outdated, outdatedIn, settleBag, STALL, stallPrice, traderGold, WEAR_SLOTS, wornAt } from '../src/sim/bag';
+import { readCommand } from '../src/net/guard';
+import { BELT, bagSize, CHEST, chestSize, giveGear, outdated, outdatedIn, settleBag, STALL, stallPrice, traderGold, WEAR_SLOTS, wornAt } from '../src/sim/bag';
+import { armsOf, loaded, roundsOf } from '../src/sim/arms';
 import { craftCost, PITY } from '../src/sim/craft';
 import { hurtUnit } from '../src/sim/combat';
 import { BAG, gearWorth, ITEM_IDS } from '../src/sim/items';
@@ -118,7 +120,7 @@ describe('등급과 덤', () => {
   it('올려 벼리면 등급과 덤이 남고, 다시 새기면 고른 덤만 바뀐다', () => {
     const { u, send, stock, civ, put } = bench(1), g = gear('body1', { grade: 3, plus: 2, perks: ['thick', 'cozy'] }), [id] = put(g); u.job = 'gatherer';
     expect(send({ type: 'reforge', id })).toBeNull(); expect(g).toMatchObject({ item: 'body2', grade: 3, plus: 0, perks: ['thick', 'cozy'] }); expect(send({ type: 'reforge', id })).toMatch('큰길');
-    civ.era = 2; expect(send({ type: 'reforge', id })).toBeNull(); expect(send({ type: 'reforge', id })).toMatch('더'); const gem = stock.gem;
+    civ.era = 2; expect(send({ type: 'reforge', id })).toBeNull(); expect(send({ type: 'reforge', id })).toMatch('굴뚝'); const [top] = put(gear('blade5')); expect(send({ type: 'reforge', id: top })).toMatch('더'); const gem = stock.gem;
     expect(send({ type: 'reroll', id, perk: 'cozy' })).toBeNull(); expect(g.perks).toEqual(['thick', 'knot']); expect(stock.gem).toBe(gem - 1); expect(send({ type: 'reroll', id, perk: 'cozy' })).toMatch('없는');
   });
   it('올려 벼리는 것이 새로 만드는 것보다 싸다', () => {
@@ -214,5 +216,58 @@ describe('AI의 장비 장터', () => {
     let sold = 0; for (let i = 0; i < 120 && (us.stall.length > 1 || !sold); i++) { run(s, 1); sold = Math.max(sold, civ.stall?.length ?? 0); }
     expect(sold).toBeGreaterThan(0); expect(us.stall.map(x => x.gear.id)).toEqual([90002]);
     run(s, 8); expect(bot.gear.head?.id).toBe(90001);
+  });
+});
+
+describe('총에 남은 알', () => {
+  const shoot = (s: GameState, u: Unit) => { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack: true, aiming: true, aim: { x: 1, z: 0 } }) }); step(s, 1 / 30); applyCommand(s, { type: 'heroInput', unitId: u.id, input: input() }); };
+  const swap = (s: GameState, u: Unit) => { expect(doer(s, u)({ type: 'swapArms' })).toBeNull(); run(s, 0.5); };
+  it('두 총을 바꿔 들어도 저마다 남은 알이 그대로고, 공짜로 채워지지 않는다', () => {
+    const { s, u } = bench(); u.ammo = 20; u.gear.weapon = gear('auto5', { load: 7 }); u.spare = { weapon: gear('pistol4', { load: 2 }) }; settleBag(s, u);
+    swap(s, u); expect([u.gear.weapon!.item, roundsOf(u)]).toEqual(['pistol4', 2]);
+    shoot(s, u); expect(roundsOf(u)).toBe(1); run(s, 0.6);
+    swap(s, u); expect([u.gear.weapon!.item, roundsOf(u)]).toEqual(['auto5', 7]); swap(s, u); expect(roundsOf(u)).toBe(1); expect(u.ammo).toBe(20);
+  });
+  it('채우던 것은 바꿔 들면 멈추고, 넣은 알과 남은 총알은 맞다', () => {
+    const { s, u, send } = bench(); u.ammo = 20; u.gear.weapon = gear('auto5', { load: 6 }); u.spare = { weapon: gear('blade2') }; settleBag(s, u);
+    expect(send({ type: 'reload' })).toBeNull(); run(s, 1); expect(u.filling).toBe(true);
+    swap(s, u); expect(u.filling).toBe(false); run(s, 4); swap(s, u); expect([roundsOf(u), u.ammo]).toEqual([6, 20]);
+    expect(send({ type: 'reload' })).toBeNull(); run(s, 2.6); expect([roundsOf(u), u.ammo]).toEqual([24, 17]);
+  });
+  it('한 발씩 재는 총은 쏘고 넣으면 비어 있고, 꺼내면 처음부터 다시 잰다', () => {
+    const { s, u } = bench(); u.ammo = 5; u.gear.weapon = gear('rifle4'); u.spare = { weapon: gear('gun3') }; settleBag(s, u);
+    shoot(s, u); expect(u.ammo).toBe(4); run(s, 0.6); swap(s, u);
+    expect(u.gear.weapon!.item).toBe('gun3'); expect(loaded(u, s.time)).toBe(true); // 쏘지 않은 총은 재어져 있다.
+    run(s, 5); swap(s, u); expect(u.gear.weapon!.item).toBe('rifle4'); expect(loaded(u, s.time)).toBe(false); // 넣어 둔 동안에는 재지지 않는다.
+    run(s, armsOf(u).reload!); expect(loaded(u, s.time)).toBe(true); swap(s, u); swap(s, u); expect(loaded(u, s.time)).toBe(true);
+  });
+  it('저격총을 쏘고 넣었다 꺼내도 다음 알까지의 시간은 줄지 않고, 다른 총을 막지도 않는다', () => {
+    const { s, u } = bench(); u.ammo = 5; u.gear.weapon = gear('sniper5'); u.spare = { weapon: gear('pistol4') }; settleBag(s, u);
+    shoot(s, u); const next = u.fireAt!; run(s, 0.6); swap(s, u); expect(loaded(u, s.time)).toBe(true);
+    swap(s, u); expect(u.gear.weapon!.item).toBe('sniper5'); expect(s.time).toBeLessThan(next); expect(loaded(u, s.time)).toBe(false); run(s, next - s.time + 0.1); expect(loaded(u, s.time)).toBe(true);
+  });
+  it('가방, 보관함, 장터를 오가도 남은 알이 그대로다', () => {
+    const s = four(false).s, [a, b] = s.units, base = hall(s, a.civId).pos, there = hall(s, b.civId).pos;
+    done(s, a.civId, 'market', { x: base.x + 12, z: base.z }); done(s, b.civId, 'market', { x: there.x + 12, z: there.z });
+    a.pos = { x: base.x + 6, z: base.z }; b.pos = { x: there.x + 6, z: there.z }; a.foughtAt = a.hurtAt = b.foughtAt = b.hurtAt = -99;
+    const A = doer(s, a), B = doer(s, b); a.gear.weapon = gear('auto5', { load: 9 }); a.bag = []; settleBag(s, a); const id = a.gear.weapon.id!;
+    expect(A({ type: 'unequip', slot: 'weapon' })).toBeNull(); expect(a.bag[0].load).toBe(9);
+    expect(A({ type: 'stash', ids: [id] })).toBeNull(); const saved = JSON.parse(JSON.stringify(s)) as GameState; expect(saved.civs[a.civId].chest![0].load).toBe(9);
+    expect(A({ type: 'unstash', id })).toBeNull(); expect(A({ type: 'sell', id, price: 0 })).toBeNull();
+    expect(B({ type: 'buyGear', civ: a.civId, id })).toBeNull(); b.gear.weapon = null;
+    expect(B({ type: 'equip', index: 0, id, slot: 'weapon' })).toBeNull(); expect([b.gear.weapon!.item, roundsOf(b)]).toEqual(['auto5', 9]);
+  });
+  it('AI는 총알이 떨어지면 둘째 무기를 들고, 총알이 생기면 총을 다시 든다', () => {
+    const s = game(5), bot = rivalHero(s); bot.gear.weapon = gear('auto5', { load: 0 }); bot.spare = { weapon: gear('blade3') }; bot.ammo = 0; settleBag(s, bot);
+    run(s, 12); expect(bot.gear.weapon!.item).toBe('blade3'); bot.ammo = 20; run(s, 12); expect(bot.gear.weapon!.item).toBe('auto5');
+  });
+});
+
+describe('빠른 칸의 수류탄', () => {
+  it('처음에는 4 물약, 5 음식, 6 수류탄이고, 옮기거나 비울 수 있다', () => {
+    const { u, send } = bench(); expect(BELT).toEqual(['potion', 'meal', 'bomb', null]);
+    expect(send({ type: 'belt', key: 0, what: 'bomb' })).toBeNull(); expect(u.belt).toEqual(['bomb', 'meal', 'potion', null]);
+    expect(send({ type: 'throw' })).toMatch('없습니다'); u.bombs = 1; expect(send({ type: 'throw' })).toBeNull();
+    expect(readCommand({ type: 'belt', key: 2, what: 'bomb' }, { unitId: u.id, civId: 0, allies: [] })).toMatchObject({ what: 'bomb' }); expect(readCommand({ type: 'belt', key: 2, what: 'nope' }, { unitId: u.id, civId: 0, allies: [] })).toBeNull();
   });
 });

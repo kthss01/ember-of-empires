@@ -1,4 +1,4 @@
-import { itemOf, ownMark, specOfItem } from './arms';
+import { armsOf, itemOf, ownMark, specOfItem } from './arms';
 import { changeJob as turnJob } from './cards';
 import { note } from './combat';
 import { ERA_NAMES } from './config';
@@ -32,7 +32,7 @@ export const DROP = { seconds: 60, near: 2.4 };
 const MELT: Record<Grade, number> = { 0: 0.4, 1: 0.4, 2: 0.5, 3: 0.6 };
 /** 올려 벼리는 데 드는 재료의 비율 */
 export const REFORGE = 0.7;
-export const BELT: (BeltId | null)[] = ['potion', 'meal', null, null];
+export const BELT: (BeltId | null)[] = ['potion', 'meal', 'bomb', null];
 
 // ---------- 찾기 ----------
 
@@ -114,13 +114,26 @@ function put(state: GameState, u: Unit, at: WearSlot, g: Gear | null): Gear | nu
   if (g) delete g.cell;
   if (at === 'spare') u.spare = { weapon: g };
   else {
-    u.gear[at] = g;
+    if (at === 'weapon') take(state, u, g); else u.gear[at] = g;
     u.maxHp = maxHpOf(state, u); u.hp = u.maxHp * share;
-    if (at === 'weapon') dropGuard(u);
   }
   return old;
 }
-function dropGuard(u: Unit): void { u.combo = 0; u.comboUntil = 0; u.draw = 0; u.blocking = false; }
+/** 무기를 바꿔 쥔다. 남은 알은 총에 남고, 재거나 채우던 것은 처음부터 다시 한다. fireAt은 다음 알을 쏠 수 있는 때 */
+function take(state: GameState, u: Unit, g: Gear | null, fireAt = 0): void {
+  const was = u.gear.weapon, old = armsOf(u);
+  if (was && old.reload && !old.mag) { if (state.time < u.reloadAt) was.load = 0; else delete was.load; }
+  u.gear.weapon = g;
+  const now = armsOf(u), empty = !!g && !!now.reload && !now.mag && g.load === 0;
+  u.reloadAt = empty ? state.time + now.reload! : 0; u.fireAt = fireAt;
+  if (g && empty) delete g.load;
+  u.combo = 0; u.comboUntil = 0; u.draw = 0; u.blocking = false; u.filling = false; u.heat = 0; delete u.set;
+}
+/** 손에 든 것과 둘째 무기를 맞바꾼다. 방금 쏜 총은 넣었다 꺼내도 다음 알까지 기다린다. */
+function trade(state: GameState, u: Unit): void {
+  const hand = u.gear.weapon, wait = u.fireAt ?? 0, other = u.spare!;
+  take(state, u, other.weapon, other.fireAt); u.spare = { weapon: hand, ...(wait > state.time && { fireAt: wait }) };
+}
 /** 가방에서 꺼낸 g를 걸친다. 옛것은 그 자리로 가고, 헌것이면 녹는다. */
 function wear(state: GameState, u: Unit, g: Gear, at: WearSlot): void {
   const cell = g.cell, old = put(state, u, at, g);
@@ -189,9 +202,7 @@ export function swapArms(state: GameState, u: Unit): string | null {
     return null;
   }
   if (swapping(state, u)) return null;
-  const hand = u.gear.weapon;
-  u.gear.weapon = u.spare.weapon; u.spare = { weapon: hand };
-  dropGuard(u); u.swapAt = state.time + SWAP; delete u.swapNext;
+  trade(state, u); u.swapAt = state.time + SWAP; delete u.swapNext;
   return null;
 }
 /** 하던 동작이 끝났으면 미뤄 둔 바꿔 들기를 한다. 틱마다 부른다. */
@@ -218,7 +229,7 @@ function wearKit(state: GameState, u: Unit): void {
   delete u.kitDue;
   const kit = u.kits?.[u.job] ?? {};
   // 두 벌이 서로 자리만 바뀐 때에는 맞바꾸기만 하면 된다.
-  if (kit.weapon !== undefined && kit.weapon === u.spare?.weapon?.id) { const hand = u.gear.weapon; u.gear.weapon = u.spare.weapon; u.spare = { weapon: hand }; dropGuard(u); }
+  if (kit.weapon !== undefined && kit.weapon === u.spare?.weapon?.id) trade(state, u);
   for (const at of KIT) {
     const id = kit[at], g = id === undefined ? undefined : u.bag.find(x => x.id === id), now = wornAt(u, at);
     // 그 사이 같은 종류의 더 좋은 것을 얻었으면 그대로 둔다.

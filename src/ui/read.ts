@@ -1,4 +1,4 @@
-import { itemOf, useOf } from '../sim/arms';
+import { itemOf, rateOf, useOf } from '../sim/arms';
 import { bestDish, kindOf } from '../sim/bag';
 import { BODY, DAY, ERAS, ERA_NAMES, HERO, MASTERY } from '../sim/config';
 import { costEntries, GOOD_NAMES, LOT, PRICES } from '../sim/goods';
@@ -66,8 +66,7 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 export function gearRate(g: Gear): number {
   const s = itemOf(g);
   if (!s.damage) return 0;
-  const w = useOf(g.item, g.own), mean = w.combo.reduce((a, b) => a + b, 0) / w.combo.length;
-  return (s.damage * gearPower(g) * (1 + perkOf(g, 'sharp')) * mean) / (w.total + (w.reload ?? 0));
+  return s.damage * gearPower(g) * (1 + perkOf(g, 'sharp')) * rateOf(useOf(g.item, g.own));
 }
 /** 장비의 수치. other를 주면 차이도 함께 센다. */
 export function gearStats(g: Gear, other?: Gear | null): StatLine[] {
