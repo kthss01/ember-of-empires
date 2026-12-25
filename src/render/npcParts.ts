@@ -209,18 +209,20 @@ function patch(y0: number, y1: number, a0: number, a1: number, m: number, cols =
  * 용병은 문명과 시대에 따라 머리쓰개와 걸친 것을 골라 켜서 윤곽을 바꾼다.
  */
 export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
-  const k = new Clay(F, kind === 'merc' ? OPTIONS.merc : []), S = F ? 12 : 6, wide = WIDE[kind], deep = 1 + (wide - 1) * 0.7;
+  const k = new Clay(F, kind === 'merc' ? OPTIONS.merc : []), S = F ? 10 : 6, wide = WIDE[kind], deep = 1 + (wide - 1) * 0.7;
+  /** 몸통 둘레를 반 칸 돌려 양옆에 꼭짓점을 둔다. 둘레를 줄여도 어깨 너비가 그대로다. */
+  const T = F ? 0.5 / S : 0;
   /** 몸통의 단면. 멀리 볼 모양은 단면을 솎는다. */
   const R = (rings: Ring[]): Ring[] => (F ? rings : rings.filter((_, i) => i % 2 === 0 || i === rings.length - 1)).map(([y, rx, rz, cz = 0, cx = 0]): Ring => [y, rx * wide, rz * deep, cz, cx]);
-  const skirt = (hem: number, color: string, tone: Tone, flare = 1, floor = true) => k.add(tube(R([[hem, 0.228 * flare, 0.176 * flare], [(hem + 0.98) / 2, 0.208 * (1 + (flare - 1) * 0.5), 0.158 * (1 + (flare - 1) * 0.5)], [0.99, 0.172, 0.128]]), S, false, floor), color, tone);
-  const chest = (color: string, tone: Tone) => k.add(tube(R([[0.97, 0.17, 0.126], [1.08, 0.177, 0.131, 0.004], [1.2, 0.206, 0.147, 0.008], [1.31, 0.228, 0.148, 0.004], [1.39, 0.2, 0.126], [1.445, 0.115, 0.092], [F ? 1.48 : 1.54, 0.066, 0.064]]), S, true), color, tone);
-  const belt = (color: string, tone: Tone = FIX, h = 0.05) => { if (F) k.add(tube(R([[0.99 - h / 2, 0.183, 0.139], [0.99 + h / 2, 0.181, 0.137]]), S), color, tone); };
+  const skirt = (hem: number, color: string, tone: Tone, flare = 1, floor = true) => k.add(tube(R([[hem, 0.228 * flare, 0.176 * flare], [(hem + 0.98) / 2, 0.208 * (1 + (flare - 1) * 0.5), 0.158 * (1 + (flare - 1) * 0.5)], [0.99, 0.172, 0.128]]), S, false, floor, T), color, tone);
+  const chest = (color: string, tone: Tone) => k.add(tube(R([[0.97, 0.17, 0.126], [1.08, 0.177, 0.131, 0.004], [1.2, 0.206, 0.147, 0.008], [1.31, 0.228, 0.148, 0.004], [1.39, 0.2, 0.126], [1.445, 0.115, 0.092], [F ? 1.48 : 1.54, 0.066, 0.064]]), S, true, false, T), color, tone);
+  const belt = (color: string, tone: Tone = FIX, h = 0.05) => { if (F) k.add(tube(R([[0.99 - h / 2, 0.183, 0.139], [0.99 + h / 2, 0.181, 0.137]]), S, false, false, T), color, tone); };
   /** 어깨에서 반대쪽 허리로 비스듬히 두른 띠 */
-  const sash = (h: number, color: string, tone: Tone = FIX) => k.add(tube(R([[-h, 0.28, 0.169], [h, 0.28, 0.169]]), S).rotateZ(0.62).translate(0, 1.2, 0.004), color, tone);
+  const sash = (h: number, color: string, tone: Tone = FIX) => k.add(tube(R([[-h, 0.28, 0.169], [h, 0.28, 0.169]]), S, false, false, T).rotateZ(0.62).translate(0, 1.2, 0.004), color, tone);
   const head = (brows = false, w = F ? 12 : 6, h = F ? 9 : 4, fat = 1) => {
     k.add(orb(0, HEAD_Y, 0.01, HEAD[0] * fat, HEAD[1], HEAD[2] * fat, w, h), '#ffffff', SKIN);
     if (!F) return;
-    k.add(tube([[1.44, 0.062, 0.06], [1.57, 0.058, 0.058]], 8), '#e6e6e6', SKIN);
+    k.add(tube([[1.44, 0.062, 0.06], [1.57, 0.058, 0.058]], 6), '#e6e6e6', SKIN);
     for (const q of [-1, 1]) {
       k.add(new THREE.CircleGeometry(1, 6).scale(0.02, 0.027, 1).rotateY(q * 0.36).translate(q * 0.057, 1.716, 0.163), '#2a2422');
       if (brows) k.add(slab(0.062, 0.015, 0.014, q * 0.056, 1.762, 0.156, 0, q * 0.36, q * -0.32), '#ffffff', HAIR, true);
@@ -230,7 +232,7 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
   /** 머리털. to까지 덮고 tilt만큼 뒤로 젖혀 이마를 드러낸다. */
   const hair = (s = 1.07, to = 0.56, tilt = -0.55, w = F ? 12 : 6, h = F ? 4 : 2) => k.add(dome(0, HEAD_Y + 0.004, 0.004, HEAD[0] * s, HEAD[1] * s, HEAD[2] * s, w, h, 0, Math.PI * to, 0, TAU, tilt), '#ffffff', HAIR);
   /** 이마에 두른 띠 */
-  const band = (y0: number, y1: number, color: string, tone: Tone = FIX) => k.add(tube([[y0, ...headAt(y0, 0.017), 0.008], [y1, ...headAt(y1, 0.017), 0.008]], S), color, tone);
+  const band = (y0: number, y1: number, color: string, tone: Tone = FIX) => k.add(tube([[y0, ...headAt(y0, 0.017), 0.008], [y1, ...headAt(y1, 0.017), 0.008]], F ? 12 : 6), color, tone);
   /** 등 뒤로 늘어진 망토. 어깨(top)에서 자락(hem)으로 가며 넓어지고 몸에서 떨어진다. w는 어깨에서 잰 반 너비, z는 어깨에서의 앞뒤 자리 */
   const drape = (top: number, hem: number, w: number, z: number, color: string, tone: Tone = FIX) =>
     k.add(tube([[hem, w * 1.2, 0.06, z - 0.085], [(top + hem) / 2, w * 1.12, 0.075, z - 0.04], [top, w, 0.085, z]], F ? 8 : 6, false, true), color, tone);
@@ -238,7 +240,7 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
   switch (kind) {
     case 'merc': { // 용병: 바탕은 아랫도리, 윗도리, 머리뿐이고 나머지는 문명과 시대의 차림에 따라 골라 켠다
       const GREEN = ['#3f9a52', '#2f7f46'];
-      skirt(0.62, '#ffffff', LOWER, 1, F); chest('#f4f4f4', CLOTH); head(false, F ? 10 : 6, F ? 7 : 3, F ? 1 : 1.1);
+      skirt(0.62, '#ffffff', LOWER, 1, F); chest('#f4f4f4', CLOTH); head(false, F ? 10 : 6, F ? 6 : 3, F ? 1 : 1.1);
       // 머리: 짧은 머리털, 어깨까지 내려온 머리털(가발, 목 가리개), 상투, 고깔, 부리나 턱 모양의 투구 앞
       k.on('hair'); hair(F ? 1.12 : 1.17, 0.56, -0.55, F ? 10 : 5, F ? 4 : 2);
       k.on('long').add(F ? tube([[1.42, 0.15, 0.1, -0.072], [1.56, 0.175, 0.14, -0.052], [1.76, 0.15, 0.15, -0.012]], 10) : tube([[1.42, 0.2, 0.15, -0.075], [1.74, 0.235, 0.2, -0.045]], 4, false, false, 0.125), '#ededed', HAIR);
@@ -247,11 +249,11 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
       k.on('jaws').add(spike([0, 1.8, 0.1], [0, 1.765, 0.33], 0.09, F ? 4 : 3), '#ffffff', TRIM);
       if (F) {
         k.on('band').add(tube([[1.755, ...headAt(1.755, 0.038), 0.008], [1.8, ...headAt(1.8, 0.038), 0.008]], 10), '#ffffff', TRIM);
-        // 투구: 눈썹 위까지 덮은 둥근 그릇에 귀를 덮는 옆과 밖으로 벌어진 목 가리개. 얼굴이 다 보이게 앞을 넓게 텄다
-        const hx = HEAD[0] * 1.13, hy = HEAD[1] * 1.13, hz = HEAD[2] * 1.13, brow = 0.42 * Math.PI, ear = 0.6 * Math.PI, open = 0.3 * TAU;
-        k.on('helm').add(dome(0, HEAD_Y, 0.004, hx, hy, hz, 10, 2, 0, brow), '#ffffff', HAIR)
-          .add(dome(0, HEAD_Y, 0.004, hx, hy, hz, 7, 1, brow, ear, Math.PI / 2 + open / 2, TAU - open), '#ffffff', HAIR)
-          .add(shell([[1.57, hx * 1.1, hz * 1.1, -0.006], [HEAD_Y + hy * Math.cos(ear), hx * Math.sin(ear), hz * Math.sin(ear), 0.004]], 7, open), '#ececec', HAIR);
+        // 투구: 눈썹 위까지 덮은 둥근 그릇, 이마를 두른 밝은 테, 뒤통수와 목만 가리는 드림. 머리털처럼 보이지 않게 얼굴 옆은 틔운다
+        const hx = HEAD[0] * 1.13, hy = HEAD[1] * 1.13, hz = HEAD[2] * 1.13, brow = 0.42 * Math.PI, by = HEAD_Y + hy * Math.cos(brow), bx = hx * Math.sin(brow), bz = hz * Math.sin(brow);
+        k.on('helm').add(dome(0, HEAD_Y, 0.004, hx, hy, hz, 10, 2, 0, brow), '#e4e4e4', HAIR)
+          .add(tube([[by - 0.024, bx + 0.017, bz + 0.017, 0.004], [by + 0.012, bx + 0.01, bz + 0.01, 0.004]], 10), '#ffffff', HAIR)
+          .add(shell([[1.575, hx * 1.05, hz * 1.12, -0.014], [by - 0.02, bx + 0.004, bz + 0.004, 0.004]], 5, 0.56 * TAU), '#d0d0d0', HAIR);
         k.on('hat').add(new THREE.CircleGeometry(0.3, 10).rotateX(Math.PI / 2).translate(0, 1.8, 0), '#a8935f');
         k.on('jaws').add(spike([0, 1.545, 0.05], [0, 1.535, 0.24], 0.06, 4), '#f0f0f0', TRIM);
         // 투구 위: 앞뒤로 선 볏, 곧은 깃 셋, 뒤로 펼친 깃털 부채, 상투에 꽂은 깃 둘, 꼭대기의 술
@@ -267,24 +269,24 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
         k.on('pads');
         for (const q of [-1, 1]) k.add(dome(q * 0.268, 1.38, 0, 0.115, 0.08, 0.12, 6, 2, 0, Math.PI * 0.55), '#e6e6e6', GEAR);
         const cw = 0.175, cz = -0.095;
-        k.on('cloak').add(tube([[1.3, 0.25, 0.166, 0.004], [1.405, 0.2, 0.131]], 12), '#f4f4f4', GEAR)
-          .add(tube([[0.81, cw * 1.183, 0.063, cz - 0.076], [1.075, cw * 1.12, 0.075, cz - 0.04], [1.41, cw, 0.085, cz]], 8, true), '#e2e2e2', GEAR)
-          .add(tube([[0.74, cw * 1.2, 0.06, cz - 0.085], [0.81, cw * 1.183, 0.063, cz - 0.076]], 8, false, true), '#ffffff', TRIM)
+        k.on('cloak').add(tube([[1.3, 0.25, 0.166, 0.004], [1.405, 0.2, 0.131]], S, false, false, T), '#f4f4f4', GEAR)
+          .add(tube([[0.81, cw * 1.183, 0.063, cz - 0.076], [1.075, cw * 1.12, 0.075, cz - 0.04], [1.41, cw, 0.085, cz]], 6, true, false, 1 / 12), '#e2e2e2', GEAR)
+          .add(tube([[0.74, cw * 1.2, 0.06, cz - 0.085], [0.81, cw * 1.183, 0.063, cz - 0.076]], 6, false, true, 1 / 12), '#ffffff', TRIM)
           .add(orb(-0.15, 1.435, 0.085, 0.036, 0.032, 0.036, 4, 2), '#ffffff', GEAR);
-        k.on('pelt').add(orb(0.17, 1.39, -0.01, 0.2, 0.1, 0.17, 6, 3), '#ffffff', GEAR).add(tube([[-0.05, 0.283, 0.171], [0.05, 0.283, 0.171]], 12).rotateZ(0.62).translate(0, 1.2, 0.004), '#e0e0e0', GEAR);
+        k.on('pelt').add(orb(0.17, 1.39, -0.01, 0.2, 0.1, 0.17, 6, 3), '#ffffff', GEAR).add(tube([[-0.05, 0.283, 0.171], [0.05, 0.283, 0.171]], S, false, false, T).rotateZ(0.62).translate(0, 1.2, 0.004), '#e0e0e0', GEAR);
         k.on('quiver').add(stick([0.1, 1.0, -0.18], [-0.13, 1.45, -0.19], 0.052, 0.058, 5), '#6b4a32').add(slab(0.07, 0.09, 0.06, -0.15, 1.49, -0.19), '#efe6cf');
         // 가슴과 목: 넓은 구슬 목걸이, 엇맨 흰 띠(엇갈려 여민 깃), 가슴판, 가로로 두른 띠 갑옷, 목수건
-        k.on('collar').add(tube([[1.385, 0.215, 0.14, 0.002], [1.425, 0.16, 0.118]], 12), '#ffffff', TRIM).add(tube([[1.425, 0.16, 0.118], [1.462, 0.1, 0.088]], 12), '#2fa39a');
+        k.on('collar').add(tube([[1.385, 0.215, 0.14, 0.002], [1.425, 0.16, 0.118]], S, false, false, T), '#ffffff', TRIM).add(tube([[1.425, 0.16, 0.118], [1.462, 0.1, 0.088]], S, false, false, T), '#2fa39a');
         k.on('sash'); sash(0.03, '#efe8d6');
         k.on('plate').add(patch(1.13, 1.37, -0.62, 0.62, 0.016, 2, 2), '#f0f0f0', GEAR);
         k.on('hoops');
-        for (const y of [1.02, 1.15]) k.add(tube([torsoAt(y, 0.012), torsoAt(y + 0.06, 0.012)], 12), '#c2c2c2', GEAR);
-        k.on('scarf').add(tube([[1.405, 0.19, 0.128], [1.49, 0.085, 0.08]], 12), '#ffffff', TRIM);
+        for (const y of [1.02, 1.15]) k.add(tube([torsoAt(y, 0.012), torsoAt(y + 0.06, 0.012)], S, false, false, T), '#c2c2c2', GEAR);
+        k.on('scarf').add(tube([[1.405, 0.19, 0.128], [1.49, 0.085, 0.08]], S, false, false, T), '#ffffff', TRIM);
         // 허리와 자락: 가죽띠, 넓은 허리띠, 앞으로 늘어진 자락, 무릎 아래까지 내려오는 긴 옷, 검은 얼룩무늬
-        k.on('belt').add(tube([[0.965, 0.184, 0.14], [1.015, 0.183, 0.139]], 12), '#5a3524');
-        k.on('girdle').add(tube([[0.93, 0.196, 0.15], [1.035, 0.188, 0.143]], 12), '#ffffff', TRIM);
+        k.on('belt').add(tube([[0.965, 0.184, 0.14], [1.015, 0.183, 0.139]], S, false, false, T), '#5a3524');
+        k.on('girdle').add(tube([[0.93, 0.196, 0.15], [1.035, 0.188, 0.143]], S, false, false, T), '#ffffff', TRIM);
         k.on('apron').add(slab(0.1, 0.27, 0.014, 0, 0.83, 0.168, -0.13), '#f2f2f2', TRIM);
-        k.on('robe').add(tube([[0.46, 0.262, 0.205], [0.74, 0.224, 0.172], [0.995, 0.177, 0.133]], 12, false, true), '#f0f0f0', LOWER);
+        k.on('robe').add(tube([[0.46, 0.262, 0.205], [0.74, 0.224, 0.172], [0.995, 0.177, 0.133]], S, false, true, T), '#f0f0f0', LOWER);
         k.on('spots');
         for (const [a, y] of [[0.5, 1.08], [-0.6, 1.21], [0.15, 1.3], [-0.2, 1.04], [1.0, 1.24], [-1.1, 1.3], [1.5, 1.12], [-1.6, 1.1], [2.6, 1.1], [-2.7, 1.25], [3.2, 1.32], [-2.2, 1.05]]) k.add(patch(y - 0.028, y + 0.028, a - 0.11, a + 0.11, 0.007), '#2a2420');
       } else { // 멀리서는 윤곽과 색을 바꾸는 것만 남긴다. 투구는 머리털 자리에 머리쓰개의 색을 입혀 대신한다.
@@ -327,12 +329,12 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
     }
     case 'chief': { // 큰 뿔을 단 뼈 투구와 두꺼운 털 망토
       skirt(0.7, '#ffffff', CLOTH, 1.1); chest('#ffffff', SKIN); belt('#3d3027', FIX, 0.07);
-      k.add(tube(R([[1.16, 0.262, 0.19, -0.012], [1.28, 0.285, 0.195, -0.01], [1.4, 0.235, 0.16, -0.006], [1.47, 0.14, 0.115], [1.53, 0.09, 0.085]]), S), '#7d654a');
+      k.add(tube(R([[1.16, 0.262, 0.19, -0.012], [1.28, 0.285, 0.195, -0.01], [1.4, 0.235, 0.16, -0.006], [1.47, 0.14, 0.115], [1.53, 0.09, 0.085]]), S, false, false, T), '#7d654a');
       drape(1.3, 0.54, 0.2 * wide, -0.115 * deep, '#6e583f');
       if (F) {
         const fur: Ring[] = [[1.42, 0.2, 0.16, -0.004], [1.5, 0.13, 0.115]];
         k.add(tube(R(fur), 16).rotateY(TAU / 32), '#a89274').add(tube(R(fur.map(([y, rx, rz, cz]): Ring => [y + 0.02, rx * 1.12, rz * 1.12, cz])), 8), '#b89f7e', FIX, true);
-        k.add(tube(R([[1.33, 0.19, 0.152, 0.01], [1.36, 0.185, 0.148, 0.01]]), S), '#e8dfc8');
+        k.add(tube(R([[1.33, 0.19, 0.152, 0.01], [1.36, 0.185, 0.148, 0.01]]), S, false, false, T), '#e8dfc8');
         for (const x of [-0.07, 0, 0.07]) k.add(spike([x * wide, 1.335, 0.158 * deep], [x * wide, 1.26, 0.164 * deep], 0.02, 3), '#e8dfc8');
         k.add(tube([[1.642, ...headAt(1.642, 0.004), 0.01], [1.684, ...headAt(1.684, 0.004), 0.01]], 12), '#e8e2d0');
       }
@@ -348,7 +350,7 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
     }
     case 'hero': { // 멀리 보이는 주인공: 진영 색 옷과 망토, 직업 색(장비 갈래) 목도리
       skirt(0.74, '#ffffff', CLOTH, 1.04); chest('#f0f0f0', CLOTH); belt('#6f4a33');
-      k.add(tube(R([[1.4, 0.165, 0.128], [1.455, 0.135, 0.11], [1.51, 0.085, 0.08]]), S), '#ffffff', GEAR);
+      k.add(tube(R([[1.4, 0.165, 0.128], [1.455, 0.135, 0.11], [1.51, 0.085, 0.08]]), S, false, false, T), '#ffffff', GEAR);
       drape(1.4, 0.72, 0.17, -0.09, '#b4b4b4', CLOTH);
       head(); hair(1.08, 0.6, -0.6);
       break;
@@ -360,20 +362,30 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
 // ---------- 팔다리 ----------
 // 관절이 원점이고 아래(y-)로 뻗는다. 좌우를 따로 만들지 않도록 손과 발은 대칭이다.
 
-/** 넓적다리. 길이 0.45 */
-export const thigh = () => new Clay(true).add(tube([[-0.45, 0.06, 0.062], [-0.25, 0.078, 0.08], [-0.05, 0.09, 0.09], [0.03, 0.07, 0.072]], 8, true, true), '#ffffff', CLOTH).build();
+// 다른 사람은 8~15m에서 보므로 둘레는 6모다. 반 칸 돌려 양옆에 꼭짓점을 두고, 앞뒤 굵기는 그만큼 키워 둔다.
+const LIMB = 1 / 12;
+/** 발. 발목에서 발끝으로 가며 낮아지고 좁아진다. 단면은 [앞뒤 자리, 반 너비, 발등 높이]이고 발바닥은 y0 */
+function foot(y0: number, rings: [number, number, number][]): THREE.BufferGeometry {
+  const pos: number[] = [], idx: number[] = [], n = (rings.length - 1) * 4;
+  for (const [z, w, top] of rings) pos.push(-w, y0, z, w, y0, z, w * 0.8, top, z, -w * 0.8, top, z);
+  for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < 4; i++) { const a = j * 4 + i, b = j * 4 + ((i + 1) % 4), c = a + 4, d = b + 4; idx.push(a, b, c, b, d, c); }
+  idx.push(0, 2, 1, 0, 3, 2, n, n + 1, n + 2, n, n + 2, n + 3);
+  return indexed(pos, idx);
+}
+/** 넓적다리. 길이 0.45. 위쪽 끝은 늘 옷자락 속에 있어 막지 않는다. */
+export const thigh = () => new Clay(true).add(tube([[-0.45, 0.06, 0.069], [-0.2, 0.082, 0.094], [0.03, 0.08, 0.09]], 6, false, true, LIMB), '#ffffff', CLOTH).build();
 /** 정강이와 발. 길이 0.5. 신은 장비 갈래 색 */
 export const shin = () => new Clay(true)
-  .add(tube([[-0.3, 0.05, 0.052], [-0.14, 0.066, 0.07, -0.006], [0, 0.062, 0.064], [0.03, 0.05, 0.052]], 8, true), '#ffffff', CLOTH)
-  .add(tube([[-0.5, 0.056, 0.064, 0.006], [-0.44, 0.06, 0.066, 0.004], [-0.29, 0.057, 0.059]], 8, false, true), '#ffffff', GEAR)
-  .add(slab(0.104, 0.068, 0.17, 0, -0.466, 0.105), '#f0f0f0', GEAR, true).build();
+  .add(tube([[-0.3, 0.05, 0.058], [-0.14, 0.066, 0.078, -0.006], [0, 0.062, 0.072], [0.03, 0.05, 0.058]], 6, true, false, LIMB), '#ffffff', CLOTH)
+  .add(tube([[-0.5, 0.056, 0.07, 0.004], [-0.44, 0.06, 0.074, 0.004], [-0.29, 0.057, 0.066]], 6, false, true, LIMB), '#ffffff', GEAR)
+  .add(foot(-0.5, [[-0.02, 0.05, -0.43], [0.125, 0.056, -0.452], [0.2, 0.04, -0.476]]), '#f0f0f0', GEAR, true).build();
 /** 위팔. 길이 0.26 */
-export const upperArm = () => new Clay(true).add(tube([[-0.26, 0.044, 0.046], [-0.13, 0.054, 0.056], [-0.02, 0.064, 0.066], [0.04, 0.045, 0.047]], 8, true, true), '#ffffff', CLOTH).build();
+export const upperArm = () => new Clay(true).add(tube([[-0.26, 0.044, 0.052], [-0.13, 0.054, 0.063], [-0.02, 0.064, 0.074], [0.04, 0.045, 0.053]], 6, true, true, LIMB), '#ffffff', CLOTH).build();
 /** 아래팔과 손. 손바닥 가운데가 0.275 아래다. 소맷부리는 장비 갈래, 손은 살 갈래 색 */
 export const forearm = () => new Clay(true)
-  .add(tube([[-0.21, 0.036, 0.038], [-0.1, 0.048, 0.05], [0, 0.046, 0.048], [0.025, 0.035, 0.036]], 8, true), '#ffffff', CLOTH)
-  .add(tube([[-0.225, 0.042, 0.044], [-0.13, 0.051, 0.053]], 8), '#ffffff', GEAR)
-  .add(orb(0, -0.275, 0.004, 0.04, 0.056, 0.046, 6, 4), '#ffffff', SKIN).build();
+  .add(tube([[-0.21, 0.036, 0.043], [-0.1, 0.048, 0.056], [0, 0.046, 0.054], [0.025, 0.035, 0.04]], 6, true, false, LIMB), '#ffffff', CLOTH)
+  .add(tube([[-0.225, 0.042, 0.049], [-0.13, 0.051, 0.059]], 6, false, false, LIMB), '#ffffff', GEAR)
+  .add(orb(0, -0.275, 0.004, 0.04, 0.056, 0.046, 6, 3), '#ffffff', SKIN).build();
 /** 멀리 볼 팔다리 한 마디. 길이와 굵기가 1인 세모 기둥이고 그릴 때 늘인다. */
 export const limb = () => new Clay(false).add(tube([[-1, 0.41, 0.41], [0, 0.54, 0.54]], 3), '#ffffff', CLOTH).build();
 
@@ -425,7 +437,7 @@ export const gun = () => new Clay(true)
  */
 export function blade(): THREE.BufferGeometry {
   const k = new Clay(true, OPTIONS.blade);
-  k.add(stick([0, 0, -0.1], [0, 0, 0.05], 0.017, 0.017, 5, false), '#5a4030').add(orb(0, 0, -0.115, 0.026, 0.026, 0.026, 4, 3), '#cfcfcf', GEAR);
+  k.add(stick([0, 0, -0.1], [0, 0, 0.05], 0.017, 0.017, 5, false), '#5a4030').add(orb(0, 0, -0.115, 0.026, 0.026, 0.026, 4, 2), '#cfcfcf', GEAR);
   k.on('steel').add(edge(0.06, 0.7, 0.82, 0.042, 0.015), '#ffffff', GEAR, true).add(slab(0.17, 0.024, 0.032, 0, 0, 0.055), '#bdbdbd', GEAR, true);
   k.on('khopesh').add(sweep([[0, 0, 0.05], [0, 0, 0.3], [-0.08, 0, 0.46], [-0.12, 0, 0.62], [-0.07, 0, 0.78]], t => [t < 0.26 ? 0.02 : lerp(0.046, 0.012, (t - 0.26) / 0.74), 0.009], 4, 4, UP), '#ffffff', GEAR, true);
   k.on('paddle').add(slab(0.09, 0.022, 0.64, 0, 0, 0.44), WOOD, FIX, true);
@@ -474,7 +486,7 @@ export function shield(F: boolean): THREE.BufferGeometry {
   half('tRound', round, 1); half('tFlat', flat, 1); half('bRound', round, -1); half('bFlat', flat, -1);
   if (!F) return k.build(); // 멀리서는 굽이진 윗변을 네모난 윗변이 대신한다
   half('tLobed', lobed, 1);
-  k.on('boss').add(new THREE.ConeGeometry(0.07, 0.05, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.037), '#e4e4e4', GEAR);
+  k.on('boss').add(new THREE.ConeGeometry(0.07, 0.05, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.037), '#e4e4e4', GEAR);
   k.on('spine').add(slab(0.034, 0.7, 0.02, 0, 0, 0.02), '#dcdcdc', GEAR, true);
   k.on('patch');
   for (const [x, y, w, h] of [[-0.1, 0.17, 0.055, 0.065], [0.09, -0.02, 0.06, 0.05], [-0.04, -0.24, 0.05, 0.045]]) {
@@ -482,7 +494,7 @@ export function shield(F: boolean): THREE.BufferGeometry {
     k.add(plain([...at(-1, -1), ...at(1, -1), ...at(1, 1), ...at(-1, -1), ...at(1, 1), ...at(-1, 1)]), '#7a5233');
   }
   k.on('fringe');
-  for (let i = -2; i <= 2; i++) { const x = i * 0.1, y = -H * Math.sqrt(1 - (x / W) ** 2), z = bend(x) + 0.006; k.add(fin([x - 0.035, y + 0.03, z], [x + 0.035, y + 0.03, z], [x + 0.02, y - 0.15, z], [x - 0.02, y - 0.15, z]), i % 2 ? '#e6b83f' : '#3f9a52'); }
+  for (let i = -2; i <= 2; i++) { const x = i * 0.1, y = -H * Math.sqrt(1 - (x / W) ** 2), z = bend(x) + 0.006; k.add(fin([x - 0.038, y + 0.03, z], [x + 0.038, y + 0.03, z], [x, y - 0.16, z]), i % 2 ? '#e6b83f' : '#3f9a52'); }
   return k.build();
 }
 function plain(pos: number[]): THREE.BufferGeometry {

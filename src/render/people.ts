@@ -7,6 +7,7 @@ import type { FactionId, GameState, Job, ResourceKind, SkillId, Unit, WeaponKind
 import { isBeast } from './beasts';
 import { Heroes } from './hero';
 import { sendInstances } from './instances';
+import { CIVS as DRESS } from './looks';
 import { BOW, CROSSBOW, mask, tintMaterial, WIDE, type BodyKind, type Mask, type Optional } from './npcParts';
 import { CARGO, PERSON, SHADOW } from './person';
 import { DETAIL } from './personDetail';
@@ -28,7 +29,7 @@ const pick = <T>(list: readonly T[], id: number, salt: number): T => list[((id *
 const paint = <K extends string>(table: Record<K, string>) => Object.fromEntries(Object.entries<string>(table).map(([k, c]) => [k, color(c)])) as Record<K, THREE.Color>;
 const CARGO_COLOR = paint<ResourceKind>({ wood: '#94663c', stone: '#9ba0a2', food: '#d5476a', meat: '#a8483c', hide: '#9b7350', herb: '#6fa35a', fiber: '#cdbf83', copper: '#c97b45', iron: '#737b86', gem: '#8fd6e8', gold: '#e8b54a' });
 /** 시대마다 다른 날붙이의 재질: 뼈와 돌, 청동, 강철. 야만인은 돌을 쓴다. */
-const METALS = '#d9ccae #c98a48 #b4bec6', METAL = METALS.split(' ').map(c => color(c)), STONE = color('#96918a');
+const METALS = '#d9ccae #d3ab6e #b4bec6', METAL = METALS.split(' ').map(c => color(c)), STONE = color('#96918a');
 /** 멀리서 주인공의 직업을 알려 주는 목도리 색 */
 const JOB = paint<Job>({ gatherer: '#7fae5c', builder: '#d39a4a', crafter: '#8fc7dc', soldier: '#d8dde0' });
 const WHITE = new THREE.Color('#ffffff'), GOOD = new THREE.Color('#8fd160'), BAD = new THREE.Color('#ec6a4c');
@@ -39,11 +40,15 @@ const wrap = (a: number) => a - Math.floor(a / TAU) * TAU;
 const HIP = 0.95, HIP_X = 0.105, THIGH = 0.45, SHIN = 0.5, SH_Y = 1.36, SH_X = 0.262, UPPER = 0.26, FORE = 0.275;
 
 type Held = 'none' | 'spear' | 'bow' | 'crossbow' | 'gun' | 'blade' | 'club' | 'sling';
-/** 입히는 색. c는 진영의 색, g는 그 문명이 그 시대에 쓰는 날붙이의 재질, s는 살, h는 머리털, j는 직업의 색이고 나머지는 정해진 색이다. */
-type Tint = THREE.Color | 'c' | 'g' | 's' | 'h' | 'j';
+/**
+ * 입히는 색. c는 진영의 색, m과 l은 그 문명이 그 시대에 입는 옷의 바탕색과 물들이지 않은 천의 색(주인공의 옷과 같은 색),
+ * g는 그 시대에 쓰는 날붙이의 재질, s는 살, h는 머리털, j는 직업의 색이고 나머지는 정해진 색이다.
+ * 진영의 색은 깃, 띠, 방패처럼 작은 곳에만 쓰고 넓은 옷은 m이나 l, 정해진 색으로 칠한다.
+ */
+type Tint = THREE.Color | 'c' | 'm' | 'l' | 'g' | 's' | 'h' | 'j';
 const tint = (t: string): Tint => {
   if (t.length > 1) return color(t);
-  if (!'cgshj'.includes(t)) throw new Error(`모르는 색: ${t}`);
+  if (!'cmlgshj'.includes(t)) throw new Error(`모르는 색: ${t}`);
   return t as Tint;
 };
 const NONE: Mask = [0, 0];
@@ -129,30 +134,30 @@ const always = (l: Look): [Look, Look, Look] => [l, l, l];
  */
 const CIVS: Record<FactionId, CivLook> = {
   // 로마: 양털 통옷과 양가죽 → 청동 투구의 깃 셋과 가슴판 → 쇠 투구의 볏과 띠 갑옷. 돌터부터 방패잡이는 큰 방패를 든 군단병이다.
-  moru: people('#e6b48c #d79e74 #c08660 #a66f4d', '#33241d #5a3a26 #211c1e #7b4f2e', '#d9ccae #c98a48 #98a2aa', {
+  moru: people('#e6b48c #d79e74 #c08660 #a66f4d', '#33241d #5a3a26 #211c1e #7b4f2e', '#d9ccae #d3ab6e #98a2aa', {
     pikeman: [
-      wear('hair pelt girdle', '#cbb892 #cbb892 c #e3d8c0 #d9cdb4 | s s s s s #8a6a4a', 'spear'),
-      wear('helm plume plate belt', 'c c c g g | t s s s s #7a5236', 'spear'),
-      wear('helm crest scarf belt', '#8d949a c c g g | c s s s s #5a3524', 'spear'),
+      wear('hair pelt girdle', 'l l c #e3d8c0 #d9cdb4 | s s s s s #8a6a4a', 'spear'),
+      wear('helm plume plate scarf belt', 'l l c g g | t s s s s #7a5236', 'spear'),
+      wear('helm crest scarf belt', '#8d949a m c g g | m s s s s #5a3524', 'spear'),
     ],
     archer: [
-      wear('hair long pelt girdle quiver', '#cbb892 #cbb892 c #e3d8c0 h | s s s s s #8a6a4a', 'bow'),
-      wear('hair cloak quiver belt', '#e6dac0 #e6dac0 #c98a48 c h | t s s s s #7a5236', 'bow'),
-      wear('helm scarf quiver belt', 'c c #efe5cf g g | t s s s s #5a3524', 'bow'),
+      wear('hair long pelt girdle quiver', 'l l c #e3d8c0 h | s s s s s #8a6a4a', 'bow'),
+      wear('hair cloak quiver belt', 'l l #c98a48 c h | t s s s s #7a5236', 'bow'),
+      wear('helm scarf quiver belt', 'm m c g g | t s s s s #5a3524', 'bow'),
     ],
     bulwark: [
-      wear('hair pelt girdle', '#cbb892 #cbb892 c #e3d8c0 #d9cdb4 | s s s s s #8a6a4a', 'blade', guard('tRound bRound', 0.55, 0.8, 1, '#a07a54', '#8a6a4a')),
-      wear('helm plume plate belt', 'c c c g g | t s s s g #7a5236', 'short', guard('tRound bRound spine boss', 0.7, 1.15, 1.2, 'c', 'g')),
-      wear('helm crest pads hoops belt', '#9aa3aa c c g g | c s s s s #5a3524', 'short', guard('tFlat bFlat boss', 0.78, 1.02, 2, 'c', '#d9ab4a')),
+      wear('hair pelt girdle', 'l l c #e3d8c0 #d9cdb4 | s s s s s #8a6a4a', 'blade', guard('tRound bRound', 0.55, 0.8, 1, '#a07a54', '#8a6a4a')),
+      wear('helm plume plate scarf belt', 'l l c g g | t s s s g #7a5236', 'short', guard('tRound bRound spine boss', 0.7, 1.15, 1.2, 'c', 'g')),
+      wear('helm crest pads hoops belt', '#9aa3aa m c g g | m s s s s #5a3524', 'short', guard('tFlat bFlat boss', 0.78, 1.02, 2, 'c', '#d9ab4a')),
     ],
-    musketeer: always(wear('helm sash belt', 'c c c g g | t s s s s #5a3524', 'gun')),
+    musketeer: always(wear('helm sash scarf belt', 'm m c g g | t s s s s #5a3524', 'gun')),
   }),
   // 이집트: 맨가슴에 아마포 치마, 문명 색 허리띠와 넓은 목걸이. 활잡이는 어느 시대나 누비아 활잡이다. 머리쓰개에 줄무늬는 넣지 않는다.
   irang: people('#c08660 #a66f4d #8a5638 #6b4029', '#1c1716 #2a201c', METALS, {
     pikeman: [
-      wear('hair pelt girdle', 's #d9cba6 c #d9cba6 h | s s s s s s', 'lance'),
-      wear('hair band sash girdle apron', 's #f1ead6 c g #efe6cd | s s s s s s', 'lance'),
-      wear('helm tuft girdle apron', '#c9a05a #f4eedd c g #c9a05a | s s c s s s', 'lance'),
+      wear('hair pelt girdle', 's l c #d9cba6 h | s s s s s s', 'lance'),
+      wear('hair band sash girdle apron', 's l c g l | s s s s s s', 'lance'),
+      wear('helm tuft girdle apron', '#c9a05a l c g #c9a05a | s s c s s s', 'lance'),
     ],
     archer: [
       wear('hair band girdle quiver', 's #b5432c c g h | s s s s s s', 'bow', null, '#6b4029 #54301f'),
@@ -160,42 +165,42 @@ const CIVS: Record<FactionId, CivLook> = {
       wear('hair band girdle collar quiver', 's #b5432c c g h | s s c s s s', 'bow', null, '#6b4029 #54301f'),
     ],
     bulwark: [
-      wear('hair pelt girdle', 's #d9cba6 c #d9cba6 h | s s s s s s', 'short', guard('tRound bFlat patch', 0.5, 0.75, 1, '#d8c7a4', '#a98358')),
-      wear('hair band hoops girdle apron', 's #f1ead6 c #7a5233 #efe6cd | s s s s s s', 'short', guard('tRound bFlat patch', 0.6, 1, 1, '#f1ead6', '#c9b79a')),
-      wear('helm tuft girdle apron', '#c9a05a #f4eedd c g #c9a05a | s s c s s s', 'khopesh', guard('tRound bFlat boss', 0.55, 0.95, 1, 'c', 'g')),
+      wear('hair pelt girdle', 's l c #d9cba6 h | s s s s s s', 'short', guard('tRound bFlat patch', 0.5, 0.75, 1, '#d8c7a4', '#a98358')),
+      wear('hair band hoops girdle apron', 's l c #7a5233 l | s s s s s s', 'short', guard('tRound bFlat patch', 0.6, 1, 1, 'l', '#c9b79a')),
+      wear('helm tuft girdle apron', '#c9a05a l c g #c9a05a | s s c s s s', 'khopesh', guard('tRound bFlat boss', 0.55, 0.95, 1, 'c', 'g')),
     ],
-    musketeer: always(wear('hair long collar girdle apron', '#f4eedd #f4eedd c g h | t s c s s s', 'gun')),
+    musketeer: always(wear('hair long collar girdle apron', 'l l c g h | t s c s s s', 'gun')),
   }),
   // 중국: 거친 통옷과 풀 고깔 → 엇갈려 여민 웃옷과 옻칠 가죽 갑옷 → 긴 웃옷과 쇠 조각 갑옷. 돌터부터 창은 극, 활잡이는 쇠뇌잡이다.
   seori: people('#f0c6a2 #e6b48c #d79e74 #c08660', '#1a1616 #2a211e', METALS, {
     pikeman: [
-      wear('hair knot hat girdle', '#c7b58e #c7b58e c g h | t s s s s #b9a57a', 'spear'),
-      wear('helm knot pads hoops girdle', '#4a1f1c c #b23a2e #4a1f1c #4a1f1c | c c c #5c5648 #5c5648 #2c2522', 'ji'),
-      wear('helm long tuft pads hoops', '#4b5058 c #b23a2e #4b5058 #4b5058 | c c #b23a2e #3d4150 #3d4150 #1c1a1c', 'ji'),
+      wear('hair knot hat girdle', 'l l c g h | t s s s s #b9a57a', 'spear'),
+      wear('helm knot pads hoops girdle', '#4a1f1c m #b23a2e #4a1f1c #4a1f1c | m m c #5c5648 #5c5648 #362e2a', 'ji'),
+      wear('helm long tuft pads hoops', '#4b5058 m #b23a2e #4b5058 #4b5058 | m m #b23a2e #3d4150 #3d4150 #343032', 'ji'),
     ],
     archer: [
-      wear('hair knot girdle quiver', '#c7b58e #c7b58e c g h | t s s s s #b9a57a', 'bow'),
-      wear('hair knot sash belt quiver', 'c c #b23a2e g h | t t t #5c5648 #5c5648 #2c2522', 'crossbow'),
-      wear('hair knot sash belt quiver robe', 'c c #b23a2e g #1c1a1c | t t #b23a2e #3d4150 #3d4150 #1c1a1c', 'crossbow'),
+      wear('hair knot girdle quiver', 'l l c g h | t s s s s #b9a57a', 'bow'),
+      wear('hair knot sash belt quiver', 'm m #b23a2e g h | t t t #5c5648 #5c5648 #362e2a', 'crossbow'),
+      wear('hair knot sash belt quiver robe', 'm m #b23a2e g #343032 | t t #b23a2e #3d4150 #3d4150 #343032', 'crossbow'),
     ],
     bulwark: [
-      wear('hair knot girdle', '#c7b58e #c7b58e c g h | t s s s s #b9a57a', 'blade', guard('tFlat bFlat', 0.45, 0.8, 1, '#98774f', '#6d5a48')),
-      wear('helm knot pads hoops girdle', '#4a1f1c c #b23a2e #4a1f1c #4a1f1c | c c c #5c5648 #5c5648 #2c2522', 'blade', guard('tLobed bFlat', 0.5, 0.75, 1.2, '#4a1f1c', '#1c1a1c')),
-      wear('helm long tuft pads hoops', '#4b5058 c #b23a2e #4b5058 #4b5058 | c c #b23a2e #3d4150 #3d4150 #1c1a1c', 'saber', guard('tLobed bFlat boss', 0.5, 0.85, 1.2, 'c', '#4b5058')),
+      wear('hair knot girdle', 'l l c g h | t s s s s #b9a57a', 'blade', guard('tFlat bFlat', 0.45, 0.8, 1, '#98774f', '#6d5a48')),
+      wear('helm knot pads hoops girdle', '#4a1f1c m #b23a2e #4a1f1c #4a1f1c | m m c #5c5648 #5c5648 #362e2a', 'blade', guard('tLobed bFlat', 0.5, 0.75, 1.2, '#4a1f1c', '#343032')),
+      wear('helm long tuft pads hoops', '#4b5058 m #b23a2e #4b5058 #4b5058 | m m #b23a2e #3d4150 #3d4150 #343032', 'saber', guard('tLobed bFlat boss', 0.5, 0.85, 1.2, 'c', '#4b5058')),
     ],
-    musketeer: always(wear('hair knot sash belt robe', 'c c #b23a2e g #1c1a1c | t t #b23a2e #3d4150 #3d4150 #1c1a1c', 'gun')),
+    musketeer: always(wear('hair knot sash belt robe', 'm m #b23a2e g #343032 | t t #b23a2e #3d4150 #3d4150 #343032', 'gun')),
   }),
   // 아즈텍: 가죽 어깨걸이와 허리옷 → 누빈 무명 갑옷과 둥근 투구 → 깃털 옷과 부리 모양 투구. 쇠 대신 검은 돌날을 쓴다. 돌터부터 방패잡이는 재규어 전사다.
   neoul: people('#c08660 #b5764a #9c6240 #83502f', '#16110f #241a17', '#96918a #1d2226 #1d2226', {
     pikeman: [
       wear('hair long band pelt girdle', 's #a9794c c #a9794c h | s s s s s s', 'lance'),
-      wear('helm band fan girdle', '#eadfc4 #efe8d8 #e0b34a g c | s s s s s s', 'edged'),
-      wear('helm jaws fan girdle', 'c c #e6b83f g #7b5a3c | c c #e6b83f c c s', 'edged'),
+      wear('helm band fan girdle', '#e2d7ba l #e0b34a g c | s s s s s s', 'edged'),
+      wear('helm jaws fan girdle', 'm m #e6b83f g #7b5a3c | m m #e6b83f m m s', 'edged'),
     ],
     archer: [
       wear('hair long band pelt girdle quiver', 's #a9794c c #a9794c h | s s s s s s', 'bow'),
-      wear('hair long cloak girdle quiver', 's #efe8d8 c #d8c8a0 h | s s s s s s', 'bow'),
-      wear('hair knot quill cloak girdle quiver', 's #efe8d8 c #f3ecda h | s s #e6b83f s s s', 'bow'),
+      wear('hair long cloak girdle quiver', 's l c #d8c8a0 h | s s s s s s', 'bow'),
+      wear('hair knot quill cloak girdle quiver', 's l c l h | s s #e6b83f s s s', 'bow'),
     ],
     bulwark: [
       wear('hair long band pelt girdle', 's #a9794c c #a9794c h | s s s s s s', 'blade', guard('tRound bRound', 0.55, 0.55, 0.6, '#b9a06a', '#8c6239')),
@@ -203,7 +208,7 @@ const CIVS: Record<FactionId, CivLook> = {
       wear('helm jaws fan spots', '#d9a441 c #f0d9a0 g #d9a441 | t t t t t s', 'paddle', guard('tRound bRound', 0.65, 0.65, 0.6, 'c', '#e0b34a')),
       wear('helm jaws fan spots girdle', '#d9a441 c #f0d9a0 g #d9a441 | t t #e6b83f t t s', 'paddle', guard('tRound bRound fringe', 0.72, 0.72, 0.6, 'c', '#e6b83f')),
     ],
-    musketeer: always(wear('hair knot quill cloak girdle', 's #efe8d8 c #f3ecda h | s s #e6b83f s s s', 'gun')),
+    musketeer: always(wear('hair knot quill cloak girdle', 's l c l h | s s #e6b83f s s s', 'gun')),
   }),
 };
 
@@ -276,6 +281,11 @@ export class People {
   private t1 = new THREE.Vector3();
   private t2 = new THREE.Vector3();
   private t3 = new THREE.Vector3();
+  /** 사람마다 밝기를 달리한 옷 색을 잠깐 담는다. */
+  private dyeA = new THREE.Color();
+  private dyeB = new THREE.Color();
+  private dyeC = new THREE.Color();
+  private dyeD = new THREE.Color();
   // 이번에 정한 자세
   private T = new Float32Array(POSE);
   private M = new THREE.Vector3();
@@ -420,7 +430,9 @@ export class People {
     // 차림: 주인공과 야만인은 정해져 있고, 용병은 고용한 문명과 그 문명의 시대를 따른다
     const civ = state.civs[u.civId], hero = u.kind === 'hero', C = CIVS[civ.factionId] ?? CIVS.moru;
     const L = PLAIN[u.kind] ?? (C.kinds[u.kind as Merc] ?? C.kinds.pikeman)[civ.era] ?? C.kinds.pikeman[0], merc = L.body === 'merc';
-    const [size, thick, wide] = BUILD[u.kind] ?? BUILD.pikeman;
+    // 줄지어 선 사람들이 똑같아 보이지 않게 사람마다 키와 옷의 밝기를 조금씩 달리한다. 주인공은 그대로 둔다.
+    const odd = hero ? 0 : (((u.id * 2654435761) >>> 11) % 9) / 4 - 1, lit = hero ? 1 : 1 + ((((u.id * 40503 + 7) >>> 3) % 7) / 3 - 1) * 0.05;
+    const [tall, thick, wide] = BUILD[u.kind] ?? BUILD.pikeman, size = tall * (1 + odd * 0.035);
     let arm = L.arm, big = arm.big, two = arm.two, guard = L.guard;
     const working = hero && !u.act && (u.activity === 'gather' || u.activity === 'build');
     if (working) { arm = ARMS.club; big = 0.8; } // 일할 때는 연장을 든다
@@ -434,7 +446,11 @@ export class People {
     // 사람마다 다른 색
     const cloth = color(civ.wild ? WILD.color : FACTIONS[civ.factionId].color), metal = civ.wild ? STONE : merc ? C.metal[civ.era] : METAL[civ.era];
     const skin = pick(L.skins ?? (merc ? C.skins : SKINS), u.id, 1), hair = pick(merc ? C.hairs : HAIRS, u.id, 2);
-    const tok = (t: Tint) => (typeof t !== 'string' ? t : t === 'c' ? cloth : t === 'g' ? metal : t === 's' ? skin : t === 'h' ? hair : JOB[u.job]);
+    const main = civ.wild ? cloth : color(DRESS[civ.factionId]?.tones[civ.era]?.main ?? FACTIONS[civ.factionId].color);
+    const linen = civ.wild ? cloth : color(DRESS[civ.factionId]?.tones[civ.era]?.linen ?? '#d8cfb2');
+    const tok = (t: Tint) => (typeof t !== 'string' ? t : t === 'c' ? cloth : t === 'm' ? main : t === 'l' ? linen : t === 'g' ? metal : t === 's' ? skin : t === 'h' ? hair : JOB[u.job]);
+    /** 옷의 색. 살과 머리털, 쇠붙이는 그대로 두고 천만 사람마다 조금 밝거나 어둡게 한다. */
+    const dye = (t: Tint, to: THREE.Color) => (t === 's' || t === 'h' || t === 'g' || lit === 1 ? tok(t) : to.copy(tok(t)).multiplyScalar(lit));
     const N = this.fine, F = this.far, S = this.shade;
     const limb = (to: Part, joint: THREE.Matrix4, w: number, len: number, c?: THREE.Color) => this.put(to, this.m.copy(joint).scale(this.v.set(w * thick, len, w * thick)), c);
     /** 용병의 몸은 한 벌을 종류에 따라 옆과 앞뒤로 늘여 쓴다 */
@@ -460,15 +476,15 @@ export class People {
     if (guard) this.put(S.shield, shieldAt());
     if (!lod) return size;
 
-    const top = tok(L.top), gear = tok(L.gear), head = tok(L.head);
+    const top = dye(L.top, this.dyeA), bottom = dye(L.bottom, this.dyeB), sleeve = dye(L.sleeve, this.dyeC), gear = tok(L.gear), head = tok(L.head);
     if (lod === 2) {
       const th = this.t3.set(thick, 1, thick), part = N[L.body];
-      this.more(part, this.put(part, bodyAt(), top, gear, skin, head), L.feats, tok(L.bottom), tok(L.trim));
+      this.more(part, this.put(part, bodyAt(), top, gear, skin, head), L.feats, bottom, tok(L.trim));
       for (let i = 0; i < 2; i++) {
-        this.put(N.thigh, this.m.copy(this.jThigh[i]).scale(th), tok(L.thigh));
-        this.put(N.shin, this.m.copy(this.jShin[i]).scale(th), tok(L.shin), tok(L.boot));
-        this.put(N.upperArm, this.m.copy(this.jUpper[i]).scale(th), tok(L.sleeve));
-        this.put(N.forearm, this.m.copy(this.jFore[i]).scale(th), tok(L.fore), tok(L.cuff), skin);
+        this.put(N.thigh, this.m.copy(this.jThigh[i]).scale(th), dye(L.thigh, this.dyeD));
+        this.put(N.shin, this.m.copy(this.jShin[i]).scale(th), dye(L.shin, this.dyeD), tok(L.boot));
+        this.put(N.upperArm, this.m.copy(this.jUpper[i]).scale(th), sleeve);
+        this.put(N.forearm, this.m.copy(this.jFore[i]).scale(th), dye(L.fore, this.dyeD), tok(L.cuff), skin);
       }
       if (arm.part) this.more(N[arm.part], this.put(N[arm.part], W, cloth, metal), arm.opts);
       if (arm.part === 'bow') { // 시위는 활의 두 끝에서 오늬까지 꺾인다
@@ -482,8 +498,8 @@ export class People {
       if (guard) this.more(N.shield, this.put(N.shield, shieldAt(), tok(guard.face), tok(guard.rim)), guard.opts);
     } else {
       const part = F[L.body];
-      this.more(part, this.put(part, bodyAt(), top, gear, skin, head), L.far, tok(L.bottom), tok(L.trim));
-      for (let i = 0; i < 2; i++) { limb(F.limb, this.jThigh[i], 0.17, THIGH, tok(L.thigh)); limb(F.limb, this.jShin[i], 0.125, SHIN, tok(L.shin)); limb(F.limb, this.jUpper[i], 0.12, UPPER, tok(L.sleeve)); limb(F.limb, this.jFore[i], 0.1, FORE + 0.05, tok(L.fore)); }
+      this.more(part, this.put(part, bodyAt(), top, gear, skin, head), L.far, bottom, tok(L.trim));
+      for (let i = 0; i < 2; i++) { limb(F.limb, this.jThigh[i], 0.17, THIGH, dye(L.thigh, this.dyeD)); limb(F.limb, this.jShin[i], 0.125, SHIN, dye(L.shin, this.dyeD)); limb(F.limb, this.jUpper[i], 0.12, UPPER, sleeve); limb(F.limb, this.jFore[i], 0.1, FORE + 0.05, dye(L.fore, this.dyeD)); }
       if (far) this.put(F.pole, poleAt(), tok(far[4]), tok(far[5]));
       else if (arm.part === 'bow') this.more(F.bow, this.put(F.bow, W), arm.opts);
       if (guard) this.more(F.shield, this.put(F.shield, shieldAt(), tok(guard.face)), guard.far);
