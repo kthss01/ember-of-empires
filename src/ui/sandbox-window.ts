@@ -71,7 +71,7 @@ export class SandboxView {
       ${row('하루의 때', HOURS.map(h => t.btn(h.name, () => send({ act: 'sky', part: h.at }), { on: h === hour })).join(''))}
       ${row('시간 빠르기', SPEEDS.map(([n, name]) => t.btn(name, () => send({ act: 'set', speed: n }), { on: box.speed === n })).join(''))}
     </div><p class="dim">시대를 바꾸면 그 시대까지의 기술을 배우고, 그 시대의 옷과 무기로 갈아입습니다.</p>
-    <div class="acts">${t.btn('처음 상태로 되돌리기', () => this.hook.reset())}</div>`;
+    <div class="t-acts">${t.btn('처음 상태로 되돌리기', () => this.hook.reset())}</div>`;
   }
 
   private body(s: GameState, u: Unit, t: Tools, send: Send): string {
@@ -94,7 +94,7 @@ export class SandboxView {
     return `<p class="dim">바로 타면 창이 닫힙니다. 내리고 타는 키는 <kbd>R</kbd>입니다. 시대와 상관없이 모두 탈 수 있습니다.</p><div class="rides">${RIDE_IDS.map((v, i) => {
       const spec = VEHICLES[v], n = own.filter(x => x.type === v).length;
       return `<div class="ride"><div>${vehicleIcon(v)}<b>${spec.name}</b><small>빠르기 ${spec.speed}${spec.damage ? `, 피해 ${spec.damage}` : ''}${n ? `, 놓인 것 ${n}` : ''}</small></div><small>${spec.desc}</small><div>${t.btn('바로 타기', () => { if (send({ act: 'ride', vehicle: v, sit: true })) this.hook.close(); }, { n: i + 1 })}${t.btn('앞에 꺼내기', () => send({ act: 'ride', vehicle: v, sit: false }))}</div></div>`;
-    }).join('')}</div><div class="acts">${t.btn('모두 고치기', () => send({ act: 'mendRides' }))}${t.btn('빈 탈것 모두 치우기', () => send({ act: 'clearRides' }))}</div>`;
+    }).join('')}</div><div class="t-acts">${t.btn('모두 고치기', () => send({ act: 'mendRides' }))}${t.btn('빈 탈것 모두 치우기', () => send({ act: 'clearRides' }))}</div>`;
   }
 
   private build(s: GameState, u: Unit, t: Tools, send: Send): string {
@@ -106,7 +106,7 @@ export class SandboxView {
       ${row('가까운 건물', near)}
     </div><div class="picks">${TEST_BUILDINGS.map(x => t.btn(`${buildingIcon(x)}<span>${BUILDINGS[x].name}</span>`, () => this.hook.pick(x, { ...this.trial }))).join('')}</div>
     <p class="dim">건물을 고르면 창이 닫힙니다. 땅을 가리켜 누르면 재료 없이 섭니다.</p>
-    <div class="acts">${t.btn('우리 건물 모두 지우기', () => send({ act: 'razeAll', foe: false }))}${t.btn('상대 건물 모두 지우기', () => send({ act: 'razeAll', foe: true }))}</div>`;
+    <div class="t-acts">${t.btn('우리 건물 모두 지우기', () => send({ act: 'razeAll', foe: false }))}${t.btn('상대 건물 모두 지우기', () => send({ act: 'razeAll', foe: true }))}</div>`;
   }
 
   private guests(s: GameState, u: Unit, t: Tools, send: Send): string {
@@ -115,10 +115,10 @@ export class SandboxView {
       ${row('한 번에', this.pick(t, COUNTS.map(n => [n, `${n}명`] as const), count, v => { this.folk.count = v; }))}
       ${row('시대', this.pick(t, ERA_LIST.map(e => [e, ERA_NAMES[e]] as const), era, v => { this.folk.era = v; }))}
       ${row('누구 편', this.pick(t, [[false, '상대 편'], [true, '우리 편']], mine, v => { this.folk.mine = v; }))}
-    </div><div class="rides folk">${GUESTS.map(g => {
+    </div><div class="rides t-folk">${GUESTS.map(g => {
       const n = guestCount(s, g.id), icon = g.id === 'dummy' ? uiIcon('shield') : g.id === 'fighter' ? uiIcon('attack') : unitIcon(g.id);
       return `<div class="ride"><div>${icon}<b>${g.name}</b><small>${n ? `지금 ${n}명` : '없음'}</small></div><small>${g.desc}</small><div>${t.btn('부르기', () => send({ act: 'spawn', who: g.id, count, era, mine }))}${t.btn('보내기', () => send({ act: 'sweep', who: g.id }), { off: !n })}</div></div>`;
     }).join('')}</div><p class="dim">보고 있는 쪽 앞에 나타납니다. 용병과 주민은 그 편의 시대를 따르고, 야만인은 누구 편도 아닙니다.</p>
-    <div class="acts">${t.btn('모두 보내기', () => send({ act: 'sweep' }))}</div>`;
+    <div class="t-acts">${t.btn('모두 보내기', () => send({ act: 'sweep' }))}</div>`;
   }
 }
