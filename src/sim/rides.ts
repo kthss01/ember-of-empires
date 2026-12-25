@@ -75,9 +75,9 @@ export interface Gun {
   heat?: { shots: number; cool: number; rest: number };
 }
 export const GUNS: Partial<Record<VehicleType, Gun>> = {
-  cannon: { turret: false, turn: 0.6, solo: 1, range: 60, speed: 75, high: 1.1, ahead: 1.6, shell: true, splash: 1.6, siege: 1.5, hall: 0.5 },
+  cannon: { turret: false, turn: 0.6, solo: 1, range: 60, speed: 75, high: 1.1, ahead: 1.6, shell: true, splash: 1.6, siege: 1.5, hall: 1 },
   armoured: { turret: true, turn: 2.4, solo: 1.5, range: 40, speed: 150, high: 2, ahead: 1.3, shell: false, splash: 0, siege: 0.3, hall: 1, spread: 0.018, heat: { shots: 30, cool: 5, rest: 4 } },
-  tank: { turret: true, turn: 1.1, solo: 1.5, range: 48, speed: 85, high: 1.9, ahead: 2.6, shell: true, splash: 3, siege: 1.5, hall: 0.5 },
+  tank: { turret: true, turn: 1.1, solo: 1.5, range: 48, speed: 85, high: 1.9, ahead: 2.6, shell: true, splash: 3, siege: 1.5, hall: 1 },
 };
 /** 바퀴와 궤도가 불꽃병, 가시덫, 수류탄에 걸려 서는 초와, 풀린 뒤 다시 걸리지 않는 초 */
 export const SNAG = { wheel: 4, track: 5, rest: 6 };

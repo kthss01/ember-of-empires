@@ -8,6 +8,7 @@ import { atWar, mayHurt } from './law';
 import { isMilitia } from './merc';
 import { hostile, unitById } from './npc';
 import { seated, vehicleOf } from './ride-crew';
+import { GUNS } from './rides';
 import { gap, isBarrier } from './shape';
 import { skillAt } from './skills';
 import { coverFrom, bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
@@ -321,9 +322,9 @@ export function alarmAt(c: Ctx): Vec2 | null {
 }
 /** 약하고 가까운 곳부터. 이길 만한 곳이 없으면 null */
 export function pickTarget(c: Ctx): Building | null {
-  const { state, u, skill } = c, team = state.units.filter(x => alive(x) && x.civId === u.civId && (x.kind !== 'villager' || (isMilitia(x) && c.civ.folk?.war === 'follow'))), strong = forceOf(state, team) + (engineFor(c, null) ? 50 : 0);
+  const { state, u, skill } = c, wrecker = engineFor(c, null), team = state.units.filter(x => alive(x) && x.civId === u.civId && (x.kind !== 'villager' || (isMilitia(x) && c.civ.folk?.war === 'follow'))), strong = forceOf(state, team) + (wrecker ? (GUNS[wrecker.type] ? 130 : 50) : 0); // 포는 탑보다 멀리 쏜다.
   // 정복을 노리면 탈것이 갖춰진 뒤의 공방전에서는 봉화대를 두고 곧장 화톳마루로 간다.
-  const crush = c.bot.aim === 'conquest' && state.siege.round >= 3 && !!engineFor(c, null);
+  const crush = c.bot.aim === 'conquest' && state.siege.round >= 3 && !!wrecker;
   // 땅으로 이기기 직전인 문명은 봉화대를 무너뜨려야 멈춘다.
   const wide = state.civs.map(x => x.landHold > 0 || x.told.includes('땅 가득'));
   let best: Building | null = null, bestScore = Infinity;
