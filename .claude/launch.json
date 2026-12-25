@@ -19,7 +19,7 @@
     {"name":"game-bag","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5187","--strictPort"],"port":5187},
     {"name":"game-vehicles","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5188","--strictPort"],"port":5188},
     {"name":"game-scenery","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5184","--strictPort"],"port":5184},
-    {"name":"game-art-5","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5191","--strictPort","--bypass-lock"],"port":5191},
+    {"name":"game-art-5","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5195","--strictPort","--bypass-lock"],"port":5195},
     {"name":"game-art-6","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5192","--strictPort","--bypass-lock"],"port":5192},
     {"name":"game-art-7","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5193","--strictPort","--bypass-lock"],"port":5193},
     {"name":"game-art-8","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5194","--strictPort","--bypass-lock"],"port":5194}
