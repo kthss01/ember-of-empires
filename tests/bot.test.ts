@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { botHeard, thinkBot } from '../src/sim/bot';
 import { SKILLS } from '../src/sim/bot-body';
-import { TICK } from '../src/sim/config';
+import { ERAS, TICK } from '../src/sim/config';
 import { startSwing } from '../src/sim/combat';
 import { lookup } from '../src/sim/lookup';
 import { makeNpc } from '../src/sim/npc';
 import { applyCommand, step } from '../src/sim/step';
-import type { Command, Danger, Difficulty, GameState, Unit } from '../src/sim/types';
+import { TECHS } from '../src/sim/techs';
+import type { Command, Danger, Difficulty, GameState, TechId, Unit } from '../src/sim/types';
 import { dist } from '../src/sim/util';
 import { arena, done, game, hall, hero, rich, rivalHero, run, startSiege } from './helpers';
 
@@ -152,5 +153,16 @@ describe('공방전', () => {
     b.pos = { x: h.pos.x + 6, z: h.pos.z }; me.pos = { x: post.pos.x - 3, z: post.pos.z }; me.hp = me.maxHp = 1e5; startSiege(s);
     for (let i = 0; i < 8; i++) { post.hurtAt = s.time; run(s, 1); }
     expect(dist(b.pos, post.pos)).toBeLessThan(12);
+  });
+});
+
+describe('뒤처진 AI', () => {
+  it('배울 것이 없는데 지식만 쌓이면, 용병이 거듭 쓰러져도 금을 남겨 시대부터 연다', () => {
+    const s = game(3, 'normal'), b = s.units.find(u => u.bot)!, c = s.civs[b.civId], h = hall(s, b.civId).pos; b.pos = { x: h.x + 6, z: h.z }; b.bot!.aim = 'land'; b.bot!.later = { aim: 1e9 };
+    c.era = 2; c.techs = (Object.keys(TECHS) as TechId[]).filter(t => TECHS[t].era <= 2); c.knowledge = 900; done(s, c.id, 'barracks', { x: h.x + 14, z: h.z }); done(s, c.id, 'workshop', { x: h.x, z: h.z + 14 });
+    // 금만 조금 모자라다. 전에는 용병이 셋보다 적으면 이 금으로 용병을 샀다.
+    Object.assign(c.stock, { ...ERAS[2].cost, wood: 200, stone: 200, gold: 100 });
+    let hired = 0; for (let i = 0; i < 240 && c.era < 3; i++) { run(s, 1); hired = Math.max(hired, c.deeds.hired); }
+    expect(hired).toBe(0); expect(c.era).toBe(3);
   });
 });

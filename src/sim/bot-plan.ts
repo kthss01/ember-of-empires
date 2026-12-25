@@ -145,6 +145,8 @@ const relocate = (c: Ctx): Want | null => {
   if (!worst || only(worst) > 9) return null;
   return { key: 'move:outpost', cost: BUILDINGS.outpost.cost, act: () => { putOff(state, c.bot, 'move', 100); c.out.push({ type: 'demolish', civId: u.civId, buildingId: worst.id }); c.bot.planAt = state.time + 0.3; } };
 };
+/** 이 시대에 배울 것이 없는데 지식만 쌓이고 있다. 지는 쪽이 용병과 봉화대에 다 써 버려 뒤처지지 않게, 이때는 시대부터 연다. */
+const overdue = (civ: Civ): boolean => civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && civ.knowledge >= 500;
 const hire = (c: Ctx, n: number): Want | null => {
   const { state, u, civ } = c, have = mercCount(state, u.civId);
   if (!has(c, 'barracks') || have >= Math.min(n, mercLimit(state, u.civId)) || !ready(c, '*hire')) return null;
@@ -152,7 +154,7 @@ const hire = (c: Ctx, n: number): Want | null => {
   const land = state.tiles.reduce((k, t) => k + (t === u.civId ? 1 : 0), 0);
   if (c.bot.aim === 'science' && has(c, 'observatory') && civ.stock.gold < STARS[3].gold! + 60) return null;
   // 다음 시대를 열 준비가 됐으면 그 금은 남겨 둔다.
-  if (civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && have >= 3 && civ.stock.gold < (eraCost(state, civ).gold ?? 0) + 60) return null;
+  if (civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && (have >= 3 || overdue(civ)) && civ.stock.gold < (eraCost(state, civ).gold ?? 0) + 60) return null;
   if (civ.debt || upkeepPay(state, u.civId).gold > land * LAND.gold + civ.stock.gold / 8) return null;
   const mix = state.units.filter(x => x.civId === u.civId && x.squadId !== null && x.activity !== 'down').map(x => x.kind), of = (k: UnitKind) => mix.filter(x => x === k).length;
   const kind = civ.era >= 2 && knows(civ, 'gunpowder') && of('musketeer') < 2 ? 'musketeer' : civ.era >= 1 && of('bulwark') < 2 ? 'bulwark' : of('archer') < of('pikeman') ? 'archer' : 'pikeman';
@@ -261,6 +263,7 @@ function wants(c: Ctx): (Want | null)[] {
   // 새 시대의 재료: 석탄과 석유가 나는 땅에 채굴장을 세운다.
   const modern = [era >= 3 && knows(civ, 'steam') ? building(c, 'mine', 3, 'iron') : null, era >= 4 && knows(civ, 'drilling') ? building(c, 'mine', 4, 'oil') : null, era >= 3 ? building(c, 'academy', 3) : null];
   return [
+    ...(overdue(civ) ? [food, dawn] : []),
     // 땅을 노리면 먹을 것과 최소한의 용병만 챙기고 봉화대부터 늘리고 올린다.
     ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
     // 문화와 과학은 큰 건축이 오래 걸리므로 갖출 것만 갖추면 곧바로 시작한다.
