@@ -89,7 +89,7 @@ export function refineRate(s: GameState, b: Building): number {
   return levelPower(b) * help * (1 + (knows(s.civs[b.civId], 'assembly') ? 0.4 : 0) + (powerOf(s, b.civId, 'glasshall') ? 0.4 : 0)) * divisionOf(s, b);
 }
 /** 건물에 주는 피해에 기술이 곱하는 값 */
-export const wreckPower = (c: Civ): number => 1 + (knows(c, 'siegecraft') ? 0.5 : 0) + (knows(c, 'ordnance') ? 1 : 0) + (knows(c, 'tracks') ? 1 : 0);
+export const wreckPower = (c: Civ): number => 1 + (knows(c, 'siegecraft') ? 0.5 : 0);
 /** 직접 두드려 가공을 돕는 빠르기 */
 export const forgeHelp = (u: Unit): number => (0.6 + (0.6 + (level(u, 'crafter') - 1) * 0.15) * jobShare(u, 'crafter')) * (1 + cardSum(u, 'forge') + byComfort(u, 0.1, -0.2, -0.45));
 /** 장인이 재료를 아끼는 비율 */

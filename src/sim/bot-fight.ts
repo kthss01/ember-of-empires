@@ -1,4 +1,5 @@
 import { count, mine, press, putOff, ready, walk, walkTo, type Ctx } from './bot-body';
+import { canCrack, crack, plated } from './bot-gun';
 import { charger, engage, engineFor, horseOf, joust } from './bot-ride';
 import { armsOf, heatOf, loaded as canFire, rateOf, waitOf, spearsOf } from './arms';
 import { BODY, CAMPS, HERO, SIEGE } from './config';
@@ -6,6 +7,7 @@ import { isBeast, npcOf, SKILL_LEVEL, SKILLS as SPECS } from './items';
 import { atWar, mayHurt } from './law';
 import { isMilitia } from './merc';
 import { hostile, unitById } from './npc';
+import { seated, vehicleOf } from './ride-crew';
 import { gap, isBarrier } from './shape';
 import { skillAt } from './skills';
 import { coverFrom, bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
@@ -52,6 +54,7 @@ export function findFoe(c: Ctx, range: number): Unit | null {
   let best: Unit | null = null, bestScore = Infinity;
   for (const foe of state.units) {
     if (foe.civId === u.civId || !alive(foe) || !hostile(foe) || !mayHurt(state, u.civId, foe)) continue;
+    if (foe.vehicleId !== null && (seated(state, foe) || (plated(vehicleOf(state, foe)) && !canCrack(c)))) continue;
     const d = dist(foe.pos, u.pos), wild = state.civs[foe.civId].wild;
     if (d > range || (wild && !isBeast(foe.kind) && foe.mind && (foe.mind.mode === 'rest' || foe.mind.mode === 'back') && bot.goal !== 'camp')) continue;
     // 평화 때 내 땅 안이면 다른 문명은 나를 해치지 못한다. 멀리까지 쫓지는 않는다.
@@ -244,6 +247,8 @@ export function duel(c: Ctx, foe: Unit): void {
   if (bot.foeId !== foe.id) { bot.foeId = foe.id; bot.mood = undefined; bot.sight = undefined; }
   const horse = horseOf(c);
   if (horse) return joust(c, horse, foe);
+  const shell = foe.vehicleId === null ? null : vehicleOf(state, foe);
+  if (plated(shell)) return crack(c, foe, shell);
   if (escapeDanger(c)) return;
   if (random(state) < 0.03) bot.side = bot.side === 1 ? -1 : 1;
   const s = bot.side ?? 1, side = { x: -to.z * s, z: to.x * s };

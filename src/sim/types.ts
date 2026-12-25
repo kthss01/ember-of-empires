@@ -206,6 +206,8 @@ export interface Bot {
   /** 말로 들이받는 중: 시작한 때와, 지나친 뒤 돌아설 자리 */
   charge?: { from: number; past: Vec2 | null } | null;
   /** 투석기로 노리는 건물과 이번 돌이 빗나갈 각도와 거리, 지금까지 던진 수 */
+  /** 포로 노리는 건물, 쏠 거리, 그 자리에서 쏘기 시작한 때, 겨눔의 흔들림, 총열을 식히는 중 */
+  gun?: { id?: number; range?: number; since?: number; off?: number; rest?: boolean };
   lob?: { id: number; yaw: number; far: number; shots: number; /** 이 자리에서 던지기 시작한 수와 시각 */ from?: number; since?: number; /** 앞이 막혀 옮겨 갈 자리 */ side?: Vec2 };
   /** 싸우는 가락(몰아치기, 막기, 물러나기)과 바꿀 때, 막아 설 말 탄 적 */
   mood?: { kind: 'press' | 'guard' | 'back'; until: number }; guardId?: number | null;

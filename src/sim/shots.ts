@@ -352,7 +352,7 @@ function stepFires(state: GameState, L: Lookup): void {
 /** core까지는 온전히, edge에서는 least만큼 다친다. ride와 siege는 탈것과 건물의 배율 */
 export interface Blast { damage: number; core: number; edge: number; least: number; ride: number; siege: number; push: number; stagger: number; /** 쇠로 된 탈것에 붙어 터질 때의 배율. 궤도와 바퀴도 이때 걸린다. */ iron?: number }
 /** 수류탄. 던지고 fuse초 뒤에 터진다. */
-export const BOMB: Blast & { fuse: number; speed: number } = { damage: 68, core: 1.5, edge: 4.5, least: 0.28, ride: 0.6, iron: 2.2, siege: 0.8, push: 8, stagger: 3, fuse: 1.6, speed: 15 };
+export const BOMB: Blast & { fuse: number; speed: number } = { damage: 68, core: 1.5, edge: 4.5, least: 0.28, ride: 0.6, iron: 1.6, siege: 0.8, push: 8, stagger: 3, fuse: 1.6, speed: 15 };
 /** 몸이 터진 자리에서 얼마나 드러나 있는가. 벽이나 건물 뒤면 0, 바위나 낮은 것 뒤면 0.4 */
 function bared(state: GameState, L: Lookup, at: Vec2, y: number, u: Unit): number {
   const dx = u.pos.x - at.x, dz = u.pos.z - at.z;

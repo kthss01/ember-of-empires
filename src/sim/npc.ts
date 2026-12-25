@@ -6,7 +6,8 @@ import { isBeast, npcOf, WEAPONS } from './items';
 import type { Lookup } from './lookup';
 import { mercMove } from './merc';
 import { blocker, face, goTo, goToBuilding, sidle } from './move';
-import { escorted } from './ride-crew';
+import { escorted, seated, vehicleOf } from './ride-crew';
+import { RIDES } from './rides';
 import { gap, isBarrier } from './shape';
 import type { Building, GameState, Mind, Unit, UnitKind, Vec2 } from './types';
 import { dist, length, random } from './util';
@@ -46,13 +47,15 @@ export const hostile = (u: Unit): boolean => !isBeast(u.kind) || (u.kind !== 'de
 export function seek(state: GameState, L: Lookup, u: Unit, from: Vec2, range: number, ok?: (foe: Unit) => boolean, near?: Vec2): Unit | null {
   let best: Unit | null = null, bestScore = Infinity;
   for (let c = 0; c < L.units.length; c++) if (c !== u.civId) for (const foe of L.units[c]) {
-    if (foe.activity === 'down' || dist(foe.pos, from) > range || !hostile(foe) || !mayHurt(state, u.civId, foe) || (ok && !ok(foe))) continue;
+    if (foe.activity === 'down' || dist(foe.pos, from) > range || !hostile(foe) || !mayHurt(state, u.civId, foe) || (foe.vehicleId !== null && seated(state, foe)) || (ok && !ok(foe))) continue;
     let score = (near ? dist(foe.pos, near) * 2 : 0) + dist(foe.pos, u.pos) - (foe.id === u.target ? 2.5 : 0) + (isRanged(u) ? 0 : 0.9 * rivals(L, u, foe));
     if (isRanged(foe) && !isRanged(u)) score -= 1;
+    if (foe.vehicleId !== null && sheltering(state, foe)) score += 14; // 칼과 화살이 듣지 않는 쇠 몸은 나중이다.
     if (score < bestScore) { bestScore = score; best = foe; }
   }
   return best;
 }
+const sheltering = (state: GameState, foe: Unit): boolean => { const v = vehicleOf(state, foe); return !!v && (RIDES[v.type].stuff === 'hull' || RIDES[v.type].stuff === 'armour'); };
 const rivals = (L: Lookup, u: Unit, foe: Unit): number => L.units[u.civId].reduce((n, x) => n + (x !== u && x.target === foe.id && x.activity !== 'down' ? 1 : 0), 0);
 
 /** 때릴 차례. 한 사람에게 정해진 수까지만 한꺼번에 달려든다. */
