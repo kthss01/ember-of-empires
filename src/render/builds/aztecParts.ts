@@ -61,18 +61,19 @@ function riseOf(c: Site, w: number, d: number, o: BlockOpt, max: number): number
 const rise = (c: Site, w: number, d: number, o: BlockOpt = {}): number => riseOf(c, w, d, o, 99);
 
 /**
- * 가파른 풀 지붕: 처마(W × D)에서 x로 뻗은 마루(길이 ridge. 0이면 네모뿔)까지 세 겹으로 오른다. 통나무 장대 → 풀 세 겹 → 마루를 누른 풀단과 양 끝에 묶어 세운 풀.
+ * 가파른 풀 지붕: 처마(W × D)에서 x로 뻗은 마루(길이 ridge. 0이면 네모뿔)까지 n겹으로 오른다. 통나무 장대 → 풀 n겹 → 마루를 누른 풀단과 양 끝에 묶어 세운 풀.
  * 꼭대기가 y + rise에 온다. sub는 짓는 차례(지붕 단계 안에서)의 처음이다.
  */
-export function grass(c: Site, W: number, D: number, y: number, rise: number, ridge = 0, sub = 0): void {
-  const { k, s } = c, r = clamp(ridge, 0, Math.max(0, W - 1)) / 2, R = rise - 0.31, top = y + R;
+export function grass(c: Site, W: number, D: number, y: number, rise: number, ridge = 0, sub = 0, n = 3): void {
+  const { k, s } = c, r = clamp(ridge, 0, Math.max(0, W - 1)) / 2, R = rise - 0.18 - 0.065 * (n - 1), top = y + R;
   const hx = (f: number): number => (r + (W / 2 - r) * f) * 2, hz = (f: number): number => D * f;
   k.stage(3, sub).box(W - 0.1, 0.07, D - 0.1, s.roof2, 0, y - 0.06); // 처마 밑을 막는 바닥
   for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([q * W * 0.49, y + 0.02, v * D * 0.49], [q * r, top - 0.06, 0], 0.1, s.leaf);
   k.stage(3, sub + 1).piece(() => {
-    k.frustum(hx(1), hz(1), R, r * 2, 0, s.roof2, 0, y);
-    k.frustum(hx(0.7), hz(0.7), R * 0.7, r * 2, 0, s.roof, 0, y + R * 0.3 + 0.07);
-    k.frustum(hx(0.38), hz(0.38), R * 0.38, r * 2, 0, shade(s.roof, 0.045), 0, y + R * 0.62 + 0.13);
+    for (let i = 0; i < n; i++) { // 위 겹일수록 조금씩 들려 아래 겹을 덮는다
+      const f = 1 - (i / n) * 0.93, tone = !i ? s.roof2 : i % 2 ? s.roof : n > 3 ? shade(s.roof2, 0.06) : shade(s.roof, 0.045);
+      k.frustum(hx(f), hz(f), R * f, r * 2, 0, tone, 0, y + R * (1 - f) + 0.065 * i);
+    }
   });
   k.stage(3, Math.min(3, sub + 2)).piece(() => {
     k.box(r * 2 + 0.36, 0.2, 0.32, s.roof2, 0, y + rise - 0.3);
@@ -86,7 +87,7 @@ const shell = (hh: number): [number, number][] => { const a = hh * 0.36; return 
  * 지붕 가장자리의 낮은 가슴막이(바깥 치수 w × d, 두께 t, 높이 ph). 돌터는 붉은 줄을 긋고, 큰길은 붉은 덮개 띠를 두른 뒤 crest 높이의 고둥 꼴 돌장식을 줄지어 세운다.
  * skip이 참인 자리(면과 그 위의 u)에는 돌장식을 세우지 않는다.
  */
-function guard(c: Site, w: number, d: number, y: number, ph: number, t: number, crest: number, sub = 2, skip?: (side: number, u: number) => boolean): void {
+export function guard(c: Site, w: number, d: number, y: number, ph: number, t: number, crest: number, sub = 2, skip?: (side: number, u: number) => boolean): void {
   const { k, s, era } = c;
   k.stage(3, sub).piece(() => {
     for (const v of [-1, 1]) k.box(w, ph, t, s.wall, 0, y, v * (d / 2 - t / 2));
@@ -94,12 +95,15 @@ function guard(c: Site, w: number, d: number, y: number, ph: number, t: number, 
     if (era === 1) ring(k, w, d, y + ph - Math.min(0.2, ph * 0.5), Math.min(0.12, ph * 0.3), 0.012, s.trim);
     else ring(k, w, d, y + ph - 0.1, 0.1, 0.03, s.roof2);
   });
-  if (crest > 0.25) k.piece(() => {
-    for (const f of faces(w, d)) for (const u of bays(f.len - 0.5, 1.15)) if (!skip?.(f.side, u)) { const p = onto(f, u, y + ph, -t / 2); plate(k, shell(crest), Math.min(0.16, t), s.wall, p[0], p[1], p[2], f.ry); }
-  });
+  if (crest > 0.25) crests(c, w, d, y + ph, crest, t, skip);
+}
+/** 고둥 꼴 돌장식(높이 hh)을 네모 둘레(w × d)를 따라, 가장자리에서 t의 반만큼 안쪽에 줄지어 세운다. */
+export function crests(c: Site, w: number, d: number, y: number, hh: number, t: number, skip?: (side: number, u: number) => boolean, every = 1.15): void {
+  const { k, s } = c;
+  k.piece(() => { for (const f of faces(w, d)) for (const u of bays(f.len - 0.5, every)) if (!skip?.(f.side, u)) { const p = onto(f, u, y, -t / 2); plate(k, shell(hh), Math.min(0.16, t), s.wall, p[0], p[1], p[2], f.ry); } });
 }
 /** 평지붕의 바닥을 깐다. 돌터는 벽 위에 들보를 걸치고(끝이 벽 밖으로 out만큼 나온다) 그 위에 흙 바닥을 올린다. 올라선 바닥의 높이를 돌려준다. */
-function deck(c: Site, w: number, d: number, y: number, out: number, sub = 0): number {
+export function deck(c: Site, w: number, d: number, y: number, out: number, sub = 0): number {
   const { k, s, era } = c;
   if (era === 2) { k.stage(3, sub + 1).box(w + 0.14, 0.12, d + 0.14, s.roof, 0, y); return y + 0.12; }
   const along = d > w * 1.3; // 들보는 짧은 쪽으로 걸친다
@@ -266,11 +270,15 @@ function podium(c: Site, w: number, d: number, h: number, y: number, stairs = 0)
   else { const i = Math.min(0.12, h * 0.25), cap = Math.min(0.14, h * 0.3); k.frustum(w, d, h - cap, w - i * 2, d - i * 2, s.base, 0, y).box(w, cap, d, s.pave, 0, y + h - cap); } // 비탈진 단과 그 위로 내민 곧은 띠
   if (!stairs) return y + h;
   const run = steps(c, stairs, h, s.pave, 0, y, d / 2 + (era === 1 ? 0.02 : 0), era === 2 ? 0.26 : 0.3);
-  if (era === 2 && h > 0.35) for (const q of [-1, 1]) { // 넓적한 난간: 비탈져 오르다 위 끝에서 곧추선다
-    const X = q * (stairs / 2 + 0.21), flat = run * 0.28;
-    k.stage(0).piece(() => { k.box(0.42, h + 0.16, flat, s.base, X, y, d / 2 + flat / 2).box(0.46, 0.07, flat + 0.04, s.pave, X, y + h + 0.16, d / 2 + flat / 2); ramp(k, 0.42, h * 0.74 + 0.12, run - flat + 0.08, s.base, X, y, d / 2 + flat); });
-  } else if (era === 1 && h > 0.5) for (const q of [-1, 1]) k.stage(0).box(0.3, h * 0.62, run, s.wall, q * (stairs / 2 + 0.15), y, d / 2 + run / 2);
+  if (era === 2 && h > 0.35) for (const q of [-1, 1]) alfarda(c, q * (stairs / 2 + 0.21), y, d / 2, h, run);
+  else if (era === 1 && h > 0.5) for (const q of [-1, 1]) k.stage(0).box(0.3, h * 0.62, run, s.wall, q * (stairs / 2 + 0.15), y, d / 2 + run / 2);
   return y + h;
+}
+
+/** 계단 옆의 넓적한 난간: 비탈져 오르다 위 끝에서 곧추선다. 계단 맨 윗단의 안쪽 끝이 (y + h, z)이고 앞(+z)으로 run만큼 내려간다. */
+export function alfarda(c: Site, X: number, y: number, z: number, h: number, run: number, w = 0.42): void {
+  const { k, s } = c, flat = run * 0.28;
+  k.stage(0).piece(() => { k.box(w, h + 0.16, flat, s.base, X, y, z + flat / 2).box(w + 0.04, 0.07, flat + 0.04, s.pave, X, y + h + 0.16, z + flat / 2); ramp(k, w, h * 0.74 + 0.12, run - flat + 0.08, s.base, X, y, z + flat); });
 }
 
 /** 창 없는 몸(성벽)의 꾸밈. 돌터: 돌 굽의 이음새와 꼭대기 아래의 붉은 줄. 큰길: 아래의 붉은 띠와 꼭대기 아래에 둥근 돌 원반을 박은 띠 */
