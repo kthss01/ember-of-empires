@@ -45,10 +45,12 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
     return { type: 'card', unitId: w.unitId, act: r.act as Act, ...(r.index !== undefined && { index: r.index as number }), ...(r.card !== undefined && { card: r.card as CardId }), ...(r.job !== undefined && { job: r.job as Job }) };
   },
   sideJob: (r, w) => (r.job === null || named(JOBS, r.job) ? { type: 'sideJob', unitId: w.unitId, job: r.job } : null),
+  reload: (_, w) => ({ type: 'reload', unitId: w.unitId }),
+  throw: (_, w) => ({ type: 'throw', unitId: w.unitId }),
   swapJob: (_, w) => ({ type: 'swapJob', unitId: w.unitId }),
   equip: (r, w) => (count(r.index, 99) ? { type: 'equip', unitId: w.unitId, index: r.index } : null),
   discard: (r, w) => (count(r.index, 99) ? { type: 'discard', unitId: w.unitId, index: r.index } : null),
-  craft: (r, w) => (r.item === 'potion' || r.item === 'ammo' || named(ITEMS, r.item) ? { type: 'craft', unitId: w.unitId, item: r.item, gem: r.gem === true } : null),
+  craft: (r, w) => (r.item === 'potion' || r.item === 'ammo' || r.item === 'bomb' || named(ITEMS, r.item) ? { type: 'craft', unitId: w.unitId, item: r.item, gem: r.gem === true } : null),
   cook: (r, w) => (named(DISHES, r.dish) ? { type: 'cook', unitId: w.unitId, dish: r.dish } : null),
   eat: (r, w) => (named(DISHES, r.dish) ? { type: 'eat', unitId: w.unitId, dish: r.dish } : null),
   temper: (r, w) => (named(SLOT_NAMES, r.slot) ? { type: 'temper', unitId: w.unitId, slot: r.slot } : null),

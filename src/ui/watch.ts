@@ -1,7 +1,7 @@
 import { GRAND } from '../render/pageant';
-import { itemOf } from '../sim/arms';
+import { armsOf, itemOf } from '../sim/arms';
 import { BUILDINGS, MASTERY, STAGES } from '../sim/config';
-import { isBeast, ITEMS, WEAPONS } from '../sim/items';
+import { isBeast, ITEMS, WEAPONS, type WeaponSpec } from '../sim/items';
 import { weaponOf } from '../sim/stats';
 import type { Act, BuildingType, Danger, Era, GameState, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
 import { dist } from '../sim/util';
@@ -22,10 +22,11 @@ export type Signal =
   /** 충차와 투석기의 장치: haul 뒤로 당김, crank 시위 감기, latch 걸쇠, ready 다시 쓸 수 있음 */
   | { kind: 'engine'; part: 'haul' | 'crank' | 'latch' | 'ready'; at: Vec2; mine: boolean }
   | { kind: 'wreck'; vehicle: VehicleType; at: Vec2 }
-  /** 총을 재는 단계: powder 화약 붓기, rod 꽂을대로 다지기, cock 다 잼 */
-  | { kind: 'load'; part: 'powder' | 'rod' | 'cock'; at: Vec2; mine: boolean }
+  /** 총을 재는 단계: powder 화약 붓기, rod 꽂을대로 다지기, cock 다 잼, out과 in 탄창 빼고 끼우기, shell 총알 하나 넣기 */
+  | { kind: 'load'; part: 'powder' | 'rod' | 'cock' | 'out' | 'in' | 'shell'; at: Vec2; mine: boolean }
   | { kind: 'hit'; hit: Hit; /** 충차가 들이받았거나 탈것으로 친 것 */ engine: VehicleType | null; beast: BeastKind | null; club: boolean; at: Vec2; weapon: WeaponKind | null; /** 갑옷이나 건물처럼 단단한 것 */ hard: boolean; dealt: boolean; taken: boolean; from: Vec2 | null }
-  | { kind: 'shot'; shot: Shot['kind']; speed: number; at: Vec2; mine: boolean }
+  /** by는 총을 쏜 사람의 총. 산탄처럼 한 번에 여러 알이 나가도 한 번만 온다. */
+  | { kind: 'shot'; shot: Shot['kind']; speed: number; at: Vec2; mine: boolean; by?: WeaponSpec }
   | { kind: 'land'; shot: Shot['kind']; splash: number; at: Vec2 }
   | { kind: 'draw'; at: Vec2 }
   | { kind: 'gain'; good: Good; amount: number; stored: boolean }
@@ -57,6 +58,7 @@ const FAR = 80;
 export const HORSE_RUN = 6.5;
 /** 총을 재는 동안 소리가 나는 때 (진행 비율). 꽂을대는 화면의 손동작과 맞춘다. */
 const LOADING: [number, 'powder' | 'rod'][] = [[0.1, 'powder'], [0.27, 'rod'], [0.45, 'rod'], [0.65, 'rod'], [0.82, 'rod']];
+const MAG: [number, 'out' | 'in'][] = [[0.14, 'out'], [0.62, 'in']], EACH: [number, 'shell'][] = [[0.6, 'shell']];
 const beastOf = (u: Unit | undefined): BeastKind | null => (u && isBeast(u.kind) ? (u.kind as BeastKind) : null);
 interface Seen { gear: string; slots: Record<string, string>; bag: number; potions: number; ammo: number; dishes: number; meal: number; techs: number; ideas: number; refined: number; coin: number; levels: Record<string, number>; vehicle: number | null }
 
@@ -73,6 +75,7 @@ export class Watcher {
   private slams = new Map<number, Danger>();
   private moods = new Map<number, string>();
   private loads = new Map<number, number>();
+  private fired = new Map<number, number>();
   private rides = new Map<number, { type: VehicleType; at: Vec2; gone: number; strike: boolean; busy: boolean; crank: number; far: boolean }>();
   private walked = 0;
   private from: Vec2 | null = null;
@@ -161,10 +164,10 @@ export class Watcher {
     if (mode === 'alert' || mode === 'charge' || mode === 'flee') out.push({ kind: 'beast', beast, mood: mode, at: u.pos });
   }
   private loading(state: GameState, u: Unit, out: Signal[], near: (p: Vec2) => boolean, mine: boolean): void {
-    const p = Math.min(1, 1 - (u.reloadAt - state.time) / WEAPONS.gun.reload!), was = this.loads.get(u.id) ?? 1;
+    const w = armsOf(u), p = w.mag && !u.filling ? 1 : Math.min(1, 1 - (u.reloadAt - state.time) / (w.each ?? w.reload ?? 1)), was = this.loads.get(u.id) ?? 1;
     this.loads.set(u.id, p);
     if (p <= was || !near(u.pos)) return;
-    if (p - was < 0.3) for (const [at, part] of LOADING) if (was < at && p >= at) out.push({ kind: 'load', part, at: u.pos, mine });
+    if (p - was < 0.3) for (const [at, part] of w.each ? EACH : w.mag ? MAG : LOADING) if (was < at && p >= at) out.push({ kind: 'load', part, at: u.pos, mine });
     if (was < 1 && p >= 1) out.push({ kind: 'load', part: 'cock', at: u.pos, mine });
   }
   private vehicles(state: GameState, hero: Unit, out: Signal[], near: (p: Vec2) => boolean): void {
@@ -209,9 +212,14 @@ export class Watcher {
       else if (was && mine && now.offers > was.offers) out.push({ kind: 'offer' });
       this.lives.set(u.id, now);
     }
+    // 사람이 쏜 총은 총알이 한 틱 안에 맞고 사라지기도 해서 쏜 때를 본다.
+    for (const u of state.units) if (u.firedAt !== undefined) {
+      if (u.firedAt !== (this.fired.get(u.id) ?? u.firedAt) || (!this.fired.has(u.id) && state.time - u.firedAt < 0.1)) if (near(u.pos)) out.push({ kind: 'shot', shot: 'bullet', speed: armsOf(u).speed ?? 60, at: { ...u.pos }, mine: u.id === hero.id, by: armsOf(u) });
+      this.fired.set(u.id, u.firedAt);
+    }
     for (const s of state.shots) {
       live.add(s.id);
-      if (!this.shots.has(s.id) && near(s.pos)) out.push({ kind: 'shot', shot: s.kind, speed: s.speed, at: { ...s.pos }, mine: s.by === hero.id });
+      if (!this.shots.has(s.id) && !(s.kind === 'bullet' && this.fired.has(s.by!)) && near(s.pos)) out.push({ kind: 'shot', shot: s.kind, speed: s.speed, at: { ...s.pos }, mine: s.by === hero.id });
       this.shots.set(s.id, s);
     }
     for (const [id, s] of this.shots) if (!live.has(id)) { this.shots.delete(id); if (near(s.pos) || (s.kind === 'boulder' && dist(s.pos, hero.pos) < FAR)) out.push({ kind: 'land', shot: s.kind, splash: s.splash, at: { ...s.pos } }); }

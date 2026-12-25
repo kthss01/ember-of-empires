@@ -290,9 +290,9 @@ export class Effects {
 
   private readActs(state: GameState, hero: Unit, shown: Map<number, { x: number; z: number; f: number }>, now: number): void {
     for (const u of state.units) {
-      const a = u.act, was = this.loads.get(u.id) ?? u.reloadAt;
-      if (u.reloadAt > was + 0.5 && u.reloadAt > state.time + 0.5) this.muzzle(state, u, shown.get(u.id) ?? u.pos, now);
-      this.loads.set(u.id, u.reloadAt);
+      const a = u.act, at = u.firedAt ?? u.reloadAt, was = this.loads.get(u.id) ?? (u.firedAt === undefined ? u.reloadAt : 0);
+      if (u.firedAt !== undefined ? at > was && state.time - at < 0.2 : at > was + 0.5 && at > state.time + 0.5) this.muzzle(state, u, shown.get(u.id) ?? u.pos, now);
+      this.loads.set(u.id, at);
       if (!a) { this.acts.delete(u.id); continue; }
       if (length(u.pos.x - hero.pos.x, u.pos.z - hero.pos.z) > 40) continue;
       const p = shown.get(u.id) ?? { ...u.pos, f: u.facing }, facing = Math.atan2(a.dir.x, a.dir.z);
@@ -363,11 +363,11 @@ export class Effects {
         if (gone > 1) this.trails.streak(`b${s.id}`, state.time + ahead, this.s.set(x - s.dir.x * tail, y - (s.vy / s.speed) * tail, z - s.dir.z * tail), this.v, BALL);
       }
       else if (nb < SHOTS) {
-        const r = s.kind === 'boulder' ? 0.55 : s.kind === 'flask' ? 0.16 : 0.11;
+        const r = s.kind === 'boulder' ? 0.55 : s.kind === 'flask' ? 0.16 : s.kind === 'bomb' ? 0.09 : 0.11;
         this.q.setFromAxisAngle(this.s.set(s.dir.z, 0, -s.dir.x), this.clock * 9);
-        this.balls.setMatrixAt(nb, this.m.compose(this.v, this.q, this.s.set(r, r, r))); this.balls.setColorAt(nb++, this.c.set(s.kind === 'flask' ? '#e0702c' : '#8f8b83'));
+        this.balls.setMatrixAt(nb, this.m.compose(this.v, this.q, this.s.set(r, r, r))); this.balls.setColorAt(nb++, this.c.set(s.kind === 'flask' ? '#e0702c' : s.kind === 'bomb' ? '#3d443c' : '#8f8b83'));
       }
-      if (this.clock > f.puffAt && s.kind !== 'bullet') {
+      if (this.clock > f.puffAt && s.kind !== 'bullet' && s.kind !== 'bomb') {
         f.puffAt = this.clock + (s.kind === 'flask' ? 0.03 : 0.045);
         if (s.kind === 'flask') this.burst(x, y, z, 1, { color: '#ff9a3c', shape: FLAME, speed: 0.3, size: 0.28, life: 0.35, fall: -1, exact: true });
         else if (s.kind === 'boulder') this.burst(x, y, z, 1, { color: '#c7bda6', shape: SMOKE, speed: 0.2, size: 0.6, grow: 0.8, life: 0.6, alpha: 0.35, exact: true });
@@ -400,6 +400,7 @@ export class Effects {
   }
   private impact(s: Shot, f: { x: number; y: number; z: number; m: THREE.Matrix4 }): void {
     const up = f.y - heightAt(f.x, f.z);
+    if (s.kind === 'bomb') { this.blast({ x: f.x, z: f.z }, 2.6); return; }
     if (s.kind === 'flask' || s.splash > 0) {
       const fire = s.kind === 'flask', r = Math.max(1.5, s.splash);
       if (fire) this.burst(f.x, 0.3, f.z, 26, { color: '#ff8a2c', shape: FLAME, speed: 2.4, size: 0.6, life: 0.7, fall: -2.4, spread: r * 0.6 });

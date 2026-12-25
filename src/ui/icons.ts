@@ -50,6 +50,8 @@ const DISH: Record<DishId, string> = { roast: '<path d="M3 21 21 3"/><circle cx=
 const ITEM: Record<string, string> = {
   blade: '<path d="M8 16 19 3l2 0 0 3L10 18M5 13l6 6M3 21l4-4"/>', spear: '<path d="M3 21 15 9M13 6l8-3-3 8z"/>', cleaver: '<path d="M6 21 15 7M12 4q7-3 9 5-4-1-7 3-1-4-2-8z"/>', maul: '<path d="M11 3h9v8h-9zM13 11 5 21"/>', bow: '<path d="M6 3q14 4 14 18M6 3l14 18M3 14 14 7m0 0-4 0m4 0-1 4"/>', gun: '<path d="M2 17 5 12h14l3-1v-2H9L3 12zM11 12v3h3v-3"/>',
   head: '<path d="M4 15a8 9 0 0 1 16 0v3H4zM12 6v12M4 15h16"/>', body: '<path d="M8 4 3 7l2 5 2-1v9h10v-9l2 1 2-5-5-3q-4 4-8 0z"/>', feet: '<path d="M7 3h6v9l6 4q2 1 1 4H7zM7 16h6"/>', cloak: '<path d="M9 4h6l5 16q-8-3-16 0zM9 4l3 4 3-4M12 8v10"/>', axe: '<path d="M7 21 15 6M12 4q5-3 8 1l-3 6q-3-2-6-1z"/>', pick: '<path d="M6 21 14 7M5 7q8-6 16 3-5-3-8-3-4 0-8 0z"/>', hammer: '<path d="M9 4h10v5H9zM14 9 8 21"/>',
+  rifle: '<path d="M2 14 21 5l1 2L10 13l-1 2-6 4zM12 12l1 3M19 6l3-3"/>', pistol: '<path d="M4 7h16v4h-9l-1 3H8l-1 6H3l2-9zM20 8h1"/><circle cx="10" cy="9" r="1.6"/>', shotgun: '<path d="M2 15 21 6M3 17l18-8.500M2 15l1 4 6-3M13 12l4-2"/>', auto: '<path d="M2 9h15v4h-5l1 6h-3l-1-6H7l-1 5H2zM17 11h5M19 9v2"/>',
+  machine: '<path d="M3 8h11v5H3zM14 10h8M16 9v3M8 13l-4 8M10 13l5 8M5 13v3h4v-3"/>', sniper: '<path d="M2 15 22 7M3 14l1 4 6-3M8 9l7-3M10 11l-1-2m5-0-1-2"/>', bomb: '<circle cx="11" cy="14" r="6.500"/><path d="M9 7h4V4H9zM13 5h4l2 5M7 12h8M7 16h8M11 8v12"/>',
   fang: '<path d="M6 4q7 1 12 3-1 9-9 14 2-8-3-17z"/>', shell: '<path d="M12 20 3 11q2-7 9-7t9 7zM12 20V4M12 20 7 6m5 14 5-14"/>', ember: '<path d="M10 3h4v4q5 2 5 8a7 6 0 0 1-14 0q0-6 5-8z"/><path class="f" d="M12 10q-4 4 0 8 4-4 0-8z"/>', feather: '<path d="M4 21 16 8M7 18Q4 9 19 3q2 12-12 15zM11 13h5"/>', potion: '<path d="M10 3h4v4q5 2 5 8a7 6 0 0 1-14 0q0-6 5-8zM6 14h12"/>', ammo: '<circle class="f" cx="8" cy="9" r="3"/><circle class="f" cx="16" cy="9" r="3"/><circle class="f" cx="12" cy="16" r="3"/>',
 };
 const UNIT: Partial<Record<UnitKind, string>> = { pikeman: ITEM.spear, archer: ITEM.bow, bulwark: SKILL.bash, musketeer: ITEM.gun };
@@ -69,7 +71,7 @@ export const jobIcon = (j: Job) => wrap(JOB[j]);
 export const buildingIcon = (b: BuildingType) => wrap(HOUSE[b]);
 export const techIcon = (t: TechId) => wrap(TECH[t]);
 export const dishIcon = (d: DishId) => wrap(DISH[d]);
-export const itemIcon = (i: ItemId | 'potion' | 'ammo') => wrap(ITEM[i.replace(/\d$/, '')]);
+export const itemIcon = (i: ItemId | 'potion' | 'ammo' | 'bomb') => wrap(ITEM[i.replace(/\d$/, '')]);
 export const slotIcon = (s: string) => wrap(ITEM[s === 'weapon' ? 'blade' : s === 'charm' ? 'ember' : s], 'empty');
 export const unitIcon = (u: UnitKind) => wrap(UNIT[u] ?? UI.skull);
 export const vehicleIcon = (v: VehicleType) => wrap(RIDE[v]);

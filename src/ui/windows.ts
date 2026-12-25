@@ -8,7 +8,7 @@ import { stageOf, upgradeCost } from '../sim/build';
 import { gradeOdds } from '../sim/craft';
 import { eraCost, eraProblem, studyRate } from '../sim/era';
 import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES } from '../sim/goods';
-import { AMMO, BAG, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS, type WeaponSpec } from '../sim/items';
+import { AMMO, BAG, BOMBS, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS, type WeaponSpec } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap } from '../sim/shape';
 import { carryMax, damageOf, guardOf, speedOf, warmOf } from '../sim/stats';
@@ -239,8 +239,8 @@ export class Windows {
   private withGem(cost: Cost): Cost { return this.gem ? { ...cost, gem: (cost.gem ?? 0) + 1 } : cost; }
   private supply(c: Ctx): string {
     const u = c.hero, fire = knows(c.civ, 'fire'), gun = knows(c.civ, 'gunpowder');
-    const one = (item: 'potion' | 'ammo', name: string, have: string, desc: string, cost: Cost, lock: string | null, n: number) => this.btn(`${itemIcon(item)}<span><b>${name}</b> <small>${have}</small></span><small class="dim">${desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, cost)}`, () => this.hook.send({ type: 'craft', unitId: u.id, item }), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, cost), n });
-    return `<div class="grid two-c">${one('potion', '물약', `${u.potions}/${HERO.potionMax}`, `체력을 ${Math.round(HERO.potionHeal * 100)}% 채웁니다. 싸우는 중에도 마십니다.`, POTION, fire ? null : `'${TECHS.fire.name}' 기술 필요`, 1)}${one('ammo', `총알 ${AMMO.count}발`, `${u.ammo}/${AMMO.max}`, '화승총에 씁니다.', AMMO.cost, gun ? null : `'${TECHS.gunpowder.name}' 기술 필요`, 2)}</div>`;
+    const one = (item: 'potion' | 'ammo' | 'bomb', name: string, have: string, desc: string, cost: Cost, lock: string | null, n: number) => this.btn(`${itemIcon(item)}<span><b>${name}</b> <small>${have}</small></span><small class="dim">${desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, cost)}`, () => this.hook.send({ type: 'craft', unitId: u.id, item }), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, cost), n });
+    return `<div class="grid two-c">${one('potion', '물약', `${u.potions}/${HERO.potionMax}`, `체력을 ${Math.round(HERO.potionHeal * 100)}% 채웁니다. 싸우는 중에도 마십니다.`, POTION, fire ? null : `'${TECHS.fire.name}' 기술 필요`, 1)}${one('ammo', `총알 ${AMMO.count}발`, `${u.ammo}/${AMMO.max}`, '모든 총에 씁니다. 연발총은 한 발로 여러 알을 채웁니다.', AMMO.cost, gun ? null : `'${TECHS.gunpowder.name}' 기술 필요`, 2)}${one('bomb', `수류탄 ${BOMBS.count}개`, `${u.bombs ?? 0}/${BOMBS.max}`, '6을 눌러 던집니다. 벽 뒤로 숨으면 다치지 않습니다.', BOMBS.cost, knows(c.civ, BOMBS.tech) ? null : `'${TECHS[BOMBS.tech].name}' 기술 필요`, 3)}</div>`;
   }
   private temper(c: Ctx): string {
     const u = c.hero, list = SLOTS.filter(s => u.gear[s] && s !== 'charm');
@@ -323,7 +323,7 @@ function winSteps(v: { need: string; steps?: { text: string; done: boolean }[]; 
 }
 /** 메뉴에서는 이유를 짧게 줄인다. */
 const shortLock = (text: string): string => text.replace(/ (기술을 먼저 배워야 합니다)$/, ' 기술 필요').replace('시대부터 지을 수 있습니다', '시대부터').replace(/^.*?은\(는\) 지금 /, '지금은 ').replace('까지 지을 수 있습니다', '까지');
-const weaponNote = (s: WeaponSpec): string => { return `<p class="dim">${s.range ? `사거리 ${s.range}m${s.reload ? `, 다시 재는 데 ${s.reload}초` : ''}` : `닿는 거리 ${s.reach}m, 연속 ${s.combo.length}번, 막으면 피해 ${Math.round(s.guard * 100)}% 감소`}</p>`; };
+const weaponNote = (s: WeaponSpec): string => { return `<p class="dim">${s.range ? `사거리 ${s.range}m${s.mag ? `, 한 번에 ${s.mag}발, ${s.each ? `하나 채우는 데 ${s.each}초` : `탄창을 가는 데 ${s.reload}초`}` : s.reload ? `, 다시 재는 데 ${s.reload}초` : ''}` : `닿는 거리 ${s.reach}m, 연속 ${s.combo.length}번, 막으면 피해 ${Math.round(s.guard * 100)}% 감소`}</p>`; };
 export const meter = (name: string, part: number, text: string): string => `<div class="meter"><span>${name}</span><div><i style="width:${(Math.min(1, Math.max(0, part)) * 100).toFixed(1)}%"></i></div><b>${text}</b></div>`;
 
 /** 네 단계 공사 상태와 모자란 자재 */
