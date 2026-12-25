@@ -298,7 +298,33 @@ const MILITIA: Pick<NpcSpec, 'hp' | 'damage' | 'weapon' | 'windup' | 'total'>[] 
   { hp: 46, damage: 11, weapon: 'gun', windup: 1.1, total: 5.4 }, { hp: 50, damage: 13, weapon: 'gun', windup: 1, total: 5 },
 ];
 const VILLAGERS: NpcSpec[] = MILITIA.map(m => ({ ...NPCS.villager, ...m }));
-/** NPC 하나의 능력. 주민은 시대에 따라 달라지므로 NPCS를 바로 읽지 않고 이것으로 읽는다. */
-export const npcOf = (u: { kind: UnitKind; garb?: Era }): NpcSpec => (u.kind === 'villager' ? VILLAGERS[u.garb ?? 0] : NPCS[u.kind as Exclude<UnitKind, 'hero'>]);
+type WildKind = 'raider' | 'slinger' | 'chief';
+/** 시대마다 달라지는 야만인. 무리의 세기는 야영지(campPower)가 따로 키우므로 여기서는 무기와 싸우는 결을 바꾸고 조금만 세진다. */
+const WILDS: Record<WildKind, NpcSpec[]> = {
+  raider: ([
+    { name: '몽둥이 떠돌이' },
+    { name: '창 든 떠돌이', hp: 74, damage: 12, weapon: 'spear', windup: 0.55, total: 1.5 },
+    { name: '방패 든 도적', hp: 74, damage: 12, weapon: 'blade', windup: 0.5, total: 1.45, speed: 4.4 },
+    { name: '도끼 든 도적', hp: 78, damage: 14, weapon: 'cleaver', windup: 0.55, total: 1.55, speed: 4.8 },
+    { name: '철판 방패 무법자', hp: 84, damage: 13, weapon: 'blade', windup: 0.5, total: 1.45, speed: 4.3 },
+  ] as Partial<NpcSpec>[]).map(x => ({ ...NPCS.raider, ...x })),
+  slinger: ([
+    {},
+    { name: '활 든 떠돌이', hp: 52, damage: 11, windup: 0.75, total: 2 },
+    { name: '활 든 도적', hp: 56, damage: 13, windup: 0.75, total: 2 },
+    { name: '화승총 든 도적', hp: 54, damage: 16, weapon: 'gun', windup: 1.1, total: 4.2 },
+    { name: '총 든 무법자', hp: 56, damage: 12, weapon: 'gun', windup: 0.85, total: 3 },
+  ] as Partial<NpcSpec>[]).map(x => ({ ...NPCS.slinger, ...x })),
+  chief: ([
+    {},
+    { name: '떠돌이 우두머리', hp: 300, damage: 25, weapon: 'cleaver' },
+    { name: '도적 두목', hp: 300, damage: 25, weapon: 'maul', windup: 0.8, total: 2 },
+    { name: '화약 두목', hp: 305, damage: 25, weapon: 'cleaver' },
+    { name: '무법자 두목', hp: 300, damage: 25, weapon: 'maul', windup: 0.8, total: 2 },
+  ] as Partial<NpcSpec>[]).map(x => ({ ...NPCS.chief, ...x })),
+};
+const isWildKind = (k: UnitKind): k is WildKind => k === 'raider' || k === 'slinger' || k === 'chief';
+/** NPC 하나의 능력. 주민과 야만인은 시대(garb)에 따라 달라지므로 NPCS를 바로 읽지 않고 이것으로 읽는다. */
+export const npcOf = (u: { kind: UnitKind; garb?: Era }): NpcSpec => (u.kind === 'villager' ? VILLAGERS[u.garb ?? 0] : isWildKind(u.kind) ? WILDS[u.kind][u.garb ?? 0] : NPCS[u.kind as Exclude<UnitKind, 'hero'>]);
 /** 짐승도 유닛으로 다룬다. 쓰러뜨리면 그 자리에 고기(meat) 자원이 남는다. */
 export const isBeast = (k: UnitKind): boolean => k === 'deer' || k === 'boar' || k === 'wolf';

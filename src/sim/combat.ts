@@ -4,7 +4,7 @@ import { armsOf, braced, heatOf, loaded, reloading, roundsOf, spearsOf } from '.
 import { dropLoad, swapping } from './bag';
 import { cardGuard, cardStrike, cardSum, onDodge, onFell, onParry } from './cards';
 import { feelMomentum, wallOfShields } from './civs';
-import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke, type WeaponSpec } from './items';
+import { FINISH, isBeast, npcOf, VEHICLES, type Stroke, type WeaponSpec } from './items';
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
@@ -168,7 +168,7 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
   if (blow.by) { blow.by.kills++; feelMomentum(state, blow.by, HERO.stamina); onFell(state, blow.by, foe); }
   if (!killer.wild) {
     killer.deeds.kills++;
-    if (state.civs[foe.civId].wild && foe.kind !== 'hero') killer.stock.gold += NPCS[foe.kind].gold;
+    if (state.civs[foe.civId].wild && foe.kind !== 'hero') killer.stock.gold += npcOf(foe).gold;
   }
   if (isBeast(foe.kind)) state.nodes.push({ id: state.nextId++, kind: 'meat', pos: { ...foe.pos }, amount: foe.kind === 'boar' ? 14 : 9, max: 14 });
   if (foe.hero && !foe.bot) pushEvent(state, '쓰러졌습니다. 곧 화톳마루에서 일어납니다.', foe.civId, foe.pos, undefined, undefined, { fall: { who: foe.id, civId: blow.civId, ...(blow.by && { by: blow.by.id }) } });

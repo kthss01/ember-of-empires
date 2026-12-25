@@ -366,7 +366,7 @@ export interface Unit {
   mind?: Mind | null;
   /** 야만인과 짐승의 센 정도. 체력과 피해에 곱한다. 없으면 1 */
   power?: number;
-  /** 주민의 무기와 옷이 따르는 시대 */
+  /** 주민과 야만인의 무기와 옷이 따르는 시대. 야만인은 태어날 때 한 번 정해지고 바뀌지 않는다. */
   garb?: Era;
   /** 숨어 들어간 건물. 그동안 다치지 않고 보이지 않는다. */
   inside?: number;
@@ -420,7 +420,7 @@ export interface Regrowth { kind: ResourceKind; pos: Vec2; max: number; at: numb
 export interface ResourceNode { id: number; kind: ResourceKind; pos: Vec2; amount: number; max: number }
 
 /** 야만인 야영지. 비면 respawnAt에 다시 모인다. */
-export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null; /** 몰아낸 뒤 조공을 받는 문명. 야만인이 돌아오면 비운다. */ heldBy?: number | null }
+export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null; /** 몰아낸 뒤 조공을 받는 문명. 야만인이 돌아오면 비운다. */ heldBy?: number | null; /** 지금 있는 무리의 시대. 무리가 새로 올 때만 오른다. */ era?: Era; /** 뒤처진 무리가 떠나고 새 무리가 오는 때 */ shiftAt?: number }
 /** 예고했거나 벌이고 있는 습격. goAt에 떠나서 until까지 싸운다. */
 export interface Raid { civId: number; targetId: number; goAt: number; until: number }
 /** 한 번 살펴볼 수 있는 옛터 */

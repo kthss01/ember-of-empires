@@ -68,7 +68,7 @@ export function armOf(state: GameState, hit: Hit, weapon: WeaponKind | null, clu
   const by = state.units.find(x => x.id === hit.by);
   if (by && (by.kind === 'deer' || by.kind === 'boar' || by.kind === 'wolf')) return 'bite';
   if (club) return 'butt';
-  if (by?.kind === 'slinger') return 'sling';
+  if (by?.kind === 'slinger' && !by.garb) return 'sling';
   return weapon === 'bow' || weapon === null ? 'arrow' : weapon === 'gun' ? 'bullet' : weapon;
 }
 export const swingOf = (w: WeaponKind, club: boolean): Swing => (club || w === 'bow' || w === 'gun' ? 'club' : w);
