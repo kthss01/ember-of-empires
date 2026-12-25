@@ -90,16 +90,16 @@ export function reedFence(c: Site, a: [number, number], b: [number, number], y: 
 }
 /**
  * 갈대로 엮은 둥근 등 지붕. 마루는 x로 뻗고 꼭대기는 y + rise에 온다.
- * 양 끝의 둥근 벽 → 휜 갈대 테(양 끝에는 굵은 묶음) → 갈대 자리 → 마룻대의 차례로 선다.
+ * 양 끝의 둥근 벽 → 휜 갈대 테(양 끝에는 굵은 묶음) → 갈대 자리 → 마룻대의 차례로 선다. ribs가 false면 가운데의 테를 빼서 가볍게 짓는다(여럿을 나란히 얹을 때).
  */
-export function vault(c: Site, w: number, d: number, y: number, rise: number, over: number, big: boolean): void {
+export function vault(c: Site, w: number, d: number, y: number, rise: number, over: number, big: boolean, ribs = true): void {
   const { k, s } = c, b = d / 2 + over, n = big ? 8 : 6, len = w + over * 2, top = rise - 0.08;
   const arc = (rx: number, ry: number): [number, number][] => Array.from({ length: n + 1 }, (_, i): [number, number] => [Math.cos((i / n) * Math.PI) * rx, Math.sin((i / n) * Math.PI) * ry]);
   k.at(0, y, 0, Math.PI / 2, () => {
     k.stage(2, 2).piece(() => { for (const v of [-1, 1]) plate(k, arc(d / 2 - 0.02, top - 0.08), 0.2, s.wall, 0, 0, v * (w / 2 - 0.12)); }); // 양 끝의 둥근 벽. 지붕을 덮기 전에는 그 사이가 열려 있다.
     k.stage(3, 0).piece(() => {
       for (const v of [-1, 1]) hoop(k, b + 0.05, top + 0.05, n, 0.16, over + 0.17, s.roof2, v * (len / 2 - 0.08), false);
-      for (const u of bays(len - 0.5, big ? 1.5 : 1.1)) plate(k, arc(b + 0.04, top + 0.04), 0.14, s.roof2, 0, 0, u, 0, false);
+      if (ribs) for (const u of bays(len - 0.5, big ? 1.5 : 1.1)) plate(k, arc(b + 0.04, top + 0.04), 0.14, s.roof2, 0, 0, u, 0, false);
     });
     k.stage(3, 1); plate(k, arc(b, top), len, s.roof, 0, 0, 0, 0, false);
     k.stage(3, 2).box(0.24, 0.1, len + 0.1, s.roof2, 0, rise - 0.1, 0);
@@ -204,24 +204,34 @@ export function gateway(c: Site, at: [number, number, number], y: number, face: 
   }
 }
 
-/** 첫불: 갈대 묶음을 세워 뼈대를 짜고 진흙을 바른 집. 모서리의 갈대 묶음이 지붕을 뚫고 위로 삐져나온다. */
+/** 긴 집(수련터의 뒤채)을 나누는 칸의 수. 문이 가운데 칸에 오도록 홀수로 나눈다. 긴 집이 아니면 0 */
+const baysOf = (w: number, d: number, o: BlockOpt): number => (o.long && (o.roof ?? 'main') === 'main' && w > d * 1.5 ? 2 * Math.max(1, Math.round((w / 2.6 - 1) / 2)) + 1 : 0);
+/**
+ * 첫불: 갈대 묶음을 세워 뼈대를 짜고 진흙을 바른 집. 모서리의 갈대 묶음이 지붕을 뚫고 위로 삐져나온다.
+ * 긴 집(long)은 벽이 낮고, 칸마다 앞뒤로 뻗은 작은 둥근 지붕을 따로 얹는다: 앞에서 보면 둥근 머리가 줄지어 서고 칸 사이의 묶음이 골 위로 솟는다. 지붕 꼭대기는 top보다 낮다.
+ */
 function reedHouse(c: Site, w: number, d: number, y: number, top: number, o: BlockOpt): Block {
-  const { k, s } = c, kind = o.roof ?? 'main', room = o.room ?? 0.3, up = riseOf(c, w, d, kind, !!o.turn, top - y - 2.75), h = top - y - up, lean = leanOf(c, w, d, h), sl = lean / h, face = d / 2, r = 0.13;
+  const { k, s } = c, kind = o.roof ?? 'main', room = o.room ?? 0.3, nb = baysOf(w, d, o), span = nb ? w / nb : 0;
+  const up = nb ? clamp((span / 2 + 0.15) * 0.8, 0.6, 1.5) : riseOf(c, w, d, kind, !!o.turn, top - y - 2.75), h = nb ? clamp((top - y) * 0.42, 2.7, 3.3) : top - y - up, lean = leanOf(c, w, d, h), sl = lean / h, face = d / 2, r = 0.13;
   // 뼈대: 네 귀의 굵은 갈대 묶음과 벽을 따라 세운 묶음, 그것을 잇는 묶음 줄
   const half = (o.turn ? w : d) / 2, e = (half - 0.09) / (half + reach(c, kind === 'main' ? 0.25 : 0.16, y + h, room));
-  const poke = kind === 'none' || kind === 'under' ? 0.1 : clamp(up * Math.sqrt(Math.max(0, 1 - e * e)) + 0.32, 0.1, Math.max(0.1, up - 0.26));
+  const poke = nb ? up * 0.85 : kind === 'none' || kind === 'under' ? 0.1 : clamp(up * Math.sqrt(Math.max(0, 1 - e * e)) + 0.32, 0.1, Math.max(0.1, up - 0.26));
   k.stage(1);
   for (const q of [-1, 1]) for (const v of [-1, 1]) k.piece(() => {
     const X = q * (w / 2 - r + 0.04), Z = v * (d / 2 - r + 0.04);
     k.drum(r * 0.8, r * 1.15, h + poke, 6, s.roof, X, y, Z, false).drum(r * 1.3, r * 0.8, 0.24, 6, s.roof2, X, y + h + poke, Z).drum(r * 0.95, r * 0.95, 0.08, 6, s.trim, X, y + h + poke - 0.14, Z, false);
   });
+  for (let j = 1; j < nb; j++) for (const v of [-1, 1]) k.piece(() => { // 칸 사이의 굵은 묶음: 지붕 골 위로 솟는다
+    const X = -w / 2 + j * span, Z = v * (d / 2 - r + 0.06);
+    k.drum(r * 0.8, r * 1.1, h + poke, 6, s.roof, X, y, Z, false).drum(r * 1.25, r * 0.8, 0.22, 6, s.roof2, X, y + h + poke, Z).drum(r * 0.92, r * 0.92, 0.08, 6, s.trim, X, y + h + poke - 0.14, Z, false);
+  });
   for (const f of faces(w, d)) k.piece(() => bays(f.len - 0.5, 1.25, 2).forEach((u, i) => { if (f.side || !clear(o, u, 0, 0.3)) onFace(k, f, u, y, 0, () => k.drum(0.07, 0.09, h + 0.02, 5, i % 2 ? s.roof : s.roof2, 0, 0, 0.02 - lean / 2, false)); }));
-  const nb = h > 3.8 ? 3 : 2;
-  for (let i = 0; i < nb; i++) band(k, w, d, y, sl, (h * (i + 0.85)) / (nb + 0.6), 0.09, 0.075, s.trim);
+  const ties = h > 3.8 ? 3 : 2;
+  for (let i = 0; i < ties; i++) band(k, w, d, y, sl, (h * (i + 0.85)) / (ties + 0.6), 0.09, 0.075, s.trim);
   // 벽: 진흙을 세 켜로 바른다.
   lifts(c, w - 0.06, d - 0.06, h, y, [s.base, s.wall, shade(s.wall, 0.03)], lean);
   if (o.door) { // 갈대 묶음 문설주, 말아 올린 갈대 자리. 문은 묶음 줄보다 앞으로 나와 선다.
-    const [x, dw, dh] = o.door, tall = Math.min(dh, h - 0.35);
+    const [x, dw0, dh] = o.door, dw = nb ? Math.min(dw0, span - 0.8) : dw0, tall = Math.min(dh, h - 0.35); // 긴 집의 문은 가운데 칸 안에 든다
     k.stage(1).piece(() => { for (const q of [-1, 1]) k.drum(0.09, 0.12, tall + 0.24, 5, s.roof2, x + q * (dw / 2 + 0.11), y, face + 0.04, false); k.box(dw + 0.56, 0.22, 0.28, s.roof2, x, y + tall, face); });
     k.stage(2, 1).piece(() => {
       k.box(dw, tall, 0.3, NIGHT, x, y, face - 0.06);
@@ -229,8 +239,9 @@ function reedHouse(c: Site, w: number, d: number, y: number, top: number, o: Blo
       k.quad([x + dw * 0.1, y + tall * 0.06, face + 0.1], [x + dw * 0.26, y + tall * 0.06, face + 0.1], [x + dw * 0.26, y + tall * 0.78, face + 0.1], [x + dw * 0.1, y + tall * 0.78, face + 0.1], '#ffb45e', true);
     });
   }
-  roof(c, w, d, y + h, top, o);
-  return { wall: y + h, top, face, slope: sl };
+  if (nb) { const over = reach(c, 0.16, y + h, room); for (let j = 0; j < nb; j++) k.at(-w / 2 + (j + 0.5) * span, 0, 0, Math.PI / 2, () => vault(c, d, span - over * 2, y + h, up, over, false, false)); }
+  else roof(c, w, d, y + h, top, o);
+  return { wall: y + h, top: nb ? y + h + up : top, face, slope: sl };
 }
 
 /**
@@ -430,13 +441,34 @@ function clutter(c: Site, x: number, z: number, y = 0, n = 3): void {
   }
 }
 
-/** 수련터 마당: 장대에 세운 짚 과녁과 창 걸이, 짚자리 그늘막 */
+/** 망대: 벌어진 장대 넷 위의 마루와 난간, 짚자리 지붕. 지붕이 top에 온다. 첫불의 낮은 긴 집 곁에서 수련터의 높이를 맡는다. */
+function stand(c: Site, x: number, y: number, z: number, top: number): void {
+  const { k, s } = c, w = 1.7, a = w / 2, py = top - 2.35;
+  k.stage(1);
+  for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([x + q * (a + 0.28), y, z + v * (a + 0.28)], [x + q * (a - 0.1), py, z + v * (a - 0.1)], 0.16, s.frame);
+  k.piece(() => { for (const t of [0.34, 0.68]) { const r = a + 0.28 - 0.38 * t, yy = y + (py - y) * t; for (const v of [-1, 1]) k.box(r * 2 + 0.16, 0.1, 0.1, s.roof2, x, yy, z + v * r).box(0.1, 0.1, r * 2 + 0.16, s.roof2, x + v * r, yy, z); } });
+  k.stage(3, 0).box(w + 0.3, 0.12, w + 0.3, WOOD, x, py - 0.12, z);
+  k.stage(3, 2);
+  k.piece(() => { for (const v of [-1, 1]) k.box(w, 0.08, 0.08, s.frame, x, py + 0.82, z + v * (a - 0.06)).box(0.08, 0.08, w, s.frame, x + v * (a - 0.06), py + 0.82, z); }); // 난간: 지붕 장대 사이의 가로대
+  matShade(c, x, py, z, w - 0.2, w - 0.2, top - py - 0.14);
+  ladder(k, [x + a + 1.05, y, z], [x + a + 0.22, py + 0.1, z], s.frame, 0.5);
+}
+
+/** 수련터 마당: 장대에 세운 짚 과녁과 창 걸이, 짚자리 그늘막. 첫불에는 뒤 모서리에 망대가 선다. */
 function drill(c: Site, x0: number, x1: number, z0: number, z1: number, y: number): void {
-  const { k, s } = c, w = x1 - x0, dz = z1 - z0, big = w > 7;
+  const { k, s } = c, w = x1 - x0, dz = z1 - z0, big = w > 7, tall = c.era === 0 && big && dz > 3;
+  if (tall) stand(c, x0 + 1.2, y, z0 + 1.15, c.h);
   k.stage(3, 3);
-  for (const q of big ? [-1, 1] : [-1]) k.piece(() => { const x = q * w * 0.3, z = z0 + 0.45; k.frustum(0.14, 0.14, 1.2, 0.1, 0.1, s.frame, x, y, z); roundel(k, 0.52, STRAW, s.trim, x, y + 1.45, z + 0.08); });
+  for (const q of big ? [-1, 1] : [-1]) k.piece(() => { const x = q * w * 0.3 + (tall && q < 0 ? 1.25 : 0), z = z0 + 0.45; k.frustum(0.14, 0.14, 1.2, 0.1, 0.1, s.frame, x, y, z); roundel(k, 0.52, STRAW, s.trim, x, y + 1.45, z + 0.08); });
   if (dz > 2.4) spears(k, x1 - (big ? 1.5 : 0.9), y, z0 + dz * 0.5, big ? 4 : 2, -Math.PI / 2, s.frame);
   if (big) { matShade(c, x0 + 1.5, y, z1 - 1.3, 1.9, 1.5, 2.2); bench(k, x0 + 1.5, y, z1 - 1.3, 1.4, 0, s.frame); }
+}
+
+/** 첫불의 마당 울: 사람 키만 한 갈대 울. 뒤 시대에는 공통 담을 쓴다. */
+function fence(c: Site, x0: number, z0: number, x1: number, z1: number, y: number, h: number): boolean {
+  if (c.era !== 0) return false;
+  c.k.stage(2); reedFence(c, [x0, z0], [x1, z1], y, h, 1.3);
+  return true;
 }
 
 /** 성문의 길 위. 돌터는 나무 들보 위에 벽돌을 쌓고 붉은 띠를 두른다. 큰길은 돌 인방에 색 띠를 그리고 오목 처마를 얹는다. */
@@ -461,4 +493,4 @@ function portal(c: Site, pw: number, ph: number, t: number, y: number): number {
 }
 
 /** 이집트의 건물 부품. 화톳마루와 성벽, 곳간처럼 이 문명만의 모습은 egypt.ts가 더한다. */
-export const parts: Omit<Civ, 'special'> = { name: '이집트', styles, podium, block, rise, roof, column, shaft, parapet, course, clutter, drill, portal, hot: c => (c.era === 2 ? shade(c.s.frame, -0.12) : c.s.trim) }; // 큰길의 꾸밈 색은 푸른 물감이라 가마에는 그을린 돌 색을 쓴다
+export const parts: Omit<Civ, 'special'> = { name: '이집트', styles, podium, block, rise, roof, column, shaft, parapet, course, clutter, drill, portal, fence, hot: c => (c.era === 2 ? shade(c.s.frame, -0.12) : c.s.trim) }; // 큰길의 꾸밈 색은 푸른 물감이라 가마에는 그을린 돌 색을 쓴다

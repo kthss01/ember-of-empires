@@ -1,5 +1,5 @@
 import type { BuildingType } from '../sim/types';
-import { around, banner, barrel, bays, bench, BRONZE, clamp, crate, CREAM, DARK, door, drape, dummy, fence, fire, GOLD, hay, IRON, ladder, LOG, logs, MAN, NIGHT, pad, place, PLANK, ROCK, ROPE, sack, shade, slope, SOIL, steps, STRAW, TAU, trough, WATER, wheel } from './builds/common';
+import { around, banner, barrel, bays, bench, BRONZE, clamp, crate, CREAM, DARK, door, drape, dummy, fence, fire, GOLD, hay, IRON, ladder, LOG, logs, MAN, NIGHT, pad, place, PLANK, rail, ramp, ROCK, ROPE, sack, shade, slope, SOIL, steps, STRAW, TAU, trough, WATER, wheel } from './builds/common';
 import type { Site } from './builds/types';
 import { GLOW } from './kit';
 
@@ -50,6 +50,9 @@ function farm(c: Site): void {
   k.box(rw + 0.3, 0.1, 0.1, wood, hx, H - 0.25, hz).box(rw + 0.3, 0.1, 0.1, wood, hx, H * 0.55, hz);
   k.stage(3, 3).piece(() => { for (const u of bays(rw - 0.2, 0.5)) k.drum(0.06, 0.2, 0.75, 5, STRAW, hx + u, H - 1, hz, false); });
   dummy(k, -(lane / 2 + bw * 0.5), y0, lane / 2 + bd * 0.5, wood, cloth, 0.4);
+  // 새를 쫓는 천: 허수아비의 두 팔과 말리는 틀의 장대 끝에서 나부낀다. 밭을 멀리서 알아보는 움직임이다.
+  k.at(-(lane / 2 + bw * 0.5), y0, lane / 2 + bd * 0.5, 0.4, () => k.piece(() => { for (const q of [-1, 1]) k.cloth([q * 0.58 - 0.06, 1.3, 0.06], [0.12, 0, 0], [0, -0.6, 0], q > 0 ? cloth : CREAM, 'hang', 1.6); }));
+  k.piece(() => k.cloth([hx + rw / 2 + 0.06, H - 0.04, hz], [0, -0.3, 0], [0.85, 0, 0], cloth, 'fly'));
   if (level > 1) k.stage(0).box(0.4, 0.05, D - 0.6, WATER, -lane / 2 - 0.25, y0 - 0.02, 0); // 2등급부터: 밭머리의 물길
   if (level > 2) { hay(k.stage(3, 3), lane / 2 + 0.6, y0, lane / 2 + 0.55, 0.9); hay(k, -(lane / 2 + 0.6), y0, -(lane / 2 + 0.55), 0.8); }
 }
@@ -89,6 +92,7 @@ function mine(c: Site): void {
   wheel(k, px, top + 0.2, pz, 0.6, IRON);
   k.stage(3, 3).piece(() => k.beam([px, top + 0.2, pz + 0.55], [px, y0 + 1.5, pz + 0.3], 0.04, ROPE).drum(0.3, 0.24, 0.42, 7, PLANK, px, y0 + 1.1, pz + 0.3, false).beam([px, top + 0.25, pz - 0.55], big ? [hx - hw * 0.2, y0 + 1.2, hz + hd / 2 + 0.3] : [px + a * 0.9, y0 + 0.4, pz - a * 0.9], 0.04, ROPE));
   ladder(k, [px - pr * 0.5, y0 + 0.3, pz + pr - 0.15], [px - pr * 0.5, y0 + 1.9, pz + pr + 0.4], s.trim, 0.5);
+  { const ly = y0 + (top - y0) * 0.36 - 0.16, lz = pz + at(0.36) + 0.14; k.piece(() => k.beam([px, ly, lz], [px, ly - 0.4, lz], 0.03, IRON).lamp(px, ly - 0.76, lz, 1.3, IRON)); } // 어두운 갱 어귀를 비추는 등불: 틀의 가로대에 걸려 해가 지면 켜진다
   // 버력 더미와 광차
   const rx = W * 0.22, rz = D / 2 - 1;
   k.piece(() => { k.bead(0.55, ROCK, rx, y0 + 0.36, rz, 0.8).bead(0.4, shade(ROCK, 0.05), rx + 0.6, y0 + 0.27, rz - 0.25, 0.8); if (big) k.bead(0.36, shade(ROCK, -0.05), rx - 0.55, y0 + 0.24, rz + 0.2, 0.8).bead(0.14, BRONZE, rx + 0.1, y0 + 0.62, rz + 0.1).bead(0.12, GOLD, rx + 0.62, y0 + 0.48, rz - 0.1); });
@@ -100,7 +104,7 @@ function mine(c: Site): void {
 
 function stable(c: Site): void {
   const { k, s, civ, level, w: W, d: D, h: H } = c, y0 = pad(c, shade(c.s.pave, -0.04));
-  const front = clamp(D * 0.26, 0.9, 2.2), bw = W - 0.7, bd = D - 0.35 - front, bz = (0.35 - front) / 2, big = bw > 8;
+  const front = clamp(D * 0.36, 0.9, 3), bw = W - 0.7, bd = D - 0.35 - front, bz = (0.35 - front) / 2, big = bw > 8; // 말을 내어 매는 앞마당을 넓게 둔다
   const dw = clamp(bw * 0.3, 1.5, 3), dh = clamp(H * 0.42, MAN.door, 3); // 말이 드나드는 문
   const b = place(c, 0, bz, bw, bd, y0, H, { door: [0, dw, dh], windows: [1, 2, 3], sill: 1.7, bay: 2.8, room: 0.35 }), fz = bz + b.face, sl = b.slope ?? 0; // sl: 벽이 안으로 기운 만큼 문과 들보를 벽까지 물린다
   if (big) for (const q of [-1, 1]) for (const i of [0, 1]) { // 칸마다의 반문: 아래 짝만 닫혀 있다.
@@ -112,11 +116,12 @@ function stable(c: Site): void {
     if (ly > y0 + dh + 0.4) k.stage(2, 1).piece(() => k.box(1.3, 1.3, 0.08 + sl * 1.3, s.leaf, 0, ly, lz).box(1.5, 0.12, 0.14 + sl * 1.3, s.frame, 0, ly + 1.3, lz));
     k.stage(3, 2).beam([0, b.wall - 0.25, fz - 0.3 - sl * (b.wall - 0.25 - y0)], [0, b.wall - 0.25, fz + Math.min(1, front - 0.3)], 0.16, s.frame);
   }
+  // 앞마당: 큰 건초 더미(멀리서 보이는 누런 덩어리)와 물통, 말 매는 가로대. 낮고 긴 울타리가 마당을 두르고 문 앞만 터 둔다.
+  const zf = D / 2 - 0.22, hs = big ? 1.5 : 0.75, hx = bw * 0.36, rx = dw / 2 + 0.7, gx = W / 2 - 0.3;
   k.stage(3, 3);
-  hay(k, bw * 0.4, y0, D / 2 - 0.12 - 0.7 * (big ? 1.2 : 0.7), big ? 1.2 : 0.7);
-  if (big) { hay(k, bw * 0.4 - 1.3, y0, fz + 0.75, 0.9); trough(k, -bw * 0.3, y0, D / 2 - 0.75, 1.8, 0, s.frame); }
-  const rx = dw / 2 + 0.7, gx = W / 2 - 0.3; // 앞 울타리와 말 매는 가로대. 문 앞은 터 둔다.
-  if (front > 1.2) for (const q of [-1, 1]) fence(k, [q * gx, D / 2 - 0.22], [q * rx, D / 2 - 0.22], y0, s.frame, 1.15, 2);
+  hay(k, hx, y0, zf - 0.28 - 0.7 * hs, hs);
+  if (big) { hay(k, hx - 1.5, y0, zf - 0.95, 1.05); hay(k, hx + 0.75, y0, fz + 0.62, 0.8); trough(k, -bw * 0.3, y0, zf - 0.6, 1.8, 0, s.frame); if (front > 2.2) rail(k, 2.4, s.frame, -bw * 0.3, y0, fz + 1.15); }
+  if (front > 1.2) for (const q of [-1, 1]) { fence(k, [q * gx, zf], [q * rx, zf], y0, s.frame, 1.15, 2); fence(k, [q * gx, fz + 0.3], [q * gx, zf], y0, s.frame, 1.15, 2); }
   if (big) civ.clutter(c, -bw * 0.44 + 0.3, fz + 0.5, y0, 1);
 }
 
@@ -221,7 +226,21 @@ function academy(c: Site): void {
   k.stage(3, 3);
   if (big) { for (const q of [-1, 1]) k.piece(() => k.drum(0.3, 0.36, 0.5, 8, s.base, q * (bw / 2 - 0.3), y, cz - 0.9, false).cone(0.42, 1.1, 6, '#5f8f3e', q * (bw / 2 - 0.3), y + 0.5, cz - 0.9)); bench(k, bw * 0.24, y, fz + 0.4, 1.6, 0, s.frame); } // 화분과 걸상
   k.piece(() => k.drum(0.4, 0.46, 0.9, 8, s.pave, -W / 2 + 1, y0, D / 2 - 0.8).beam([-W / 2 + 1, y0 + 0.9, D / 2 - 0.8], [-W / 2 + 1.25, y0 + 1.5, D / 2 - 1], 0.06, BRONZE)); // 해시계
-  if (level > 1) for (const q of [-1, 1]) k.piece(() => k.drum(0.06, 0.1, 1.5, 6, BRONZE, q * (Math.min(1.8, bw * 0.4) / 2 + 0.6), y, fz + 0.3, false).lamp(q * (Math.min(1.8, bw * 0.4) / 2 + 0.6), y + 1.5, fz + 0.3, 1.4, BRONZE)); // 2등급부터: 문 옆의 등잔
+  for (const q of [-1, 1]) k.piece(() => k.drum(0.06, 0.1, 1.5, 6, BRONZE, q * (Math.min(1.8, bw * 0.4) / 2 + 0.6), y, fz + 0.3, false).lamp(q * (Math.min(1.8, bw * 0.4) / 2 + 0.6), y + 1.5, fz + 0.3, 1.4, BRONZE)); // 문 옆의 등잔: 해가 지면 켜진다
+  // 글 읽는 자리: 기둥 사이로 보이는 비스듬한 책상과 펼친 두루마리, 걸상. 2등급부터는 두루마리를 꽂은 선반이 벽에 선다.
+  const dx = n > 2 ? -(bw - 0.6) / 2 + (bw - 0.6) / (n - 1) / 2 : -bw * 0.3, dz = fz + Math.min(0.75, (cz - fz) * 0.45);
+  k.piece(() => {
+    k.box(1.2, 0.7, 0.58, s.frame, dx, y, dz).box(0.4, MAN.seat, 0.4, PLANK, dx, y, dz + 0.72);
+    ramp(k, 1.2, 0.24, 0.58, PLANK, dx, y + 0.7, dz - 0.29);
+    k.quad([dx - 0.42, y + 0.752, dz + 0.2], [dx + 0.42, y + 0.752, dz + 0.2], [dx + 0.42, y + 0.918, dz - 0.2], [dx - 0.42, y + 0.918, dz - 0.2], CREAM);
+    k.beam([dx - 0.46, y + 0.775, dz + 0.22], [dx + 0.46, y + 0.775, dz + 0.22], 0.07, shade(CREAM, -0.06)).beam([dx - 0.46, y + 0.95, dz - 0.22], [dx + 0.46, y + 0.95, dz - 0.22], 0.07, shade(CREAM, -0.06));
+  });
+  if (level > 1 && n > 2) k.piece(() => { // 두루마리 선반
+    const sx = -dx, sz = fz + 0.2 - (b.slope ?? 0) * 1.6;
+    const face = (x0: number, x1: number, y0s: number, y1: number, out: number, color: string) => k.quad([x0, y0s, sz + out], [x1, y0s, sz + out], [x1, y1, sz + out], [x0, y1, sz + out], color);
+    k.box(1.3, 1.7, 0.34, s.frame, sx, y, sz);
+    for (let r = 0; r < 3; r++) { const yy = y + 0.2 + r * 0.5; face(sx - 0.57, sx + 0.57, yy, yy + 0.36, 0.172, NIGHT); for (let i = 0; i < 4; i++) face(sx - 0.52 + i * 0.28, sx - 0.32 + i * 0.28, yy + 0.04, yy + 0.24, 0.184, (i + r) % 3 ? CREAM : shade(CREAM, -0.08)); }
+  });
   if (level > 2) banner(c, 0, b.top - 0.1, bz, 1.5, 1.1); // 3등급: 용마루의 깃발
   if (big) civ.clutter(c, W / 2 - 1.1, D / 2 - 0.7, y0, 1);
 }

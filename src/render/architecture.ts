@@ -3,7 +3,7 @@ import { FACTIONS } from '../sim/config';
 import { lookEra, type LookEra } from '../sim/era';
 import type { BuildingType, Era, FactionId } from '../sim/types';
 import { READY } from './builds';
-import { anvil, around, awning, banner, barrel, bays, bench, clamp, crate, DARK, door, drape, dummy, fenceWall, fire, guardH, IRON, laundry, LOG, logs, lookout, MAN, NIGHT, pad, place, PLANK, ramp, ROCK, ROPE, sack, shade, SOIL, spears, steps, trough, wheel } from './builds/common';
+import { anvil, around, awning, banner, barrel, bays, bench, clamp, crate, DARK, door, drape, dummy, fenceWall, fire, guardH, IRON, laundry, LOG, logs, lookout, MAN, NIGHT, pad, place, PLANK, ramp, ROCK, ROPE, sack, shade, SOIL, spears, stack, steps, trough, wheel } from './builds/common';
 import { oldBuilding } from './builds/old/layouts';
 import { sizeOf } from './builds/sizes';
 import type { Site } from './builds/types';
@@ -39,7 +39,7 @@ function house(c: Site): void {
 
 function storehouse(c: Site): void {
   const { k, s, civ, era, level, w: W, d: D, h: H } = c, y0 = pad(c);
-  const front = clamp(D * 0.2, 0.8, 1.4), bw = W - 0.8, bd = D - 0.4 - front, bz = (0.4 - front) / 2, ph = clamp(H * 0.07, 0.3, 0.55), wide = bw > 5;
+  const front = clamp(D * 0.3, 0.8, 2.2), bw = W - 0.8, bd = D - 0.4 - front, bz = (0.4 - front) / 2, ph = clamp(H * 0.07, 0.3, 0.55), wide = bw > 5; // 자재를 쌓아 둘 앞마당을 넉넉히 둔다
   const dw = clamp(bw * 0.4, MAN.doorW, 2.6), dh = clamp(H * 0.4, MAN.door, 2.9);
   let y = y0;
   k.at(0, 0, bz, 0, () => { y = civ.podium(c, bw + 0.3, bd + 0.3, ph, y0); });
@@ -52,10 +52,20 @@ function storehouse(c: Site): void {
     for (const q of [-1, 1]) for (const v of [-1, 1]) k.stage(1).frustum(0.6, 0.8, (b.wall - y) * 0.6, 0.3, 0.5, s.base, q * (bw / 2 + 0.06), y0, bz + v * bd * 0.28); // 옆벽을 받치는 부벽
   }
   if (loft) place(c, 0, bz, bw * 0.3, bd * 0.34, b.wall - 0.2, H, { roof: 'small', windows: [], turn: era > 0, room: 2 }); // 3등급: 지붕 위 바람 다락
-  const cs = Math.min(0.75, front - 0.3), pz = D / 2 - 0.14 - cs * 0.68; // 앞마당의 짐. 마당이 좁으면 작게 놓는다.
+  // 앞마당의 자재 더미: 곳간을 멀리서 알아보는 표시다. 왼쪽에 통나무와 널, 오른쪽에 돌과 상자, 자루. 등급이 오르면 더 쌓인다. 마당이 좁으면 짐만 작게 놓는다.
+  const zf = D / 2 - 0.25, zw = fz + 0.25, lx = (bw / 2 + dw / 2 + 0.45) / 2, lw = bw / 2 - dw / 2 - 0.65;
   k.stage(3, 3);
-  crate(k, bw * 0.34, y0, pz, cs, 0.3); sack(k, -bw * 0.36, y0, pz, cs / 0.75); sack(k, -bw * 0.36 + 0.5 * cs, y0, pz + 0.12, cs, '#c8ab74');
-  if (wide) { crate(k, bw * 0.34 + 0.1, y0 + 0.75, pz - 0.05, 0.55, 0.8, '#c69658'); barrel(k, bw * 0.34 - 0.85, y0, pz); civ.clutter(c, -bw * 0.36 + 1.3, pz, y0, 1); }
+  if (zf - zw < 1.4 || lw < 1.2) {
+    const cs = Math.min(0.75, front - 0.3), pz = D / 2 - 0.14 - cs * 0.68;
+    crate(k, bw * 0.34, y0, pz, cs, 0.3); sack(k, -bw * 0.36, y0, pz, cs / 0.75); sack(k, -bw * 0.36 + 0.5 * cs, y0, pz + 0.12, cs, '#c8ab74');
+    if (wide) { crate(k, bw * 0.34 + 0.1, y0 + 0.75, pz - 0.05, 0.55, 0.8, '#c69658'); barrel(k, bw * 0.34 - 0.85, y0, pz); civ.clutter(c, -bw * 0.36 + 1.3, pz, y0, 1); }
+    return;
+  }
+  logs(k, -lx, y0, zf - 0.5, Math.min(2, lw + 0.25), 6);
+  stack(k, 'stone', lx, y0, zw + 0.3, 3, level > 2 ? 3 : 2);
+  crate(k, lx - 0.45, y0, zf - 0.5, 0.75, 0.3); sack(k, lx + 0.32, y0, zf - 0.42, 1.05); sack(k, lx + 0.72, y0, zf - 0.6, 0.95, '#c8ab74');
+  if (level > 1) { stack(k, 'plank', -lx, y0, zw + 0.3, 1, 5, Math.PI / 2); crate(k, lx - 0.38, y0 + 0.75, zf - 0.55, 0.55, 0.8, '#c69658'); }
+  if (level > 2) { sack(k, -lx, y0 + 0.45, zw + 0.3, 0.9); barrel(k, lx + 0.1, y0, zw + 0.95, 0.85); }
 }
 
 function workshop(c: Site): void {
@@ -63,10 +73,10 @@ function workshop(c: Site): void {
   const front = clamp(D * 0.2, 0.8, 1.6), bw = W * 0.56, bd = D - 0.4 - front, bx = -W / 2 + 0.4 + bw / 2, bz = (0.4 - front) / 2, wide = W > 8;
   const b = place(c, bx, bz, bw, bd, y0, H, { door: [bw * 0.12, MAN.doorW, MAN.door], windows: [0, 2, 3], room: 0.4 });
   // 가마와 굴뚝(오른쪽 뒤). 굴뚝은 건물보다 높이 솟는다.
-  const side = W / 2 - 0.4 - (bx + bw / 2), fw = Math.min(2.4, side * 0.8), fx = W / 2 - 0.4 - fw / 2, fz = -D / 2 + 0.45 + fw / 2, fh = clamp(H * 0.3, 1.5, 2.4), tall = H + clamp(H * 0.32, 1, 2.6), cw = clamp(fw * 0.36, 0.42, 0.8);
-  if (era === 0) { // 흙을 빚은 가마: 둥근 몸과 긴 목
-    k.stage(2).drum(fw * 0.36, fw * 0.5, fh, 8, s.wall, fx, y0, fz, false).drum(fw * 0.22, fw * 0.36, fh * 0.6, 8, shade(s.wall, -0.04), fx, y0 + fh, fz, false);
-    k.stage(3).drum(fw * 0.16, fw * 0.22, tall - fh * 1.6, 8, shade(s.wall, -0.08), fx, y0 + fh * 1.6, fz, false).drum(fw * 0.2, fw * 0.2, 0.14, 8, DARK, fx, tall - 0.14, fz, false);
+  const side = W / 2 - 0.4 - (bx + bw / 2), fw = Math.min(2.4, side * 0.8), fx = W / 2 - 0.4 - fw / 2, fz = -D / 2 + 0.45 + fw / 2, fh = clamp(H * 0.3, 1.5, 2.4), tall = H + (era === 0 ? 0.5 : clamp(H * 0.32, 1, 2.6)), cw = clamp(fw * 0.36, 0.42, 0.8);
+  if (era === 0) { // 흙을 빚은 가마: 굵고 둥근 몸과 그을린 목
+    k.stage(2).drum(fw * 0.4, fw * 0.5, fh, 8, s.wall, fx, y0, fz, false).drum(fw * 0.27, fw * 0.4, fh * 0.6, 8, shade(s.wall, -0.04), fx, y0 + fh, fz, false);
+    k.stage(3).drum(fw * 0.2, fw * 0.27, tall - fh * 1.6, 8, shade(s.wall, -0.09), fx, y0 + fh * 1.6, fz, false).drum(fw * 0.24, fw * 0.24, 0.16, 8, DARK, fx, tall - 0.16, fz, false);
     k.spot('thick', fx, tall + 0.1, fz, 0.8);
   } else {
     const hot = civ.hot?.(c) ?? s.trim; // 가마 덮개와 굴뚝 머리의 색
@@ -101,12 +111,13 @@ function workshop(c: Site): void {
 function barracks(c: Site): void {
   const { k, s, civ, era, level, cloth, w: W, d: D, h: H } = c, y0 = pad(c, '#cdb27a', 0.1);
   const bw = W - 0.7, bd = clamp(D * 0.4, 2.3, 4.6), bz = -D / 2 + 0.35 + bd / 2;
-  place(c, 0, bz, bw, bd, y0, H, { door: [0, Math.min(1.8, bw * 0.4), MAN.door], room: 0.35 });
-  // 담을 두른 마당: 왼쪽, 오른쪽, 앞. 앞 가운데로 드나든다.
+  place(c, 0, bz, bw, bd, y0, H, { door: [0, Math.min(1.8, bw * 0.4), MAN.door], room: 0.35, long: true }); // 여럿이 쓰는 긴 집: 첫불에는 문명마다 살림집과 다른 지붕을 얹는다
+  // 담을 두른 마당: 왼쪽, 오른쪽, 앞. 앞 가운데로 드나든다. 문명의 울(civ.fence)이 있으면 그것으로 두른다.
   const z0 = bz + bd / 2, t = 0.36, z1 = D / 2 - 0.2 - t / 2, x1 = W / 2 - 0.2 - t / 2, wh = clamp(H * 0.28, 1.4, 2.2), gw = clamp(W * 0.24, MAN.doorW + 0.2, 2.8);
   const col = era === 0 ? [shade(LOG, -0.03), LOG, shade(LOG, 0.04)] : [s.base, s.wall, shade(s.wall, 0.03)], cap = era === 0 ? undefined : s.pave;
   const tur = level > 1 ? 1.2 : 0; // 2등급부터는 앞 모서리에 망대가 서므로 담이 망대 안에서 끝난다(덮개돌이 망대 벽을 뚫고 나오지 않게)
-  for (const q of [-1, 1]) { fenceWall(c, q * x1, z0, q * x1, z1 + t / 2 - tur, y0, wh, t, col, cap); fenceWall(c, q * (x1 - tur), z1, q * (gw / 2 + 0.3), z1, y0, wh, t, col, cap); }
+  const yard = (ax: number, az: number, ex: number, ez: number): void => { if (!civ.fence?.(c, ax, az, ex, ez, y0, wh)) fenceWall(c, ax, az, ex, ez, y0, wh, t, col, cap); };
+  for (const q of [-1, 1]) { yard(q * x1, z0, q * x1, z1 + t / 2 - tur); yard(q * (x1 - tur), z1, q * (gw / 2 + 0.3), z1); }
   k.stage(1);
   for (const q of [-1, 1]) k.frustum(0.6, 0.6, wh + 1, 0.5, 0.5, era === 0 ? s.frame : s.base, q * (gw / 2 + 0.3), y0, z1); // 문기둥
   k.stage(3, 2).box(gw + 1.3, 0.24, 0.3, s.frame, 0, y0 + wh + 0.86, z1);
@@ -271,10 +282,14 @@ export function buildingModel(type: BuildingType, f: FactionId, age: Era, level 
   const era = lookEra(age); // 모습이 없는 새 시대는 앞 시대의 모습으로 그린다.
   const great = isGreat(type), key = `${type}|${f}|${great ? '' : `${era}|${level}`}`, hit = cache.get(key);
   if (hit) return hit;
-  const k = new Kit().alive(), civ = READY[f], lv = Math.max(1, Math.min(3, Math.round(level))), plan = civ && (civ.special?.[type] ?? PLANS[type]);
+  const k = new Kit().alive(), civ = READY[f], lv = Math.max(1, Math.min(3, Math.round(level))), own = civ?.special?.[type], plan = PLANS[type];
   let out: BuildingModel;
   if (great) out = greatModel(type, FACTIONS[f].color, sizeOf(type, 0))!; // 불가사의와 발사대는 문명의 색만 따른다
-  else if (civ && plan) { plan({ k, f, civ, s: civ.styles[era], era, level: lv, cloth: FACTIONS[f].color, ...sizeOf(type, era, lv), eave: 0.6 }); out = k.build(); }
+  else if (civ && (own || plan)) { // 문명만의 모습이 없거나 이 시대에는 쓰지 않으면(false) 공통 짜임으로 그린다
+    const site: Site = { k, f, civ, s: civ.styles[era], era, level: lv, cloth: FACTIONS[f].color, ...sizeOf(type, era, lv), eave: 0.6 };
+    if (!own || own(site) === false) plan?.(site);
+    out = k.build();
+  }
   else out = grown(type, f, era, lv); // 아직 새 크기로 옮기지 않은 문명과 건물
   cache.set(key, out);
   return out;

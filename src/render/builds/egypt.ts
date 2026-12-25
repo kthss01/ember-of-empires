@@ -1,5 +1,5 @@
 import { GLOW, type Kit } from '../kit';
-import { awning, bays, bench, BRONZE, clamp, drape, faces, fenceWall, fire, GOLD, guardH, ladder, lifts, MAN, mesh, NIGHT, onFace, onLean, pad, place, plate, sack, shade, standard, STRAW, TAU, WATER } from './common';
+import { awning, bays, bench, BRONZE, clamp, drape, faces, fenceWall, fire, GOLD, guardH, ladder, lifts, logs, MAN, mesh, NIGHT, onFace, onLean, pad, place, plate, sack, shade, stack, standard, STRAW, TAU, WATER } from './common';
 import { cornice, DADO, leanOf, matShade, merlon, palm, papyrus, parts, reedFence, WOOD } from './egyptParts';
 import type { Civ, Site } from './types';
 
@@ -59,7 +59,7 @@ function hall0(c: Site): void {
   drape(c, 0, y0 + 1.98, zy + 0.05, Math.min(1.2, way * 0.35), 0.72, 0, true);
   for (const q of [-1, 1]) {
     fire(c, q * (way / 2 - 0.25), y0, zy - Math.min(1.1, front * 0.4), clamp(front / 3.2, 0.5, 1));
-    standard(c, q * (W / 2 - 1), y0, zy - 0.5, clamp(H * 0.42, 3.4, 6), Math.min(1, front * 0.5));
+    standard(c, q * (W / 2 - 1), y0, zy - 0.5, clamp(H * 0.56, 3.4, 9), Math.min(1.3, front * 0.5)); // 문명 깃발 둘: 화톳마루를 멀리서 알아보는 표시다
   }
   if (W > 9) {
     civ.clutter(c, nw / 2 + aw / 2 - 0.1, (sz + fz) / 2 + 0.25, y, 4);
@@ -113,7 +113,7 @@ function hall1(c: Site): void {
   }
   // 앞마당: 불 그릇과 깃발, 연못과 야자나무, 살림
   const zc = fz + porch + 0.15 + (front - porch - 0.15) / 2, ix = X - t / 2;
-  for (const q of [-1, 1]) { fire(c, q * (px + 0.05), y0, zf - t / 2 - 0.55, clamp(front / 4.4, 0.5, 0.9)); standard(c, q * (ix - 0.55), y0, zf - t / 2 - 0.45, clamp(H * 0.3, 3, 5.4), 0.9); }
+  for (const q of [-1, 1]) { fire(c, q * (px + 0.05), y0, zf - t / 2 - 0.55, clamp(front / 4.4, 0.5, 0.9)); standard(c, q * (ix - 0.55), y0, zf - t / 2 - 0.45, clamp(H * 0.42, 3, 8.5), W > 9 ? 1.2 : 0.9); }
   if (W > 9) {
     const pl = Math.min(2.6, bw * 0.2), pdp = Math.min(1.2, front - porch - 0.6), lx = -(sw / 2 + 0.9 + pl / 2);
     k.stage(0).piece(() => k.box(pl + 0.3, 0.26, pdp + 0.3, s.base, lx, y0, zc).box(pl, 0.03, pdp, WATER, lx, y0 + 0.25, zc));
@@ -336,6 +336,7 @@ function storehouse(c: Site): void {
   k.stage(3, 3);
   sack(k, -px - 0.3, y0, pz, 1.1); sack(k, -px + 0.32, y0, pz + 0.15, 1, '#c8ab74'); sack(k, -px, y0 + 0.4, pz + 0.06, 0.9);
   if (W > 5) civ.clutter(c, px - 0.3, pz, y0, 1 + level);
+  if (W > 5) { stack(k, 'stone', -px, y0, D / 2 - 0.62, 3, level > 1 ? 3 : 2); if (level < 3) logs(k, px + 0.1, y0, D / 2 - 0.72, 1.6, 3, 0, WOOD); } // 앞마당의 자재 더미
   if (level > 1) drape(c, -(x0 + x1) / 2, wy - (era === 0 ? 1.04 : 0.5), zd + 0.01, Math.min(1.1, x1 - x0 - 0.3), 0.92, 0, era === 0);
   if (level > 1 && W > 5) { k.stage(3, 3); matShade(c, -px, y0, D / 2 - 1.15, 1.8, 1.2, 2.1); bench(k, -px, y0, D / 2 - 1.15, 1.2, 0, s.frame); }
   if (level > 2 && W > 5) for (const u of [0, 1]) k.stage(3, 3).piece(() => k.drum(0.3, 0.42, 1, 8, tones[1], px - 0.2 + u * 0.95, y0, D / 2 - 0.85, false).dome(0.3, tones[2], px - 0.2 + u * 0.95, y0 + 1, D / 2 - 0.85, 0.8, 8, 2));

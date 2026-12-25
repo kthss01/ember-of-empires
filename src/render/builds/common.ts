@@ -215,9 +215,23 @@ export function hip(c: Site, w: number, d: number, y: number, rise: number, over
   k.stage(3, 2);
   if (R > 0.05) k.box(R * 2 + 0.3, 0.13, 0.28, look.cap ?? look.tone2, 0, r - 0.07); else k.bead(0.2, look.cap ?? look.tone2, 0, r + 0.05, 0);
 }
-/** 둥근(또는 타원) 이엉 지붕: 서까래 장대 → 아래 겹 → 위 겹. cross가 있으면 꼭대기에 엇건 나무가 나온다. */
-export function thatch(c: Site, rx: number, rz: number, y: number, rise: number, tone: string, tone2: string, cross?: string, seg = 12): void {
+/**
+ * 둥근(또는 타원) 이엉 지붕: 서까래 장대 → 아래 겹 → 위 겹. cross가 있으면 꼭대기에 엇건 나무가 나온다.
+ * ridge가 있으면 꼭대기가 한 점이 아니라 x로 뻗은 마루(그 길이)로 모이고, 엇건 나무가 마루를 따라 줄지어 선다.
+ */
+export function thatch(c: Site, rx: number, rz: number, y: number, rise: number, tone: string, tone2: string, cross?: string, seg = 12, ridge = 0): void {
   const { k } = c;
+  if (ridge > 0.5) {
+    const R = Math.min(ridge / 2, rx - 0.6), top = y + rise;
+    const ring = (f: number, yy: number): P3[] => Array.from({ length: seg }, (_, i): P3 => { const a = ((i + 0.5) / seg) * TAU; return [Math.sin(a) * (R + (rx - R) * f), yy, Math.cos(a) * rz * f]; });
+    const loft = (lo: P3[], hi: P3[], color: string): void => { const v: number[] = []; for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; v.push(...lo[i], ...lo[j], ...hi[j], ...lo[i], ...hi[j], ...hi[i]); } mesh(k, v, color); };
+    k.stage(3, 0);
+    for (let i = 0; i < 6; i++) { const a = ((i + 0.5) / 6) * TAU, x = Math.sin(a), z = Math.cos(a); k.beam([x * rx * 0.96, y, z * rz * 0.96], [x * R, top, 0], 0.1, cross ?? tone2); }
+    k.stage(3, 1); loft(ring(1, y), ring(0.6, y + rise * 0.52), tone2);
+    loft(ring(0.68, y + rise * 0.36), ring(0, top), tone);
+    if (cross) { k.stage(3, 2); for (const u of bays(R * 2 + 0.5, 1.7, 2)) k.piece(() => { for (const v of [-1, 1]) k.beam([u, top - 0.62, v * 0.5], [u, top + 0.36, -v * 0.3], 0.1, cross); }); }
+    return;
+  }
   k.stage(3, 0);
   for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.5, x = Math.sin(a), z = Math.cos(a); k.beam([x * rx * 0.96, y, z * rz * 0.96], [-x * rx * 0.07, y + rise + (cross ? 0.35 : 0), -z * rz * 0.07], 0.1, cross ?? tone2); }
   k.stage(3, 1).drum(0.6, 1, rise * 0.52, seg, tone2, 0, y, 0, false, rx, rz);
@@ -268,7 +282,7 @@ export function banner(c: Site, x: number, y: number, z: number, h: number, w = 
 }
 /** 가로대에 드리운 세로로 긴 깃발. 장대는 (x, z)에 서고 천은 앞(+z)을 본다. */
 export function standard(c: Site, x: number, y: number, z: number, h: number, w = 0.9, ry = 0): void {
-  const { k } = c, ch = Math.min(1.9, h * 0.36);
+  const { k } = c, ch = Math.min(3, h * 0.36);
   k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => {
     k.drum(0.05, 0.08, h, 6, c.s.frame).box(w + 0.3, 0.08, 0.08, c.s.frame, 0, h - 0.3, 0).bead(0.11, GOLD, 0, h + 0.06, 0);
     k.cloth([-w / 2, h - 0.3, 0.075], [w, 0, 0], [0, -ch, 0], [c.cloth, c.s.trim, c.cloth], 'wall', 1, [0.8, 0.9]); // 장대 앞에 드리워 앞으로만 들썩인다(뒤로 가면 장대를 뚫는다)
@@ -328,6 +342,18 @@ export function logs(k: Kit, x: number, y: number, z: number, len = 2, n = 3, ry
     for (let i = 0, j = 0, row = Math.ceil((Math.sqrt(8 * n + 1) - 1) / 2); i < n; row--, j++) {
       const count = Math.min(row, n - i);
       for (let q = 0; q < count; q++, i++) k.add(new THREE.CylinderGeometry(r, r, len, 5).rotateZ(Math.PI / 2).translate(0, r + j * r * 1.75, (q - (count - 1) / 2) * r * 2.05), i % 2 ? color : shade(color, 0.05));
+    }
+  }));
+}
+/** 쌓아 둔 자재 한 덩이의 크기(너비, 높이, 길이)와 색. 공사터의 자재 더미(buildings.ts의 HEAP)와 같은 값이라 같은 물건으로 보인다. */
+const STACKS = { stone: [0.5, 0.36, 0.44, '#9b978d'], plank: [0.6, 0.09, 1.3, '#c9a064'], brick: [0.56, 0.3, 0.4, '#b8623a'] } as const;
+/** 자재 더미: 돌과 벽돌은 위로 갈수록 한 덩이씩 줄여 쌓고, 널은 n장씩 나란히 rows켜를 쌓는다. 덩이는 x를 따라 늘어선다. */
+export function stack(k: Kit, kind: keyof typeof STACKS, x: number, y: number, z: number, n = 3, rows = 2, ry = 0): void {
+  const [w, h, l, color] = STACKS[kind];
+  k.at(x, y, z, ry, () => k.piece(() => {
+    for (let j = 0, i = 0; j < rows; j++) {
+      const count = kind === 'plank' ? n : n - j;
+      for (let q = 0; q < count; q++, i++) k.box(w * 0.95, h * 0.94, l * (1 - ((i * 3) % 4) * 0.03), i % 2 ? color : shade(color, 0.045), (q - (count - 1) / 2) * w * 1.03, j * h, ((i * 5) % 3) * 0.04 - 0.04);
     }
   }));
 }
