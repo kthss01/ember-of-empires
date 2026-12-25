@@ -3,6 +3,7 @@ import { FACTIONS, WILD } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
 import { isBeast } from './beasts';
 import { ENGINES, seatSpot } from './engines';
+import { follow, type Followed } from './follow';
 import { Heroes } from './hero';
 import { sendInstances } from './instances';
 import { paint } from './kit';
@@ -29,7 +30,7 @@ const CARGO_MODEL: Record<ResourceKind, 'wood' | 'stone' | 'food'> = { wood: 'wo
 export class People {
   readonly group = new THREE.Group();
   /** 화면에 보이는 위치. 규칙 계산 사이를 부드럽게 잇는다. */
-  readonly shown = new Map<number, { x: number; z: number; f: number; phase: number }>();
+  readonly shown = new Map<number, Followed & { f: number; phase: number }>();
   /** 가까이 있는 주인공은 뼈대가 있는 모델로 따로 그린다. */
   readonly heroes = new Heroes();
   private parts = new Map<string, THREE.InstancedMesh>();
@@ -108,8 +109,7 @@ export class People {
       alive.add(u.id);
       let s = this.shown.get(u.id);
       if (!s) this.shown.set(u.id, (s = { x: u.pos.x, z: u.pos.z, f: u.facing, phase: u.id }));
-      if (Math.hypot(u.pos.x - s.x, u.pos.z - s.z) > 6) { s.x = u.pos.x; s.z = u.pos.z; }
-      s.x += (u.pos.x - s.x) * k; s.z += (u.pos.z - s.z) * k;
+      follow(s, u.pos.x, u.pos.z, state.time, ahead, dt); // 규칙 계산 사이를 고르게 이어, 달리는 몸이 잘게 끊기지 않게 한다
       s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
       const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), seat = on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
