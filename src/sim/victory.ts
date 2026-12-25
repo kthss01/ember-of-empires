@@ -21,7 +21,7 @@ export type VictoryKind = 'conquest' | 'land' | 'culture' | 'science';
 export interface VictoryView { kind: VictoryKind; name: string; share: number; need: string; steps: { text: string; done: boolean }[]; left?: number }
 
 /** 문화 승리에 필요한 문화와 1분에 쌓이는 양. relic은 살펴본 옛터 하나마다. arts부터 shell까지는 기술과 불가사의가 더하는 비율 */
-export const CULTURE = { goal: 2200, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, press: 0.2, broadcast: 0.25, tower: 0.2, shell: 0.15, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
+export const CULTURE = { goal: 3200, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, press: 0.2, broadcast: 0.25, tower: 0.2, shell: 0.15, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
 /** 지금 이기는 데 필요한 땅의 비율과 문화. 막바지에는 낮아진다. */
 export const landGoal = (time: number): number => TERRITORY_WIN * (1 - lateness(time) * (1 - LATE.land));
 export const cultureGoal = (time: number): number => Math.round(CULTURE.goal * (1 - lateness(time) * (1 - LATE.culture)));

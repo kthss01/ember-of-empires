@@ -1,6 +1,6 @@
 import { campReach, canClear } from './bot-fight';
 import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAST, YARD, yardNear, yardProblem } from './finale';
-import { cultureGoal, OBSERVE, starNear, starProblem } from './victory';
+import { cultureGoal, OBSERVE, starNear, starProblem, victories, type VictoryKind } from './victory';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
 import { BUILDINGS, ERAS, LAND, LAST_ERA, SIEGE, STAGES, TILE, UPGRADE } from './config';
@@ -11,7 +11,7 @@ import { mercCount, mercLimit, mercPrice, upkeepOf } from './merc';
 import { gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf, WONDER_IDS } from './techs';
-import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem, tileShare } from './territory';
+import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem } from './territory';
 import type { Building, BuildingType, Civ, Command, Cost, DishId, Gear, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId } from './types';
 import { dist, nearest, random } from './util';
 import { isBig, isWonder } from './wonders';
@@ -525,7 +525,9 @@ function pickAim(c: Ctx): void {
   putOff(state, bot, 'aim', 120);
   if (!bot.aim) { const r = random(state), list = state.difficulty === 'easy' ? (['land', 'culture', 'land'] as const) : (['science', 'culture', 'land', 'conquest'] as const).filter(a => !state.units.some(x => x.bot?.aim === a && x.civId !== civ.id)); // 저마다 다른 승리를 노린다.
     bot.aim = list[Math.floor(r * list.length)]; }
-  if (tileShare(state, civ.id) > 0.42) bot.aim = 'land';
+  // 땅이 거의 다 찼고 노리던 승리보다 앞서 있을 때만 터전으로 바꾼다.
+  const near = (k: VictoryKind): number => victories(state, civ.id).find(v => v.kind === k)?.share ?? 0;
+  if (near('land') >= 0.7 && near('land') > near(bot.aim)) bot.aim = 'land';
   // 이미 걸작이나 별바라기터를 세웠으면 바꾸지 않는다.
   if (has(c, 'launchpad')) bot.aim = 'science'; else if (has(c, 'wonder')) bot.aim = 'culture'; else if (has(c, 'observatory')) bot.aim = 'science';
 }
