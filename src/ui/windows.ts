@@ -1,24 +1,25 @@
 import { feastFor, feastProblem, holdFor, launchProblem, WORLD_FEAST } from '../sim/finale';
 import { isBig } from '../sim/wonders';
-import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FACTIONS, HERO, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
+import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
 import { extraLimit } from '../sim/civs';
 import { landOf } from '../sim/land';
 import { stageNeeds, stageOf, upgradeCost } from '../sim/build';
-import { eraCost, eraProblem, studyRate } from '../sim/era';
+import { studyRate } from '../sim/era';
 import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES, startCost } from '../sim/goods';
 import { DISHES, HIRABLE, NPCS, VEHICLES, WEAPONS } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap } from '../sim/shape';
-import { knows, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
+import { knows, TECHS } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
-import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Good, ItemId, Policy, TechId, Unit, VehicleType } from '../sim/types';
+import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Good, ItemId, Policy, Unit, VehicleType } from '../sim/types';
 import { cultureGoal, landGoal, victories } from '../sim/victory';
 import { BagView, type BagPage } from './bag-window';
 import { CardsView, type Tools } from './cards-window';
 import { CRAFT_TABS, CraftView } from './craft-window';
 import { clock, el, moveFocus, patch } from './dom';
-import { buildingIcon, dishIcon, goodIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
+import { buildingIcon, dishIcon, goodIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
 import { jobsHtml } from './jobs-window';
+import { TechView } from './tech-window';
 import { BUILD_GROUPS, landTiles, marketPrice, mercs, needs, ownCount } from './read';
 
 export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place';
@@ -51,6 +52,7 @@ export class Windows {
   private drawn = 0;
   private count = 5;
   private cards = new CardsView();
+  private techs = new TechView();
   private bags = new BagView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd));
   private crafts = new CraftView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd), id => this.bags.seen(id));
   private met: string | null = null;
@@ -76,7 +78,7 @@ export class Windows {
   show(id: WinId, placeId: number | null = null): void {
     const fresh = this.open !== id || this.placeId !== placeId;
     this.open = id; this.placeId = placeId; this.drawn = 0; this.root.hidden = false; this.sure = null;
-    if (fresh) { this.cards.reset(); this.bags.reset(); this.crafts.reset(); this.root.scrollTop = 0; this.root.focus({ preventScroll: true }); this.hook.tick(); }
+    if (fresh) { this.cards.reset(); this.techs.reset(); this.bags.reset(); this.crafts.reset(); this.root.scrollTop = 0; this.root.focus({ preventScroll: true }); this.hook.tick(); }
   }
   close(): void {
     if (!this.open) return;
@@ -99,6 +101,9 @@ export class Windows {
     if (!this.open) return false;
     if (code === 'Escape' || code === 'KeyF') { this.close(); return true; }
     if (code === 'Tab') return false;
+    // 창을 막 열었을 때 Enter는 가장 중요한 단추(시대 열기)를 누른다. 다른 단추를 골라 두었으면 그것을 누른다.
+    const main = code === 'Enter' && !this.root.querySelector('button:focus') ? this.root.querySelector<HTMLElement>('[data-enter]') : null;
+    if (main) { main.click(); return true; }
     if (this.bags.key(code, this.bagPage)) return true;
     if (moveFocus(this.root, code)) return true;
     const n = /^Digit([1-9])$/.exec(code)?.[1], b = n && this.root.querySelector<HTMLElement>(`[data-n="${n}"]`);
@@ -157,7 +162,7 @@ export class Windows {
       case 'build': return this.build(c);
       case 'tech': {
         const tabs = [{ id: 'tech', name: '기술' }, { id: 'policy', name: '정책' }], tab = this.tab('tech', tabs);
-        return this.head(`${ERA_NAMES[c.civ.era]} 시대`, uiIcon('book'), tabs, tab, 'tech', `<span class="note">지식 <b>${Math.floor(c.civ.knowledge)}</b> <small>1분에 +${Math.round(studyRate(c.state, c.civ) * 60)}</small></span>`) + (tab === 'tech' ? this.tech(c) : this.policy(c));
+        return this.head(`${ERA_NAMES[c.civ.era]} 시대`, uiIcon('book'), tabs, tab, 'tech', `<span class="note">지식 <b>${Math.floor(c.civ.knowledge)}</b> <small>1분에 +${Math.round(studyRate(c.state, c.civ) * 60)}</small></span>`) + (tab === 'tech' ? this.techs.render(c.state, c.civ, this.tools) : this.policy(c));
       }
       case 'place': return this.place(c, c.state.buildings.find(b => b.id === this.placeId)!);
     }
@@ -241,17 +246,6 @@ export class Windows {
 
   // ---------- 기술, 정책, 직업, 승리 ----------
 
-  private tech(c: Ctx): string {
-    const problem = eraProblem(c.state, c.civ), next = c.civ.era < LAST_ERA ? (c.civ.era + 1) as Era : null, spec = ERAS[c.civ.era], got = techsOf(c.civ, c.civ.era);
-    // 지금 시대, 다음 시대, 지난 시대 순으로 놓아 배울 것이 먼저 보이게 한다.
-    const near = (e: Era) => (e === c.civ.era ? 0 : e === c.civ.era + 1 ? 1 : e < c.civ.era ? 10 - e : 20 + e), cols = [...ERA_IDS].sort((a, b) => near(a) - near(b)).map(e => `<section class="epoch${e === c.civ.era ? ' now' : ''}${e > c.civ.era ? ' later' : ''}"><h3>${ERA_NAMES[e]}<small>${techsOf(c.civ, e)}/${TECH_IDS.filter(t => TECHS[t].era === e).length}</small></h3>${TECH_IDS.filter(t => TECHS[t].era === e).map(t => this.techTile(c, t)).join('')}</section>`).join('');
-    const gate = next === null ? '<p>마지막 시대입니다. 승리 하나를 골라 마무리하세요.</p>' : `<div><b>'${ERA_NAMES[next]}' 시대 열기</b><p class="dim">이 시대의 기술 ${Math.min(got, spec.techs)}/${spec.techs}개</p></div>${this.cost(c, eraCost(c.state, c.civ))}${this.btn(problem ?? `'${ERA_NAMES[next]}' 시대 열기`, () => this.hook.send({ type: 'advanceEra', civId: c.civ.id }), { cls: 'go', off: !!problem })}`;
-    return `<div class="techs">${cols}</div><footer class="gate">${gate}</footer>`;
-  }
-  private techTile(c: Ctx, t: TechId): string {
-    const s = TECHS[t], done = knows(c.civ, t), price = techCost(c.civ, t, c.state.civs), idea = c.civ.insights.includes(t), later = s.era > c.civ.era;
-    return this.btn(`${techIcon(t)}<span><b>${s.name}</b>${done ? '<small class="good">배움</small>' : `<small class="price${c.civ.knowledge < price ? ' short' : ''}">${price}${idea ? `<s>${s.cost}</s>` : ''}</small>`}</span><small>${s.desc}</small>${done ? '' : `<small class="hint${idea ? ' got' : ''}">${idea ? '깨달음! 40% 싸게' : `깨달음: ${s.hint}`}</small>`}`, () => this.hook.send({ type: 'learn', civId: c.civ.id, tech: t }), { cls: `techtile${done ? ' done' : ''}`, off: done || later || c.civ.knowledge < price });
-  }
   private policy(c: Ctx): string {
     const wait = c.civ.policyAt - c.state.time;
     return `<p class="dim">문명이 힘을 쏟는 방향입니다. ${wait > 0 ? `${clock(wait)} 뒤에 바꿀 수 있습니다.` : '바꾸면 3분 동안 다시 바꿀 수 없습니다.'}</p><div class="grid two-c">${(Object.keys(POLICIES) as Policy[]).map((p, i) => this.btn(`<span><b>${POLICIES[p].name}</b></span><small>${POLICIES[p].desc}</small>`, () => this.hook.send({ type: 'setPolicy', civId: c.civ.id, policy: p }), { cls: 'tile plain', on: c.civ.policy === p, off: wait > 0 && c.civ.policy !== p, n: i + 1 })).join('')}</div>`;

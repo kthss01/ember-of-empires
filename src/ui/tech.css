@@ -1,0 +1,28 @@
+/* 기술 창. 이름은 모두 tw-로 시작해 다른 창과 겹치지 않는다. */
+.tw-ages { display: grid; grid-template-columns: repeat(5, 1fr); gap: .35rem; }
+#ui .tw-age { position: relative; display: flex; align-items: center; justify-content: center; gap: .4rem; padding: .35rem .4rem; white-space: nowrap; }
+.tw-age small { color: var(--dim); font-size: var(--t1); } .tw-age em { font-style: normal; font-size: var(--t1); color: var(--ember); } .tw-age .ico { width: .95rem; height: .95rem; color: var(--dim); }
+.tw-now b { color: var(--ember); }
+.tw-n { font-style: normal; font-size: var(--t1); font-weight: 700; line-height: 1.25rem; min-width: 1.25rem; text-align: center; border-radius: 1rem; background: var(--ember); color: var(--on-ember); }
+.tw-ahead { display: flex; align-items: center; gap: .4rem; color: var(--dim); font-size: var(--t2); } .tw-ahead .ico { width: 1rem; height: 1rem; }
+.tw-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
+#ui .tw-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .12rem .55rem; align-content: start; text-align: left; padding: .45rem .6rem .5rem; border-left-width: .25rem; }
+.tw-tile > * { grid-column: 2; } .tw-tile > .ico { grid-column: 1; grid-row: 1 / 3; width: 1.8rem; height: 1.8rem; margin-top: .1rem; }
+.tw-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 .5rem; } .tw-head > b { white-space: nowrap; }
+.tw-head em { font-style: normal; font-size: var(--t2); white-space: nowrap; display: inline-flex; align-items: center; gap: .25rem; } .tw-head em .ico { width: .9rem; height: .9rem; } .tw-head s { opacity: .65; font-weight: 400; }
+.tw-desc { font-size: var(--t2); line-height: 1.3; }
+.tw-gets { display: flex; flex-wrap: wrap; gap: .05rem .6rem; font-size: var(--t1); color: var(--ember-2); } .tw-gets span { display: inline-flex; align-items: center; gap: .2rem; white-space: nowrap; } .tw-gets .ico { width: 1rem; height: 1rem; }
+.tw-tip { font-size: var(--t1); line-height: 1.3; color: var(--dim); } .tw-idea { color: var(--good); }
+/* 지금 배울 수 있는 것은 불씨색, 배운 것은 풀색, 아직 못 배우는 것은 흐리게. 색만으로 가르지 않게 오른쪽 위에 글도 적는다. */
+#ui .tw-can { border-color: var(--ember); background: var(--ember-well); } .tw-can > .ico { color: var(--ember); }
+.tw-can .tw-buy { background: var(--ember); color: var(--on-ember); font-weight: 700; padding: 0 .5rem; } .tw-buy kbd { color: inherit; border: 1px solid; padding: 0 .28rem; font-size: var(--t1); line-height: 1.2; }
+#ui .tw-done { border-color: transparent; border-left-color: var(--good); background: var(--well); cursor: default; } .tw-done > .ico, .tw-got { color: var(--good); } .tw-got { font-weight: 700; } .tw-got::before { content: "✓"; }
+.tw-short .tw-cost { color: var(--bad); font-weight: 700; } .tw-cost small { color: var(--dim); font-weight: 400; font-size: var(--t1); margin-right: .25rem; }
+#ui .tw-later { border-style: dashed; background: none; } .tw-later > .ico, .tw-later .tw-head, .tw-later .tw-desc, .tw-later .tw-gets { opacity: .62; }
+.tw-gate { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem 1rem; align-items: center; border-top: 1px solid var(--line); position: sticky; bottom: -1.1rem; margin-bottom: -1.1rem; padding: .55rem 0 .8rem; background: var(--panel-solid); }
+.tw-gate > div { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .9rem; } .tw-gate h3 { white-space: nowrap; }
+.tw-gate ul { list-style: none; display: flex; flex-wrap: wrap; gap: .1rem .8rem; font-size: var(--t2); } .tw-gate li { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; } .tw-gate li .ico { width: 1.1rem; height: 1.1rem; }
+.tw-lack b { color: var(--bad); } .tw-ok { color: var(--good); } .tw-ok::after { content: "✓"; }
+.tw-opens { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .1rem .9rem; font-size: var(--t1); color: var(--dim); } .tw-opens b { color: var(--ember-2); } .tw-opens span { display: inline-flex; align-items: center; gap: .25rem; } .tw-opens .ico { width: 1.05rem; height: 1.05rem; flex: none; }
+.tw-ready { border-top-color: var(--ember); }
+@media (prefers-reduced-motion: no-preference) { .tw-ready .go { animation: throb 1s infinite alternate; } }
