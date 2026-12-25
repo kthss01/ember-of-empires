@@ -3,37 +3,13 @@ import type { Vehicle } from '../sim/types';
 import { Kit, type P3 } from './kit';
 import type { Model } from './engines';
 import { CHARIOT, chariot } from './rides/chariot';
+import { puller } from './rides/puller';
 import { tortoise } from './rides/tortoise';
 
 // 문명마다 하나씩인 탈것: 거북 충차, 두 바퀴 전차, 줄당김 투석기, 통나무배. 앞은 z+. 본모습은 rides/ 아래에 하나씩 있다. 여기 남은 것은 아직 임시 모습이다.
 
 const make = (f: (k: Kit) => void) => { const k = new Kit(); f(k); return k.build().solid; };
-const WOOD = '#9a6f42', DARK = '#6d4c30', PALE = '#c49a65', ROPE = '#c9b07a', BRONZE = '#b8823c', HIDE = '#a5805a', IRON = '#5a5f63';
-const axle = (k: Kit, r: number, l: number, color: string, x: number, y: number, z: number, seg = 10) => k.add(new THREE.CylinderGeometry(r, r, l, seg).rotateZ(Math.PI / 2).translate(x, y, z), color);
-const rod = (k: Kit, r0: number, r1: number, l: number, color: string, x: number, y: number, z: number, seg = 10) => k.add(new THREE.CylinderGeometry(r0, r1, l, seg).rotateX(Math.PI / 2).translate(x, y, z), color);
-
-/** 사람이 줄을 당겨 던지는 투석기: 높은 기둥 둘, 긴 장대, 앞에 늘어진 줄 */
-function puller(cloth: string, trim: string): Model {
-  const TOP = 2.75, body = make(k => {
-    for (const s of [-1, 1]) {
-      k.beam([s * 0.85, 0.55, -1.9], [s * 0.85, 0.55, 1.5], 0.2, WOOD); k.beam([s * 0.85, 0.55, -1.2], [s * 0.5, TOP, 0], 0.14, DARK); k.beam([s * 0.85, 0.55, 1.2], [s * 0.5, TOP, 0], 0.14, DARK); k.beam([s * 0.72, 1.35, -0.72], [s * 0.72, 1.35, 0.72], 0.1, PALE);
-      k.add(new THREE.CylinderGeometry(0.14, 0.14, 0.16, 10).rotateZ(Math.PI / 2).translate(s * 0.56, TOP, 0), BRONZE);
-    }
-    for (const z of [-1.75, 1.4]) k.beam([-0.85, 0.55, z], [0.85, 0.55, z], 0.16, WOOD); axle(k, 0.08, 1.2, IRON, 0, TOP, 0);
-    for (const [x, y, z] of [[0.5, 0.78, -1.5], [0.12, 0.78, -1.55], [0.3, 1.02, -1.5]] as const) k.ball(0.18, '#8d8a80', x, y, z);
-    k.box(0.9, 0.5, 0.05, cloth, 0, 0.86, 1.48).box(0.9, 0.06, 0.07, trim, 0, 1.0, 1.48);
-  });
-  const arm = make(k => {
-    rod(k, 0.09, 0.05, 2.5, PALE, 0, 0, -1.2); rod(k, 0.1, 0.1, 0.9, PALE, 0, 0, 0.42); for (const z of [-1.6, -0.8, 0]) rod(k, 0.12, 0.12, 0.08, ROPE, 0, 0, z); k.beam([-0.4, 0, 0.84], [0.4, 0, 0.84], 0.09, DARK);
-    k.add(new THREE.SphereGeometry(0.24, 8, 5, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).translate(0, -0.12, -2.45), DARK);
-  });
-  const ropes = make(k => { for (const x of [-0.36, -0.12, 0.12, 0.36]) k.beam([x, 0, 0], [x * 1.7, -1.5, 0.45], 0.025, ROPE); });
-  const stone = make(k => k.ball(0.2, '#8d8a80', 0, 0.02, -2.45));
-  const wheel = make(k => { axle(k, 0.42, 0.16, WOOD, 0, 0, 0, 14); axle(k, 0.44, 0.06, IRON, 0, 0, 0, 14); axle(k, 0.11, 0.26, IRON, 0, 0, 0, 8); k.box(0.18, 0.74, 0.08, DARK, 0, -0.37, 0); });
-  const parts: Model['parts'] = { arm: { geo: arm, at: [0, TOP, 0] }, stone: { geo: stone, at: [0, TOP, 0] }, ropes: { geo: ropes, at: [0, TOP, 0.84] } };
-  for (const [n, x, z] of [['wheelL', 1.05, 1.0], ['wheelR', -1.05, 1.0], ['wheelBL', 1.05, -1.4], ['wheelBR', -1.05, -1.4]] as const) parts[n] = { geo: wheel, at: [x, 0.44, z] };
-  return { body, top: 3.6, parts };
-}
+const WOOD = '#9a6f42', DARK = '#6d4c30', PALE = '#c49a65', HIDE = '#a5805a';
 
 /** 호수 도시의 배: 바닥이 납작하고 앞뒤 머리가 네모나게 솟았다. */
 function canoe(cloth: string, trim: string): Model {
