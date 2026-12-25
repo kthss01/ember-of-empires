@@ -1,6 +1,7 @@
 import { noStock } from '../sim/config';
 import { G, groundAt, landOf } from '../sim/land';
-import type { Building, Civ, GameState, Unit, Vec2, Vehicle } from '../sim/types';
+import { knownBy, knows, TECH_IDS, TECHS } from '../sim/techs';
+import type { Building, Civ, GameState, TechId, Unit, Vec2, Vehicle } from '../sim/types';
 import { dist, length } from '../sim/util';
 import { diff, diffList, fresh, patch, patchList, same, type Entity, type ListPatch, type Patch } from './pack';
 
@@ -21,9 +22,11 @@ const at0: Vec2 = Object.freeze({ x: 0, z: 0 });
 const NO_READY = Object.freeze({}), NO_MASTERY = Object.freeze({ gatherer: 0, builder: 0, crafter: 0, soldier: 0 });
 /** 남의 몸에서 겉으로 보이는 것만 남긴다. 가방, 기력, 숙련, 배고픔, 생각은 비운다. */
 function outside(u: Unit): Unit {
-  const m = u.mind, h = u.hero, c = u.cards;
+  const m = u.mind, h = u.hero, c = u.cards, g = u.gear.weapon;
   return {
     ...u, bot: null, stamina: 100, ammo: u.ammo > 0 ? 1 : 0, cooldown: 0, poise: 0, combo: 0, comboUntil: 0, mastery: NO_MASTERY, ready: NO_READY, bag: [], spare: undefined, bagLevel: undefined, belt: undefined, plain: undefined, kits: undefined, kitDue: undefined, keepOld: undefined, looks: undefined, swapNext: undefined, potions: 0, bombs: 0, stoneAt: undefined, fed: 100, warmth: 100, meal: null, dishes: NO_READY,
+    // 남은 총알의 수는 쏘는 사람만 안다.
+    ...(g?.load !== undefined && { gear: { ...u.gear, weapon: { ...g, load: undefined } } }),
     queued: null, nav: null, target: null, thinkAt: 0, rhythm: 0, struck: false, idleBeats: 0, deaths: 0, kills: 0, push: at0,
     hero: h && { dir: h.dir, sprint: h.sprint, work: h.work, attack: false, block: h.block, aiming: h.aiming, aim: h.aiming ? h.aim : at0, pitch: h.aiming ? h.pitch : 0, ...(h.stone && { stone: true }) },
     // 레벨만 보인다. 무엇을 꽂았는지는 싸워 보고 안다.
@@ -34,6 +37,12 @@ function outside(u: Unit): Unit {
 const own = (u: Unit): Unit => ({ ...u, bot: null });
 /** 상대 문명은 모두에게 알리는 승리 진행만 보인다. 판이 끝나면 결과 화면에서 견줄 수 있게 다 보여 준다. */
 const rival = (c: Civ): Civ => ({ ...c, chest: undefined, asks: undefined, stock: noStock(), knowledge: 0, research: 0, techs: [], insights: [], policy: 'labour', policyAt: 0, prices: {}, debt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, ...(c.folk && { folk: { work: 'even' as const, war: 'guard' as const, nextAt: 0 } }) });
+/** 내 연구 값을 세는 데 드는 것. 지금 배울 수 있는 기술만, 몇 문명이 아는지만 적는다. 누가 아는지와 아직 못 배우는 시대의 것은 가지 않는다. */
+function spreadFor(c: Civ, civs: Civ[]): Partial<Record<TechId, number>> {
+  const out: Partial<Record<TechId, number>> = {};
+  for (const t of TECH_IDS) if (TECHS[t].era <= c.era && !knows(c, t)) { const n = knownBy(c, t, civs); if (n) out[t] = n; }
+  return out;
+}
 const rivalWork = (b: Building): Building => ({ ...b, cooldown: 0, queue: [], braceUntil: 0 });
 const ownWork = (b: Building): Building => (b.cooldown ? { ...b, cooldown: 0 } : b);
 const rivalRide = (v: Vehicle): Vehicle => ({ ...v, load: {} });
@@ -62,7 +71,8 @@ export class Lens {
   private readonly works = new Copies<Building>(ownWork); private readonly rivalWorks = new Copies<Building>(rivalWork);
   private readonly rides = new Copies<Vehicle>(id); private readonly rivalRides = new Copies<Vehicle>(rivalRide);
   private readonly rest = new Copies<Entity>(id);
-  private readonly civs = new Copies<Civ>(id); private readonly rivals = new Copies<Civ>(rival);
+  private all: Civ[] = [];
+  private readonly civs = new Copies<Civ>(id); private readonly home = new Copies<Civ>(c => ({ ...c, spread: spreadFor(c, this.all) })); private readonly rivals = new Copies<Civ>(rival);
   private tiles: number[] = []; private tileVersion = -1;
 
   /** 모두에게 똑같이 보이는 목록은 한 번만 만든다. */
@@ -70,7 +80,7 @@ export class Lens {
   private once<T>(key: string, make: () => T): T { let v = this.common.get(key) as T | undefined; if (v === undefined) this.common.set(key, v = make()); return v; }
 
   begin(state: GameState): void {
-    this.tick++; this.common.clear();
+    this.tick++; this.common.clear(); this.all = state.civs;
     if (this.tick % 200 === 0) for (const c of [this.mine, this.body, this.works, this.rivalWorks, this.rides, this.rivalRides, this.rest]) c.sweep(this.tick);
     if (this.tileVersion !== state.tileVersion || !same(this.tiles, state.tiles)) { this.tiles = [...state.tiles]; this.tileVersion = state.tileVersion; }
   }
@@ -90,7 +100,7 @@ export class Lens {
     const vehicles = sorted(state.vehicles.filter(v => v.civId === eye.civId || (v.rider === null ? near(v.pos, SIGHT.far) : seen.has(v.rider))).map(v => (v.civId === eye.civId ? this.rides : this.rivalRides).get(v, T)));
     return {
       time: Math.round(state.time * 1000) / 1000, rng: 0, nextId: state.nextId, mode: state.mode, difficulty: state.difficulty, siege: fresh(last?.siege, state.siege),
-      civs: this.once(`civs${eye.civId}`, () => state.civs.map(c => (c.id === eye.civId || state.winner !== null ? this.civs : this.rivals).get(c, T))),
+      civs: this.once(`civs${eye.civId}`, () => state.civs.map(c => (state.winner !== null ? this.civs : c.id === eye.civId ? this.home : this.rivals).get(c, T))),
       units: sorted(units), vehicles, buildings: this.once(`works${eye.civId}`, () => sorted(state.buildings.map(b => (b.civId === eye.civId ? this.works : this.rivalWorks).get(b, T)))),
       squads: list(state.squads, s => s.civId === eye.civId), nodes: this.once('nodes', () => list(state.nodes, () => true)),
       tiles: this.tiles, tileVersion: state.tileVersion,

@@ -1,0 +1,9 @@
+# https와 wss의 인증서는 Caddy가 알아서 받고 새로 고친다.
+{$PLAY_HOST} {
+	@open path /play /health
+	reverse_proxy @open game:8080 {
+		# 새 서버로 바꿀 때 이어진 길을 바로 끊지 않는다.
+		stream_close_delay 5m
+	}
+	respond 404
+}

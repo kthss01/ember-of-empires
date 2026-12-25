@@ -5,7 +5,7 @@ import { round } from './pack';
 import type { View, ViewPatch } from './view';
 
 /** 서로 다른 판본끼리 붙지 않게 하는 번호. 주고받는 모양이나 규칙의 수치를 바꾸면 올린다. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 3;
 /** 서버가 규칙 몇 틱마다 한 번 보내는가. 1이면 초당 20번 */
 export const SEND_EVERY = 1;
 /** 한 틱에 함께 보낼 수 있는 명령의 수 */
@@ -25,8 +25,8 @@ export interface Frame { t: 'f'; n: number; i: Pressed; s: number; c?: Command[]
 
 export type ToServer =
   | Frame
-  | { t: 'new'; v: number; name: string }
-  | { t: 'join'; v: number; name: string; code: string; /** 끊겼던 자리로 돌아가는 열쇠 */ key?: string }
+  | { t: 'new'; v: number; name: string; /** 판 도장(server/stamp.mjs). 개발 때는 비어 있다. */ b?: string }
+  | { t: 'join'; v: number; name: string; code: string; /** 끊겼던 자리로 돌아가는 열쇠 */ key?: string; b?: string }
   | { t: 'set'; name?: string; faction?: FactionId; ready?: boolean }
   /** 방장만: 놀이, 빈자리를 AI로 채울지, AI의 세기 */
   | { t: 'rule'; mode?: ModeId; fill?: boolean; difficulty?: Difficulty }
