@@ -21,7 +21,8 @@ function small(view: GameState, heroId: number): GameState {
   const me = structuredClone(view.units.find(u => u.id === heroId)!), own = <T extends { pos: Vec2 }>(list: readonly T[]): T[] => list.map(e => (close(e.pos, me.pos) ? structuredClone(e) : e));
   return {
     ...view, units: [me], squads: [], shots: [], hits: [], dangers: [], events: [], alarms: [], camps: [], ruins: [], regrowth: [],
-    civs: view.civs.map(c => (c.id === me.civId ? structuredClone(c) : c)), vehicles: view.vehicles.filter(v => v.id === me.vehicleId).map(v => structuredClone(v)),
+    civs: view.civs.map(c => (c.id === me.civId ? structuredClone(c) : c)), // 곁의 탈것도 있어야 서로 밀리는 것이 맞는다. 그리는 것은 내 것뿐이다.
+    vehicles: view.vehicles.filter(v => v.id === me.vehicleId || (me.vehicleId !== null && close(v.pos, me.pos))).map(v => structuredClone(v)),
     buildings: own(view.buildings), nodes: own(view.nodes), relics: own(view.relics), drops: own(view.drops ?? []),
   };
 }
@@ -30,7 +31,7 @@ export class Predictor {
   private state!: GameState;
   me!: Unit;
   get time(): number { return this.state.time; }
-  get vehicle(): Vehicle | null { return this.state.vehicles[0] ?? null; }
+  get vehicle(): Vehicle | null { return this.state.vehicles.find(v => v.id === this.me.vehicleId) ?? null; }
 
   /** 받은 모습에서 다시 시작해, 서버가 아직 쓰지 않은 입력을 되풀이한다. */
   reset(view: View, heroId: number, pending: readonly Frame[]): void {

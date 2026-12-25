@@ -86,7 +86,9 @@ export interface Drop { id: number; pos: Vec2; kind: ResourceKind; amount: numbe
 
 /** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
 export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
-export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost; /** 충차가 들이받거나 투석기가 놓는 시각. 그 전까지는 뒤로 당기는 중 */ strikeAt?: number; hurtAt?: number }
+export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost; /** 충차가 들이받거나 투석기가 놓는 시각. 그 전까지는 뒤로 당기는 중 */ strikeAt?: number; hurtAt?: number;
+  /** 핸들이 꺾인 정도 -1~1. +가 왼쪽 */ steer?: number; /** 말의 숨 0~100. 없으면 가득하다. */ breath?: number; /** 다 짜 맞추는 시각. 그 전에는 탈 수 없다. */ readyAt?: number;
+  /** 빼앗는 중인 사람과 흐른 초 */ seize?: { civId: number; by: number; done: number }; /** 마지막으로 세게 박은 시각 */ crashAt?: number }
 
 export type SkillId =
   | 'dash' | 'bash' | 'whirl' | 'pierce' | 'sweep' | 'leap' | 'fan' | 'backstep' | 'longshot'

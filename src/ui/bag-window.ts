@@ -40,7 +40,7 @@ export function gearCard(g: Gear, other?: Gear | null, vs = ''): string {
   return `<div class="item"><div class="cell big g${g.grade}">${gearFace(g)}</div><div><b class="name" style="color:${gradeColor(g)}">${gearName(g)}</b><p class="dim">${GRADES[g.grade].name} ${kind}${s.slot === 'charm' ? '' : ` ${s.tier}단계`}${g.by ? `<br>${g.by}이(가) 만듦` : ''}</p></div></div>
     <ul class="lines">${gearStats(g, other).map(l => `<li><span>${l.name}</span><b>${l.text}</b>${l.diff === null ? '' : l.diff === 0 ? '<em>=</em>' : `<em class="${l.diff > 0 ? 'good' : 'bad'}">${l.diff > 0 ? '▲' : '▼'} ${amount(l)}</em>`}</li>`).join('')}</ul>
     ${g.perks?.length ? `<ul class="perks">${g.perks.map(p => `<li><b>${PERKS[p].name}</b> ${PERKS[p].desc}</li>`).join('')}</ul>` : ''}
-    <p class="gearabout">${s.desc}${w ? `<br><span class="dim">${w.range ? `사거리 ${w.range}m${w.mag ? `, 한 번에 ${w.mag}발${g.load === undefined || g.load >= w.mag ? '' : `(지금 ${g.load}발)`}, ${w.each ? `하나 채우는 데 ${w.each}초` : `탄창을 가는 데 ${w.reload}초`}` : w.reload ? `, 다시 재는 데 ${w.reload}초` : ''}` : `닿는 거리 ${w.reach}m, 연속 ${w.combo.length}번`}</span>` : ''}</p>${vs}`;
+    <p class="gearabout">${s.desc}${w ? `<br><span class="dim">${w.range ? `사거리 ${w.range}m${w.mag ? `, 한 번에 ${w.mag}발${g.load === undefined || g.load >= w.mag ? '' : `(지금 ${g.load}발)`}, ${w.each ? `하나 채우는 데 ${w.each}초` : `탄창을 가는 데 ${w.reload}초`}` : w.reload ? `, 다시 재는 데 ${w.reload}초` : ''}` : `닿는 거리 ${w.reach}m, 연속 ${w.combo.length}번${w.slip ? `, 막는 대신 ${w.slip.seconds}초 동안 흘려 냄` : ''}${w.toss ? `, ${w.toss.range}m까지 던짐` : ''}`}</span>` : ''}</p>${vs}`;
 }
 
 export class BagView {
