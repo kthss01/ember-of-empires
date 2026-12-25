@@ -3,16 +3,19 @@ import { emblem } from '../emblem';
 import { ARM, BODY, dark, fur, HELM, LEG, mantleBind, pt, radial, REED, sideOf, soft, STRAW } from '../heroForm';
 import { armBind, blend, CAPE, legBind, METAL, shaded, TORSO, type Bind, type SkinKit } from '../rig';
 import { band, ease, lerp, lid, shell, surface, sweep, TAU, type Cell, type Surface } from '../sculpt';
-import { CAPELET, COPPER, DOWN, EAGLE, fringe, grid, HIP, JADE, LOCKS, LOZENGE, nub, plume, QUETZAL, QUILL, QUILLS, QUILT, RED, ribbon, ring, slope, sym, tape, weigh, WRAP, YELLOW, type At } from './aztecKit';
+import { CAPELET, COPPER, DOWN, EAGLE, fringe, grid, HIP, LOCKS, LOZENGE, MILD_JADE, MILD_QUILT, MILD_RED, nub, plume, QUETZAL, QUILL, QUILLS, QUILT, RED, ribbon, ring, slope, sym, tame, tape, weigh, WRAP, YELLOW, type At } from './aztecKit';
 import type { Part } from './types';
 
 // 아즈텍의 장비: 풀 머리띠와 누빈 투구, 독수리 투구, 풀 멍석과 누빈 무명 갑옷, 깃털 옷, 겉옷.
 // 쇠붙이를 거의 쓰지 않는다. 단단한 것은 나무와 누빈 천이고, 높은 등급은 깃털로 드러낸다.
+// 넓은 면은 순한 색으로 칠하고, 진한 노랑과 빨강은 깃털 띠 한두 줄과 테에만 쓴다(모델 모습 기준 4절).
 
 /** 코요테 가죽의 털빛: 바탕, 등줄기, 가장자리 */
 const COYOTE = '#a8937a', COYOTE_BACK = '#5e5148', COYOTE_EDGE = '#e9dfca';
-/** 누빔의 바느질 골, 누빈 망토의 바탕과 도톰한 자리, 옅은 비취색 깃, 주황빛 깃 */
-const STITCH = blend(QUILT, '#7d6a4c', 0.5), PADDED = blend(QUILT, '#b9975a', 0.38), PUFF = blend(QUILT, '#ffffff', 0.3), PALE = blend(JADE, '#d8f3e6', 0.28), EMBER = blend(RED, '#e98a4e', 0.35);
+/** 누빔의 바느질 골, 누빈 망토의 바탕과 도톰한 자리 */
+const STITCH = blend(QUILT, '#7d6a4c', 0.5), PADDED = tame(blend(QUILT, '#a8854e', 0.5)), PUFF = MILD_QUILT;
+/** 깃털 옷과 깃털 망토의 깃: 옅은 비취색과 깃 아래로 비치는 짙은 바탕, 벽돌빛 붉은 깃의 밝은 쪽, 독수리 깃의 갈색 */
+const PALE = blend(MILD_JADE, '#d8f3e6', 0.3), DEEP = dark(MILD_JADE, 0.18), EMBER = blend(MILD_RED, '#e0a070', 0.3), BROWN = tame(EAGLE);
 /** 투구는 머리카락 자리보다 이만큼 밖에 놓인다. 뒤로 늘어진 머리가 투구를 뚫지 않는다. */
 const HELMET = 0.006;
 /** 둥근 투구의 아랫단: 이마에서 귀를 덮고 뒷목까지 내려간다 */
@@ -51,22 +54,22 @@ export const hat: Part = (k, l) => {
   const eagle = l.head === 3, rim = eagle ? BEAK_RIM : RIM;
   const dome: At = (u, v) => { const a = u * TAU; return [a, lerp(1.915, rim(a), v ** 1.15), HELMET]; };
   if (!eagle) { // 누빈 천을 조각조각 이어 씌운 둥근 나무 투구. 앞이마에 청동 테를 대고, 뒤로 깃 다섯을 부채처럼 폈다.
-    const seam = dark(JADE, 0.32), root = HELM(Math.PI, 1.845, HELMET);
-    k.add(grid(HELM, 24, 6, dome, true, i => (i % 2 ? JADE : seam)), null, 'head').add(lid(HELM, 1.915, 24, true, 0.012, HELMET), JADE, 'head');
+    const seam = dark(MILD_JADE, 0.2), root = HELM(Math.PI, 1.845, HELMET);
+    k.add(grid(HELM, 24, 6, dome, true, i => (i % 2 ? MILD_JADE : seam)), null, 'head').add(lid(HELM, 1.915, 24, true, 0.012, HELMET), MILD_JADE, 'head');
     k.add(nub(0.022, { x: 0, y: 1.93, z: -0.0145 }, 1, 0.6, 1), COPPER, 'head', METAL);
     k.add(ribbon(HELM, ring(-1.2, 1.2, a => RIM(a) + 0.017, 10), 0.015, HELMET + 0.006, 1), COPPER, 'head', METAL); // 앞이마의 청동 테
-    k.add(ribbon(HELM, ring(1.2, TAU - 1.2, a => RIM(a) + 0.011, 12), 0.009, HELMET + 0.005, 1), QUILT, 'head'); // 아랫단에 댄 누빈 천
+    k.add(ribbon(HELM, ring(1.2, TAU - 1.2, a => RIM(a) + 0.011, 12), 0.009, HELMET + 0.005, 1), MILD_QUILT, 'head'); // 아랫단에 댄 누빈 천
     for (let i = -2; i <= 2; i++) {
       const f = i * 0.4, x = Math.sin(f), up = Math.cos(f) * 0.72, back = Math.cos(f) * 0.69;
       k.add(plume([pt(root), [root.x + x * 0.1, root.y + up * 0.1, root.z - back * 0.1 - 0.01], [root.x + x * 0.22, root.y + up * 0.22, root.z - back * 0.22 - 0.035]], 0.026, new THREE.Vector3(0, 0.69, 0.72), DOWN, RED), null, 'head');
     }
     k.add(nub(0.017, root, 1.2, 1, 0.7), RED, 'head');
-    k.add(tape([[0.178, 1.69, 0.012], [0.118, 1.6, 0.076], [0, 1.537, 0.104], [-0.118, 1.6, 0.076], [-0.178, 1.69, 0.012]], 0.006, off, 8), QUILT, 'head'); // 턱끈
+    k.add(tape([[0.178, 1.69, 0.012], [0.118, 1.6, 0.076], [0, 1.537, 0.104], [-0.118, 1.6, 0.076], [-0.178, 1.69, 0.012]], 0.006, off, 8), MILD_QUILT, 'head'); // 턱끈
     return;
   }
   // 독수리 투구: 벌린 부리 사이로 얼굴이 다 보인다. 갈색 바탕에 흰 깃과 옅은 갈색 깃을 층층이 덮었다.
-  const beak = shaded(YELLOW, v => ease(v.z, 0.19, 0.29) * 0.5, '#a8701f'), tan = blend(EAGLE, DOWN, 0.4);
-  k.add(grid(HELM, 24, 7, dome, true), soft(EAGLE, 0.45), 'head').add(lid(HELM, 1.915, 24, true, 0.012, HELMET), EAGLE, 'head');
+  const beak = shaded(YELLOW, v => ease(v.z, 0.19, 0.29) * 0.5, '#a8701f'), tan = blend(BROWN, DOWN, 0.4);
+  k.add(grid(HELM, 24, 7, dome, true), soft(BROWN, 0.45), 'head').add(lid(HELM, 1.915, 24, true, 0.012, HELMET), BROWN, 'head');
   plumage(k, HELM, 1.62, 1.8, 4, 12, i => (i % 2 ? tan : DOWN), HELMET + 0.005, 'head', 1.1, TAU - 1.1);
   k.add(ribbon(HELM, ring(-Math.PI / 3, Math.PI / 3, a => BEAK_RIM(a) + 0.01, 8), 0.01, HELMET + 0.004, 1), YELLOW, 'head'); // 얼굴 둘레에 보이는 부리 안쪽
   k.add(sweep([[0, 1.845, 0.06], [0, 1.847, 0.17], [0, 1.828, 0.262], [0, 1.79, 0.3]], t => [0.095 * (1 - t) ** 0.7 + 0.008, 0.04 * (1 - t) ** 0.8 + 0.006], 6, 6, new THREE.Vector3(0, 1, 0.3)), beak, 'head'); // 이마 위로 내민 윗부리. 뿌리는 투구 안에 묻힌다.
@@ -98,28 +101,30 @@ export const armor: Part = (k, l) => {
   const trim = soft(RED, 0.4);
   if (l.body === 2) { // 누빈 무명 갑옷: 소매가 없고 도톰하다. 세로 누빔 줄마다 골이 패고, 목과 자락에 붉은 테를 둘렀다.
     const ys = [1.478, 1.452, 1.39, 1.3, 1.2, 1.1, 0.99, 0.92, 0.85, 0.78], cols = 32;
-    k.add(grid(TRUNK, cols, 9, (u, v) => { const j = Math.round(v * 9); return [u * TAU, ys[j], j ? 0.025 + (Math.round(u * cols) % 2) * 0.005 : 0.004]; }, true, i => (i % 2 ? QUILT : STITCH)), null, WRAP);
+    k.add(grid(TRUNK, cols, 9, (u, v) => { const j = Math.round(v * 9); return [u * TAU, ys[j], j ? 0.025 + (Math.round(u * cols) % 2) * 0.005 : 0.004]; }, true, i => (i % 2 ? MILD_QUILT : STITCH)), null, WRAP);
     k.add(grid(BODY, cols, 1, (u, v) => [u * TAU, lerp(1.481, 1.448, v), v ? 0.034 : 0.007], true), trim, TORSO);
     k.add(grid(HIP, cols, 1, (u, v) => [u * TAU, lerp(0.816, 0.776, v), 0.034], true), trim, WRAP);
     return;
   }
-  // 깃털 옷: 누빈 갑옷 위에 입어 팔과 다리까지 덮는다. 비취색 바탕에 노랑, 빨강, 흰색 깃털 띠를 가슴에서 허리까지 둘렀다.
-  const deep = dark(JADE, 0.22), base = soft(deep, 0.45), tone = (i: number) => (i % 2 ? JADE : PALE), lift = 0.024;
+  // 깃털 옷: 누빈 갑옷 위에 입어 팔과 다리까지 덮는다. 순한 비취색 바탕에 노랑, 벽돌빛, 흰색 깃털 띠를 가슴에서 허리까지 둘렀다.
+  const base = soft(DEEP, 0.45), tone = (i: number) => (i % 2 ? MILD_JADE : PALE), lift = 0.024;
+  /** 팔다리의 바탕: 켜켜이 겹친 잔깃처럼 단마다 밝기가 조금 다르다. y0은 첫 단의 높이, h는 단의 높이 */
+  const layered = (y0: number, h: number) => shaded(DEEP, (v, n) => ease(n.y, 0.2, -0.9) * 0.45 + (Math.round((v.y - y0) / h) % 2) * 0.2);
   const ys = [1.478, 1.452, 1.39, 1.3, 1.2, 1.1, 1.04, 0.985];
   k.add(grid(BODY, 24, 7, (u, v) => { const j = Math.round(v * 7); return [u * TAU, ys[j], j ? lift : 0.004]; }, true), base, TORSO);
   k.add(grid(BODY, 24, 1, (u, v) => [u * TAU, lerp(1.481, 1.448, v), v ? lift + 0.008 : 0.007], true), YELLOW, TORSO); // 목둘레
   plumage(k, BODY, 1.375, 1.445, 1, 12, () => PALE, lift + 0.004, TORSO);
-  [YELLOW, RED, DOWN].forEach((c, i) => { // 깃털 띠 셋
+  [YELLOW, MILD_RED, DOWN].forEach((c, i) => { // 깃털 띠 셋. 진한 색은 맨 위의 노랑 한 줄뿐이다.
     const y = 1.33 - i * 0.12;
     k.add(band(BODY, y - 0.04, y + 0.032, 12, QUILLS, ['#000000', c], lift + 0.008), null, TORSO);
-    k.add(shell(BODY, y + 0.026, y + 0.042, 24, 1, { lift: lift + 0.011 }), dark(c, 0.3), TORSO);
+    k.add(shell(BODY, y + 0.026, y + 0.042, 24, 1, { lift: lift + 0.011 }), tame(dark(c, 0.3), 0.52, 0.85, 0.3), TORSO);
   });
   // 소매와 바짓가랑이는 살과 같은 높이에서 단을 나눠, 팔다리를 굽혀도 살이 비치지 않는다
   const cuff = 0.875 + 0.57 / 11, ankle = 0.06 + (0.93 / 12) * 2;
   for (const q of [-1, 1]) {
     const s = sideOf(q), arm = ARM(q), leg = LEG(q), ab = armBind(s), lb = legBind(s);
-    k.add(shell(arm, cuff, 1.445, 10, 10, { lift: 0.012 }), base, ab).add(lid(arm, 1.445, 10, true, 0.014, 0.012), deep, `upperArm${s}`);
-    k.add(shell(leg, ankle, 0.99, 10, 10, { lift: 0.012 }), base, lb);
+    k.add(shell(arm, cuff, 1.445, 10, 10, { lift: 0.012 }), layered(cuff, (1.445 - cuff) / 10), ab).add(lid(arm, 1.445, 10, true, 0.014, 0.012), DEEP, `upperArm${s}`);
+    k.add(shell(leg, ankle, 0.99, 10, 10, { lift: 0.012 }), layered(ankle, (0.99 - ankle) / 10), lb);
     plumage(k, arm, 1.17, 1.41, 2, 10, tone, 0.018, ab);
     plumage(k, arm, 0.945, 1.05, 1, 10, () => PALE, 0.018, ab);
     plumage(k, leg, 0.6, 0.9, 2, 10, tone, 0.018, lb);
@@ -129,7 +134,7 @@ export const armor: Part = (k, l) => {
 };
 
 /** 겉옷: 털이 밖으로 난 코요테 가죽, 마름모로 누빈 두꺼운 무명 망토, 비취색에서 붉은색으로 바뀌는 긴 깃털 망토. 바구니를 진 채집가는 어깨만 덮는다. */
-export const cloak: Part = (k, l, p) => {
+export const cloak: Part = (k, l) => {
   const pack = l.job === 'gatherer', over = l.body ? 0.014 : 0, trim = soft(RED, 0.4);
   if (l.cloak === 1) { // 두 어깨를 덮고 등으로 늘어진 가죽. 앞발을 목 앞에서 묶었고 등 가운데로 꼬리가 내려온다.
     const low = sym([[0, 1.43], [0.45, 1.36], [0.9, 1.29], [Math.PI / 2, 1.28], [2.3, pack ? 1.31 : 1.2], [2.75, pack ? 1.36 : 1.08], [Math.PI, pack ? 1.37 : 1.02]]);
@@ -151,14 +156,14 @@ export const cloak: Part = (k, l, p) => {
   // 등 뒤로만 늘어져 두 팔이 망토 밖에 있다
   const long = l.cloak === 3, low = pack ? 1.37 : long ? 0.45 : 0.8, a0 = Math.PI / 2 + 0.55, a1 = Math.PI * 1.5 - 0.55, wide = a1 - a0;
   const span: At = (u, v) => [lerp(a0, a1, u), lerp(1.46, low, v), over], tied = BODY(0, 1.375, 0.036 + over);
-  if (long) { // 깃털을 층층이 붙인 긴 망토. 위는 비취색, 아래는 붉은색이고 그 사이에 노란 깃이 섞인다. 등에 금빛 문양 하나.
+  if (long) { // 깃털을 층층이 붙인 긴 망토. 위는 순한 비취색, 아래는 벽돌빛이고, 그 사이의 한 줄에만 진한 노랑과 빨강 깃이 섞인다. 등에는 노란 깃으로 놓은 문양 하나.
     const rows = pack ? 1 : 10, h = (1.44 - low) / rows;
-    k.add(grid(BACK, 16, pack ? 1 : 9, span), shaded(dark(JADE, 0.4), v => ease(v.y, 0.9, 0.72), dark(RED, 0.45)), CAPE);
+    k.add(grid(BACK, 16, pack ? 1 : 9, span), shaded(dark(MILD_JADE, 0.35), v => ease(v.y, 0.9, 0.72), dark(MILD_RED, 0.3)), CAPE);
     for (let i = 0; i < rows; i++) {
-      const tones = pack || i > 3 ? [i % 2 ? JADE : PALE] : i === 3 ? [YELLOW, RED] : [i % 2 ? RED : EMBER], shift = ((i % 2) - 0.5) * (wide / 32);
+      const tones = pack || i > 3 ? [i % 2 ? MILD_JADE : PALE] : i === 3 ? [YELLOW, RED] : [i % 2 ? MILD_RED : EMBER], shift = ((i % 2) - 0.5) * (wide / 32);
       k.add(band(BACK, low + i * h - h * 0.3, low + (i + 1) * h, 8, tones.length > 1 ? MIXED : QUILLS, ['#000000', ...tones], over + 0.004 + i * 0.0007, a0 + shift, a1 + shift), null, CAPE);
     }
-    if (!pack) k.add(emblem(l.faction, (x, y) => BACK(Math.PI + x * 0.3, 1.03 + y * 0.125, over + 0.014)), p.gold, CAPE, METAL);
+    if (!pack) k.add(emblem(l.faction, (x, y) => BACK(Math.PI + x * 0.3, 1.03 + y * 0.125, over + 0.014)), YELLOW, CAPE); // 깃으로 놓은 무늬라 쇠붙이처럼 번쩍이지 않는다
     k.add(fringe(BODY, 16, u => { const a = lerp(-1.9, 1.9, u); return [a, 1.462 - 0.022 * Math.cos(a), 0.03 + over]; }, 0.05, i => (i % 2 ? YELLOW : DOWN)), null, TORSO); // 목 앞에 두른 짧은 깃
   } else { // 솜을 두고 마름모로 누빈 두꺼운 망토. 가장자리에 붉은 선을 둘렀다.
     const rows = pack ? 0 : 5, h = (1.41 - 0.85) / 5, cell = (wide - 0.1) / 6;
@@ -171,6 +176,6 @@ export const cloak: Part = (k, l, p) => {
     if (!pack) for (const a of [a0, a1 - 0.1]) k.add(grid(BACK, 1, 7, (u, v) => [a + u * 0.1, lerp(1.45, low, v), over + 0.005]), trim, CAPE);
   }
   // 어깨를 넘어와 가슴 앞에서 묶은 두 끝
-  for (const q of [-1, 1]) k.add(tape([pt(BACK(Math.PI - q * (Math.PI / 2 - 0.55), 1.452, over)), pt(BODY(q * 1.5, 1.472, 0.026 + over)), pt(BODY(q * 0.62, 1.435, 0.03 + over)), pt(tied)], t => 0.024 - 0.012 * t, slope, 9), long ? JADE : soft(PADDED, 0.4), TORSO);
+  for (const q of [-1, 1]) k.add(tape([pt(BACK(Math.PI - q * (Math.PI / 2 - 0.55), 1.452, over)), pt(BODY(q * 1.5, 1.472, 0.026 + over)), pt(BODY(q * 0.62, 1.435, 0.03 + over)), pt(tied)], t => 0.024 - 0.012 * t, slope, 9), long ? MILD_JADE : soft(PADDED, 0.4), TORSO);
   k.add(nub(0.02, tied, 1.3, 1, 0.8), long ? YELLOW : trim, 'chest');
 };
