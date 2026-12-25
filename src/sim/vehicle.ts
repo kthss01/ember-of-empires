@@ -171,7 +171,7 @@ function trample(state: GameState, L: Lookup, v: Vehicle, rider: Unit): void {
     if (foe.activity === 'down' || foe.vehicleId !== null || away > spec.radius + BODY.radius + 0.35 || dx * d.x + dz * d.z < 0) continue;
     const braced = foe.blocking && weaponOf(foe) === 'spear' && -(Math.sin(foe.facing) * d.x + Math.cos(foe.facing) * d.z) > 0.5;
     if (braced) { hurtVehicle(state, v, 70 * k, foe.civId, foe); v.speed = 0; v.cooldown = spec.cooldown; stagger(state, rider, 0.9); return; }
-    const got = hurtUnit(state, foe, { damage: spec.damage * (1 + 0.6 * state.civs[v.civId].era) * k, civId: v.civId, by: rider, from: { x: foe.pos.x - d.x, z: foe.pos.z - d.z }, stagger: 4, push: 8 * k, breaks: 2 });
+    const got = hurtUnit(state, foe, { damage: spec.damage * (1.3 + 0.15 * state.civs[v.civId].era) * k, civId: v.civId, by: rider, from: { x: foe.pos.x - d.x, z: foe.pos.z - d.z }, stagger: 4, push: 8 * k, breaks: 2 });
     if (got !== 'none' && got !== 'dodge') hits++;
     if (rider.vehicleId === null) return; // 튕겨내기에 걸려 떨어졌다.
   }

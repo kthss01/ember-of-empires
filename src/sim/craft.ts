@@ -3,7 +3,7 @@ import { BEAT, ERA_NAMES, HERO } from './config';
 import { farmYield, stepTribute, tellFlood, traitOf } from './civs';
 import { note } from './combat';
 import { costEntries, GOOD_NAMES, MATERIALS, NODES, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
-import { AMMO, BAG, GEM_LUCK, gearPower, GRADE_ODDS, GRADES, ITEMS, POTION, SLOT_NAMES, TEMPER, temperCost } from './items';
+import { AMMO, BAG, GEM_LUCK, gearWorth, GRADE_ODDS, GRADES, ITEMS, POTION, SLOT_NAMES, TEMPER, temperCost } from './items';
 import { gatherProblem } from './law';
 import type { Lookup } from './lookup';
 import { gap } from './shape';
@@ -128,11 +128,10 @@ export function craftProblem(state: GameState, u: Unit, item: ItemId | 'potion' 
 }
 /** 만들자마자 걸칠 것인가. 빈자리면 걸치고, 무기와 장신구가 아니면 더 좋은 것으로 갈아입는다. */
 function wearNow(u: Unit, g: Gear): boolean {
-  const { slot, tier } = ITEMS[g.item], now = u.gear[slot];
+  const { slot } = ITEMS[g.item], now = u.gear[slot];
   if (!now) return true;
   if (slot === 'weapon' || slot === 'charm' || u.bag.length >= BAG) return false;
-  const old = ITEMS[now.item].tier;
-  return tier > old || (tier === old && gearPower(g) > gearPower(now));
+  return gearWorth(g) > gearWorth(now);
 }
 /** 장비를 바꿔 걸친다. 갈아입어서 체력이 회복되는 일이 없도록 비율을 지킨다. */
 function wear(state: GameState, u: Unit, g: Gear): void {
