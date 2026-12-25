@@ -7,6 +7,7 @@ import { note } from './combat';
 import { costEntries, GOOD_NAMES, MATERIALS, NODES, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
 import { AMMO, BOMBS, GEM_LUCK, GRADE_ODDS, GRADES, ITEMS, POTION, SLOT_NAMES, TEMPER, temperCost } from './items';
 import { gatherProblem } from './law';
+import { linkPower } from './links';
 import type { Lookup } from './lookup';
 import { rollPerks } from './perks';
 import { gap } from './shape';
@@ -212,11 +213,11 @@ export function stepCraft(state: GameState, L: Lookup): void {
     for (const [g, n] of costEntries(landYield(state, c.id))) c.stock[g] += n / 60;
     for (const b of L.buildings[c.id]) if (b.progress >= 1) {
       if (b.type === 'workshop') hastenRefine(state, b, refineRate(state, b));
-      else if (b.type === 'farm') for (const [g, n] of costEntries(crop)) { const more = n * levelPower(b) * garden; c.stock[g] += more; got[g] = (got[g] ?? 0) + more; }
+      else if (b.type === 'farm') for (const [g, n] of costEntries(crop)) { const more = n * levelPower(b) * garden * (1 + linkPower(state, b, 'crop')); c.stock[g] += more; got[g] = (got[g] ?? 0) + more; }
       else if (b.type === 'mine') {
         const node = oreFor(state, b);
         if (!node) continue;
-        const n = Math.min(node.amount / PRODUCE.mine.use, (PRODUCE.mine.rate * oreYield(node.kind) * levelPower(b)) / 60);
+        const n = Math.min(node.amount / PRODUCE.mine.use, (PRODUCE.mine.rate * oreYield(node.kind) * levelPower(b) * (1 + linkPower(state, b, 'dig'))) / 60);
         node.amount -= n * PRODUCE.mine.use; c.stock[node.kind] += n;
         if (node.amount < 1e-9) node.amount = 0;
       }

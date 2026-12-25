@@ -92,10 +92,11 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   worldFeast: (_, w) => ({ type: 'worldFeast', civId: w.civId }),
   squadOrder: (r, w) => { const o = order(r.order, w); return o && count(r.squadId, ID) ? { type: 'squadOrder', civId: w.civId, squadId: r.squadId, order: o } : null; },
   setPolicy: (r, w) => (named(POLICIES, r.policy) ? { type: 'setPolicy', civId: w.civId, policy: r.policy } : null),
-  placeLine: (r, w) => { const from = spot(r.from, MAP), to = spot(r.to, MAP); return from && to ? { type: 'placeLine', civId: w.civId, from, to } : null; },
+  placeLine: (r, w) => { const from = spot(r.from, MAP), to = spot(r.to, MAP); return from && to ? { type: 'placeLine', civId: w.civId, from, to, ...(r.plan === true && { plan: true }) } : null; },
+  move: (r, w) => { const at = spot(r.at, MAP); return at && count(r.buildingId, ID) && num(r.rot, 100) ? { type: 'move', civId: w.civId, buildingId: r.buildingId, at, rot: r.rot } : null; },
   folkWork: (r, w) => (named(FOLK_WORKS, r.work) ? { type: 'folkWork', civId: w.civId, work: r.work } : null),
   folkWar: (r, w) => (!named(FOLK_WARS, r.war) ? null : r.war !== 'follow' ? { type: 'folkWar', civId: w.civId, war: r.war } : w.allies.includes(r.leadId as number) ? { type: 'folkWar', civId: w.civId, war: r.war, leadId: r.leadId as number } : null),
-  place: (r, w) => { const at = spot(r.at, MAP); return at && named(BUILDINGS, r.building) && (r.rot === undefined || num(r.rot, 100)) ? { type: 'place', civId: w.civId, building: r.building, at, ...(r.rot !== undefined && { rot: r.rot }) } : null; },
+  place: (r, w) => { const at = spot(r.at, MAP); return at && named(BUILDINGS, r.building) && (r.rot === undefined || num(r.rot, 100)) ? { type: 'place', civId: w.civId, building: r.building, at, ...(r.rot !== undefined && { rot: r.rot }), ...(r.plan === true && { plan: true }) } : null; },
 };
 export function readCommand(v: unknown, who: Owner): Command | null {
   if (!isRaw(v) || !named(RULES, v.type)) return null;

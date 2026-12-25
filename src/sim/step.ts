@@ -10,12 +10,11 @@ import { lookup, type Lookup } from './lookup';
 import { mercCommand, stepMercs } from './merc';
 import { separate, steer } from './move';
 import { stepNpc } from './npc';
-import { isBarrier } from './shape';
 import { stepSiege } from './siege';
 import { stepShots } from './shots';
 import { maxHpOf, regenOf, speedOf, staminaRegen } from './stats';
 import { stepSurvival } from './survival';
-import { placementProblem, wallLine } from './territory';
+import { placementProblem, planIssue, wallLine } from './territory';
 import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
@@ -62,16 +61,17 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       civ.policy = cmd.policy; civ.policyAt = state.time + POLICY_WAIT;
       return null;
     case 'place': {
-      const rot = cmd.rot ?? 0, problem = placementProblem(state, cmd.civId, cmd.building, cmd.at, rot);
+      const rot = cmd.rot ?? 0, problem = cmd.plan ? planIssue(state, cmd.civId, cmd.building, cmd.at, rot)?.text ?? null : placementProblem(state, cmd.civId, cmd.building, cmd.at, rot);
       if (problem) return problem;
-      makeBuilding(state, cmd.civId, cmd.building, cmd.at, false, isBarrier(cmd.building) ? rot : 0);
+      const b = makeBuilding(state, cmd.civId, cmd.building, cmd.at, false, rot);
+      if (cmd.plan) b.plan = true;
       return null;
     }
     case 'placeLine': {
       let put = 0, why: string | null = null;
-      for (const l of wallLine(state, cmd.civId, cmd.from, cmd.to)) { // 앞 칸을 놓은 뒤의 땅에서 다시 본다.
-        const problem = placementProblem(state, cmd.civId, 'wall', l.at, l.rot);
-        if (problem) why ??= problem; else { makeBuilding(state, cmd.civId, 'wall', l.at, false, l.rot); put++; }
+      for (const l of wallLine(state, cmd.civId, cmd.from, cmd.to, cmd.plan)) { // 앞 칸을 놓은 뒤의 땅에서 다시 본다.
+        const problem = cmd.plan ? planIssue(state, cmd.civId, 'wall', l.at, l.rot)?.text ?? null : placementProblem(state, cmd.civId, 'wall', l.at, l.rot);
+        if (problem) why ??= problem; else { const b = makeBuilding(state, cmd.civId, 'wall', l.at, false, l.rot); if (cmd.plan) b.plan = true; put++; }
       }
       return put ? null : why ?? '성벽을 이을 만큼 끌어 주세요';
     }

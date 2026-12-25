@@ -77,7 +77,7 @@ export function navGrid(state: GameState, key = buildingKey(state)): Grid {
   const g: Grid = { key, kind: hit?.kind.fill(0) ?? new Uint8Array(SIZE), owner: hit?.owner ?? new Uint8Array(SIZE), tight: hit?.tight.fill(0) ?? new Uint8Array(SIZE), empty: state.buildings.length === 0 && landOf(state).flat, ground: groundOf(landOf(state)) };
   for (const b of state.buildings) {
     const barrier = isBarrier(b.type);
-    if (isOpen(b.type) || (barrier && b.progress < 1)) continue;
+    if (b.plan || isOpen(b.type) || (barrier && b.progress < 1)) continue;
     const far = Math.ceil(reachOf(b.type)) + 2;
     for (let z = Math.max(0, cell(b.pos.z - far)); z <= Math.min(N - 1, cell(b.pos.z + far)); z++) for (let x = Math.max(0, cell(b.pos.x - far)); x <= Math.min(N - 1, cell(b.pos.x + far)); x++) {
       const i = z * N + x, old = g.kind[i], p = { x: x + 0.5 - N / 2, z: z + 0.5 - N / 2 }, away = gap(b, p);
