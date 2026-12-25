@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { OWN_RIDES } from '../src/render/own-rides';
+import { CARRY, OWN_RIDES, ownSeat } from '../src/render/own-rides';
+import { CANOE } from '../src/render/rides/canoe';
+import type { Vehicle } from '../src/sim/types';
 
 // 문명 고유 탈것의 모델이 그리는 쪽(vehicles.ts)과 한 약속을 지키는지 본다.
 // 그리는 쪽은 부품을 이름으로 찾아 움직이고, 바퀴를 정해진 반지름으로 굴린다.
@@ -62,6 +64,15 @@ describe('문명 고유 탈것의 모델', () => {
       expect(b.min.y, n).toBeGreaterThan(-0.2);
       expect(m.top, n).toBeGreaterThan(b.max.y - 0.6);
     }
+  });
+
+  it('통나무배는 물에 조금 잠기되 속 바닥은 물 위에 남고, 멜 때는 머리 위에 온다', () => {
+    const b = box(model('canoe').body), bob = 0.03, afloat = 0.02; // vehicles.ts는 뜬 배를 물 위로 0.02 ± 0.03만큼 올려 그린다.
+    expect(b.min.y + afloat + bob).toBeLessThan(0); // 밑은 늘 물 아래
+    expect(CANOE.floor - CANOE.draft + afloat - bob).toBeGreaterThan(0); // 속 바닥이 물 아래로 가면 배 안으로 물이 비친다.
+    expect(ownSeat({ type: 'canoe', rider: 1 } as Vehicle, 1, true)[1]).toBeCloseTo(CANOE.floor - CANOE.draft + afloat, 5);
+    expect(ownSeat({ type: 'canoe', rider: 1 } as Vehicle, 1, false)[1]).toBe(0);
+    expect(CARRY + 0.05 + b.min.y).toBeGreaterThan(1.6); // 멘 배의 밑이 머리보다 위
   });
 
   it('한 대가 너무 무겁지 않다', () => {
