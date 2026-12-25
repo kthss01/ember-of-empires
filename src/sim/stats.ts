@@ -39,7 +39,6 @@ export function damageOf(s: GameState, u: Unit): number {
   let k = 1 + (s.time < u.sharpUntil ? 0.25 : 0) + (c.policy === 'arms' && !c.wild ? 0.1 : 0);
   if (u.kind !== 'hero') return npcOf(u).damage * (u.power ?? 1) * (k + (knows(c, 'drill') ? 0.2 : 0) + arsenalOf(c));
   k += (level(u, 'soldier') - 1) * 0.06 * jobShare(u, 'soldier') + cardDamage(s, u) + (traitOf(c).damage ?? 0) + (meal(u)?.damage ?? 0) + powerOf(s, u.civId, 'barracks') * 0.05 + charmPower(u, 'fang') * 0.06 + byComfort(u, 0.05, 0, -0.15);
-  if (weaponOf(u) === 'bow' || weaponOf(u) === 'gun') k += (knows(c, 'rifling') ? 0.12 : 0) + (knows(c, 'autofire') ? 0.12 : 0);
   return (w ? itemOf(w).damage! * gearPower(w) : 8) * k * (1 + 0.1 * jobShare(u, 'soldier'));
 }
 export function speedOf(s: GameState, u: Unit): number {
