@@ -34,6 +34,8 @@ export interface BlockOpt {
   bay?: number;
   /** 창을 내기 시작하는 층(0이 맨 아래). 아래층이 다른 것에 가릴 때 쓴다. */
   from?: number;
+  /** 앞면에서 창과 벽 꾸밈을 비우는 자리 [가운데 x, 너비, 층수(없으면 1)]. 문 대신 현관이나 아치가 설 때 쓴다. */
+  gap?: [number, number, number?];
 }
 /** wall: 벽 꼭대기, top: 지붕 꼭대기, face: 앞면의 z */
 export interface Block { wall: number; top: number; face: number }
@@ -61,6 +63,8 @@ export interface Civ {
   parapet(c: Site, len: number, t: number, y: number): number;
   /** 마당의 살림 소품 한 무더기 (1.6m 안팎) */
   clutter(c: Site, x: number, z: number, y?: number, n?: number): void;
+  /** 성벽이나 망대처럼 창 없는 돌 몸(w × d, y에서 h만큼, 꼭대기가 면마다 lean만큼 안으로 든다)의 이음새와 띠. sides가 있으면 그 면에만(0 앞, 1 오른쪽, 2 뒤, 3 왼쪽) */
+  course?(c: Site, w: number, d: number, y: number, h: number, lean: number, sides?: number[]): void;
   /** 수련터 마당(x0~x1, z0~z1)에 놓는 것. 없으면 훈련 인형과 창 걸이를 놓는다. */
   drill?(c: Site, x0: number, x1: number, z0: number, z1: number, y: number): void;
   /** 성문의 뚫린 길 위(너비 pw, 높이 ph, 두께 t)를 막는 것. 없으면 곧은 인방을 건다. 막은 것의 꼭대기 높이를 돌려준다. */

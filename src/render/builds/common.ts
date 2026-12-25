@@ -85,11 +85,40 @@ export function openings(c: Site, w: number, d: number, y: number, h: number, fl
   for (const f of faces(w, d)) {
     const shut = !!o.windows && !o.windows.includes(f.side);
     for (let i = 0; i < floors; i++) for (const u of bays(f.len - 0.9, o.bay ?? 2.3)) {
-      if (!i && !f.side && o.door && Math.abs(u - o.door[0]) < o.door[1] / 2 + 0.75) continue;
+      if (!f.side && clear(o, u, i, 0.75)) continue;
       const yy = y + i * sh + (o.sill ?? Math.min(1.15, sh * 0.36));
       onFace(k, f, u, yy, -(o.lean ?? 0) * ((yy - y) / h), () => k.piece(() => draw(i, i === floors - 1, shut || i < (o.from ?? 0))));
     }
   }
+}
+/** 앞면의 (u, floor층) 자리가 문이나 비워 둔 자리(gap)에 걸리는가. pad는 문 옆으로 더 비울 너비 */
+export const clear = (o: BlockOpt, u: number, floor: number, pad: number): boolean =>
+  (!!o.gap && floor < (o.gap[2] ?? 1) && Math.abs(u - o.gap[0]) < o.gap[1] / 2 + pad) || (!floor && !!o.door && Math.abs(u - o.door[0]) < o.door[1] / 2 + pad);
+/**
+ * 다듬은 돌의 이음새: 벽 몸(w × d, y에서 h까지)을 rows켜로 나누는 가로줄과, 켜마다 엇갈리는 세로줄.
+ * 벽 밖으로 조금 도드라진 어두운 줄로 그린다. lean은 꼭대기에서 면마다 안으로 든 길이, sides가 있으면 그 면에만(0 앞, 1 오른쪽, 2 뒤, 3 왼쪽) 긋는다.
+ */
+export function joints(c: Site, w: number, d: number, y: number, h: number, rows: number, every: number, color: string, lean = 0, sides?: number[]): void {
+  const { k } = c, t = 0.04, rh = h / rows, inn = (i: number) => (lean * i) / rows;
+  const lw = !sides || sides.includes(1) || sides.includes(3) ? 2 : 0, ld = !sides || sides.includes(0) || sides.includes(2) ? 2 : 0;
+  k.stage(2, 1);
+  for (let i = 1; i < rows; i++) k.box(w + (0.013 - inn(i)) * lw, t, d + (0.013 - inn(i)) * ld, color, 0, y + rh * i - t / 2);
+  for (const f of faces(w, d)) if (!sides || sides.includes(f.side)) k.piece(() => {
+    const n = Math.max(1, Math.round(f.len / every)), sp = f.len / n;
+    for (let i = 0; i < rows; i++) for (let j = i % 2 ? 1 : 0; j < n; j++) {
+      const u = (j + (i % 2 ? 0 : 0.5)) * sp - f.len / 2;
+      onFace(k, f, u, y + rh * i, 0.013, () => k.quad([-t / 2, 0, -inn(i)], [t / 2, 0, -inn(i)], [t / 2, rh, -inn(i + 1)], [-t / 2, rh, -inn(i + 1)], color));
+    }
+  });
+}
+/** 둥근 돋을새김: 벽면에 붙는 납작한 여덟모 원반(rim)과 그 안의 작은 원반(fill). 앞은 +z */
+export function roundel(k: Kit, r: number, rim: string, fill: string, x: number, y: number, z: number, ry = 0): void {
+  k.at(x, y, z, ry, () => k.piece(() => {
+    for (const [rr, zz, col] of [[r, 0.03, rim], [r * 0.6, 0.06, fill]] as const) for (let i = 0; i < 8; i++) {
+      const a = ((i + 0.5) / 8) * TAU, b = ((i + 1.5) / 8) * TAU;
+      k.tri([0, 0, zz], [Math.cos(a) * rr, Math.sin(a) * rr, zz], [Math.cos(b) * rr, Math.sin(b) * rr, zz], col);
+    }
+  }));
 }
 /** 문: 문설주 둘과 인방, 문짝. (x, y, z)는 문턱 가운데이고 앞은 +z. glow면 안의 불빛이 문틈으로 샌다. */
 export function door(c: Site, x: number, y: number, z: number, w: number, h: number, jamb: string, leaf: string, o: { ry?: number; t?: number; bar?: string; glow?: boolean; open?: boolean } = {}): void {
@@ -218,6 +247,14 @@ export function banner(c: Site, x: number, y: number, z: number, h: number, w = 
   const { k } = c;
   k.stage(3, 3).piece(() => { k.drum(0.05, 0.08, h, 6, c.s.frame, x, y, z).box(w, Math.min(1.5, h * 0.3), 0.05, c.cloth, x + w / 2 + 0.05, y + h * 0.66, z).bead(0.11, GOLD, x, y + h + 0.06, z); });
 }
+/** 가로대에 드리운 세로로 긴 깃발. 장대는 (x, z)에 서고 천은 앞(+z)을 본다. */
+export function standard(c: Site, x: number, y: number, z: number, h: number, w = 0.9, ry = 0): void {
+  const { k } = c, ch = Math.min(1.9, h * 0.36);
+  k.stage(3, 3).at(x, y, z, ry, () => k.piece(() => {
+    k.drum(0.05, 0.08, h, 6, c.s.frame).box(w + 0.3, 0.08, 0.08, c.s.frame, 0, h - 0.3, 0).bead(0.11, GOLD, 0, h + 0.06, 0);
+    k.box(w, ch, 0.05, c.cloth, 0, h - 0.3 - ch, 0.03).box(w, ch * 0.1, 0.06, c.s.trim, 0, h - 0.3 - ch * 0.9, 0.035);
+  }));
+}
 /** 벽에 드리운 진영 색 천. 밖은 +z */
 export function drape(c: Site, x: number, y: number, z: number, w: number, h: number, ry = 0): void {
   const { k } = c;
@@ -345,12 +382,12 @@ export function around(c: Site, w: number, d: number, t: number, make: (len: num
 }
 /**
  * 아치로 뚫린 벽: 너비 pw, 높이 ph의 네모 구멍 위쪽을 아치(솟음 rise)로 막고 그 위에 above만큼 벽을 올린다. 두께 t, 앞은 +z.
- * ring이 있으면 아치 둘레에 쐐기돌 띠를 두른다. 꼭대기 높이를 돌려준다.
+ * ring이 있으면 아치 둘레에 쐐기돌 띠를 두른다. stage는 짓는 차례(없으면 벽). 꼭대기 높이를 돌려준다.
  */
-export function archWall(c: Site, pw: number, ph: number, t: number, y: number, rise: number, color: string, above = 0.9, ring?: string): number {
+export function archWall(c: Site, pw: number, ph: number, t: number, y: number, rise: number, color: string, above = 0.9, ring?: string, stage = 2): number {
   const { k } = c, n = 8, a = pw / 2, spring = y + ph - rise, v: number[] = [], zs = [t / 2, -t / 2];
   const P = (i: number, grow = 0): [number, number] => [-Math.cos((i / n) * Math.PI) * (a + grow), spring + Math.sin((i / n) * Math.PI) * (rise + grow)];
-  k.stage(2).piece(() => {
+  k.stage(stage).piece(() => {
     if (above > 0) k.box(pw + 0.02, above, t, color, 0, y + ph);
     for (let i = 0; i < n; i++) { // 아치와 네모 사이를 메우는 벽(앞뒤)과 아치 안쪽 면
       const [x0, y0] = P(i), [x1, y1] = P(i + 1), cx = i < n / 2 ? -a : a, cy = y + ph;

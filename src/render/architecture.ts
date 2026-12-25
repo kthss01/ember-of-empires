@@ -163,6 +163,7 @@ function wall(c: Site): void {
   for (const u of bays(L, 3, 2)) for (const v of [-1, 1]) k.frustum(0.7, 0.28, (walk - 0.3) * (level > 1 ? 0.96 : 0.7), 0.5, 0.12, era === 1 ? s.pave : s.base, u, 0.3, v * (T / 2 - 0.14)); // 부벽
   k.stage(2);
   for (let i = 0; i < 3; i++) { const p = (lean * 2 * i) / 3, q = (lean * 2 * (i + 1)) / 3; k.frustum(L, tb - p, (walk - 0.3) / 3, L, tb - q, col[i], 0, 0.3 + ((walk - 0.3) * i) / 3, 0); }
+  civ.course?.(c, L, tb, 0.3, walk - 0.3, lean, [0, 2]);
   k.stage(3, 1).box(L, 0.12, tt + 0.24, s.pave, 0, walk);
   civ.parapet(c, L, tt + 0.2, walk + 0.12);
   k.stage(3, 2).box(L, 0.45, 0.24, col[2], 0, walk + 0.12, -(tt / 2 - 0.02));
