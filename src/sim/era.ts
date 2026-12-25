@@ -1,4 +1,5 @@
 import { BUILDINGS, ERAS, ERA_NAMES, LAND, LAST_ERA, MATCH_SECONDS, UPGRADE } from './config';
+import { eraCards } from './cards';
 import { insightGift } from './civs';
 import { civName } from './combat';
 import { knows, TECHS, techCost, techsOf } from './techs';
@@ -71,6 +72,7 @@ export function eraCommand(state: GameState, cmd: Command): string | null | unde
   c.era = (c.era + 1) as Era; c.eraAt = state.time; c.research = 0; c.knowledge += STUDY.dawn;
   if (first) c.culture += STUDY.first;
   refit(state, c.id);
+  eraCards(state, c.id);
   // 새 자원은 먼저 연 쪽만이 아니라 모두에게 함께 드러난다.
   const seam = c.era === 3 ? 'coal' : c.era === 4 ? 'oil' : null, found = first && seam ? revealSeam(state, seam).length : 0;
   pushEvent(state, `${civName(state, c.id)}, '${ERA_NAMES[c.era]}' 시대를 ${first ? '세상에서 처음 ' : ''}열었습니다`, null, hall?.pos, 'era', c.id, { era: c.era, first });

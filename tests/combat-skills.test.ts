@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TICK } from '../src/sim/config';
+import { CARDS } from '../src/sim/card-list';
 import { SKILL_LEVEL, SKILLS, skillsFor } from '../src/sim/items';
 import { skillProblem, skillWait } from '../src/sim/skills';
 import { maxHpOf } from '../src/sim/stats';
@@ -50,7 +51,7 @@ describe('스킬을 쓸 수 있는 때', () => {
       const id = skillsFor(job, w)[slot]; expect(use(s, a, slot), id).toBeNull(); expect(a.act?.skill).toBe(id); run(s, SKILLS[id].total + 0.15);
       expect(a.act, id).toBeNull(); expect(a.ready[id]).toBeGreaterThan(s.time); expect(JSON.parse(JSON.stringify(s))).toEqual(s); seen.add(id);
     }
-    expect([...seen].sort()).toEqual(Object.keys(SKILLS).sort());
+    expect([...seen].sort()).toEqual(Object.keys(SKILLS).filter(id => !(id in CARDS)).sort());
   });
 });
 

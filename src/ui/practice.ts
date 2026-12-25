@@ -20,7 +20,7 @@ export function setUpPractice(state: GameState): void {
     const side = u.civId ? -1 : 1;
     u.pos = { x: 0, z: side * 4 }; u.facing = side > 0 ? Math.PI : 0;
     u.job = 'soldier';
-    u.mastery = { gatherer: 400, builder: 400, crafter: 400, soldier: 400 };
+    u.mastery = { gatherer: 900, builder: 900, crafter: 900, soldier: 900 };
     u.gear = { ...u.gear, weapon: gear(u.civId ? 'spear2' : 'blade2'), head: gear('head2'), body: gear('body2'), feet: gear('feet2') };
     if (!u.bot) u.bag = RACK.filter(i => i !== 'blade2').map(gear);
     u.potions = 5; u.ammo = AMMO.max; u.fed = u.warmth = 100;

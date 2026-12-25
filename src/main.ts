@@ -393,9 +393,11 @@ const DIG: Record<ResourceKind, [Sfx, string]> = {
 const SKILL_SOUND: Record<SkillId, Sfx> = {
   dash: 'rush', bash: 'swing.maul', whirl: 'spin', pierce: 'rush', sweep: 'spin', leap: 'swing.maul', fan: 'throw', backstep: 'dodge', longshot: 'draw', cleave: 'swing.cleaver', hook: 'throw', frenzy: 'swing.cleaver', smash: 'swing.maul', quake: 'swing.maul', roar: 'shout',
   steady: 'draw', butt: 'swing.club', volley: 'cock', heavy: 'swing.maul', wind: 'gust', harvest: 'refined', hammering: 'refined', mend: 'heal', brace: 'build.frame', flask: 'throw', quick: 'refined', whet: 'whet',
+  reed: 'spin', wave: 'swing.blade', thorns: 'rush', wheel: 'spin', stump: 'swing.maul', grit: 'shout', bell: 'spin', crater: 'swing.maul', string: 'draw', emberfall: 'draw', nail: 'cock', scatter: 'cock',
+  seed: 'swing.maul', float: 'gust', raise: 'build.frame', stakes: 'swing.maul', smoke: 'gust', bellows: 'refined',
 };
 /** 동작을 시작할 때 나는 소리. 나머지 스킬은 무기가 지나갈 때(blow) 소리가 난다. */
-const EARLY = new Set<SkillId>(['longshot', 'steady', 'roar', 'backstep', 'frenzy']);
+const EARLY = new Set<SkillId>(['longshot', 'steady', 'roar', 'backstep', 'frenzy', 'string', 'emberfall', 'nail', 'scatter', 'grit']);
 const BEAST_SOUND: Record<Extract<Signal, { kind: 'beast' }>['beast'], Record<Extract<Signal, { kind: 'beast' }>['mood'], Sfx>> = {
   wolf: { alert: 'wolf.growl', charge: 'wolf.growl', bite: 'wolf.bite', hurt: 'wolf.yelp', dead: 'wolf.yelp', flee: 'wolf.yelp' },
   boar: { alert: 'boar.grunt', charge: 'boar.charge', bite: 'boar.grunt', hurt: 'boar.squeal', dead: 'boar.squeal', flee: 'boar.squeal' },
@@ -424,6 +426,7 @@ function react(s: Signal, h: Unit): void {
     case 'blow':
       if (!s.skill) { play(`swing.${swingOf(s.weapon, s.club)}`, s.at, s.mine ? 0.9 : 0.75); if (s.club && s.mine && s.weapon === 'gun') play('empty', s.at, 0.8); }
       else if (s.skill === 'frenzy') for (let i = 0; i < 4; i++) sound.at('swing.cleaver', s.at, 0.9, { wait: i * 0.23, rate: 1 + i * 0.04 });
+      else if (s.skill === 'wave' || s.skill === 'thorns') for (let i = 0; i < 3; i++) sound.at(SKILL_SOUND[s.skill], s.at, 0.9, { wait: i * (s.skill === 'wave' ? 0.32 : 0.2), rate: 1 + i * 0.05 });
       else if (!EARLY.has(s.skill)) { play(SKILL_SOUND[s.skill], s.at); if (s.mine && /bash|butt/.test(s.skill)) rig.shake(0.3); }
       return;
     case 'slam': sound.at('slam', s.at, clamp(0.6 + s.radius * 0.12, 0.6, 1), { reach: 50 }); rig.shake(s.mine ? 0.32 : clamp(0.5 - dist(s.at, h.pos) / 24, 0, 0.45)); return;

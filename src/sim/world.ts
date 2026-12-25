@@ -1,3 +1,4 @@
+import { firstCards, newBook } from './cards';
 import { GRID, HERO, noStock } from './config';
 import { BUILDINGS } from './config';
 import { buildingHp } from './era';
@@ -24,7 +25,7 @@ export function makeUnit(state: GameState, civId: number, kind: UnitKind, pos: V
     push: { x: 0, z: 0 }, draw: 0, reloadAt: 0, ammo: 0, blocking: false, blockAt: 0, cooldown: 0, combo: 0, comboUntil: 0,
     mastery: { gatherer: 0, builder: 0, crafter: 0, soldier: 0 }, ready: {}, gear: { weapon: null, head: null, body: null, feet: null, cloak: null, axe: null, pick: null, hammer: null, charm: null },
     bag: [], potions: 0, fed: 80, warmth: 100, meal: null, dishes: {}, slow: { until: 0, power: 0 }, haste: { until: 0, power: 0 }, sharpUntil: 0, tough: { until: 0, power: 0 }, focus: { until: 0, power: 0 }, poise: 0, queued: null,
-    reviveAt: 0, hurtAt: -99, foughtAt: -99, staggerAt: -99, beat: 0, rhythm: 0, struck: false, idleBeats: 0, workedAt: -99, kills: 0, deaths: 0, nav: null, target: null, thinkAt: 0, campId: null, vehicleId: null,
+    reviveAt: 0, hurtAt: -99, foughtAt: -99, staggerAt: -99, beat: 0, rhythm: 0, struck: false, idleBeats: 0, workedAt: -99, kills: 0, deaths: 0, nav: null, target: null, thinkAt: 0, campId: null, vehicleId: null, ...(hero && { cards: newBook() }),
   };
   u.maxHp = u.hp = maxHpOf(state, u);
   state.units.push(u);
@@ -77,6 +78,7 @@ export function createGame(setup: GameSetup): GameState {
   state.civs.push(makeCiv(state.civs.length, 'moru', true));
   for (const c of state.camps) fillCamp(state, c);
   fillBeasts(state);
+  firstCards(state);
   recomputeTerritory(state);
   pushEvent(state, '첫 불씨가 켜졌습니다. 자원을 모아 터전을 넓히세요.');
   return state;

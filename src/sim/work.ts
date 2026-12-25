@@ -1,5 +1,6 @@
 import { BEAT, HERO } from './config';
 import { GOOD_NAMES, NODES } from './goods';
+import { cardSum } from './cards';
 import { gatherProblem } from './law';
 import { lookup, type Lookup } from './lookup';
 import { face } from './move';
@@ -41,6 +42,7 @@ export function takeFrom(state: GameState, u: Unit, node: ResourceNode, amount: 
   if (home) civ.stock[node.kind] += n; else u.carry = { kind: node.kind, amount: have + n };
   civ.deeds.mined += n;
   train(u, 'gatherer', n * 0.22);
+  civ.stock.gold += n * cardSum(u, 'gold');
   return n;
 }
 

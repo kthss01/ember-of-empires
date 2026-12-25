@@ -1,3 +1,4 @@
+import { cardSum, jobShare } from './cards';
 import { itemOf, ownMark, specOfItem } from './arms';
 import { BEAT, ERA_NAMES, HERO } from './config';
 import { farmYield, stepTribute, tellFlood, traitOf } from './civs';
@@ -94,8 +95,8 @@ export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo', gem = false
 }
 /** 등급별 확률 [일반, 고급, 희귀, 최고급]. 장인 숙련, 진영 버릇, 벼림터 단계, 별돌이 좋은 쪽으로 민다. */
 export function gradeOdds(state: GameState, u: Unit, gem = false): [number, number, number, number] {
-  const odds = GRADE_ODDS[(u.job === 'crafter' ? level(u, 'crafter') : 1) - 1], bench = stationNear(state, u, 'workshop');
-  const luck = (1 + (traitOf(state.civs[u.civId]).craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0) + (powerOf(state, u.civId, 'glasshall') ? 0.3 : 0)) * (gem ? GEM_LUCK : 1);
+  const odds = GRADE_ODDS[Math.max(1, Math.round(level(u, 'crafter') * jobShare(u, 'crafter'))) - 1], bench = stationNear(state, u, 'workshop');
+  const luck = (1 + cardSum(u, 'grade') + (traitOf(state.civs[u.civId]).craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0) + (powerOf(state, u.civId, 'glasshall') ? 0.3 : 0)) * (gem ? GEM_LUCK : 1);
   const best = Math.min(0.5, odds[2] * luck), rare = Math.min(1 - best, odds[1] * luck), fine = Math.min(1 - best - rare, odds[0] * luck);
   return [1 - best - rare - fine, fine, rare, best];
 }

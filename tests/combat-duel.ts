@@ -86,7 +86,7 @@ export interface Result { winner: 0 | 1 | -1; seconds: number }
 export function duel(wa: Arm, wb: Arm, tier: Kit['tier'] | [Kit, Kit], seed: number, skills = false, armour = true, watch?: (s: GameState) => void): Result {
   const { s, a, b } = field(seed), ma = mind(), mb = mind(), rng = { rng: seed * 7919 };
   dress(a, wa, Array.isArray(tier) ? tier[0] : tier, armour); dress(b, wb, Array.isArray(tier) ? tier[1] : tier, armour);
-  if (skills) a.mastery.soldier = b.mastery.soldier = 400;
+  if (skills) a.mastery.soldier = b.mastery.soldier = 500;
   step(s, TICK); a.hp = a.maxHp; b.hp = b.maxHp;
   // 싸우는 시간은 처음 피해가 난 때부터 센다.
   let first = -1;

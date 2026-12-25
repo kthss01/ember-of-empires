@@ -3,8 +3,10 @@ import { stagger, swingPose } from '../src/sim/combat';
 import { BODY, TICK } from '../src/sim/config';
 import { SKILLS, skillsFor, WEAPONS } from '../src/sim/items';
 import { applyCommand, step } from '../src/sim/step';
-import type { SkillId, Vec2, WeaponKind } from '../src/sim/types';
+import type { SkillId, Unit, Vec2, WeaponKind } from '../src/sim/types';
 import { makeUnit } from '../src/sim/world';
+import { CARDS } from '../src/sim/card-list';
+import type { CardSkill } from '../src/sim/types';
 import { dress, field } from './combat-duel';
 import { done, input } from './helpers';
 
@@ -14,7 +16,9 @@ type Move = { weapon: WeaponKind; step?: number; skill?: SkillId };
 const MELEE: WeaponKind[] = ['blade', 'spear', 'cleaver', 'maul'];
 const swings: Move[] = MELEE.flatMap(weapon => WEAPONS[weapon].strokes.map((_, step) => ({ weapon, step })));
 /** 칼날이 직접 때리는 스킬 */
-const cuts: Move[] = ([['blade', ['dash', 'bash', 'whirl']], ['spear', ['pierce', 'sweep']], ['cleaver', ['cleave', 'frenzy']], ['gun', ['butt']]] as [WeaponKind, SkillId[]][]).flatMap(([weapon, ids]) => ids.map(skill => ({ weapon, skill })));
+const cuts: Move[] = ([['blade', ['dash', 'bash', 'whirl']], ['spear', ['pierce', 'sweep']], ['cleaver', ['cleave', 'frenzy']], ['gun', ['butt']], ['blade', ['reed', 'wave']], ['spear', ['thorns', 'wheel']], ['maul', ['bell']]] as [WeaponKind, SkillId[]][]).flatMap(([weapon, ids]) => ids.map(skill => ({ weapon, skill })));
+/** 이 스킬을 쓰는 자리. 카드로 얻는 스킬이면 먼저 꽂는다. */
+const slotOf = (u: Unit, weapon: WeaponKind, skill: SkillId): number => { const c = CARDS[skill as CardSkill]; if (!c) return skillsFor('soldier', weapon).indexOf(skill); u.cards!.own[skill as CardSkill] = 1; u.cards!.skills = [skill as CardSkill]; return c.slot!; };
 const nameOf = (m: Move) => (m.skill ? SKILLS[m.skill].name : `${WEAPONS[m.weapon].name} ${m.step! + 1}번째`);
 
 /** (0,0)에서 +z를 보고 한 번 한다. 맞아도 꿈쩍 않는 과녁을 spots에 세운다. */
@@ -24,7 +28,7 @@ function perform(m: Move, spots: Vec2[]) {
   const foes = spots.map(p => { const u = makeUnit(s, 1, 'bulwark', p); u.hp = u.maxHp = 1e6; return u; });
   const hold = () => foes.forEach((u, i) => { u.pos = { ...spots[i] }; u.push = { x: 0, z: 0 }; u.poise = 0; u.act = { kind: 'stagger', skill: null, step: 0, at: 0, hitAt: 0, until: 1e9, dir: { x: 0, z: 1 }, done: true, hit: [] }; });
   hold();
-  if (m.skill) { applyCommand(s, { type: 'heroInput', unitId: a.id, input: input({ aim: { x: 0, z: 1 } }) }); step(s, TICK); expect(applyCommand(s, { type: 'skill', unitId: a.id, slot: skillsFor('soldier', m.weapon).indexOf(m.skill) })).toBeNull(); }
+  if (m.skill) { applyCommand(s, { type: 'heroInput', unitId: a.id, input: input({ aim: { x: 0, z: 1 } }) }); step(s, TICK); expect(applyCommand(s, { type: 'skill', unitId: a.id, slot: slotOf(a, m.weapon, m.skill) })).toBeNull(); }
   else { a.combo = m.step!; a.comboUntil = 99; applyCommand(s, { type: 'heroInput', unitId: a.id, input: input({ attack: true, aim: { x: 0, z: 1 } }) }); step(s, TICK); applyCommand(s, { type: 'heroInput', unitId: a.id, input: input({ aim: { x: 0, z: 1 } }) }); }
   const act = a.act!, hits = new Map<number, number[]>(), log: { from: Vec2; to: Vec2; t: number }[] = [], was = foes.map(() => 1e6);
   for (let i = 0; i < 60 && a.act === act; i++) {
@@ -83,13 +87,13 @@ describe('무기가 지나는 길과 맞는 자리', () => {
 });
 
 describe('내려찍기와 걸기, 알린 자리', () => {
-  it.each([['maul', 'smash'], ['spear', 'leap'], ['maul', 'quake']] as const)('%s %s: 무기가 땅에 닿는 순간에 처음 맞고, 알린 자리에서만, 알린 때에 맞는다', (weapon, skill) => {
+  it.each([['maul', 'smash'], ['spear', 'leap'], ['maul', 'quake'], ['cleaver', 'stump']] as const)('%s %s: 무기가 땅에 닿는 순간에 처음 맞고, 알린 자리에서만, 알린 때에 맞는다', (weapon, skill) => {
     let hit = 0;
     for (const spot of ringOf(10)) {
       const { s, a, b } = field(3); dress(a, weapon, 1); a.mastery.soldier = 700; a.pos = { x: 0, z: 0 }; b.pos = { x: 60, z: 60 };
       const u = makeUnit(s, 1, 'bulwark', spot); u.hp = u.maxHp = 1e6;
       applyCommand(s, { type: 'heroInput', unitId: a.id, input: input({ aim: { x: 0, z: 1 } }) }); step(s, TICK);
-      expect(applyCommand(s, { type: 'skill', unitId: a.id, slot: skillsFor('soldier', weapon).indexOf(skill) })).toBeNull();
+      expect(applyCommand(s, { type: 'skill', unitId: a.id, slot: slotOf(a, weapon, skill) })).toBeNull();
       const act = a.act!; let marks = s.dangers.map(d => ({ ...d, at: { ...d.at } })), when = 0;
       expect(marks.length).toBeGreaterThan(0);
       for (let i = 0; i < 60 && a.act === act && !when; i++) { u.pos = { ...spot }; step(s, TICK); if (s.time < act.hitAt + 0.01 && s.dangers.length) marks = s.dangers.map(d => ({ ...d, at: { ...d.at } })); if (u.hp < 1e6) when = s.time; }
