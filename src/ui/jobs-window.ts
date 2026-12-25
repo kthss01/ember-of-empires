@@ -38,7 +38,7 @@ export function rankNews(s: GameState, u: Unit, job: Job, n: number): string {
 
 export function jobsHtml(s: GameState, u: Unit, t: Tools): string {
   const near = nearHall(s, u) || s.mode === 'duel', side = sideOf(u), wait = Math.max(0, (u.cards?.swapAt ?? 0) - s.time), busy = s.time - u.foughtAt < HERO.calm, maySide = level(u) >= SIDE.main;
-  const top = side ? `<div class="row sidebar"><p><b>${JOBS[u.job].name}</b> + <b>${JOBS[side].name}</b> <span class="dim">부직업의 솜씨는 절반만 붙습니다. 맞바꾸기는 들에서도 됩니다.</span></p>${t.btn(`<kbd>H</kbd> ${wait > 0 ? `${Math.ceil(wait)}초 뒤 맞바꾸기` : `${JOBS[side].name}로 맞바꾸기`}`, () => t.send({ type: 'swapJob', unitId: u.id }), { off: wait > 0 || busy, cls: 'go' })}</div>`
+  const top = side ? `<div class="row sidebar"><p><b>${JOBS[u.job].name}</b> + <b>${JOBS[side].name}</b> <span class="dim">부직업의 솜씨는 절반만 붙습니다. 맞바꾸기는 들에서도 됩니다.</span></p>${t.btn(`<kbd>H</kbd> ${wait > 0 ? `${Math.ceil(wait)}초 뒤 맞바꾸기` : `${JOBS[side].name}${side === 'crafter' ? '으로' : '로'} 맞바꾸기`}`, () => t.send({ type: 'swapJob', unitId: u.id }), { off: wait > 0 || busy, cls: 'go' })}</div>`
     : `<p class="dim">${maySide ? `${SIDE.side}단계가 넘은 다른 직업 하나를 부직업으로 둘 수 있습니다. 솜씨가 절반 붙고, 들에서도 맞바꿉니다.` : `지금 직업이 ${SIDE.main}단계가 되면 부직업을 둘 수 있습니다.`}</p>`;
   return `<p class="dim">${near ? '직업은 언제든 바꿀 수 있고, 쌓은 숙련은 그대로 남습니다.' : '직업과 부직업은 화톳마루 가까이에서 바꿉니다.'}</p>${top}<div class="jobs">${jobsOf.map((j, i) => {
     const m = masteryView(u, j), on = u.job === j, second = side === j, skills = skillsFor(j, weaponOf(u)).map((base, k): SkillId => (on ? cardSkill(u, k) : undefined) ?? base);
