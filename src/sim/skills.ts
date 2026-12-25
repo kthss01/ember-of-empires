@@ -286,7 +286,7 @@ export function stepSkill(state: GameState, L: Lookup, u: Unit, a: Act): void {
   const id = a.skill!, play = PLAYS[id], spec = SKILLS[id], from = { x: u.pos.x, z: u.pos.z };
   if (spec.move) {
     const [m0, m1] = play.move ?? [0, spec.windup], went = clamp((state.time - a.at - m0) / (m1 - m0), 0, 1), d = spec.move * (went - (a.went ?? 0));
-    // 앞에 적이 있으면 그 앞에서 멈춘다. 돌진베기는 지나가며 벤다.
+    // 앞에 적이 있으면 그 앞에서 멈춘다. 내달려베기는 지나가며 벤다.
     if (d && (d < 0 || id === 'dash' || id === 'leap' || !pickTarget(state, L, u, a.dir, 1.2, 0.8))) glide(L, u, a.dir.x * d, a.dir.z * d);
     a.went = went;
   }

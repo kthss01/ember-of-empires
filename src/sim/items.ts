@@ -228,7 +228,7 @@ export const FINISH = 1.45;
 
 export interface SkillSpec { name: string; desc: string; cooldown: number; stamina: number; windup: number; total: number; /** 앞으로 나가는 거리. 음수면 뒤로 */ move?: number }
 export const SKILLS: Record<SkillId, SkillSpec> = {
-  dash: { name: '돌진베기', desc: '앞으로 파고들며 지나는 적을 벱니다', cooldown: 7, stamina: 18, windup: 0.24, total: 0.62, move: 6 },
+  dash: { name: '내달려베기', desc: '앞으로 파고들며 지나는 적을 벱니다', cooldown: 7, stamina: 18, windup: 0.24, total: 0.62, move: 6 },
   bash: { name: '방패치기', desc: '앞의 적을 밀치고 잠깐 비틀거리게 합니다', cooldown: 10, stamina: 16, windup: 0.24, total: 0.6, move: 1.9 },
   whirl: { name: '회오리베기', desc: '둘레의 모든 적을 크게 벱니다', cooldown: 15, stamina: 28, windup: 0.34, total: 0.98, move: 0.8 },
   pierce: { name: '꿰뚫기', desc: '일직선의 적을 모두 깊이 찌릅니다', cooldown: 7, stamina: 18, windup: 0.28, total: 0.7, move: 3 },
