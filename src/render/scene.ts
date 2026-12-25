@@ -143,7 +143,7 @@ export class GameView {
     this.adapt(dt);
     this.settle(state);
     this.terrain.update(state, this.look);
-    this.people.update(state, dt, this.camera, selected, ahead);
+    this.people.update(state, dt, this.camera, selected, ahead, hero.civId);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
     this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
     this.pageant.update(state, this.look, this.camera, dt, this.day.night);

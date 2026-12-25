@@ -47,6 +47,8 @@ export class People {
   private clock = 0;
   private dt = 0;
   private now = 0;
+  /** 보고 있는 사람의 문명 번호. 체력 막대의 색을 가른다. */
+  private mine = 0;
   private upper = new THREE.Matrix4();
   private a = new THREE.Matrix4();
   private b = new THREE.Matrix4();
@@ -90,9 +92,9 @@ export class People {
     this.put(name, this.m, color);
   }
 
-  /** ahead는 마지막 규칙 계산 뒤로 흐른 초. 동작을 규칙 계산 사이에도 매끄럽게 잇는다. */
-  update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>, ahead = 0): void {
-    this.counts.clear();
+  /** ahead는 마지막 규칙 계산 뒤로 흐른 초. 동작을 규칙 계산 사이에도 매끄럽게 잇는다. mine은 보고 있는 사람의 문명 번호다. */
+  update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>, ahead = 0, mine = 0): void {
+    this.counts.clear(); this.mine = mine;
     this.clock += dt; this.dt = dt; this.now = state.time + ahead;
     this.chooseNear(state, camera);
     this.frustum.setFromProjectionMatrix(this.a.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -213,7 +215,7 @@ export class People {
       this.m.compose(this.v.set(s.x, y + (beast ? 1.75 : 2.35 * size), s.z), camera.quaternion, this.one);
       this.put('hpBack', this.m);
       this.m.multiply(new THREE.Matrix4().makeTranslation(-0.45, 0, 0.01)).multiply(new THREE.Matrix4().makeScale(r, 1, 1));
-      this.put('hpFill', this.m, u.civId === 0 ? '#8fd160' : '#ec6a4c');
+      this.put('hpFill', this.m, u.civId === this.mine ? '#8fd160' : '#ec6a4c'); // 우리 편은 풀빛, 남은 붉은빛
     }
   }
 
