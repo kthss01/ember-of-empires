@@ -4,7 +4,7 @@ import { BARRIER, BUILDINGS, FACTIONS, STAGES } from '../sim/config';
 import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
 import type { Building, BuildingType, Civ, Cost, Era, GameState, Good, Vec2 } from '../sim/types';
-import { buildingModel } from './architecture';
+import { buildingModel, type BuildingModel } from './architecture';
 import { merge, paint, type P3 } from './kit';
 import { heightAt } from './terrain';
 
@@ -13,8 +13,9 @@ import { heightAt } from './terrain';
 //   뼈대 세우기: 기둥과 들보, 서까래
 //   벽 올리기: 완성 모델이 아래부터 차오르고 비계가 선다
 //   지붕과 마무리: 지붕까지 덮이고 비계가 걷힌다
-// 완성 모델에는 부위 표시가 없어서 높이로 잘라 보여 준다(재질의 자르는 면).
-// 뼈대, 비계, 자재 더미는 모델의 크기를 재서 만들고, 현장 하나의 소품은 도형 하나에 모아 한 번에 그린다.
+// 짓는 차례(steps)를 가진 모델은 그 차례대로 조각을 세운다: 다 선 조각은 그대로 두고, 지금 서는 조각만 아래부터 차오른다.
+// 차례가 없는 옛 모델은 높이로 잘라 보여 주고(재질의 자르는 면), 뼈대는 모델의 크기를 재서 따로 세운다.
+// 비계와 자재 더미는 모델의 크기를 재서 만들고, 현장 하나의 소품은 도형 하나에 모아 한 번에 그린다.
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), EMPTY = new THREE.BufferGeometry();
 const [GROUND, FRAMED, WALLED] = STAGES.map(s => s.upto);
@@ -83,7 +84,58 @@ function shapeOf(key: string, type: BuildingType, solid: THREE.BufferGeometry): 
   shapes.set(key, shape);
   return shape;
 }
-/** 진행도에 따라 완성 모델을 어디까지 보여 줄지(모델의 높이). 뼈대를 세우는 동안에는 기단만 보인다. */
+/** 짓는 차례를 가진 모델에서 조각마다 잰 것 */
+interface Order {
+  /** 조각이 끝나는 꼭짓점 번호 */
+  ends: Uint32Array;
+  /** 조각의 바닥과 꼭대기, 그 조각까지 선 건물의 높이 */
+  lo: Float32Array; hi: Float32Array; top: Float32Array;
+  /** 단계마다의 첫 조각 번호. 다섯째 칸은 조각의 수 */
+  first: number[];
+}
+const orders = new Map<string, Order | null>();
+function orderOf(key: string, model: BuildingModel): Order | null {
+  const hit = orders.get(key);
+  if (hit !== undefined) return hit;
+  const steps = model.steps, n = steps?.ends.length ?? 0;
+  let order: Order | null = null;
+  if (steps && n) {
+    const y = model.solid.getAttribute('position'), lo = new Float32Array(n), hi = new Float32Array(n), top = new Float32Array(n), first = [0, 0, 0, 0, n];
+    for (let i = 0, from = 0, most = 0; i < n; from = steps.ends[i++]) {
+      let a = Infinity, b = -Infinity;
+      for (let j = from; j < steps.ends[i]; j++) { const h = y.getY(j); if (h < a) a = h; if (h > b) b = h; }
+      lo[i] = a; hi[i] = b; top[i] = most = Math.max(most, b);
+    }
+    for (let s = 1; s < 4; s++) { let i = first[s - 1]; while (i < n && steps.stage[i] < s) i++; first[s] = i; }
+    order = { ends: steps.ends, lo, hi, top, first };
+  }
+  orders.set(key, order);
+  return order;
+}
+/** 진행도 p까지 다 선 조각의 수. 지금 서는 조각이 얼마나 섰는지(0~1)는 RISEN에 둔다. 한 단계의 조각들은 그 단계의 시간을 고르게 나눠 쓴다. */
+let RISEN = 0;
+function builtAt(o: Order, p: number): number {
+  for (let s = 0, from = 0; s < STAGES.length; from = STAGES[s++].upto) {
+    const upto = STAGES[s].upto;
+    if (p >= upto) continue;
+    const count = o.first[s + 1] - o.first[s], t = clamp01((p - from) / (upto - from)) * count, whole = Math.min(count, Math.floor(t));
+    RISEN = whole < count ? t - whole : 0;
+    return o.first[s] + whole;
+  }
+  RISEN = 0;
+  return o.ends.length;
+}
+/** 같은 꼭짓점을 나눠 쓰면서 그리는 구간만 따로 갖는 도형 */
+function partOf(whole: THREE.BufferGeometry): THREE.BufferGeometry {
+  const part = new THREE.BufferGeometry();
+  for (const name of Object.keys(whole.attributes)) part.setAttribute(name, whole.attributes[name]);
+  part.boundingBox = whole.boundingBox; part.boundingSphere = whole.boundingSphere;
+  return part;
+}
+/** 나눠 쓰는 꼭짓점은 그대로 두고 이 도형만 치운다. */
+function freePart(part: THREE.BufferGeometry): void { for (const name of Object.keys(part.attributes)) part.deleteAttribute(name); part.dispose(); }
+
+/** 진행도에 따라 완성 모델을 어디까지 보여 줄지(모델의 높이). 뼈대를 세우는 동안에는 기단만 보인다. 짓는 차례가 없는 모델에 쓴다. */
 function cutAt(s: Shape, p: number): number {
   if (p < GROUND) return (s.base * p) / GROUND;
   if (p < FRAMED) return s.base;
@@ -233,13 +285,13 @@ function scaffold(d: Draft, s: Shape): number {
   return H - low;
 }
 
-/** 새로 짓는 현장의 소품. 부위의 차례가 곧 그리는 차례다: 말뚝과 줄, 흙바닥, 자재 더미, 뼈대, 비계 */
-function sitePlan(type: BuildingType, s: Shape): Plan {
+/** 새로 짓는 현장의 소품. 부위의 차례가 곧 그리는 차례다: 말뚝과 줄, 흙바닥, 자재 더미, 뼈대, 비계. 모델이 제 뼈대를 세우면 framed를 끈다. */
+function sitePlan(type: BuildingType, s: Shape, framed: boolean): Plan {
   const d = new Draft(), line = isBarrier(type), r = BUILDINGS[type].radius + 0.22, L = BARRIER.halfLength;
   stakes(d, type);
   d.lump(PAD, slab(line ? [[L, 0.95], [L, -0.95], [-L, -0.95], [-L, 0.95]] : Array.from({ length: 8 }, (_, i): [number, number] => [Math.sin(((i + 0.5) / 8) * TAU) * r, Math.cos(((i + 0.5) / 8) * TAU) * r]), line ? 0.08 : 0.1, 0.45), SOIL, [0, 0, 0]);
   const pile = heap(d, type, BUILDINGS[type].cost);
-  frame(d, s, line);
+  if (framed) frame(d, s, line);
   const rise = s.tall ? scaffold(d, s) : 0;
   const geo = d.build();
   return { geo, src: geo.getAttribute('position').array, pieces: d.pieces, ends: d.ends(), ...pile, rise };
@@ -271,7 +323,11 @@ function wearGeo(type: BuildingType, s: Shape, rubble: number, braced: boolean):
 }
 
 /** 현장 하나가 갖는 소품. 조각이 자라고 줄어드는 것은 꼭짓점 자리만 고쳐 쓴다. */
-interface Site { plan: Plan; geo: THREE.BufferGeometry; pos: THREE.BufferAttribute; last: Float64Array; ground: number }
+interface Site {
+  plan: Plan; geo: THREE.BufferGeometry; pos: THREE.BufferAttribute; last: Float64Array; ground: number;
+  /** 짓는 차례가 있는 모델: 다 선 조각들, 지금 서는 조각, 그 조각을 그리는 몸 */
+  done?: THREE.BufferGeometry; now?: THREE.BufferGeometry; rise?: THREE.Mesh;
+}
 /** 조각 하나를 놓는다. 막대는 축을 따라 lo~hi 구간만 남기고, 덩어리는 hi배로 줄인다. 바뀐 것이 있으면 true */
 function pose(s: Site, i: number, lo: number, hi: number, lift: number): boolean {
   const last = s.last, o = i * 3;
@@ -300,6 +356,8 @@ interface Seen {
   type: BuildingType; x: number; z: number; rot: number;
   /** 지금 입은 모델(진영, 시대, 등급)과 그 열쇠, 크기, 빛나는 부분이 있는지 */
   look: number; key: string; shape: Shape; lit: boolean;
+  /** 온전한 몸의 도형과, 있으면 짓는 차례 */
+  whole: THREE.BufferGeometry; order: Order | null;
   /** 짓는 중, 올려 짓는 중, 다 지음 */
   mode: number;
   /** 짓는 동안 몸을 높이로 자르는 재질 */
@@ -354,8 +412,8 @@ export class Buildings {
       if (v.look !== look) { // 시대가 오르거나 올려 지으면 건물도 새 모습이 된다. 새 판에서 진영이 바뀌어도 그렇다.
         const model = buildingModel(b.type, civ.factionId, era, b.level);
         v.look = look; v.key = `${b.type}|${civ.factionId}|${era}|${b.level}`;
-        v.body.geometry = model.solid; v.glow.geometry = model.glow ?? EMPTY; v.lit = !!model.glow;
-        v.shape = shapeOf(v.key, b.type, model.solid);
+        v.whole = model.solid; v.glow.geometry = model.glow ?? EMPTY; v.lit = !!model.glow;
+        v.shape = shapeOf(v.key, b.type, model.solid); v.order = orderOf(v.key, model);
         v.bar.position.y = b.type === 'wall' ? 3.4 : v.shape.top + 0.6;
         this.clear(v);
       }
@@ -392,16 +450,18 @@ export class Buildings {
     body.rotation.y = glow.rotation.y = props.rotation.y = b.rot;
     root.add(body, glow, props, bar);
     this.group.add(root);
-    const v: Seen = { root, body, glow, props, bar, fill, tint, type: b.type, x: b.pos.x, z: b.pos.z, rot: b.rot, look: -1, key: '', shape: null!, lit: false, mode: NONE, cut: null, site: null, wear: 0 };
+    const v: Seen = { root, body, glow, props, bar, fill, tint, type: b.type, x: b.pos.x, z: b.pos.z, rot: b.rot, look: -1, key: '', shape: null!, lit: false, whole: EMPTY, order: null, mode: NONE, cut: null, site: null, wear: 0 };
     this.seen.set(b.id, v);
     return v;
   }
 
   /** 공사 소품과 자르는 재질을 치우고 온전한 모습으로 돌린다. */
   private clear(v: Seen): void {
-    v.site?.geo.dispose(); v.cut?.dispose();
+    const s = v.site;
+    if (s) { s.geo.dispose(); if (s.rise) v.root.remove(s.rise); if (s.done) freePart(s.done); if (s.now) freePart(s.now); }
+    v.cut?.dispose();
     v.site = v.cut = null; v.mode = NONE; v.wear = 0;
-    v.body.material = this.solid; v.body.visible = v.body.castShadow = true;
+    v.body.geometry = v.whole; v.body.material = this.solid; v.body.visible = v.body.castShadow = true;
     v.props.geometry = EMPTY; v.props.visible = false;
   }
   private enter(v: Seen, mode: number): boolean {
@@ -422,10 +482,35 @@ export class Buildings {
   }
 
   private showSite(v: Seen, b: Building): void {
-    if (this.enter(v, SITE)) { v.body.material = v.cut = this.cut.clone(); this.open(v, b, v.key, () => sitePlan(b.type, v.shape)); }
-    const s = v.site!, plan = s.plan, p = b.progress, cut = cutAt(v.shape, p);
-    v.cut!.clippingPlanes![0].constant = v.root.position.y + cut;
-    v.body.visible = cut > 0.02; v.body.castShadow = p >= FRAMED;
+    const o = v.order;
+    if (this.enter(v, SITE)) {
+      const fresh = this.open(v, b, v.key, () => sitePlan(b.type, v.shape, !o));
+      v.cut = this.cut.clone();
+      if (o) {
+        fresh.done = partOf(v.whole); fresh.now = partOf(v.whole);
+        fresh.rise = new THREE.Mesh(fresh.now, v.cut);
+        fresh.rise.rotation.y = b.rot; fresh.rise.castShadow = fresh.rise.receiveShadow = true;
+        v.root.add(fresh.rise); v.body.geometry = fresh.done;
+      } else v.body.material = v.cut;
+    }
+    const s = v.site!, plan = s.plan, p = b.progress;
+    let cut: number;
+    if (o) { // 다 선 조각은 온전히 그리고, 지금 서는 조각은 바닥에서 꼭대기까지 차오른다.
+      const n = builtAt(o, p), end = n ? o.ends[n - 1] : 0, rising = n < o.ends.length && RISEN > 0;
+      s.done!.setDrawRange(0, end); v.body.visible = end > 0;
+      s.rise!.visible = rising;
+      cut = n ? o.top[n - 1] : 0;
+      if (rising) {
+        const y = o.lo[n] + (o.hi[n] - o.lo[n] + 0.03) * RISEN;
+        s.now!.setDrawRange(end, o.ends[n] - end);
+        v.cut!.clippingPlanes![0].constant = v.root.position.y + y;
+        cut = Math.max(cut, y);
+      }
+    } else {
+      cut = cutAt(v.shape, p);
+      v.cut!.clippingPlanes![0].constant = v.root.position.y + cut;
+      v.body.visible = cut > 0.02; v.body.castShadow = p >= FRAMED;
+    }
     const laid = p / GROUND, framed = (p - GROUND) / (FRAMED - GROUND), up = (p - FRAMED) / (WALLED - FRAMED) / 0.35, off = ((p - WALLED) / (1 - WALLED) - 0.3) / 0.65;
     let moved = false;
     for (let i = 0; i < plan.pieces.length; i++) {

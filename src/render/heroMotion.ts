@@ -202,7 +202,8 @@ export class Motion {
     // 무기를 들고 살필 때
     if (d.ready > 0) {
       const long = d.weapon !== 'blade', bow = d.weapon === 'bow', heavy = d.weapon === 'cleaver' || d.weapon === 'maul';
-      P.to(bow ? K.GUARD_BOW : heavy ? K.GUARD_HEAVY : long ? K.GUARD_LONG : K.GUARD_SHIELD, d.ready * (1 - 0.6 * run * move)).to(K.BRACE, d.ready * still * 0.7);
+      // 창은 두 손으로 붙들고 달리므로 팔을 덜 젓는다. 그래야 몸이 낮아지는 걸음에도 자루 끝이 땅에 닿지 않는다.
+      P.to(bow ? K.GUARD_BOW : heavy ? K.GUARD_HEAVY : long ? K.GUARD_LONG : K.GUARD_SHIELD, d.ready * (1 - (d.weapon === 'spear' ? 0.25 : 0.6) * run * move)).to(K.BRACE, d.ready * still * 0.7);
       if (long && !bow && d.support !== null) P.v[HOLD] = d.ready;
     }
   }
