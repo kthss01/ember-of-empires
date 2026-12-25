@@ -9,7 +9,7 @@ export interface Settings {
   lock: boolean;
   /** 근접 공격이 앞의 적을 향하도록 돕기 */
   assist: boolean;
-  /** 한 번 눌러 계속 일하기 */
+  /** E를 톡 눌러도 계속 일하기. 누르고 있는 것은 늘 된다. */
   autoWork: boolean;
   /** 화면 흔들림의 세기. 0이면 끔 */
   shake: number;
@@ -26,7 +26,7 @@ export interface Settings {
 }
 
 const KEY = 'first-ember.settings';
-const BASE: Settings = { sens: 1, aimSens: 0.8, invert: false, lock: true, assist: true, autoWork: false, shake: 0.7, stall: true, sound: true, sfx: 0.7, music: 0.45, nature: 0.6, shadows: true, guide: true };
+const BASE: Settings = { sens: 1, aimSens: 0.8, invert: false, lock: true, assist: true, autoWork: true, shake: 0.7, stall: true, sound: true, sfx: 0.7, music: 0.45, nature: 0.6, shadows: true, guide: true };
 export const RANGES = { sens: [0.2, 3], aimSens: [0.2, 2], shake: [0, 1], sfx: [0, 1], music: [0, 1], nature: [0, 1] } as const;
 
 /** 저장된 값을 믿지 않고 범위와 종류를 맞춘다. */

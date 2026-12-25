@@ -5,6 +5,7 @@ import { civName } from './combat';
 import { costEntries, GOOD_NAMES, payCost } from './goods';
 import { feastFor, feastProblem, holdFor, launchProblem, ROCKET, rocketProblem, stepFeast, stepRocket } from './finale';
 import { atWar } from './law';
+import { linkPower } from './links';
 import type { Lookup } from './lookup';
 import { gap } from './shape';
 import { callSiege } from './siege';
@@ -41,7 +42,7 @@ const site = (state: GameState, civId: number, type: BuildingType): number => st
 
 /** 1분에 쌓이는 문화. 넓은 땅일수록 멀리 퍼진다. */
 export function cultureRate(state: GameState, civ: Civ): number {
-  const power = (t: BuildingType) => state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === t && b.progress >= 1 ? levelPower(b) * ageOf(state, b) : 0), 0);
+  const power = (t: BuildingType) => state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === t && b.progress >= 1 ? levelPower(b) * ageOf(state, b) * (1 + linkPower(state, b, 'culture')) : 0), 0);
   const more = (['arts', 'press', 'broadcast'] as const).reduce((n, t) => n + (knows(civ, t) ? CULTURE[t] : 0), 0) + (power('irontower') ? CULTURE.tower : 0) + (power('shellhouse') ? CULTURE.shell : 0);
   return (power('monument') * CULTURE.monument + power('stage') * CULTURE.stage + power('wonder') * CULTURE.wonder + civ.deeds.relics * CULTURE.relic + wonderRate(state, civ.id)) * (1 + more + LAND.culture * tileShare(state, civ.id));
 }

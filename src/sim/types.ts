@@ -407,6 +407,12 @@ export interface Building {
   scar?: number;
   /** 다 지은 시각. 완공 그림을 이어 그리고, 오래될수록 좋아지는 건물에 쓴다. */
   doneAt?: number;
+  /** 아직 아무 자재도 닿지 않은 밑그림. 아무도 막지 않는다. */
+  plan?: boolean;
+  /** 옮겨 온 건물이 다시 서는 중 */
+  moved?: boolean;
+  /** 밭을 손으로 마지막에 거둔 때 */
+  reapedAt?: number;
   /** 마무리 솜씨 0~1. 지붕을 올릴 때 박자를 잘 맞추면 더 튼튼해진다. */
   fine: number;
 }
@@ -472,6 +478,8 @@ export interface Civ {
   eraAt?: number;
   /** 불가사의를 다 지어 들뜬 마음이 끝나는 시각 */
   joy?: number;
+  /** 한 번이라도 다 지어 본 건물. 첫 채를 지었을 때만 선물이 있다. */
+  firsts?: BuildingType[];
   rocket?: Rocket;
   /** 온누리 잔치를 지켜 낸 초. 열지 않았으면 없다. */
   feastHold?: number;
@@ -610,8 +618,10 @@ export type Command =
   | { type: 'folkWork'; civId: number; work: FolkWork }
   /** 전쟁 때 주민이 할 일을 정한다. 따라오기는 누구를 따를지 함께 보낸다. */
   | { type: 'folkWar'; civId: number; war: FolkWar; leadId?: number }
-  | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }
+  | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number; /** 자재가 없어도 밑그림으로 놓는다. */ plan?: boolean }
+  /** 다 지은 건물을 새 자리로 옮긴다. 값의 일부를 내고 벽부터 다시 세운다. 터만 닦던 곳은 거저 옮긴다. */
+  | { type: 'move'; civId: number; buildingId: number; at: Vec2; rot: number }
   /** from에서 to까지 성벽을 한 줄로 놓는다. 걸리는 칸은 건너뛰고, 한 칸도 못 놓으면 까닭을 돌려준다. */
-  | { type: 'placeLine'; civId: number; from: Vec2; to: Vec2 }
+  | { type: 'placeLine'; civId: number; from: Vec2; to: Vec2; plan?: boolean }
   /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
   | { type: 'demolish'; civId: number; buildingId: number };

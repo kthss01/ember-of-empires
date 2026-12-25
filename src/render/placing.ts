@@ -6,12 +6,12 @@ import type { BuildingType, GameState, ResourceNode, Vec2 } from '../sim/types';
 import { heightAt } from './terrain';
 
 /** 놓으려는 한 채. 성벽을 끌 때는 여러 칸이다. */
-export interface PlaceSpot { at: Vec2; rot: number; issue: PlaceIssue | null }
+export interface PlaceSpot { at: Vec2; rot: number; issue: PlaceIssue | null; /** 덤을 주고받을 이웃의 자리 */ ties?: Vec2[] }
 
 const SEG = 40, OK = new THREE.Color('#b9f28c'), BAD = new THREE.Color('#ff5a3c'), CLEAR = new THREE.Color('#ffd36b'), MAX = 60;
 const ghostMat = (c: THREE.Color) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.5, depthWrite: false });
 
-/** 짓는 곳의 일감: 할 수 있는 것은 노란 고리, 지금 맡은 것은 크게 뛰는 고리, 끝난 것은 작은 초록 점 */
+/** 짓는 곳의 일감: 지금 맡은 것은 크게 뛰는 고리, 하다 만 것은 작은 고리, 끝난 것은 작은 초록 점 */
 export interface TaskView { tasks: Task[]; mine: number; now: number }
 
 /** 건설 미리 보기: 반투명한 건물, 밑변의 띠, 걸리는 귀퉁이와 건물과 돌(붉은색), 치워질 나무와 풀(노란색) */
@@ -45,6 +45,16 @@ export class Placing {
       }
     }
   }
+  /** 두 자리를 잇는 곧은 띠 */
+  private bar(a: Vec2, b: Vec2, wide: number, color: THREE.Color): void {
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    if (this.rings >= MAX || d < 0.1) return;
+    const nx = (-(b.z - a.z) / d) * wide / 2, nz = ((b.x - a.x) / d) * wide / 2, base = this.rings++ * (SEG + 1) * 2;
+    for (let i = 0; i <= SEG; i++) for (let k = 0; k < 2; k++) {
+      const t = i / SEG, s = k ? 1 : -1, px = a.x + (b.x - a.x) * t + nx * s, pz = a.z + (b.z - a.z) * t + nz * s;
+      this.pos.setXYZ(base + i * 2 + k, px, heightAt(px, pz) + 0.3, pz); this.col.setXYZ(base + i * 2 + k, color.r, color.g, color.b);
+    }
+  }
   private around(type: BuildingType, at: Vec2, rot: number, out: number, wide: number, color: THREE.Color): void {
     const { w, d, round } = SIZE[type]; this.ring(at, rot, w / 2 + out, d / 2 + out, !!round, wide, color);
   }
@@ -59,6 +69,7 @@ export class Placing {
   private tasks({ tasks, mine, now }: TaskView): void {
     tasks.forEach((t, i) => {
       if (t.done >= 1) { this.ring(t.at, 0, 0, 0, true, 0.22, OK); return; }
+      if (i !== mine && t.done <= 0) return; // 다음 할 일은 하나만 빛난다.
       const r = i === mine ? 0.62 + 0.07 * Math.sin(now * 5) : 0.42;
       this.ring(t.at, 0, r, r, true, i === mine ? 0.16 : 0.09, CLEAR);
       if (t.done > 0) this.ring(t.at, 0, 0, 0, true, r * Math.sqrt(t.done), CLEAR); // 안쪽이 차오른다.
@@ -73,6 +84,7 @@ export class Placing {
       m.position.set(s.at.x, heightAt(s.at.x, s.at.z) + 0.05, s.at.z); m.rotation.y = s.rot;
       this.around(type, s.at, s.rot, 0, 0.16, s.issue ? BAD : OK);
     });
+    for (const s of spots) if (!s.issue) for (const to of s.ties ?? []) this.bar(s.at, to, 0.35, CLEAR);
     // 여러 칸이 같은 것에 걸리면 한 번만 두른다.
     const homes = new Set(spots.flatMap(s => s.issue?.buildings ?? [])), rocks = new Set(spots.flatMap(s => s.issue?.nodes ?? []));
     for (const s of spots) for (const p of s.issue?.corners ?? []) this.ring(p, 0, 0, 0, true, 0.85, BAD);

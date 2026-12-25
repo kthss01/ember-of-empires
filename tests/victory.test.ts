@@ -20,7 +20,7 @@ describe('문화 승리', () => {
   it('기념비, 놀이마당, 걸작, 옛터, 예술이 문화를 쌓는다', () => {
     const s = arena(), c = s.civs[0], land = 1 + LAND.culture * tileShare(s, 0); expect(cultureRate(s, c)).toBe(0);
     done(s, 0, 'monument', { x: -30, z: 48 }); expect(cultureRate(s, c)).toBeCloseTo(CULTURE.monument * land);
-    done(s, 0, 'stage', { x: -30, z: 58 }); c.deeds.relics = 2; const rate = cultureRate(s, c); expect(rate).toBeCloseTo((CULTURE.monument + CULTURE.stage + CULTURE.relic * 2) * land);
+    done(s, 0, 'stage', { x: -58, z: 48 }); c.deeds.relics = 2; const rate = cultureRate(s, c); expect(rate).toBeCloseTo((CULTURE.monument + CULTURE.stage + CULTURE.relic * 2) * land);
     c.techs.push('arts'); const more = cultureRate(s, c); expect(more).toBeCloseTo(rate * (land + CULTURE.arts) / land); run(s, 60); expect(c.culture).toBeCloseTo(more, 0);
     s.tiles.fill(0, 0, 200); expect(cultureRate(s, c)).toBeGreaterThan(more);
   });

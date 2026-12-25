@@ -14,11 +14,11 @@ export function set(e: Element, html: string): void {
   shown.set(e, html); e.innerHTML = fitJosa(html);
 }
 
-const mold = document.createElement('template');
+let mold: HTMLTemplateElement | undefined;
 /** 바뀐 곳만 고친다. 초점, 스크롤, 누르고 있는 버튼이 그대로 남아 창을 자주 다시 그려도 된다. */
 export function patch(e: Element, html: string): void {
   if (shown.get(e) === html) return;
-  shown.set(e, html); mold.innerHTML = fitJosa(html); sync(e, mold.content);
+  shown.set(e, html); mold ??= document.createElement('template'); mold.innerHTML = fitJosa(html); sync(e, mold.content);
 }
 function sync(old: ParentNode, next: ParentNode): void {
   const a = [...old.childNodes], b = [...next.childNodes];
