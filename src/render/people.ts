@@ -27,9 +27,11 @@ const color = (hex: string): THREE.Color => { let c = tones.get(hex); if (!c) to
 const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'].map(c => color(c)), HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'].map(c => color(c));
 const pick = <T>(list: readonly T[], id: number, salt: number): T => list[((id * 2654435761 + salt * 40503) >>> 7) % list.length];
 const paint = <K extends string>(table: Record<K, string>) => Object.fromEntries(Object.entries<string>(table).map(([k, c]) => [k, color(c)])) as Record<K, THREE.Color>;
-const CARGO_COLOR = paint<ResourceKind>({ wood: '#94663c', stone: '#9ba0a2', food: '#d5476a', meat: '#a8483c', hide: '#9b7350', herb: '#6fa35a', fiber: '#cdbf83', copper: '#c97b45', iron: '#737b86', gem: '#8fd6e8', gold: '#e8b54a' });
+const CARGO_COLOR = paint<ResourceKind>({ wood: '#94663c', stone: '#9ba0a2', food: '#d5476a', meat: '#a8483c', hide: '#9b7350', herb: '#6fa35a', fiber: '#cdbf83', copper: '#c97b45', iron: '#737b86', gem: '#8fd6e8', gold: '#e8b54a', coal: '#2c2f35', oil: '#3a2f40' });
 /** 시대마다 다른 날붙이의 재질: 뼈와 돌, 청동, 강철. 야만인은 돌을 쓴다. */
 const METALS = '#d9ccae #d3ab6e #b4bec6', METAL = METALS.split(' ').map(c => color(c)), STONE = color('#96918a');
+/** 옷 색 표가 없는 문명이 입는 물들이지 않은 천의 색 */
+const LINEN = color('#d8cfb2');
 /** 멀리서 주인공의 직업을 알려 주는 목도리 색 */
 const JOB = paint<Job>({ gatherer: '#7fae5c', builder: '#d39a4a', crafter: '#8fc7dc', soldier: '#d8dde0' });
 const WHITE = new THREE.Color('#ffffff'), GOOD = new THREE.Color('#8fd160'), BAD = new THREE.Color('#ec6a4c');
@@ -123,10 +125,17 @@ const BUILD: Record<string, [number, number, number]> = {
 };
 
 type Merc = 'pikeman' | 'archer' | 'bulwark' | 'musketeer';
-/** 한 문명의 사람들: 살색과 머리털 색, 시대마다 쓰는 날붙이의 재질, 용병 종류마다 시대별(첫불, 돌터, 큰길) 차림 */
-interface CivLook { skins: THREE.Color[]; hairs: THREE.Color[]; metal: THREE.Color[]; kinds: Record<Merc, [Look, Look, Look]> }
-const people = (skins: string, hairs: string, metal: string, kinds: Record<Merc, [Look, Look, Look]>): CivLook => ({ skins: skins.split(' ').map(c => color(c)), hairs: hairs.split(' ').map(c => color(c)), metal: metal.split(' ').map(c => color(c)), kinds });
-const always = (l: Look): [Look, Look, Look] => [l, l, l];
+/**
+ * 시대마다 한 칸씩 적는 표: 첫불, 돌터, 큰길. 굴뚝과 번갯불의 칸은 그 모습을 만든 것만 넷째, 다섯째로 보탠다.
+ * 주인공의 옷 색 표(looks의 tones)와 같은 방식이라, 종류 하나의 차림만 먼저 늘려도 되고 다른 문명을 기다릴 것이 없다.
+ */
+type Ages<T> = [T, T, T, ...T[]];
+/** 이 시대에 쓸 칸. 그 시대의 칸을 아직 만들지 않았으면 가진 마지막 칸으로 그린다. */
+const inAge = <T>(list: readonly T[], era: number): T => list[Math.min(era, list.length - 1)];
+/** 한 문명의 사람들: 살색과 머리털 색, 시대마다 쓰는 날붙이의 재질, 용병 종류마다 시대별 차림 */
+interface CivLook { skins: THREE.Color[]; hairs: THREE.Color[]; metal: THREE.Color[]; kinds: Record<Merc, Ages<Look>> }
+const people = (skins: string, hairs: string, metal: string, kinds: Record<Merc, Ages<Look>>): CivLook => ({ skins: skins.split(' ').map(c => color(c)), hairs: hairs.split(' ').map(c => color(c)), metal: metal.split(' ').map(c => color(c)), kinds });
+const always = (l: Look): Ages<Look> => [l, l, l];
 /**
  * 문명마다 다른 용병의 차림. 안쪽 아이디는 그대로이고 뜻은 moru 로마, irang 이집트, seori 중국, neoul 아즈텍이다.
  * 옷과 장비는 역사 자료의 규칙(재료, 윤곽, 색)만 따르고 가벼운 모델에 맞게 새로 그렸다. 임금만 쓰던 것과 해골 장식은 쓰지 않는다.
@@ -429,7 +438,9 @@ export class People {
   private light(state: GameState, u: Unit, s: { x: number; z: number; f: number }, y: number, lod: number): number {
     // 차림: 주인공과 야만인은 정해져 있고, 용병은 고용한 문명과 그 문명의 시대를 따른다
     const civ = state.civs[u.civId], hero = u.kind === 'hero', C = CIVS[civ.factionId] ?? CIVS.moru;
-    const L = PLAIN[u.kind] ?? (C.kinds[u.kind as Merc] ?? C.kinds.pikeman)[civ.era] ?? C.kinds.pikeman[0], merc = L.body === 'merc';
+    // 굴뚝과 번갯불처럼 차림을 아직 만들지 않은 시대에는 가진 마지막 칸(큰길)의 차림을 입는다. age는 그 칸의 번호
+    const rows = C.kinds[u.kind as Merc] ?? C.kinds.pikeman, age = Math.min(civ.era, rows.length - 1);
+    const L = PLAIN[u.kind] ?? rows[age], merc = L.body === 'merc';
     // 줄지어 선 사람들이 똑같아 보이지 않게 사람마다 키와 옷의 밝기를 조금씩 달리한다. 주인공은 그대로 둔다.
     const odd = hero ? 0 : (((u.id * 2654435761) >>> 11) % 9) / 4 - 1, lit = hero ? 1 : 1 + ((((u.id * 40503 + 7) >>> 3) % 7) / 3 - 1) * 0.05;
     const [tall, thick, wide] = BUILD[u.kind] ?? BUILD.pikeman, size = tall * (1 + odd * 0.035);
@@ -444,10 +455,11 @@ export class People {
     this.joints(u, s, y, b, size, wide, !!HOLDS[held].left, !!guard);
 
     // 사람마다 다른 색
-    const cloth = color(civ.wild ? WILD.color : FACTIONS[civ.factionId].color), metal = civ.wild ? STONE : merc ? C.metal[civ.era] : METAL[civ.era];
+    const cloth = color(civ.wild ? WILD.color : FACTIONS[civ.factionId].color), metal = civ.wild ? STONE : merc ? inAge(C.metal, age) : inAge(METAL, civ.era);
     const skin = pick(L.skins ?? (merc ? C.skins : SKINS), u.id, 1), hair = pick(merc ? C.hairs : HAIRS, u.id, 2);
-    const main = civ.wild ? cloth : color(DRESS[civ.factionId]?.tones[civ.era]?.main ?? FACTIONS[civ.factionId].color);
-    const linen = civ.wild ? cloth : color(DRESS[civ.factionId]?.tones[civ.era]?.linen ?? '#d8cfb2');
+    // 옷 색은 입은 차림의 칸을 따른다. 주인공의 옷 색 표에 새 시대의 칸이 먼저 생겨도, 그 시대의 용병 차림을 만들기 전에는 큰길의 색 그대로다.
+    const tones = civ.wild ? undefined : DRESS[civ.factionId]?.tones, tone = tones && inAge(tones, merc ? age : civ.era);
+    const main = tone ? color(tone.main) : cloth, linen = tone ? color(tone.linen) : civ.wild ? cloth : LINEN;
     const tok = (t: Tint) => (typeof t !== 'string' ? t : t === 'c' ? cloth : t === 'm' ? main : t === 'l' ? linen : t === 'g' ? metal : t === 's' ? skin : t === 'h' ? hair : JOB[u.job]);
     /** 옷의 색. 살과 머리털, 쇠붙이는 그대로 두고 천만 사람마다 조금 밝거나 어둡게 한다. */
     const dye = (t: Tint, to: THREE.Color) => (t === 's' || t === 'h' || t === 'g' || lit === 1 ? tok(t) : to.copy(tok(t)).multiplyScalar(lit));

@@ -13,7 +13,7 @@ const SEG = 48, DOTS = 18, GRAVITY = 9.8, FROM = 3;
 /** 충차가 바라보는 건물. ready면 지금 들이받아 닿고, 아니면 앞에 있지만 아직 멀다. legal이 아니면 법으로 막혀 있다. */
 export interface RamView { building: Building; ready: boolean; legal: boolean }
 export function ramView(state: GameState, v: Vehicle): RamView | null {
-  const L = lookup(state), hit = ramTarget(L, v), found = (building: Building, ready: boolean): RamView => ({ building, ready, legal: mayBreak(state, v.civId, building.civId) });
+  const L = lookup(state), hit = ramTarget(L, v), found = (building: Building, ready: boolean): RamView => ({ building, ready, legal: mayBreak(state, v.civId, building.civId, building) });
   if (hit) return found(hit, true);
   for (let d = VEHICLES.ram.radius + 1; d < 13; d += 1) {
     const p = { x: v.pos.x + Math.sin(v.facing) * d, z: v.pos.z + Math.cos(v.facing) * d }, b = nearBuildings(L, p).find(x => x.civId !== v.civId && gap(x, p) < 0.8);

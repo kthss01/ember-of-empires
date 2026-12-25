@@ -6,7 +6,7 @@ import { ERA_NAMES } from './config';
 /** 사고팔 때마다 움직이는 시세. spread는 살 때 더 내고 팔 때 덜 받는 비율, back은 1초마다 기준 값으로 돌아오는 비율 */
 export const MARKET = { up: 1.09, down: 0.92, back: 0.004, min: 0.4, max: 3, buy: 1.15, sell: 0.75 };
 /** 이 시대부터 장터에 나온다. 적지 않은 것은 처음부터 */
-const SINCE: Partial<Record<Good, Era>> = { iron: 2, steel: 2, powder: 2 };
+const SINCE: Partial<Record<Good, Era>> = { iron: 2, steel: 2, powder: 2, coal: 3, parts: 3, oil: 4, fuel: 4, circuit: 4 };
 
 /** 하나의 지금 시세 (금) */
 export const priceOf = (civ: Civ, good: Good): number => civ.prices[good] ?? PRICES[good] ?? 0;

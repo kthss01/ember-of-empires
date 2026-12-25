@@ -70,8 +70,8 @@ describe('장비 만들기', () => {
   it('등급 확률은 숙련, 별돌, 진영 버릇으로 좋아지고 합이 1이다', () => {
     const { s, u } = bench(); u.job = 'crafter';
     const good = (gem = false) => { const o = gradeOdds(s, u, gem); expect(o.reduce((a, b) => a + b)).toBeCloseTo(1); expect(Math.min(...o)).toBeGreaterThanOrEqual(0); return o[2] + o[3]; };
-    const a = good(), withGem = good(true); u.mastery.crafter = 700; const master = good(); s.civs[0].factionId = 'moru'; const moru = good(); good(true);
-    expect(withGem).toBeGreaterThan(a); expect(master).toBeGreaterThan(withGem); expect(moru).toBeGreaterThan(master);
+    const a = good(), withGem = good(true); u.mastery.crafter = 700; const master = good(); s.civs[0].factionId = 'seori'; const china = good(); good(true);
+    expect(withGem).toBeGreaterThan(a); expect(master).toBeGreaterThan(withGem); expect(china).toBeGreaterThan(master);
   });
   it('많이 만들면 실제로 나온 등급이 확률과 비슷하고, 같은 씨앗이면 같다', () => {
     const roll = () => { const { s, u, craft } = bench(); u.job = 'crafter'; u.mastery.crafter = 700; const n = [0, 0, 0, 0], want = gradeOdds(s, u); for (let i = 0; i < 600; i++) { u.bag = []; u.gear.axe = null; craft('axe1'); n[u.gear.axe!.grade]++; s.civs[0].stock.wood = s.civs[0].stock.stone = 500; } return { n, want }; };
@@ -116,8 +116,8 @@ describe('장터', () => {
     for (let i = 0; i < 60; i++) trade('stone', false); expect(priceOf(civ, 'stone')).toBeCloseTo(PRICES.stone! * MARKET.min);
   });
   it('샀다 바로 팔면 어느 물건이든 손해다', () => {
-    for (const good of Object.keys(PRICES) as Good[]) for (const level of [1, 2, 3]) {
-      const { s, trade, stock } = stall(); s.buildings.at(-1)!.level = level; const gold = stock.gold;
+    for (const good of Object.keys(PRICES) as Good[]) for (const level of [1, 2, 3]) { // 모든 물건이 나오는 마지막 시대에서 본다.
+      const { s, civ, trade, stock } = stall(); civ.era = 4; s.buildings.at(-1)!.level = level; const gold = stock.gold;
       expect(trade(good, true)).toBeNull(); expect(trade(good, false)).toBeNull(); expect(stock.gold, good + level).toBeLessThan(gold);
     }
   });

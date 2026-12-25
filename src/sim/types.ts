@@ -5,9 +5,9 @@ export interface Vec2 { x: number; z: number }
 
 export type FactionId = 'neoul' | 'moru' | 'irang' | 'seori';
 /** 땅에서 캐는 원재료 */
-export type ResourceKind = 'wood' | 'stone' | 'food' | 'meat' | 'hide' | 'herb' | 'fiber' | 'copper' | 'iron' | 'gem' | 'gold';
+export type ResourceKind = 'wood' | 'stone' | 'food' | 'meat' | 'hide' | 'herb' | 'fiber' | 'copper' | 'iron' | 'gem' | 'gold' | 'coal' | 'oil';
 /** 원재료를 가공한 재료 */
-export type Material = 'plank' | 'brick' | 'cloth' | 'leather' | 'bronze' | 'steel' | 'powder';
+export type Material = 'plank' | 'brick' | 'cloth' | 'leather' | 'bronze' | 'steel' | 'powder' | 'parts' | 'fuel' | 'circuit';
 export type Good = ResourceKind | Material;
 export type Stock = Record<Good, number>;
 export type Cost = Partial<Stock>;
@@ -16,10 +16,12 @@ export type Job = 'gatherer' | 'builder' | 'crafter' | 'soldier';
 export type BuildingType =
   | 'hall' | 'storehouse' | 'house' | 'barracks' | 'outpost' | 'tower' | 'workshop' | 'wall' | 'gate'
   | 'cookfire' | 'farm' | 'mine' | 'stable' | 'siegeyard' | 'slingtower' | 'trap'
-  | 'market' | 'academy' | 'monument' | 'stage' | 'wonder' | 'observatory';
-/** 0 첫불, 1 돌터, 2 큰길 */
-export type Era = 0 | 1 | 2;
-export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number; /** 이번 공방전에서 문명마다 무너진 봉화대 수 */ lost?: Record<number, number> }
+  | 'market' | 'academy' | 'monument' | 'stage' | 'wonder' | 'observatory' | 'launchpad' | WonderId;
+/** 세상에 하나뿐인 불가사의. BuildingType의 'wonder'는 문명마다 하나씩 짓는 걸작이다. */
+export type WonderId = 'lighthouse' | 'garden' | 'archive' | 'greatgate' | 'glasshall' | 'irontower' | 'skyear' | 'shellhouse';
+/** 0 첫불, 1 돌터, 2 큰길, 3 굴뚝, 4 번갯불 */
+export type Era = 0 | 1 | 2 | 3 | 4;
+export interface Siege { phase: 'peace' | 'warning' | 'active'; /** 현재 단계가 끝나는 시각 */ until: number; round: number; /** 마지막 버티기가 연 공방전인가 */ called?: boolean; /** 이때까지는 마지막 버티기로 공방전을 다시 열 수 없다 */ rest?: number; /** 이번 공방전에서 문명마다 무너진 봉화대 수 */ lost?: Record<number, number> }
 export type Difficulty = 'easy' | 'normal';
 /** match는 문명 한 판, duel은 전투 연습 */
 export type Mode = 'match' | 'duel';
@@ -30,7 +32,9 @@ export type Activity = 'idle' | 'walk' | 'gather' | 'build' | 'fight' | 'down';
 export type TechId =
   | 'fire' | 'knap' | 'cord' | 'frame' | 'track'
   | 'kiln' | 'mining' | 'bronze' | 'wheel' | 'writing' | 'trade'
-  | 'tame' | 'gunpowder' | 'ironwork' | 'siegecraft' | 'calendar' | 'arts' | 'drill';
+  | 'tame' | 'gunpowder' | 'ironwork' | 'siegecraft' | 'calendar' | 'arts' | 'drill'
+  | 'steam' | 'rifling' | 'rail' | 'press' | 'assembly' | 'ordnance'
+  | 'electric' | 'drilling' | 'tracks' | 'autofire' | 'rocketry' | 'broadcast';
 
 /** axe는 나무를 베는 도구라 싸움도끼는 cleaver라고 부른다. */
 export type WeaponKind = 'blade' | 'spear' | 'cleaver' | 'maul' | 'bow' | 'gun';
@@ -40,7 +44,9 @@ export type ItemId = 'gun3' | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 
 /** 0 일반, 1 고급, 2 희귀, 3 최고급 */
 export type Grade = 0 | 1 | 2 | 3;
 /** 가진 장비 하나. plus는 벼린 횟수 */
-export interface Gear { item: ItemId; plus: number; grade: Grade }
+/** 쓰는 법이 다른 새 무기 종류. 수치는 arms.ts의 STYLES */
+export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter';
+export interface Gear { item: ItemId; plus: number; grade: Grade; /** 문명 전용으로 만든 것이면 만든 문명. 이름과 쓰는 법이 달라진다(arms.ts) */ own?: FactionId }
 
 /** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
 export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
@@ -88,6 +94,8 @@ export interface Act {
   club?: boolean;
   /** 활을 놓을 때 당기고 있던 정도 0~1. 그림은 combat.ts의 shotPose로 읽는다. */
   draw?: number;
+  /** 구르기에서 이어 파고드는 거리 (단검) */
+  dart?: number;
 }
 
 /** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
@@ -113,11 +121,13 @@ export interface Bot {
   /** 말로 들이받는 중: 시작한 때와, 지나친 뒤 돌아설 자리 */
   charge?: { from: number; past: Vec2 | null } | null;
   /** 투석기로 노리는 건물과 이번 돌이 빗나갈 각도와 거리, 지금까지 던진 수 */
-  lob?: { id: number; yaw: number; far: number; shots: number };
+  lob?: { id: number; yaw: number; far: number; shots: number; /** 이 자리에서 던지기 시작한 수와 시각 */ from?: number; since?: number; /** 앞이 막혀 옮겨 갈 자리 */ side?: Vec2 };
   /** 싸우는 가락(몰아치기, 막기, 물러나기)과 바꿀 때, 막아 설 말 탄 적 */
   mood?: { kind: 'press' | 'guard' | 'back'; until: number }; guardId?: number | null;
   /** 활과 총: 이번에 어긋난 각도와 고쳐 겨눌 때, 이번에 시위를 당길 정도 */
   sight?: { yaw: number; pitch: number; until: number }; pull?: number;
+  /** 가다가 못 이길 적을 만나 물러난 목적지. until까지 다시 가지 않는다. times는 거푸 물러난 횟수 */
+  shun?: { at: Vec2; until: number; times: number }[];
   /** 한 일의 수. 살림이 멈췄는지 볼 때 쓴다. */
   tally?: Record<string, number>;
 }
@@ -199,6 +209,10 @@ export interface Unit {
   hurtAt: number;
   foughtAt: number;
   staggerAt: number;
+  /** 마지막으로 구르기 시작한 시각. 단검은 구른 바로 뒤에 파고든다. */
+  rolledAt?: number;
+  /** 이어지는 상처: 1초마다 damage만큼 다친다. */
+  bleed?: { by: number; civId: number; damage: number; next: number; until: number };
   /** 일할 때의 박자 0~1과 박자를 이어 맞힌 수 */
   beat: number;
   rhythm: number;
@@ -253,6 +267,8 @@ export interface Building {
   braceUntil: number;
   /** 공방전에서 입은 상처. 고쳐도 낫지 않는 체력의 비율. 화톳마루에만 남는다. */
   scar?: number;
+  /** 다 지은 시각. 완공 그림을 이어 그리고, 오래될수록 좋아지는 건물에 쓴다. */
+  doneAt?: number;
   /** 마무리 솜씨 0~1. 지붕을 올릴 때 박자를 잘 맞추면 더 튼튼해진다. */
   fine: number;
 }
@@ -266,7 +282,7 @@ export interface Regrowth { kind: ResourceKind; pos: Vec2; max: number; at: numb
 export interface ResourceNode { id: number; kind: ResourceKind; pos: Vec2; amount: number; max: number }
 
 /** 야만인 야영지. 비면 respawnAt에 다시 모인다. */
-export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null }
+export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null; /** 몰아낸 뒤 조공을 받는 문명. 야만인이 돌아오면 비운다. */ heldBy?: number | null }
 /** 예고했거나 벌이고 있는 습격. goAt에 떠나서 until까지 싸운다. */
 export interface Raid { civId: number; targetId: number; goAt: number; until: number }
 /** 한 번 살펴볼 수 있는 옛터 */
@@ -304,17 +320,31 @@ export interface Civ {
   debt?: number;
   /** 장터 시세. 사면 오르고 팔면 내린다. */
   prices: Partial<Stock>;
+  /** 지금 시대를 연 시각. 시대 물결을 그릴 때 쓴다. */
+  eraAt?: number;
+  /** 불가사의를 다 지어 들뜬 마음이 끝나는 시각 */
+  joy?: number;
+  rocket?: Rocket;
+  /** 온누리 잔치를 지켜 낸 초. 열지 않았으면 없다. */
+  feastHold?: number;
+  yard?: YardFeast;
 }
+/** 만드는 우주선. work는 지금 부품에 들인 초, paid는 그 재료를 넣었는가, count는 센 초 */
+export interface Rocket { parts: number; work: number; paid: boolean; /** 발사 준비를 눌렀는가 */ go: boolean; count: number }
+/** 마당 잔치. day는 연 날(0부터), done은 흐른 초, rhythm은 가락을 더한 값, by는 함께한 사람 */
+export interface YardFeast { day: number; done: number; rhythm: number; by: number[] }
 
 /** 화면이 글을 읽지 않고도 소리와 표시를 고를 수 있게 붙이는 종류. 그 밖의 소식에는 없다. */
-export type EventKind = 'attacked' | 'siege' | 'era' | 'tech' | 'victory' | 'reward' | 'raid';
-export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2; kind?: EventKind; /** 일을 벌인 문명 */ by?: number }
+export type EventKind = 'attacked' | 'siege' | 'era' | 'tech' | 'victory' | 'reward' | 'raid' | 'wonder' | 'launch' | 'feast' | 'late';
+/** 큰일의 걸음. 뜻은 docs/11의 8절에 있다. */
+export type EventStep = 'start' | 'half' | 'done' | 'lost' | 'fallen' | 'part' | 'count' | 'stop' | 'go';
+export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2; kind?: EventKind; /** 일을 벌인 문명 */ by?: number; /** 새로 연 시대와, 세상에서 처음인가 */ era?: Era; first?: boolean; building?: BuildingType; step?: EventStep; /** 초읽기에 남은 초 */ left?: number; /** 쓰러진 사람(유닛 번호)과 쓰러뜨린 문명, 사람. 쓰러졌다는 소식에만 있다. 문명 소식은 같은 편 모두가 받으므로 who로 내 일인지 가린다. */ fall?: { who: number; civId: number; by?: number } }
 
 /** 이미 알린 공격. 이 근처가 until까지 조용해야 다시 알린다. */
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat'; amount: number; by: number; to: number; good?: Good }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
@@ -376,6 +406,10 @@ export type Command =
   | { type: 'discard'; unitId: number; index: number }
   | { type: 'learn'; civId: number; tech: TechId }
   | { type: 'advanceEra'; civId: number }
+  /** 다 만든 우주선의 초읽기를 시작한다. 되돌릴 수 없다. */
+  | { type: 'launch'; civId: number }
+  /** 문화가 가득 찬 뒤 걸작에서 온누리 잔치를 연다. 되돌릴 수 없다. */
+  | { type: 'worldFeast'; civId: number }
   | { type: 'squadOrder'; civId: number; squadId: number; order: Order }
   | { type: 'setPolicy'; civId: number; policy: Policy }
   | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }

@@ -1,4 +1,5 @@
-import type { BuildingType, Era, FactionId } from '../../sim/types';
+import type { LookEra } from '../../sim/era';
+import type { BuildingType, FactionId } from '../../sim/types';
 import type { Kit } from '../kit';
 
 /** 한 문명이 한 시대에 쓰는 재료의 색 */
@@ -6,7 +7,7 @@ export interface Style { wall: string; frame: string; base: string; pave: string
 
 /** 건물 하나를 그리는 자리. 치수는 모두 w, d, h(builds/sizes.ts)에서 얻는다. 앞은 +z, 땅은 y 0 */
 export interface Site {
-  k: Kit; f: FactionId; civ: Civ; s: Style; era: Era; level: number; cloth: string;
+  k: Kit; f: FactionId; civ: Civ; s: Style; era: LookEra; level: number; cloth: string;
   /** 밑변과 다 지었을 때의 꼭대기 높이. round면 밑변이 지름 w인 원이다. */
   w: number; d: number; h: number; round: boolean;
   /** 처마가 밑변 밖으로 나가도 되는 길이. 높이 3m 위에서만 쓴다. */
@@ -34,6 +35,8 @@ export interface BlockOpt {
   bay?: number;
   /** 창을 내기 시작하는 층(0이 맨 아래). 아래층이 다른 것에 가릴 때 쓴다. */
   from?: number;
+  /** 앞면에서 창과 벽 꾸밈을 비우는 자리 [가운데 x, 너비, 층수(없으면 1)]. 문 대신 현관이나 아치가 설 때 쓴다. */
+  gap?: [number, number, number?];
 }
 /** wall: 벽 꼭대기, top: 지붕 꼭대기, face: 앞면의 z */
 export interface Block { wall: number; top: number; face: number }
@@ -61,6 +64,8 @@ export interface Civ {
   parapet(c: Site, len: number, t: number, y: number): number;
   /** 마당의 살림 소품 한 무더기 (1.6m 안팎) */
   clutter(c: Site, x: number, z: number, y?: number, n?: number): void;
+  /** 성벽이나 망대처럼 창 없는 돌 몸(w × d, y에서 h만큼, 꼭대기가 면마다 lean만큼 안으로 든다)의 이음새와 띠. sides가 있으면 그 면에만(0 앞, 1 오른쪽, 2 뒤, 3 왼쪽) */
+  course?(c: Site, w: number, d: number, y: number, h: number, lean: number, sides?: number[]): void;
   /** 수련터 마당(x0~x1, z0~z1)에 놓는 것. 없으면 훈련 인형과 창 걸이를 놓는다. */
   drill?(c: Site, x0: number, x1: number, z0: number, z1: number, y: number): void;
   /** 성문의 뚫린 길 위(너비 pw, 높이 ph, 두께 t)를 막는 것. 없으면 곧은 인방을 건다. 막은 것의 꼭대기 높이를 돌려준다. */

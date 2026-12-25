@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Era, FactionId, Job } from '../sim/types';
+import type { LookEra } from '../sim/era';
+import type { FactionId, Job } from '../sim/types';
 import { blend, ramp, shaded, SkinKit, type Paint, type Side } from './rig';
 import { ball, ease, lerp, sweep, TAU, type P3 } from './sculpt';
 
@@ -7,9 +8,13 @@ import { ball, ease, lerp, sweep, TAU, type P3 } from './sculpt';
 export const SKINS = ['#e6b48c', '#d79e74', '#c08660', '#f0c6a2', '#a66f4d'];
 export const HAIRS = ['#33241d', '#5a3a26', '#7b4f2e', '#211c1e', '#94683c', '#8d8780'];
 
-/** 한 사람의 겉모습을 정하는 값. head, body, feet, cloak은 입은 장비의 단계(0이면 없음)이다. */
-export interface Look { faction: FactionId; job: Job; era: Era; skin: string; hair: string; head: number; body: number; feet: number; cloak: number; charm: string }
-export const lookKey = (l: Look) => `${l.faction}|${l.job}|${l.era}|${l.skin}|${l.hair}|${l.head}${l.body}${l.feet}${l.cloak}|${l.charm}`;
+/**
+ * 한 사람의 겉모습을 정하는 값. head, body, feet, cloak은 입은 장비의 단계(0이면 없음)이다.
+ * era는 옛 세 시대 안의 값이다(굴뚝과 번갯불에서는 2). late는 그 뒤의 시대로, 1이 굴뚝이고 2가 번갯불이다.
+ * late는 그 문명이 새 시대의 차림을 만들어 둔 때에만 켜진다(looks/types.ts의 tones). 없거나 0이면 큰길까지의 모습으로 그린다.
+ */
+export interface Look { faction: FactionId; job: Job; era: LookEra; late?: 0 | 1 | 2; skin: string; hair: string; head: number; body: number; feet: number; cloak: number; charm: string }
+export const lookKey = (l: Look) => `${l.faction}|${l.job}|${l.era + (l.late ?? 0)}|${l.skin}|${l.hair}|${l.head}${l.body}${l.feet}${l.cloak}|${l.charm}`;
 
 /** 옷과 장신구에 쓰는 색. 시대가 오르면 옷감은 선명해지고 쇠붙이는 뼈와 돌에서 청동, 강철로 바뀐다. */
 export interface Pal {
@@ -141,17 +146,23 @@ export function hair(k: SkinKit, look: Look, tie: string): void {
   for (const q of [-1, 1]) k.add(sweep([[q * 0.018, 1.648, -0.2], [q * 0.05, 1.59, -0.24], [q * 0.058, 1.5, -0.235]], t => [0.013 * (1 - t * 0.3), 0.003], 4, 8, new THREE.Vector3(q * 0.4, 0.2, -1)), tie, ramp('tail0', ['tail1', 1.56, 0.03]));
 }
 
-/** 손바닥, 엄지, 한데 모은 네 손가락. 손가락은 쥐었다 펼 수 있다. */
+/** 손등과 손바닥, 엄지와 그 밑의 두툼한 살, 길이가 다른 네 손가락. 손가락은 뿌리와 가운데 마디가 굵고 끝이 가늘며, 쥐었다 펼 수 있다. */
 export function hands(k: SkinKit, skin: string): void {
-  const dim = blend(skin, '#8f4a38', 0.25);
+  const dim = blend(skin, '#8f4a38', 0.25), warm = blend(skin, '#c4573f', 0.2);
   for (const q of [-1, 1]) {
     const s: Side = q > 0 ? 'L' : 'R', x = q * 0.262;
-    k.add(ball(0.043, x, 0.83, 0.004, 0.6, 1, 0.92, 10), skin, `hand${s}`);
-    k.add(sweep([[x - q * 0.012, 0.853, 0.028], [x - q * 0.02, 0.826, 0.05], [x - q * 0.024, 0.8, 0.047]], t => 0.0128 - t * 0.003, 6, 6), skin, `hand${s}`);
-    for (let i = 0; i < 4; i++) {
-      const z = -0.03 + i * 0.0195, len = i === 0 || i === 3 ? 0.86 : 1;
-      k.add(sweep([[x, 0.808, z], [x - q * 0.003, 0.808 - 0.03 * len, z], [x - q * 0.012, 0.808 - 0.052 * len, z]], () => 0.0108, 6, 5), shaded(skin, p => ease(p.y, 0.78, 0.75) * 0.5, dim), `fingers${s}`);
-    }
+    // 손등은 둥글고 손바닥 쪽은 덜 부풀었다. 몸 쪽을 보는 손바닥에는 그늘이 진다.
+    const palm = ball(0.043, 0, 0, 0, 0.6, 1, 0.92, 10), at = palm.getAttribute('position');
+    for (let i = 0; i < at.count; i++) at.setX(i, at.getX(i) * (at.getX(i) * q > 0 ? 1.1 : 0.82));
+    palm.computeVertexNormals();
+    k.add(palm.translate(x + q * 0.002, 0.83, 0.004), shaded(skin, (_v, n) => Math.max(0, -n.x * q) * 0.45 + ease(n.y, 0.2, -0.9) * 0.2, dim), `hand${s}`);
+    k.add(ball(0.019, x - q * 0.012, 0.842, 0.024, 0.75, 1.25, 1, 7), skin, `hand${s}`); // 엄지 밑의 살
+    k.add(sweep([[x - q * 0.012, 0.853, 0.028], [x - q * 0.02, 0.826, 0.05], [x - q * 0.024, 0.8, 0.047]], t => 0.0134 - t * 0.0042 + 0.0012 * Math.exp(-(((t - 0.5) / 0.14) ** 2)), 6, 7), shaded(skin, v => ease(v.y, 0.812, 0.796) * 0.4, dim), `hand${s}`);
+    [0.76, 0.94, 1, 0.9].forEach((len, i) => { // 새끼, 약지, 가운데, 집게
+      const z = -0.03 + i * 0.0195, y = 0.808, thick = (t: number) => 0.0086 + 0.0026 * (1 - t) + 0.0022 * Math.exp(-((t / 0.16) ** 2)) + 0.0009 * Math.exp(-(((t - 0.52) / 0.1) ** 2));
+      k.add(sweep([[x, y, z], [x - q * 0.002, y - 0.022 * len, z], [x - q * 0.007, y - 0.04 * len, z], [x - q * 0.014, y - 0.054 * len, z]], thick, 6, 7), shaded(skin, v => ease(v.y, 0.78, 0.75) * 0.5, dim), `fingers${s}`);
+      k.add(ball(0.0092, x + q * 0.012, y + 0.004, z, 0.7, 1, 1, 5), warm, `hand${s}`); // 손등에 솟은 마디
+    });
   }
 }
 

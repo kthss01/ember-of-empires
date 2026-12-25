@@ -3,6 +3,7 @@ import { WORLD } from '../sim/config';
 import { G, groundAt, heightOf, WATER, type Land } from '../sim/land';
 import type { GameState, Unit } from '../sim/types';
 import { MOOD, MOOD_GLSL } from './mood';
+import { seasonOf } from './hours';
 import { heightAt, shownLand } from './terrain';
 
 // 공기 속의 것: 빗줄기, 새 떼, 나비, 날리는 잎, 반딧불, 공방전의 불티, 여울의 물방울.
@@ -160,17 +161,17 @@ export class Ambience {
     this.finch(state, shown, look, clock, dt, awake);
 
     const zone = (x: number, z: number) => groundAt(l, { x, z }), inside = (x: number, z: number) => Math.abs(x) < WORLD / 2 - 4 && Math.abs(z) < WORLD / 2 - 4;
-    const flutter = awake * Math.max(0, 1 - wind * 0.5);
+    const fall = seasonOf(state).fall, flutter = awake * (1 - fall * 0.8) * Math.max(0, 1 - wind * 0.5);
     if (flutter > 0.2) for (const d of this.butterflies) {
       this.keep(d, look, 0.6, (x, z) => inside(x, z) && zone(x, z) <= G.forest);
       if (!d.on) continue;
       const t = clock * 0.55 + d.phase * 40, x = d.x + Math.sin(t) * 1.6 + Math.sin(t * 2.7) * 0.5, z = d.z + Math.cos(t * 0.83) * 1.6, vx = Math.cos(t) + Math.cos(t * 2.7) * 0.85, vz = -Math.sin(t * 0.83) * 0.83;
       f.add(x, d.ground + 0.62 + Math.sin(t * 2.1) * 0.28 + Math.sin(clock * 9 + d.phase * 20) * 0.04, z, 0.085, Math.atan2(vx, vz), 0, 0.35 + Math.sin(clock * 17 + d.phase * 50) * 0.95, -0.25, d.tone);
     }
-    const many = Math.floor(this.leaves.length * Math.min(1, 0.35 + wind * 0.8) * (0.4 + 0.6 * rich));
+    const many = Math.floor(this.leaves.length * Math.min(1, 0.35 + wind * 0.8 + fall * 0.5) * (0.4 + 0.6 * rich));
     if (wet < 0.7) this.leaves.slice(0, many).forEach((d, i) => {
       // 숲에서는 늘 잎이 지고, 들에서는 바람이 셀 때만 날린다.
-      this.keep(d, look, 5, (x, z) => inside(x, z) && (zone(x, z) === G.forest || (i % 4 === 0 && wind > 0.55 && zone(x, z) < G.water)));
+      this.keep(d, look, 5, (x, z) => inside(x, z) && (zone(x, z) === G.forest || (i % (fall > 0.4 ? 2 : 4) === 0 && (wind > 0.55 || fall > 0.4) && zone(x, z) < G.water)));
       if (!d.on) return;
       d.y -= dt * (0.55 + d.phase * 0.3); d.x += dt * (0.4 + wind * 2.6); d.z += dt * (0.2 + wind * 1.1);
       if (d.y < d.ground + 0.03) { d.on = false; d.x = 1e9; return; }

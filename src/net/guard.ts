@@ -3,6 +3,7 @@ import { GOOD_NAMES, RECIPES } from '../sim/goods';
 import { DISHES, ITEMS, NPCS, SLOT_NAMES, VEHICLES } from '../sim/items';
 import { TECHS } from '../sim/techs';
 import type { Command, FactionId, Order, Vec2 } from '../sim/types';
+import { MODES } from './modes';
 import { FRAME_COMMANDS, type Frame, type Pressed, type ToServer } from './protocol';
 
 // 서버로 들어온 것은 모두 의심한다. 여기서 모양을 확인해 새로 만든 것만 규칙에 넘긴다.
@@ -50,6 +51,8 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   demolish: (r, w) => (count(r.buildingId, ID) ? { type: 'demolish', civId: w.civId, buildingId: r.buildingId } : null),
   learn: (r, w) => (named(TECHS, r.tech) ? { type: 'learn', civId: w.civId, tech: r.tech } : null),
   advanceEra: (_, w) => ({ type: 'advanceEra', civId: w.civId }),
+  launch: (_, w) => ({ type: 'launch', civId: w.civId }),
+  worldFeast: (_, w) => ({ type: 'worldFeast', civId: w.civId }),
   squadOrder: (r, w) => { const o = order(r.order, w); return o && count(r.squadId, ID) ? { type: 'squadOrder', civId: w.civId, squadId: r.squadId, order: o } : null; },
   setPolicy: (r, w) => (named(POLICIES, r.policy) ? { type: 'setPolicy', civId: w.civId, policy: r.policy } : null),
   place: (r, w) => { const at = spot(r.at, MAP); return at && named(BUILDINGS, r.building) && (r.rot === undefined || num(r.rot, 100)) ? { type: 'place', civId: w.civId, building: r.building, at, ...(r.rot !== undefined && { rot: r.rot }) } : null; },
@@ -78,7 +81,7 @@ export function readMessage(text: string): Read | null {
     case 'new': return count(v.v, 1e6) ? { t: 'new', v: v.v, name: cleanName(v.name) } : null;
     case 'join': return count(v.v, 1e6) && typeof v.code === 'string' && v.code.length <= 12 && (v.key === undefined || (typeof v.key === 'string' && v.key.length <= 64)) ? { t: 'join', v: v.v, name: cleanName(v.name), code: v.code.toUpperCase(), ...(v.key !== undefined && { key: v.key }) } : null;
     case 'set': return { t: 'set', ...(v.name !== undefined && { name: cleanName(v.name) }), ...(named(FACTIONS, v.faction) && { faction: v.faction as FactionId }), ...(typeof v.ready === 'boolean' && { ready: v.ready }) };
-    case 'rule': return { t: 'rule', ...((v.difficulty === 'easy' || v.difficulty === 'normal') && { difficulty: v.difficulty }), ...(count(v.rivals, 3) && { rivals: v.rivals }) };
+    case 'rule': return { t: 'rule', ...((v.difficulty === 'easy' || v.difficulty === 'normal') && { difficulty: v.difficulty }), ...(named(MODES, v.mode) && { mode: v.mode }), ...(typeof v.fill === 'boolean' && { fill: v.fill }) };
     case 'ping': return num(v.at, 1e15) ? { t: 'ping', at: v.at } : null;
     case 'start': case 'again': case 'quit': case 'sync': return { t: v.t };
     default: return null;

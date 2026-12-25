@@ -3,6 +3,7 @@ import { Band } from '../band';
 import type { Bank } from '../bank';
 import { dB, loudness, peakOf } from '../dsp';
 import { Mixer } from '../mixer';
+import { Motors, type MotorKind } from '../motor';
 import type { Cue, Scene } from '../score';
 import { FLOORS, MATTERS, SWINGS, type Sfx } from '../sfx';
 import type { Tribe } from '../styles';
@@ -29,12 +30,12 @@ export function brawl(play: (name: Sfx, gain: number, pan: number, dull: number)
   return n;
 }
 
-export interface Trial { tribe: Tribe; seconds: number; scene?: Scene; /** 이 초에 바뀌는 상황 */ then?: [number, Scene][]; air?: Surround; fighters?: number; cue?: [number, Cue]; /** 신호는 내지 않고 낮추기만 한다 */ hush?: [number, number, number]; hurtEvery?: number; volume?: [sfx: number, nature: number, music: number]; seed?: number }
+export interface Trial { tribe: Tribe; seconds: number; scene?: Scene; /** 이 초에 바뀌는 상황 */ then?: [number, Scene][]; air?: Surround; fighters?: number; cue?: [number, Cue]; /** 신호는 내지 않고 낮추기만 한다 */ hush?: [number, number, number]; hurtEvery?: number; /** 바로 곁에서 달리는 탈것: 갈래, 그 순간의 빠르기, 가장 빠른 빠르기 */ rides?: [MotorKind, (t: number) => number, number][]; volume?: [sfx: number, nature: number, music: number]; seed?: number }
 export interface Result { peak: number; loud: number; top: number; over: number; voices: number; dropped: number; cut: number; asked: number; tickMs: number; tickMax: number; left: Float32Array; right: Float32Array; rate: number; jump: number }
 
 /** 실제 게임과 같은 섞기로 배열에 뽑는다. */
 export async function render(bank: Bank, t: Trial): Promise<Result> {
-  const rate = 44100, ctx = new OfflineAudioContext(2, Math.round(t.seconds * rate), rate), mixer = new Mixer(ctx, bank), band = new Band(ctx, bank, mixer.music, mixer.self, t.tribe, t.seed ?? 7), air = new Air(ctx, bank, mixer.nature);
+  const rate = 44100, ctx = new OfflineAudioContext(2, Math.round(t.seconds * rate), rate), mixer = new Mixer(ctx, bank), band = new Band(ctx, bank, mixer.music, mixer.self, t.tribe, t.seed ?? 7), air = new Air(ctx, bank, mixer.nature), motors = new Motors(ctx, bank, mixer.world);
   mixer.out.connect(ctx.destination); mixer.volume(...(t.volume ?? [0.7, 0.6, 0.45]), 0);
   if (t.air) air.set(t.air);
   if (t.scene) band.set(t.scene);
@@ -45,9 +46,10 @@ export async function render(bank: Bank, t: Trial): Promise<Result> {
     while (plan.length && plan[0][0] <= now) band.set(plan.shift()![1]);
     if (t.scene) band.tick();
     if (t.air) air.tick();
+    if (t.rides) motors.set(t.rides.map(([kind, speed, top], id) => ({ id, kind, motion: { speed: speed(now), top, on: true }, spot: { gain: 1, pan: 0, dull: 16000 } })));
     if (t.fighters) asked += brawl((name, gain, pan, dull) => mixer.play(name, { gain, pan, dull, lane: 'world' }), t.fighters, step);
     if (t.hurtEvery && now >= hurtAt) { hurtAt += t.hurtEvery; mixer.duck(0.4, 0.22); mixer.play('hurt', { lane: 'self' }); }
-    if (t.cue && !called && now >= t.cue[0]) { called = true; band.cue(t.cue[1]); }
+    if (t.cue && !called && now >= t.cue[0]) { called = true; band.cue(t.cue[1], 1, 0, t.scene?.era); }
     if (t.hush && !hushed && now >= t.hush[0]) { hushed = true; mixer.duck(t.hush[1], t.hush[2]); }
     times.push(performance.now() - a); voices = Math.max(voices, mixer.voices);
   };

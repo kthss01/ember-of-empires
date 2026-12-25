@@ -29,7 +29,7 @@ export class Bank {
     waves.forEach((w, i) => b.copyToChannel(w as Float32Array<ArrayBuffer>, i));
     this.kept.set(id, b);
     const cut = id.lastIndexOf('|'), key = id.slice(0, cut), list = this.takes.get(key) ?? [];
-    if (id[0] !== 'n' && id[0] !== 'b') { list.push(b); this.takes.set(key, list); }
+    if (!/^[nbm]/.test(id)) { list.push(b); this.takes.set(key, list); }
   }
   get(id: string): AudioBuffer | undefined { return this.kept.get(id); }
   /** 여러 벌 가운데 바로 앞과 다른 하나 */

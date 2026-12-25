@@ -1,4 +1,5 @@
-import { archWall, barrel, bays, bench, BRONZE, clamp, crate, door, frame, gable, LAMP, lifts, merlons, NIGHT, openings, reach, type RoofLook, shade, skirt, steps, stoneTower, TAU, thatch, timberTower } from './common';
+import { archWall, barrel, bays, bench, BRONZE, clamp, clear, crate, door, faces, frame, gable, joints, LAMP, lifts, merlons, NIGHT, onFace, openings, reach, type RoofLook, roundel, shade, skirt, steps, stoneTower, TAU, thatch, timberTower } from './common';
+import { special } from './romeSpecial';
 import type { Block, BlockOpt, Civ, RoofKind, Site, Style } from './types';
 
 // 로마 (안쪽 아이디 `moru`). 모습의 기준은 문명 설계 글(docs/08-civilizations.md)의 "3. 로마"이다.
@@ -37,7 +38,12 @@ function roof(c: Site, w: number, d: number, y: number, top: number, o: BlockOpt
     gable(c, W, D, y, rise, over, verge, lk);
     k.stage(3, 2);
     for (const v of [-1, 1]) k.box(W + verge * 2 + 0.04, 0.16, 0.14, era === 1 ? s.trim : s.roof2, 0, y - 0.06, v * (D / 2 + over)); // 처마 끝의 막새 띠
-    if (era === 2 && kind === 'main') for (const q of [-1, 1]) k.bead(0.18, s.trim, q * (W / 2 + verge - 0.2), top - 0.1, 0).bead(0.15, s.trim, q * (W / 2 + 0.03), y + rise * 0.42, 0); // 박공의 금빛 꾸밈
+    if (kind !== 'main' || rise < 0.9) return;
+    for (const q of [-1, 1]) { // 박공의 꾸밈: 돌터는 바람 구멍, 큰길은 금빛 둥근 돋을새김
+      const X = q * (W / 2 + 0.02), a = 0.16;
+      if (era === 1) k.quad([X, y + rise * 0.24, q * a], [X, y + rise * 0.24, -q * a], [X, y + rise * 0.58, -q * a], [X, y + rise * 0.58, q * a], NIGHT);
+      else { k.bead(0.18, s.trim, q * (W / 2 + verge - 0.2), top - 0.1, 0); roundel(k, clamp(rise * 0.24, 0.16, 0.6), s.trim, s.accent, X, y + rise * 0.4, 0, (q * Math.PI) / 2); }
+    }
   });
 }
 
@@ -68,23 +74,43 @@ function hut(c: Site, w: number, d: number, y: number, top: number, o: BlockOpt)
   return { wall: y + h, top, face };
 }
 
+/** 넓은 벽이 비어 보이지 않게 벽을 나눈다. 돌터: 아래 돌 켜의 이음새와 회반죽 벽의 샛기둥. 큰길: 벽돌 줄눈과 돌 띠, 칸 사이의 납작 기둥 */
+function dress(c: Site, w: number, d: number, y: number, h: number, floors: number, o: BlockOpt): void {
+  const { k, s, era } = c, low = h / 3;
+  if (era === 1) joints(c, w, d, y, low, low > 1.6 ? 3 : 2, 1.2, shade(s.base, -0.1));
+  else { k.stage(2, 1); for (const v of [1, 2]) k.box(w + 0.03, 0.04, d + 0.03, shade(s.frame, 0.09), 0, y + (low * v) / 3 - 0.02); k.box(w + 0.16, 0.12, d + 0.16, s.base, 0, y + low - 0.06); }
+  k.stage(2, 1);
+  for (const f of faces(w, d)) {
+    const us = bays(f.len - 0.9, o.bay ?? 2.3);
+    for (let i = 1; i < us.length; i++) {
+      const u = (us[i - 1] + us[i]) / 2;
+      if (!f.side && (clear(o, u, 0, 0.45) || clear(o, u, floors - 1, 0.45))) continue;
+      onFace(k, f, u, y, 0, () => k.piece(() => {
+        if (era === 1) k.box(0.14, h - low - 0.74, 0.05, s.frame, 0, low + 0.02, 0.025); // 회반죽 벽을 나누는 나무 샛기둥
+        else k.box(0.32, h - 0.2, 0.08, s.base, 0, 0, 0.04).box(0.44, 0.22, 0.12, s.base, 0, 0, 0.06).box(0.44, 0.14, 0.12, s.base, 0, h - 0.44, 0.06); // 납작 기둥
+      }));
+    }
+  }
+}
+
 function block(c: Site, w: number, d: number, y: number, top: number, o: BlockOpt = {}): Block {
   const { k, s, era } = c, kind = o.roof ?? 'main', room = o.room ?? 0.3;
   if (era === 0) return hut(c, w, d, y, top, o);
   const rise = riseOf(c, w, d, kind, !!o.turn, room, top - y - 2.7), h = top - y - rise, floors = o.floors ?? Math.max(1, Math.round(h / 3.1)), sh = h / floors, face = d / 2;
   // 뼈대: 돌터는 나무 기둥과 도리, 큰길은 흰 돌 귓기둥과 납작 기둥
-  frame(c, w, d, h, y, era === 1 ? s.frame : s.base, { t: era === 1 ? 0.28 : 0.42, mid: era === 2 && w > 6 ? 4.4 : 0 });
+  frame(c, w, d, h, y, era === 1 ? s.frame : s.base, { t: era === 1 ? 0.28 : 0.42 });
   // 벽 세 켜: 돌터는 아래가 네모 돌이고 위는 회반죽, 큰길은 아래가 붉은 벽돌
   lifts(c, w, d, h, y, [era === 1 ? s.base : s.frame, s.wall, shade(s.wall, 0.03)]);
   k.stage(2);
   for (let i = 1; i < floors; i++) k.box(w + 0.14, 0.16, d + 0.14, era === 1 ? s.frame : s.base, 0, y + i * sh - 0.08);
   if (era === 1) k.box(w + 0.1, 0.24, d + 0.1, s.trim, 0, y + h - 0.6).box(w + 0.1, 0.1, d + 0.1, s.accent, 0, y + h - 0.72); // 붉고 검은 띠
   else k.box(w + 0.34, 0.22, d + 0.34, s.base, 0, y + h - 0.22); // 흰 돌 처마돌림
+  dress(c, w, d, y, h, floors, o);
   const wh = era === 1 ? 1.1 : clamp(sh - 1.5, 0.9, 1.7); // 창의 높이. 창턱은 창이 층 안에 들도록 낮춘다.
   openings(c, w, d, y, h, floors, { ...o, sill: Math.max(0.3, Math.min(o.sill ?? Math.min(1.05, sh * 0.34), sh - wh - 0.5)) }, (i, _last, blind) => {
     if (era === 1) { if (blind) k.box(0.5, 0.1, 0.1, s.frame, 0, 0.34, 0.02).quad([-0.16, 0.44, 0.03], [0.16, 0.44, 0.03], [0.16, 0.9, 0.03], [-0.16, 0.9, 0.03], NIGHT); else k.pane(0, 0, 0, 0.7, i ? wh : 0.9, s.frame); } // 작은 바깥 창. 막힌 면에는 바람 구멍만 낸다.
     else if (blind) k.arch(0, 0, 0.03, 1.06, wh, s.base).arch(0, 0.12, 0.05, 0.78, wh - 0.24, shade(s.wall, -0.1)); // 막힌 아치(벽감)
-    else k.arch(0, 0, 0.03, 1.06, wh, s.base).arch(0, 0.12, 0.05, 0.78, wh - 0.24, LAMP, 0, true); // 반원 아치 창
+    else k.arch(0, 0, 0.03, 1.06, wh, s.base).arch(0, 0.12, 0.05, 0.78, wh - 0.24, LAMP, 0, true).box(1.24, 0.09, 0.16, s.base, 0, -0.09, 0.08); // 반원 아치 창과 창턱
   });
   if (o.door) {
     const [x, dw, dh] = o.door, r = dw / 2 + 0.25;
@@ -123,10 +149,22 @@ function podium(c: Site, w: number, d: number, h: number, y: number, stairs = 0)
   return y + h;
 }
 
+/** 창 없는 돌 몸의 이음새. 돌터: 온 높이에 다듬은 돌의 줄. 큰길: 아래 켜는 벽돌 줄눈, 위쪽 회반죽에는 붉은 벽돌 띠 한 줄 */
+function course(c: Site, w: number, d: number, y: number, h: number, lean: number, sides?: number[]): void {
+  const { k, s, era } = c;
+  if (era === 0) return;
+  if (era === 1) return joints(c, w, d, y, h, 3 * Math.max(1, Math.round(h / 2.7)), 1.2, shade(s.base, -0.12), lean, sides);
+  joints(c, w, d, y, h / 3, Math.max(2, Math.round(h / 2.4)), 0.9, shade(s.base, -0.1), lean / 3, sides);
+  const lw = !sides || sides.includes(1) || sides.includes(3) ? 2 : 0, ld = !sides || sides.includes(0) || sides.includes(2) ? 2 : 0, v = 0.82;
+  k.stage(2, 1).box(w + (0.025 - lean * v) * lw, 0.2, d + (0.025 - lean * v) * ld, s.frame, 0, y + h * v - 0.1);
+}
+
 function shaft(c: Site, w: number, y: number, top: number): { y: number; w: number } {
   const { s, era } = c;
   if (era === 0) return timberTower(c, w, y, top, s.frame, s.trim); // 네모 나무 망루
-  return stoneTower(c, w, y, top, era === 1 ? [shade(s.base, -0.04), s.base, shade(s.base, 0.04)] : [s.frame, s.wall, shade(s.wall, 0.03)], era === 1 ? s.pave : s.base, era === 1 ? s.pave : s.base);
+  const lean = (top - y) * 0.03, out = stoneTower(c, w, y, top, era === 1 ? [shade(s.base, -0.04), s.base, shade(s.base, 0.04)] : [s.frame, s.wall, shade(s.wall, 0.03)], era === 1 ? s.pave : s.base, era === 1 ? s.pave : s.base, lean);
+  course(c, w, w, y, top - y, lean);
+  return out;
 }
 
 function parapet(c: Site, len: number, t: number, y: number): number {
@@ -176,4 +214,4 @@ function portal(c: Site, pw: number, ph: number, t: number, y: number): number {
   return top;
 }
 
-export const rome: Civ = { name: '로마', styles, podium, block, rise, roof, column, shaft, parapet, clutter, drill, portal };
+export const rome: Civ = { name: '로마', styles, podium, block, rise, roof, column, shaft, parapet, course, clutter, drill, portal, special };

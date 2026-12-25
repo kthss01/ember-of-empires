@@ -1,4 +1,5 @@
 import { FACTIONS } from '../sim/config';
+import { lookEra } from '../sim/era';
 import type { BuildingType, Era, FactionId } from '../sim/types';
 import { READY } from './builds';
 import { anvil, around, awning, banner, barrel, bays, bench, clamp, crate, DARK, door, drape, dummy, fenceWall, fire, guardH, IRON, LOG, logs, lookout, MAN, NIGHT, pad, place, PLANK, ramp, ROCK, ROPE, sack, shade, SOIL, spears, steps, trough, wheel } from './builds/common';
@@ -163,6 +164,7 @@ function wall(c: Site): void {
   for (const u of bays(L, 3, 2)) for (const v of [-1, 1]) k.frustum(0.7, 0.28, (walk - 0.3) * (level > 1 ? 0.96 : 0.7), 0.5, 0.12, era === 1 ? s.pave : s.base, u, 0.3, v * (T / 2 - 0.14)); // 부벽
   k.stage(2);
   for (let i = 0; i < 3; i++) { const p = (lean * 2 * i) / 3, q = (lean * 2 * (i + 1)) / 3; k.frustum(L, tb - p, (walk - 0.3) / 3, L, tb - q, col[i], 0, 0.3 + ((walk - 0.3) * i) / 3, 0); }
+  civ.course?.(c, L, tb, 0.3, walk - 0.3, lean, [0, 2]);
   k.stage(3, 1).box(L, 0.12, tt + 0.24, s.pave, 0, walk);
   civ.parapet(c, L, tt + 0.2, walk + 0.12);
   k.stage(3, 2).box(L, 0.45, 0.24, col[2], 0, walk + 0.12, -(tt / 2 - 0.02));
@@ -204,11 +206,15 @@ const PLANS: Partial<Record<BuildingType, Plan>> = { house, storehouse, workshop
 
 export type BuildingModel = ReturnType<Kit['build']>;
 const cache = new Map<string, BuildingModel>();
+/** 아직 제 모습이 없는 건축은 가장 비슷한 것으로 보여 준다. 모델이 들어오면 여기서 지운다. */
+const STAND_IN: Partial<Record<BuildingType, BuildingType>> = { launchpad: 'observatory', lighthouse: 'observatory', skyear: 'observatory', archive: 'academy', garden: 'wonder', greatgate: 'wonder', glasshall: 'wonder', irontower: 'wonder', shellhouse: 'wonder' };
 /**
  * 건물 모델. level은 건물 등급(1~3)이다. 같은 인자에는 늘 같은 결과를 돌려준다.
  * steps가 있으면 solid의 삼각형이 세워지는 차례로 놓여 있다: ends[i]는 i번째 조각까지의 꼭짓점 수, stage[i]는 그 조각의 짓는 단계(0 터, 1 뼈대, 2 벽, 3 지붕과 마무리).
  */
-export function buildingModel(type: BuildingType, f: FactionId, era: Era, level = 1): BuildingModel {
+export function buildingModel(type: BuildingType, f: FactionId, age: Era, level = 1): BuildingModel {
+  type = STAND_IN[type] ?? type;
+  const era = lookEra(age); // 모습이 없는 새 시대는 앞 시대의 모습으로 그린다.
   const next = nextSizes(), key = `${type}|${f}|${era}|${level}${next ? '|n' : ''}`, hit = cache.get(key);
   if (hit) return hit;
   const k = new Kit(), civ = READY[f], lv = Math.max(1, Math.min(3, Math.round(level))), plan = civ && (civ.special?.[type] ?? PLANS[type]);

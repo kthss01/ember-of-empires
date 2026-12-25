@@ -1,3 +1,5 @@
+import { fitJosa } from './read';
+
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -9,14 +11,14 @@ const shown = new WeakMap<Element, string>();
 /** 내용이 바뀔 때만 DOM을 고친다. */
 export function set(e: Element, html: string): void {
   if (shown.get(e) === html) return;
-  shown.set(e, html); e.innerHTML = html;
+  shown.set(e, html); e.innerHTML = fitJosa(html);
 }
 
 const mold = document.createElement('template');
 /** 바뀐 곳만 고친다. 초점, 스크롤, 누르고 있는 버튼이 그대로 남아 창을 자주 다시 그려도 된다. */
 export function patch(e: Element, html: string): void {
   if (shown.get(e) === html) return;
-  shown.set(e, html); mold.innerHTML = html; sync(e, mold.content);
+  shown.set(e, html); mold.innerHTML = fitJosa(html); sync(e, mold.content);
 }
 function sync(old: ParentNode, next: ParentNode): void {
   const a = [...old.childNodes], b = [...next.childNodes];

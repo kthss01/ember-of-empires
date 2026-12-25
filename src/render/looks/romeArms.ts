@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { METAL, shaded, SkinKit, type Paint } from '../rig';
 import { ball, ease, facet, sweep, TAU, type P3 } from '../sculpt';
 import { BOW, CORD, FLINT, GRADE, Maker, plate, rod, WOOD, wrap, type ToolKind, type ToolModel } from '../toolKit';
-import { grid, stamp, tape, tiles } from './romeKit';
+import { grid, IRON_LIGHT as IRON, stamp, tape, tiles } from './romeKit';
 
 // 로마의 방패와 무기. 유물 하나를 베끼지 않고, 확인한 모양의 규칙만 써서 새로 그린다.
 // 무기는 손아귀가 원점이고 자루는 z+로 뻗으며 날은 y- 쪽을 본다.
@@ -13,8 +13,8 @@ type P2 = [number, number];
 type Board = (s: number, y: number, lift?: number) => THREE.Vector3;
 
 const UP = new THREE.Vector3(0, 1, 0);
-const LEATHER = '#6f4a33', BONE = '#e6dcc3', BRONZE = '#c98a48', BRASS = '#cfa64e', GILT = '#e6b450', IRON = '#b9c3ca', CREAM = '#e6dac0', MADDER = '#8f2f2a';
-const WILLOW = ['#c4a56e', '#a78750'], PLANKS = ['#8a6243', '#80593a', '#94694a'], REDS = ['#a4453a', '#9a4036', '#ab493d', '#9f4238'];
+const LEATHER = '#6f4a33', BONE = '#e6dcc3', BRONZE = '#c98a48', BRASS = '#cfa64e', GILT = '#e6b450', CREAM = '#d8cdb3', MADDER = '#8f2f2a';
+const WILLOW = ['#c4a56e', '#a78750'], PLANKS = ['#8a6243', '#80593a', '#94694a'], REDS = ['#a5524c', '#9c4d47', '#ab5750', '#a04f49'];
 
 // ---------- 방패 ----------
 
@@ -114,7 +114,7 @@ function wicker(k: SkinKit): void {
 function longOval(k: SkinKit): void {
   const T = 0.014, b = 0.57, [at, L] = bent(0.345, 0.055, 0.06, 0.05), cols = oval(L, b, 10), line = outline(cols);
   // 붉게 물들인 가죽. 아래로 갈수록 조금 어둡다
-  k.add(grid(lattice(at, cols, 4, 0, true)), shaded('#9b4b3c', v => 0.3 * ease(v.y, 0.15, -0.55) + 0.25 * (0.5 + 0.5 * Math.sin(v.y * 23 + v.z * 31)), '#6f382d'), 'root');
+  k.add(grid(lattice(at, cols, 4, 0, true)), shaded('#9a5347', v => 0.3 * ease(v.y, 0.15, -0.55) + 0.25 * (0.5 + 0.5 * Math.sin(v.y * 23 + v.z * 31)), '#6c3b32'), 'root');
   k.add(tiles(lattice(at, cols, 1, -T, false), i => PLANKS[i % 3]), null, 'root'); // 안쪽은 나무 널
   k.add(hoop(at, line, T, 0.02, 0.005, 0.004), LEATHER, 'root');
   for (const from of [2, 12]) k.add(hoop(at, line, T, 0.034, 0.008, 0.007, from, from + 6), BRONZE, 'root', METAL); // 위아래 끝을 감싼 청동 띠

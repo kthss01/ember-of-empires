@@ -1,9 +1,10 @@
 import { FACTIONS, TICK } from '../src/sim/config';
 import { applyCommand, step } from '../src/sim/step';
 import type { Bot, Command, Difficulty, FactionId, GameState } from '../src/sim/types';
-import { createGame, type CivSetup } from '../src/sim/world';
+import { createGame } from '../src/sim/world';
 import { readCommand, type Owner, type Read } from '../src/net/guard';
-import { FRAME_COMMANDS, SEATS, pressed, SEND_EVERY, ticks, unpress, type Pressed, type RoomView, type ToClient } from '../src/net/protocol';
+import { MODES, SEATS, type ModeId } from '../src/net/modes';
+import { FRAME_COMMANDS, pressed, SEND_EVERY, ticks, unpress, type Pressed, type RoomView, type ToClient } from '../src/net/protocol';
 import { REWIND, Rewind } from '../src/net/rewind';
 import { diffView, Lens, type View } from '../src/net/view';
 
@@ -11,7 +12,7 @@ import { diffView, Lens, type View } from '../src/net/view';
 export interface Wire { send(text: string): void; /** 아직 나가지 못하고 쌓인 바이트 */ backlog(): number; close(): void }
 
 /** 끊긴 자리를 AI가 맡기까지, 아무도 없는 방을 치우기까지, 답이 없을 때 손을 놓기까지 (틱) */
-export const WAIT = { ai: ticks(20), empty: ticks(180), idle: ticks(0.5), most: 10, backlog: 96 * 1024 };
+export const WAIT = { /** 대기방에서 창을 새로 고쳐도 자리를 지켜 주는 동안 */ seat: ticks(10), ai: ticks(20), empty: ticks(180), idle: ticks(0.5), most: 10, backlog: 96 * 1024 };
 /** 사람마다 초당 명령 수의 한도 */
 const COMMANDS = 20;
 
@@ -39,7 +40,9 @@ export class Room {
   state: GameState | null = null;
   readonly seats: Seat[] = [];
   difficulty: Difficulty = 'easy';
-  rivals = 1;
+  mode: ModeId = 'versus';
+  /** 빈자리를 AI로 채운다. */
+  fill = true;
   empty = 0;
   private lens = new Lens();
   private rewind: Rewind | null = null;
@@ -55,6 +58,7 @@ export class Room {
   join(wire: Wire, name: string, key?: string): number | string {
     const back = key ? this.seats.findIndex(s => s.key === key && !s.left) : -1;
     if (back >= 0) {
+      if (this.phase === 'over') this.reopen();
       const s = this.seats[back];
       if (s.wire && s.wire !== wire) { tell(s.wire, { t: 'bye', why: '다른 창에서 이어서 하고 있습니다' }); s.wire.close(); }
       s.wire = wire; s.last = null; s.queue = []; s.gone = 0; s.quiet = 0; this.wake(s);
@@ -63,22 +67,24 @@ export class Room {
     }
     if (this.phase !== 'lobby') return '이미 시작한 방입니다';
     if (this.seats.length >= SEATS) return '방이 가득 찼습니다';
-    this.seats.push({ name, faction: names.find(f => !this.seats.some(s => s.faction === f)) ?? names[0], ready: false, key: this.makeKey(), wire, gone: 0, left: false, owner: null, queue: [], done: 0, quiet: 0, last: null, credit: COMMANDS, owed: 0, low: 9 });
+    this.seats.push({ name, faction: MODES[this.mode].shared && this.seats.length ? this.seats[Math.max(0, this.host)].faction : names.find(f => !this.seats.some(s => s.faction === f)) ?? names[0], ready: false, key: this.makeKey(), wire, gone: 0, left: false, owner: null, queue: [], done: 0, quiet: 0, last: null, credit: COMMANDS, owed: 0, low: 9 });
     this.announce();
     return this.seats.length - 1;
   }
-  /** 길이 끊겼다. 대기방이면 자리를 비우고, 판 중이면 돌아올 때까지 맡아 둔다. */
+  /** 길이 끊겼다. 돌아올 때까지 자리를 맡아 둔다. 대기방에서는 잠깐만 맡는다(tick). */
   drop(wire: Wire): void {
     const s = this.seats.find(x => x.wire === wire);
     if (!s) return;
-    s.wire = null; s.queue = []; s.last = null;
-    if (this.phase === 'lobby') this.seats.splice(this.seats.indexOf(s), 1);
+    s.wire = null; s.queue = []; s.last = null; s.gone = 0; s.ready = false;
     this.announce();
   }
   private quit(s: Seat): void {
     const w = s.wire;
-    if (this.phase !== 'lobby') { s.left = true; this.hand(s); }
-    if (w) { this.drop(w); tell(w, { t: 'bye', why: '' }); }
+    s.left = true;
+    if (this.phase === 'lobby') this.seats.splice(this.seats.indexOf(s), 1); else this.hand(s);
+    s.wire = null; s.queue = []; s.last = null;
+    if (w) tell(w, { t: 'bye', why: '' });
+    this.announce();
   }
   /** 자리를 AI에게 맡긴다. */
   private hand(s: Seat): void { const u = this.state?.units.find(x => x.id === s.owner?.unitId); if (u && !u.bot) { u.bot = newBot(this.state!.time); if (u.hero) u.hero = unpress(STILL); this.rewind?.lag.delete(u.id); this.announce(); } }
@@ -91,7 +97,7 @@ export class Room {
   }
   show(you: number): RoomView {
     const host = this.host;
-    return { code: this.code, phase: this.phase, you, difficulty: this.difficulty, rivals: this.rivals, seats: this.seats.map((s, i) => ({ name: s.name, faction: s.faction, ready: s.ready, state: s.wire ? 'on' : this.state?.units.find(u => u.id === s.owner?.unitId)?.bot ? 'ai' : 'off', host: i === host })) };
+    return { code: this.code, phase: this.phase, you, difficulty: this.difficulty, mode: this.mode, fill: this.fill, seats: this.seats.map((s, i) => ({ name: s.name, faction: s.faction, ready: s.ready, state: s.wire ? 'on' : this.state?.units.find(u => u.id === s.owner?.unitId)?.bot ? 'ai' : 'off', host: i === host })) };
   }
 
   // ---------- 받은 말 ----------
@@ -108,30 +114,37 @@ export class Room {
       case 'set':
         if (this.phase !== 'lobby') return;
         if (m.name !== undefined) s.name = m.name;
-        if (m.faction) { s.faction = m.faction; s.ready = false; }
+        if (m.faction && MODES[this.mode].shared) { if (you === this.host) for (const x of this.seats) { x.faction = m.faction; x.ready = false; } } else if (m.faction) { s.faction = m.faction; s.ready = false; }
         if (m.ready !== undefined) s.ready = m.ready;
         return this.announce();
       case 'rule':
         if (this.phase !== 'lobby') return;
         if (you !== this.host) return no('방장만 바꿀 수 있습니다');
         if (m.difficulty) this.difficulty = m.difficulty;
-        if (m.rivals !== undefined) this.rivals = m.rivals;
+        if (m.fill !== undefined) this.fill = m.fill;
+        // 놀이가 바뀌면 문명을 한곳으로 모으거나 다시 흩는다.
+        if (m.mode && m.mode !== this.mode) { this.mode = m.mode; for (const [i, x] of this.seats.entries()) x.faction = MODES[m.mode].shared ? s.faction : names[(names.indexOf(s.faction) + i) % names.length]; }
         for (const x of this.seats) x.ready = false;
         return this.announce();
       case 'start': {
         if (this.phase !== 'lobby') return;
         if (you !== this.host) return no('방장만 시작할 수 있습니다');
-        if (this.seats.some((x, i) => !x.ready && i !== you)) return no('아직 준비하지 않은 사람이 있습니다');
-        return this.start();
+        if (this.seats.some((x, i) => x.wire && !x.ready && i !== you)) return no('아직 준비하지 않은 사람이 있습니다');
+        const problem = this.start();
+        return problem ? no(problem) : undefined;
       }
       case 'again': {
         if (this.phase !== 'over') return;
-        this.phase = 'lobby'; this.state = null; this.rewind = null;
-        for (let i = this.seats.length - 1; i >= 0; i--) if (!this.seats[i].wire) this.seats.splice(i, 1);
-        for (const x of this.seats) { x.ready = false; x.owner = null; x.last = null; x.queue = []; x.done = 0; }
+        this.reopen();
         return this.announce();
       }
     }
+  }
+  /** 끝난 판을 치우고 같은 사람들로 다시 고른다. */
+  private reopen(): void {
+    this.phase = 'lobby'; this.state = null; this.rewind = null;
+    for (let i = this.seats.length - 1; i >= 0; i--) if (this.seats[i].left) this.seats.splice(i, 1);
+    for (const x of this.seats) { x.ready = false; x.owner = null; x.last = null; x.queue = []; x.done = 0; x.gone = 0; }
   }
   private frame(s: Seat, m: Extract<Read, { t: 'f' }>): void {
     if (this.phase !== 'playing' || !s.owner) return;
@@ -145,24 +158,26 @@ export class Room {
 
   // ---------- 판 ----------
 
-  /** 같은 문명을 고른 사람은 한편이 된다. 빈 문명은 AI가 맡는다. */
-  start(): void {
-    const mine = names.filter(f => this.seats.some(s => s.faction === f)), spare = names.filter(f => !mine.includes(f));
-    const civs: CivSetup[] = mine.map(factionId => ({ factionId, heroes: this.seats.filter(s => s.faction === factionId).length }));
-    const ai = Math.min(SEATS - civs.length, Math.max(this.rivals, civs.length < 2 ? 1 : 0));
-    for (const factionId of spare.slice(0, ai)) civs.push({ factionId, heroes: 0 });
-    const state = this.state = createGame({ seed: this.makeSeed(), civs, difficulty: this.difficulty });
+  /** 같은 문명을 고른 사람은 한편이 된다. AI의 수와 세기는 놀이(net/modes.ts)가 정한다. 시작할 수 없으면 까닭을 돌려준다. */
+  start(): string | null {
+    for (let i = this.seats.length - 1; i >= 0; i--) if (!this.seats[i].wire) this.seats.splice(i, 1);
+    const plan = MODES[this.mode].plan({ picks: this.seats.map(s => s.faction), fill: this.fill, difficulty: this.difficulty });
+    if (typeof plan === 'string') return plan;
+    const state = this.state = createGame({ seed: this.makeSeed(), civs: plan.civs, difficulty: plan.difficulty });
     this.lens = new Lens(); this.rewind = new Rewind(state, this.most); this.count = 0;
-    for (const [civId, factionId] of mine.entries()) {
-      const heroes = state.units.filter(u => u.civId === civId && u.kind === 'hero');
-      this.seats.filter(s => s.faction === factionId).forEach((s, i) => { heroes[i].name = s.name; s.owner = { unitId: heroes[i].id, civId, allies: heroes.map(h => h.id) }; s.last = null; s.queue = []; s.done = 0; s.quiet = 0; s.gone = 0; });
+    for (const [civId, { factionId }] of plan.civs.entries()) {
+      const heroes = state.units.filter(u => u.civId === civId && u.kind === 'hero'), seats = this.seats.filter(s => s.faction === factionId);
+      seats.forEach((s, i) => { heroes[i].name = s.name; s.owner = { unitId: heroes[i].id, civId, allies: heroes.map(h => h.id) }; s.last = null; s.queue = []; s.done = 0; s.quiet = 0; s.gone = 0; });
+      if (plan.mates[civId]) heroes.slice(seats.length).forEach((h, i) => { h.name = `동료 ${i + 1}`; h.bot = newBot(1 + i * 0.5); });
     }
     this.phase = 'playing';
     this.announce();
+    return null;
   }
 
   tick(): void {
     this.empty = this.seats.some(s => s.wire) ? 0 : this.empty + 1;
+    if (this.phase === 'lobby' && this.seats.some(s => !s.wire && ++s.gone > WAIT.seat)) { for (let i = this.seats.length - 1; i >= 0; i--) if (!this.seats[i].wire && this.seats[i].gone > WAIT.seat) this.seats.splice(i, 1); this.announce(); }
     const state = this.state;
     if (this.phase !== 'playing' || !state) return;
     for (const s of this.seats) if (s.owner) this.play(state, s);
