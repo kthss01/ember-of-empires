@@ -187,7 +187,7 @@ export const STAGES = [
 ] as const;
 
 export const HERO = {
-  speed: 5.6, sprint: 1.5, hp: 150, stamina: 100, staminaRegen: 24, sprintDrain: 9,
+  speed: 5.6, sprint: 1.5, hp: 180, stamina: 100, staminaRegen: 24, sprintDrain: 9,
   carry: 32, gather: 2.4, build: 1, deliver: 14,
   /** 싸움에서 벗어났다고 보는 초와 그때의 초당 회복 */
   calm: 6, regen: 3, revive: 7,
@@ -218,14 +218,14 @@ export interface CampSpec { name: string; crew: UnitKind[]; power: number; /** �
 /** 야영지의 등급. 중앙과 귀한 자원 곁일수록 세다. */
 export const CAMPS: Record<number, CampSpec> = {
   1: { name: '작은 야영지', crew: ['raider', 'raider', 'slinger'], power: 1, back: 240, wake: 9, gold: 25, loot: { wood: 20, stone: 20, fiber: 12, herb: 4 }, gear: 0.2, slam: 0 },
-  2: { name: '야만인 소굴', crew: ['raider', 'raider', 'slinger', 'raider', 'chief'], power: 1.2, back: 330, wake: 10, gold: 60, loot: { stone: 30, hide: 10, herb: 8, gem: 1 }, gear: 0.45, slam: 2.6 },
+  2: { name: '야만인 소굴', crew: ['raider', 'raider', 'slinger', 'raider', 'chief'], power: 1.3, back: 330, wake: 10, gold: 60, loot: { stone: 30, hide: 10, herb: 8, gem: 1 }, gear: 0.45, slam: 2.6 },
   3: { name: '우두머리의 요새', crew: ['raider', 'raider', 'slinger', 'raider', 'chief', 'slinger', 'raider'], power: 1.5, back: 420, wake: 11, gold: 120, loot: { stone: 40, hide: 16, copper: 20, gem: 3 }, gear: 0.8, slam: 3.2 },
 };
 export const CAMP = {
   /** 야영지에서 이만큼 벗어나면 돌아간다. */
   leash: 27,
   /** 되살아날 때마다, 그리고 판이 끝날 때까지 시간이 흐르며 늘어나는 세기 */
-  grow: 0.15, growMax: 0.9, late: 1.1,
+  grow: 0.06, growMax: 0.35, late: 0.28,
 };
 export const RAID = {
   /** 첫 습격 시각과 간격, 예고부터 출발까지, 습격이 이어지는 초, 노리는 거리 */

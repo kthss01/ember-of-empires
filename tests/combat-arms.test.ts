@@ -3,7 +3,7 @@ import { armsOf, itemOf, UNIQUE, useOf } from '../src/sim/arms';
 import { guardPower, hurtUnit, paceOf } from '../src/sim/combat';
 import { HERO, TICK } from '../src/sim/config';
 import { craftCost } from '../src/sim/craft';
-import { ITEMS, WEAPONS } from '../src/sim/items';
+import { gearPower, GRADES, ITEMS, WEAPONS } from '../src/sim/items';
 import { applyCommand, step } from '../src/sim/step';
 import type { FactionId, GameState, ItemId, Unit } from '../src/sim/types';
 import { dist } from '../src/sim/util';
@@ -89,5 +89,14 @@ describe('새 종류의 무기', () => {
     const harm = (d: number, aiming: boolean) => { let sum = 0; for (let i = 0; i < 12; i++) { const { s, a, b } = pair('scatter', d); s.rng = i * 77 + 1; hold(s, a, { attack: true, aiming, pitch: -0.02 }); step(s, TICK); hold(s, a, {}); if (!i) expect(a.ammo).toBe(39); steps(s, 0.6); sum += b.maxHp - b.hp; } return sum / 12; };
     const near = harm(2, false), mid = harm(8, false), aimed = harm(8, true), far = harm(17, true);
     expect(near).toBeGreaterThan(mid * 1.6); expect(aimed).toBeGreaterThan(mid * 1.3); expect(far).toBeLessThan(near * 0.5);
+  });
+});
+
+describe('등급', () => {
+  const at = (item: ItemId, grade: 0 | 3) => gearPower({ item, plus: 0, grade });
+  it('싸움에 쓰는 것은 조금만, 도구와 장신구는 전처럼 크게 좋아진다', () => {
+    for (const item of ['blade3', 'head2', 'body3', 'feet1'] as const) expect(at(item, 3), item).toBeCloseTo(GRADES[3].power);
+    for (const item of ['axe2', 'pick3', 'hammer1', 'fang'] as const) expect(at(item, 3), item).toBeCloseTo(GRADES[3].work);
+    expect(GRADES[3].power).toBeCloseTo(1.2); expect(GRADES[3].work).toBeCloseTo(1.45);
   });
 });

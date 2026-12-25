@@ -13,12 +13,12 @@ import { input } from './helpers';
 export const gear = (item: ItemId): Gear => ({ item, plus: 0, grade: 0 });
 /** 새 종류의 물건은 인벤토리 세션이 넣는다. 그 전에는 여기의 피해로 잰다. */
 export const NEW: Record<StyleId, { like: WeaponKind; damage: [number, number, number] }> = {
-  dagger: { like: 'blade', damage: [16, 24, 36] }, flail: { like: 'cleaver', damage: [25, 38, 56] }, crossbow: { like: 'bow', damage: [22, 34, 50] }, scatter: { like: 'gun', damage: [0, 0, 170] },
+  dagger: { like: 'blade', damage: [21, 24, 27] }, flail: { like: 'cleaver', damage: [36, 40, 45] }, crossbow: { like: 'bow', damage: [30, 34, 38] }, scatter: { like: 'gun', damage: [0, 0, 128] },
 };
 for (const [style, x] of Object.entries(NEW)) for (const t of [1, 2, 3] as const) (ITEMS as Record<string, ItemSpec>)[`${style}${t}`] ??= { name: style, slot: 'weapon', tier: t, weapon: x.like, style: style as StyleId, damage: x.damage[t - 1], cost: {}, desc: '' };
-/** 굴뚝과 번갯불의 4, 5단계. 한 단계마다 무기 1.1배, 체력 1.15배이고 피해 감소는 3단계 그대로다. 이래야 시대 차이의 승률이 약속(65%, 80%)에 맞는다. 진짜 물건이 생기면 그것을 쓴다. */
+/** 굴뚝과 번갯불의 4, 5단계. 한 단계마다 무기 1.12배, 옷의 체력 1.2배이고 피해 감소는 3단계 그대로다. 이래야 시대 차이의 승률이 약속(65%, 80%)에 맞는다. 진짜 물건이 생기면 그것을 쓴다. */
 for (const [t, k] of [[4, 1], [5, 2]] as const) for (const id of ['blade', 'spear', 'cleaver', 'maul', 'bow', 'gun', 'head', 'body', 'feet']) {
-  const x: ItemSpec = ITEMS[`${id}3` as ItemId]; (ITEMS as Record<string, ItemSpec>)[`${id}${t}`] ??= { ...x, damage: x.damage && x.damage * 1.1 ** k, hp: x.hp && x.hp * 1.15 ** k };
+  const x: ItemSpec = ITEMS[`${id}3` as ItemId]; (ITEMS as Record<string, ItemSpec>)[`${id}${t}`] ??= { ...x, damage: x.damage && x.damage * 1.12 ** k, hp: x.hp && x.hp * 1.2 ** k };
 }
 /** 한 사람의 차림. 무기와 옷의 등급을 따로 준다. */
 export interface Kit { tier: 1 | 2 | 3 | 4 | 5; arm?: Grade; wear?: Grade; plus?: number }

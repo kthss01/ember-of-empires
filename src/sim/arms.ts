@@ -12,17 +12,17 @@ const MACUAHUITL: Partial<WeaponSpec> = { name: '마콰위틀', breaks: 1.1, ble
 export const UNIQUE: Partial<Record<FactionId, Partial<Record<ItemId, Unique>>>> = {
   moru: {
     blade3: {
-      item: { name: '군단검과 큰 방패', damage: 42, cost: { steel: 10, plank: 6, leather: 2 }, desc: '큰 방패로 더 많이 막고, 막은 채로도 성큼성큼 나아갑니다. 마지막 찌르기가 더 멀리 닿습니다' },
+      item: { name: '군단검과 큰 방패', damage: 32, cost: { steel: 10, plank: 6, leather: 2 }, desc: '큰 방패로 더 많이 막고, 막은 채로도 성큼성큼 나아갑니다. 마지막 찌르기가 더 멀리 닿습니다' },
       use: { name: '군단검과 큰 방패', guard: 0.92, guardPace: 0.65, strokes: [WEAPONS.blade.strokes[0], WEAPONS.blade.strokes[1], thrust(1.29, 1.4)] },
     },
   },
   seori: {
     spear2: { item: { name: '청동극', damage: 37, cost: { bronze: 7, plank: 6 }, desc: '마지막 찌르기를 거두며 옆날로 적을 끌어당겨 느리게 합니다' }, use: HALBERD },
-    spear3: { item: { name: '강철극', damage: 55, cost: { steel: 9, plank: 8, cloth: 2 }, desc: '마지막 찌르기를 거두며 옆날로 적을 끌어당겨 느리게 합니다' }, use: HALBERD },
+    spear3: { item: { name: '강철극', damage: 42, cost: { steel: 9, plank: 8, cloth: 2 }, desc: '마지막 찌르기를 거두며 옆날로 적을 끌어당겨 느리게 합니다' }, use: HALBERD },
   },
   neoul: {
     cleaver2: { item: { name: '마콰위틀', damage: 40, cost: { plank: 6, stone: 40, bronze: 2 }, desc: '흑요석 날에 맞은 적은 4초 동안 피를 더 흘립니다. 막기를 깨는 힘은 약합니다' }, use: MACUAHUITL },
-    cleaver3: { item: { name: '별돌 마콰위틀', damage: 59, cost: { plank: 8, stone: 50, gem: 1, steel: 3 }, desc: '흑요석 날에 맞은 적은 4초 동안 피를 더 흘립니다. 막기를 깨는 힘은 약합니다' }, use: MACUAHUITL },
+    cleaver3: { item: { name: '별돌 마콰위틀', damage: 45, cost: { plank: 8, stone: 50, gem: 1, steel: 3 }, desc: '흑요석 날에 맞은 적은 4초 동안 피를 더 흘립니다. 막기를 깨는 힘은 약합니다' }, use: MACUAHUITL },
   },
 };
 export const uniqueOf = (own: FactionId | undefined, item: ItemId): Unique | undefined => (own ? UNIQUE[own]?.[item] : undefined);

@@ -11,7 +11,7 @@ import { gap } from './shape';
 // 장비, 숙련, 기술, 정책, 음식이 더해진 값은 모두 여기서 센다. 다른 파일에서 따로 곱하지 않는다.
 export function level(u: Unit, job: Job = u.job): number { let n = 1; while (n < MASTERY.length && u.mastery[job] >= MASTERY[n]) n++; return n; }
 export const weaponOf = (u: Unit): WeaponKind => (u.kind === 'hero' ? (u.gear.weapon ? ITEMS[u.gear.weapon.item].weapon! : 'blade') : NPCS[u.kind].weapon);
-const sum = (u: Unit, key: 'hp' | 'guard' | 'speed' | 'warm'): number => (Object.values(u.gear) as (Gear | null)[]).reduce((n, g) => n + (g ? (ITEMS[g.item][key] ?? 0) * (key === 'speed' ? 1 : gearPower(g)) : 0), 0);
+const sum = (u: Unit, key: 'hp' | 'guard' | 'speed' | 'warm'): number => (Object.values(u.gear) as (Gear | null)[]).reduce((n, g) => n + (g ? (ITEMS[g.item][key] ?? 0) * (key === 'speed' ? 1 : gearPower(g, key === 'warm' ? 'work' : undefined)) : 0), 0);
 const meal = (u: Unit) => (u.meal ? DISHES[u.meal.dish] : null);
 /** 올려 지은 단계가 건물의 효과에 주는 배율 */
 export const levelPower = (b: Building): number => 1 + (b.level - 1) * UPGRADE.power;
