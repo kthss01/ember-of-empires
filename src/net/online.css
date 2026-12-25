@@ -1,0 +1,27 @@
+/* 멀티 방. 판과 단추는 ui/style.css의 것을 쓰고, 자리와 고르는 칸만 더한다. */
+.card.net { width: min(47rem, 94vw); max-height: 94vh; overflow: auto; gap: .8rem; }
+.net .modes, .net .factions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+#ui .net .modes button, #ui .net .factions button { display: grid; gap: .1rem .7rem; text-align: left; align-content: center; padding: .5rem .8rem; }
+#ui .net .modes button { grid-template-columns: auto 1fr; align-items: center; } .net .modes .ico { grid-row: 1 / 3; width: 1.7rem; height: 1.7rem; color: var(--ember); }
+#ui .net .factions button { border-left: 4px solid var(--c); } .net .factions em { font-style: normal; color: var(--ember); }
+.net .modes small, .net .factions small, .net .factions span { color: var(--dim); font-size: var(--t2); }
+.net .field { display: flex; gap: .5rem; align-items: center; }
+.net .field > span { flex: none; width: 5.5rem; color: var(--dim); }
+.net input[type="text"] { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--well); border: 1px solid var(--line); border-radius: 3px; padding: .45rem .7rem; pointer-events: auto; user-select: text; }
+.net .field button { flex: none; min-width: 8rem; }
+.net .code { font-size: 1.5rem; letter-spacing: .18em; color: var(--ember); font-weight: 700; }
+.net .seats { display: grid; gap: .3rem; padding: 0; margin: 0; list-style: none; }
+.net .seats li { display: grid; grid-template-columns: auto 1fr auto auto; gap: .6rem; align-items: center; padding: .45rem .8rem; background: var(--well); border-radius: 3px; min-height: 2.5rem; }
+.net .seats i { width: .8rem; height: .8rem; rotate: 45deg; background: var(--c); outline: 1.5px solid var(--ink); }
+.net .seats .free { color: var(--dim); grid-template-columns: 1fr; }
+.net .seats .me b { color: var(--ember); }
+.net .seats small { color: var(--dim); }
+.net .option-row { display: flex; gap: .4rem; align-items: center; min-height: 2.1rem; } .net .option-row span { margin-right: auto; } .net .option-row small { color: var(--dim); margin-left: .6rem; }
+.net .sides { display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; margin: 0; padding: 0; list-style: none; } .net .sides li { display: flex; gap: .5rem; align-items: center; }
+.net .sides i { width: .7rem; height: .7rem; rotate: 45deg; background: var(--c); outline: 1.5px solid var(--ink); } .net .sides small { color: var(--dim); }
+.net button:disabled { opacity: .45; cursor: default; }
+.net .say { min-height: 1.35em; color: var(--bad); }
+.net-strip { position: absolute; left: 50%; top: 4.6rem; translate: -50% 0; z-index: 4; display: grid; gap: .45rem; min-width: 19rem; }
+.net-strip .row b { color: var(--ember); }
+.net-strip ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .2rem; }
+.net-strip li { display: flex; gap: .6rem; } .net-strip li small { margin-left: auto; color: var(--dim); }

@@ -25,7 +25,7 @@ export function smooth(bad: Bad, minutes: number, seed = 5): string {
 
 /** 옆으로 오가는 상대를 화면에 보이는 자리만 보고 때린다. 때린 것 가운데 서버가 맞았다고 한 비율 */
 export function duel(bad: Bad, weapon: ItemId, most: number, swings: number, seed = 5): { rate: number; swings: number } {
-  const t = new Trial(seed, ['neoul', 'moru'], bad, 1, 0, most), s = t.room.state!, rnd = dice(seed * 7 + 1);
+  const t = new Trial(seed, ['neoul', 'moru'], bad, 1, {}, most), s = t.room.state!, rnd = dice(seed * 7 + 1);
   // 자원도 짐승도 없는 평지에서 겨룬다.
   delete s.landSeed; s.units = s.units.filter(u => u.kind === 'hero'); s.nodes = []; s.camps = []; s.relics = []; s.tiles = s.tiles.map(() => -1);
   const a = t.unit(0), b = t.unit(1), arrow = weapon.startsWith('bow') || weapon.startsWith('gun'), gap = arrow ? 14 : 2;

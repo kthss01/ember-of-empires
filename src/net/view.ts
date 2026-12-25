@@ -30,7 +30,7 @@ function outside(u: Unit): Unit {
   };
 }
 const own = (u: Unit): Unit => ({ ...u, bot: null });
-/** 상대 문명은 모두에게 알리는 승리 진행만 보인다. */
+/** 상대 문명은 모두에게 알리는 승리 진행만 보인다. 판이 끝나면 결과 화면에서 견줄 수 있게 다 보여 준다. */
 const rival = (c: Civ): Civ => ({ ...c, stock: noStock(), knowledge: 0, research: 0, techs: [], insights: [], policy: 'labour', policyAt: 0, prices: {}, debt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 } });
 const rivalWork = (b: Building): Building => ({ ...b, cooldown: 0, queue: [], braceUntil: 0 });
 const ownWork = (b: Building): Building => (b.cooldown ? { ...b, cooldown: 0 } : b);
@@ -88,7 +88,7 @@ export class Lens {
     const vehicles = sorted(state.vehicles.filter(v => v.civId === eye.civId || (v.rider === null ? near(v.pos, SIGHT.far) : seen.has(v.rider))).map(v => (v.civId === eye.civId ? this.rides : this.rivalRides).get(v, T)));
     return {
       time: Math.round(state.time * 1000) / 1000, rng: 0, nextId: state.nextId, mode: state.mode, difficulty: state.difficulty, siege: fresh(last?.siege, state.siege),
-      civs: this.once(`civs${eye.civId}`, () => state.civs.map(c => (c.id === eye.civId ? this.civs : this.rivals).get(c, T))),
+      civs: this.once(`civs${eye.civId}`, () => state.civs.map(c => (c.id === eye.civId || state.winner !== null ? this.civs : this.rivals).get(c, T))),
       units: sorted(units), vehicles, buildings: this.once(`works${eye.civId}`, () => sorted(state.buildings.map(b => (b.civId === eye.civId ? this.works : this.rivalWorks).get(b, T)))),
       squads: list(state.squads, s => s.civId === eye.civId), nodes: this.once('nodes', () => list(state.nodes, () => true)),
       tiles: this.tiles, tileVersion: state.tileVersion,
