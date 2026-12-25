@@ -18,7 +18,8 @@ import { recomputeTerritory } from './territory';
 import type { Act, Building, Command, GameState, Hit, Unit, Vec2 } from './types';
 import { clamp, dist, length, pushEvent, random } from './util';
 import { coverOf, facingOf, type Harm } from './rides';
-import { dismount, hurtVehicle } from './vehicle';
+import { dismount, hurtVehicle, snag } from './vehicle';
+import { openSeat, seated, vehicleOf } from './ride-crew';
 
 export const civName = (state: GameState, id: number) => (state.civs[id].wild ? WILD.name : FACTIONS[state.civs[id].factionId].name);
 
@@ -63,6 +64,8 @@ export interface Blow {
   bullet?: boolean;
   /** 탈것이 무엇에 맞았는지 가린다. 없으면 때린 사람의 무기로 짐작한다. */
   harm?: Harm;
+  /** 탄 것이 받는 피해에만 곱하는 값 */
+  ride?: number;
 }
 export type BlowResult = 'none' | 'dodge' | 'parry' | 'block' | 'break' | 'hit';
 /** 막을 때 줄어드는 피해 비율. 맨손이면 조금만 막는다. */
@@ -88,7 +91,7 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   const ride = foe.vehicleId === null || blow.wound ? undefined : state.vehicles.find(v => v.id === foe.vehicleId);
   if (ride) { // 타고 있는 것이 피해를 나누어 받는다. 충차의 지붕 아래는 안전하다.
     const cover = coverOf(ride.type, facingOf(ride, blow.from));
-    hurtVehicle(state, ride, damage * cover, blow.civId, by, blow);
+    if (ride.rider === foe.id) hurtVehicle(state, ride, damage * cover * (blow.ride ?? 1), blow.civId, by, blow); // 여럿이 타도 탈것은 한 번만 다친다.
     if (cover >= 1) return 'hit';
     damage *= 1 - cover;
   }
@@ -351,7 +354,7 @@ export function strike(state: GameState, L: Lookup, u: Unit, a: Act, s: Strike):
   const open = (p: Vec2, r: number) => { const dx = p.x - from.x, dz = p.z - from.z, d = length(dx, dz); return !near || d <= r || !firstWall(L, from, (dx * (d - r)) / d, (dz * (d - r)) / d); };
   const amount = () => s.damage * (s.through ?? 1) ** a.hit.length;
   for (let c = 0; c < L.units.length; c++) if (c !== u.civId) for (const foe of L.units[c]) {
-    if (foe.activity === 'down' || a.hit.includes(foe.id)) continue;
+    if (foe.activity === 'down' || a.hit.includes(foe.id) || seated(state, foe)) continue;
     const r = foe.vehicleId === null ? BODY.radius : bodyOf(state, foe).r;
     if (!s.inside(foe.pos, r) || !mayHurt(state, u.civId, foe) || !open(foe.pos, r)) continue;
     const damage = amount() * (s.each?.(foe) ?? 1);
@@ -587,7 +590,8 @@ export function stepDefence(state: GameState, L: Lookup, b: Building, dt: number
   if (b.type === 'trap') {
     let bit = false;
     for (let c = 0; c < L.units.length; c++) if (c !== b.civId) for (const u of L.units[c]) if (dist(u.pos, b.pos) < BUILDINGS.trap.radius + BODY.radius * 0.6 && mayHurt(state, b.civId, u)) {
-      const got = hurtUnit(state, u, { damage: TOWER.trapDamage * power, civId: b.civId, by: null, from: b.pos, stagger: 1, push: 0, sure: true });
+      const got = hurtUnit(state, u, { damage: TOWER.trapDamage * power, civId: b.civId, by: null, from: b.pos, stagger: 1, push: 0, sure: true, harm: 'stab' }), on = vehicleOf(state, u);
+      if (on) snag(state, on);
       if (got === 'hit') { u.slow = { until: state.time + 3, power: 0.5 }; bit = true; }
     }
     b.cooldown = bit ? TOWER.trapWait : 0;
@@ -645,7 +649,7 @@ export const inWar = atWar;
 /** 전투 명령. 다루지 않는 명령이면 undefined. 스킬은 skills.ts, 활과 총의 투사체는 shots.ts에 있다. */
 export function combatCommand(state: GameState, u: Unit, cmd: Command): string | null | undefined {
   if (cmd.type !== 'dodge' && cmd.type !== 'skill' && cmd.type !== 'drink' && cmd.type !== 'reload' && cmd.type !== 'throw') return undefined;
-  if (u.vehicleId !== null) return '내려야 할 수 있습니다';
+  if (u.vehicleId !== null && !(cmd.type === 'reload' && openSeat(state, u))) return '내려야 할 수 있습니다';
   if (cmd.type === 'reload') return startFill(state, u);
   /** 곧 끝나는 동작이면 기억해 두었다가 이어서 한다. */
   const wait = (kind: 'dodge' | 'skill', dir: Vec2, slot: number, text: string): string | null => {

@@ -5,8 +5,10 @@ import { landOf, sample } from './land';
 import { mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
 import { careFor, readyOf, seizable, startSeize } from './ride-care';
-import { accelerate, head, jostle, loadOf, moveRide, roomFor, steerRide, swivel } from './ride-move';
-import { facingOf, HORSE, RIDES, sidePower, TOUGH, VEHICLES, type Harm } from './rides';
+import { aboard, freeSeat, gunnerOf, sit, swapSeats, towedBy, vacate, vehicleOf } from './ride-crew';
+import { shaken, workGun } from './ride-gun';
+import { accelerate, dry, head, jostle, loadOf, moveRide, roomFor, settleRide, steerRide, swivel } from './ride-move';
+import { facingOf, GUNS, HITCH, HORSE, RIDES, sidePower, TOUGH, VEHICLES, type Harm } from './rides';
 import { WEAPONS } from './items';
 import { gap, isBarrier } from './shape';
 import { crossBuilding, launchLob } from './shots';
@@ -20,15 +22,13 @@ import { isBig } from './wonders';
 // 탈것을 만들고, 타고, 그것으로 치는 법. 탄 사람은 탈것 위에 얹힌다.
 // 수치는 rides.ts, 움직임은 ride-move.ts, 고치기와 짐과 빼앗기는 ride-care.ts
 
-export { HORSE, loadOf, seizable };
-export { breathOf } from './ride-move';
+export { HORSE, loadOf, seizable, vehicleOf };
+export { breathOf, snag } from './ride-move';
 /** 충차가 들이받기까지, 투석기가 놓기까지의 초. 투석기는 끝까지 당기는 데 full초, 거리는 near~far */
 export const ENGINE = { /** 공방전을 기다리는 자리에서 노리는 건물까지 */ camp: 120, ram: 0.55, reach: 1.1, loose: 0.35, full: 2.2, near: 10, far: 46, splash: 3.4, soft: 0.3 };
 /** 충차의 힘: 성벽과 봉화대에는 온 힘, 화톳마루와 큰 건축에는 절반 */
 const ramPower = (b: Building): number => (isBarrier(b.type) || b.type === 'outpost' ? 1 : b.type === 'hall' || isBig(b.type) ? 0.5 : 0.75);
 const REACH = 2.4;
-
-export const vehicleOf = (state: GameState, u: Unit): Vehicle | null => (u.vehicleId === null ? null : state.vehicles.find(v => v.id === u.vehicleId) ?? null);
 
 /** 이 탈것을 지금 만들 수 없는 이유 */
 export function vehicleProblem(state: GameState, u: Unit, type: VehicleType): string | null {
@@ -43,6 +43,8 @@ const shopFor = (state: GameState, u: Unit, type: VehicleType) => state.building
 
 export function vehicleCommand(state: GameState, u: Unit, cmd: Command): string | null | undefined {
   if (cmd.type === 'ride') return ride(state, u);
+  if (cmd.type === 'seat') { const v = vehicleOf(state, u); return !v ? '타고 있을 때 할 수 있습니다' : swapSeats(v, u); }
+  if (cmd.type === 'hitch') return hitch(state, u);
   if (cmd.type !== 'makeVehicle') return undefined;
   const problem = vehicleProblem(state, u, cmd.vehicle);
   if (problem) return problem;
@@ -66,7 +68,7 @@ export function makeVehicle(state: GameState, civId: number, type: VehicleType, 
   return v;
 }
 /** 지금 탈 수 있는 가장 가까운 우리 탈것 */
-export const mountNear = (state: GameState, u: Unit): Vehicle | null => nearest(state.vehicles, u.pos, REACH + 1.8, v => v.civId === u.civId && v.rider === null && readyOf(state, v) && dist(v.pos, u.pos) < VEHICLES[v.type].radius + REACH);
+export const mountNear = (state: GameState, u: Unit): Vehicle | null => nearest(state.vehicles, u.pos, REACH + 2.2, v => v.civId === u.civId && freeSeat(v) >= 0 && readyOf(state, v) && !towedBy(state, v) && dist(v.pos, u.pos) < VEHICLES[v.type].radius + REACH);
 function ride(state: GameState, u: Unit): string | null {
   if (u.vehicleId !== null) {
     if (u.act) return '지금은 내릴 수 없습니다';
@@ -85,16 +87,46 @@ function ride(state: GameState, u: Unit): string | null {
     startSeize(foe, u);
     return null;
   }
-  if (u.carry && v.type !== 'cart') return '들고 있는 것을 먼저 맡겨야 합니다';
-  delete v.seize; v.rider = u.id; u.vehicleId = v.id; u.pos = { ...v.pos }; u.blocking = false; u.draw = 0; u.push = { x: 0, z: 0 }; u.queued = null;
+  if (u.carry && !VEHICLES[v.type].load) return '들고 있는 것을 먼저 맡겨야 합니다';
+  delete v.seize; sit(v, u, freeSeat(v)); u.pos = { ...v.pos }; u.blocking = false; u.draw = 0; u.push = { x: 0, z: 0 }; u.queued = null;
   return null;
+}
+/** 지금 걸 수 있는 가까운 우리 대포 */
+export const hitchNear = (state: GameState, v: Vehicle): Vehicle | null =>
+  RIDES[v.type].pull ? nearest(state.vehicles, v.pos, 8, x => x.type === 'cannon' && x.civId === v.civId && x.rider === null && readyOf(state, x) && !towedBy(state, x) && dist(x.pos, v.pos) < VEHICLES[v.type].radius + VEHICLES.cannon.radius + HITCH.reach) : null;
+function hitch(state: GameState, u: Unit): string | null {
+  const v = vehicleOf(state, u);
+  if (!v || v.rider !== u.id || !RIDES[v.type].pull) return '말이나 차를 몰 때 대포를 걸 수 있습니다';
+  if (v.tow !== undefined) { unhitch(state, v); return null; }
+  if (Math.abs(v.speed) > 2) return '멈추어야 걸 수 있습니다';
+  const gun = hitchNear(state, v);
+  if (!gun) return '가까이에 걸 대포가 없습니다';
+  v.tow = gun.id; gun.speed = 0; delete gun.seize;
+  return null;
+}
+function unhitch(state: GameState, v: Vehicle): void {
+  const gun = state.vehicles.find(x => x.id === v.tow);
+  delete v.tow;
+  if (gun) gun.cooldown = Math.max(gun.cooldown, HITCH.ready);
+}
+/** 걸린 대포는 고리에 끌려온다. 포신은 가던 쪽의 뒤를 본다. */
+function drag(state: GameState, L: Lookup, v: Vehicle): void {
+  const gun = state.vehicles.find(x => x.id === v.tow);
+  if (!gun || gun.civId !== v.civId || gun.rider !== null) { delete v.tow; return; }
+  const d = head(v), back = VEHICLES[v.type].radius * 0.95, long = VEHICLES.cannon.radius * 1.15, hook = { x: v.pos.x - d.x * back, z: v.pos.z - d.z * back }, dx = gun.pos.x - hook.x, dz = gun.pos.z - hook.z, l = length(dx, dz);
+  const way = l > 0.05 ? { x: dx / l, z: dz / l } : { x: -d.x, z: -d.z }, to = { x: hook.x + way.x * long, z: hook.z + way.z * long }, gap = dist(to, gun.pos), step = Math.min(1, 0.9 / Math.max(gap, 0.9));
+  gun.pos.x += (to.x - gun.pos.x) * step; gun.pos.z += (to.z - gun.pos.z) * step; gun.facing = Math.atan2(way.x, way.z); gun.speed = 0;
+  // 벽에 걸려 너무 벌어지면 고리가 벗겨진다.
+  settleRide(L, gun);
+  if (dist(gun.pos, hook) > long + HITCH.reach * 1.4) unhitch(state, v);
 }
 /** 내리거나 떨어진다. 탈것 옆의 빈 쪽에 선다. */
 export function dismount(state: GameState, u: Unit): void {
   const v = vehicleOf(state, u);
   u.vehicleId = null; u.draw = 0;
   if (!v) return;
-  v.rider = null; delete v.strikeAt;
+  if (v.rider === u.id) delete v.strikeAt;
+  vacate(v, u.id);
   const r = VEHICLES[v.type].radius + BODY.radius + 0.15, edge = WORLD / 2 - 1.5;
   const spots = [1, -1, 2, 0].map(k => ({ x: v.pos.x + Math.sin(v.facing + (k * Math.PI) / 2) * r, z: v.pos.z + Math.cos(v.facing + (k * Math.PI) / 2) * r }));
   // 성벽 너머로 내려 벽을 넘는 일이 없게 가는 길도 본다.
@@ -116,8 +148,7 @@ export function hurtVehicle(state: GameState, v: Vehicle, damage: number, civId:
   if (by) by.foughtAt = state.time;
   note(state, { at: v.pos, kind: 'building', amount: Math.round(damage), by: by?.id ?? 0, to: v.id });
   if (v.hp > 0) return;
-  const rider = v.rider === null ? null : state.units.find(u => u.id === v.rider);
-  if (rider && rider.activity !== 'down') { dismount(state, rider); stagger(state, rider, 0.8); }
+  for (const id of aboard(v)) { const u = state.units.find(x => x.id === id); if (u && u.activity !== 'down') { dismount(state, u); shaken(state, u); } }
   state.vehicles = state.vehicles.filter(x => x !== v);
   // 부서진 짐수레의 짐은 절반을 부순 쪽이 챙긴다.
   const thief = state.civs[civId];
@@ -131,13 +162,31 @@ export function hurtVehicle(state: GameState, v: Vehicle, damage: number, civId:
 export function drive(state: GameState, L: Lookup, u: Unit, dt: number): void {
   const v = vehicleOf(state, u), h = u.hero!;
   if (!v) { u.vehicleId = null; return; }
+  if (GUNS[v.type] && gunnerOf(v) === u.id) workGun(state, L, v, u, dt);
+  u.blocking = false;
+  if (v.rider !== u.id) { u.pos.x = v.pos.x; u.pos.z = v.pos.z; u.facing = GUNS[v.type]?.turret ? v.turret ?? v.facing : length(h.aim.x, h.aim.z) > 0.01 ? Math.atan2(h.aim.x, h.aim.z) : v.facing; return; }
   const stunned = u.act?.kind === 'stagger', busy = v.strikeAt !== undefined;
   steerRide(state, L, v, h, stunned || busy, dt);
+  if (RIDES[v.type].crush) runOver(state, L, v, u);
   if (v.type === 'horse') { trample(state, L, v, u); if (h.attack && !stunned && !WEAPONS[weaponOf(u)].range) startSwing(state, u, aimOf(state, L, u, WEAPONS[weaponOf(u)].reach + 2)); }
   if (v.type === 'ram' && h.attack && !busy && v.cooldown <= 0) { v.strikeAt = state.time + ENGINE.ram; v.cooldown = VEHICLES.ram.cooldown; u.foughtAt = state.time; }
   if (v.type === 'catapult') aimEngine(state, v, u, dt);
   u.facing = u.act?.kind === 'swing' ? Math.atan2(u.act.dir.x, u.act.dir.z) : v.facing;
-  u.pos.x = v.pos.x; u.pos.z = v.pos.z; u.blocking = false;
+  u.pos.x = v.pos.x; u.pos.z = v.pos.z;
+}
+/** 차와 탱크 앞에 선 사람은 치이고 밀려난다. 말과 달리 막아서도 멈추지 않는다. */
+function runOver(state: GameState, L: Lookup, v: Vehicle, driver: Unit): void {
+  const [from, most] = RIDES[v.type].crush!, s = Math.abs(v.speed);
+  if (s < from || state.time < (v.bumpAt ?? 0)) return;
+  const spec = VEHICLES[v.type], d = head(v), way = v.speed < 0 ? -1 : 1, k = s / spec.speed;
+  let hits = 0;
+  for (let c = 0; c < L.units.length; c++) if (c !== v.civId) for (const foe of L.units[c]) {
+    const dx = foe.pos.x - v.pos.x, dz = foe.pos.z - v.pos.z;
+    if (foe.activity === 'down' || foe.vehicleId !== null || length(dx, dz) > spec.radius + BODY.radius + 0.2 || (dx * d.x + dz * d.z) * way < 0.3) continue;
+    const got = hurtUnit(state, foe, { damage: most * k, civId: v.civId, by: driver, from: { x: v.pos.x, z: v.pos.z }, stagger: 3, push: 7, breaks: 3 });
+    if (got !== 'none' && got !== 'dodge') hits++;
+  }
+  if (hits) { v.bumpAt = state.time + 0.6; if (RIDES[v.type].body !== 'track') v.speed *= 0.8; }
 }
 /** 달리는 말이 앞의 적을 들이받는다. 창을 들고 막아선 적에게는 말이 다친다. */
 function trample(state: GameState, L: Lookup, v: Vehicle, rider: Unit): void {
@@ -195,17 +244,28 @@ function engage(state: GameState, L: Lookup, v: Vehicle): void {
 
 // ---------- 모든 탈것 ----------
 
-export function stepVehicles(state: GameState, dt: number): void {
+/** mine은 멀티의 화면이 내 몸만 먼저 움직일 때 내가 탄 탈것이다. 함께 탄 사람은 그 판에 없으므로 자리를 비우지 않는다. */
+export function stepVehicles(state: GameState, dt: number, mine: number | null = null): void {
   if (!state.vehicles.length) return;
   const L = lookup(state);
   for (const v of [...state.vehicles]) {
     v.cooldown = Math.max(0, v.cooldown - dt);
-    const rider = v.rider === null ? null : state.units.find(u => u.id === v.rider);
-    if (v.rider !== null && (!rider || rider.vehicleId !== v.id)) { v.rider = null; delete v.strikeAt; }
+    if (v.id !== mine) for (const id of aboard(v)) if (!state.units.some(u => u.id === id && u.vehicleId === v.id)) { if (v.rider === id) delete v.strikeAt; vacate(v, id); }
+    const burn = RIDES[v.type].burn;
+    if (burn && v.rider !== null && Math.abs(v.speed) > 0.5 && !dry(state, v)) { const stock = state.civs[v.civId].stock; stock[burn[0]] = Math.max(0, stock[burn[0]] - (burn[1] / 60) * dt); }
+    if (RIDES[v.type].body === 'track' && Math.abs(v.speed) > 1.5) fellTrees(state, v);
+    if (v.stuckUntil !== undefined && state.time > v.stuckUntil + 10) delete v.stuckUntil;
+    if (v.rider === null && v.heat) { v.heat = Math.max(0, v.heat - dt / 5); if (!v.heat) delete v.heat; }
     if (v.rider === null && v.speed) { accelerate(state, v, 0, dt); moveRide(state, L, v, dt); delete v.steer; }
     if (v.strikeAt !== undefined && state.time >= v.strikeAt) engage(state, L, v);
     careFor(state, L, v, dt);
   }
   jostle(state, L);
-  for (const v of state.vehicles) if (v.rider !== null) { const u = state.units.find(x => x.id === v.rider); if (u) { u.pos.x = v.pos.x; u.pos.z = v.pos.z; } }
+  for (const v of state.vehicles) if (v.tow !== undefined) drag(state, L, v);
+  for (const v of state.vehicles) for (const id of aboard(v)) { const u = state.units.find(x => x.id === id); if (u) { u.pos.x = v.pos.x; u.pos.z = v.pos.z; } }
+}
+/** 궤도가 지나간 나무는 넘어진다. 그루터기는 캐어 없앤 나무처럼 때가 되면 다시 자란다. */
+function fellTrees(state: GameState, v: Vehicle): void {
+  const r = RIDES[v.type].girth + 0.4;
+  for (const n of state.nodes) if (n.kind === 'wood' && n.amount > 0 && Math.abs(n.pos.x - v.pos.x) < r && Math.abs(n.pos.z - v.pos.z) < r && dist(n.pos, v.pos) < r) { n.amount = 0; v.speed *= 0.75; }
 }

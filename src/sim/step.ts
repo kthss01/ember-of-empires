@@ -19,6 +19,8 @@ import { placementProblem } from './territory';
 import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
+import { openSeat } from './ride-crew';
+import { armsOf } from './arms';
 import { finaleCommand } from './finale';
 import { folkCommand, stepFolk } from './folk';
 import { checkWinner, cultureGoal } from './victory';
@@ -119,7 +121,12 @@ function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
   u.stamina = clamp(u.stamina + (sprint ? -HERO.sprintDrain : u.act || u.blocking ? 0 : staminaRegen(u)) * dt, 0, HERO.stamina);
   if (state.time - u.foughtAt > HERO.calm) u.hp = Math.min(u.maxHp, u.hp + regenOf(state, u) * dt);
   u.activity = 'idle';
-  if (u.vehicleId !== null) { drive(state, L, u, dt); return; }
+  if (u.vehicleId !== null) {
+    drive(state, L, u, dt);
+    // 트인 짐칸에 앉은 사람은 제 활과 총을 쏠 수 있다.
+    if (u.vehicleId !== null && openSeat(state, u) && armsOf(u).range && !armsOf(u).toss) { stepSwap(state, u); if (!swapping(state, u)) stepHands(state, L, u, dt); }
+    return;
+  }
   stepSwap(state, u);
   const swap = swapping(state, u), guard = stepGuard(state, u, h.block && !swap);
   if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink') steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);

@@ -85,10 +85,12 @@ export interface StallItem { gear: Gear; price: number; until: number; by: numbe
 export interface Drop { id: number; pos: Vec2; kind: ResourceKind; amount: number; until: number }
 
 /** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
-export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
+export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult' | 'cannon' | 'steamer' | 'truck' | 'armoured' | 'tank';
 export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Vec2; facing: number; hp: number; maxHp: number; rider: number | null; cooldown: number; speed: number; load: Cost; /** 충차가 들이받거나 투석기가 놓는 시각. 그 전까지는 뒤로 당기는 중 */ strikeAt?: number; hurtAt?: number;
   /** 핸들이 꺾인 정도 -1~1. +가 왼쪽 */ steer?: number; /** 말의 숨 0~100. 없으면 가득하다. */ breath?: number; /** 다 짜 맞추는 시각. 그 전에는 탈 수 없다. */ readyAt?: number;
-  /** 빼앗는 중인 사람과 흐른 초 */ seize?: { civId: number; by: number; done: number }; /** 마지막으로 세게 박은 시각 */ crashAt?: number }
+  /** 빼앗는 중인 사람과 흐른 초 */ seize?: { civId: number; by: number; done: number }; /** 마지막으로 세게 박은 시각 */ crashAt?: number;
+  /** 모는 사람 말고 함께 탄 사람. 포탑이 있으면 0번이 쏘는 자리다. */ crew?: (number | null)[]; /** 포탑이 향한 쪽 (땅 기준 각도). 없으면 몸과 같다. */ turret?: number; /** 총열이 달아오른 정도 0~1 */ heat?: number; /** 마지막으로 포나 총을 쏜 시각 */ firedAt?: number;
+  /** 이때까지 바퀴나 궤도가 걸려 가지 못한다. */ stuckUntil?: number; /** 뒤에 걸고 가는 대포 */ tow?: number; /** 다시 사람을 칠 수 있는 시각 */ bumpAt?: number }
 
 export type SkillId =
   | 'dash' | 'bash' | 'whirl' | 'pierce' | 'sweep' | 'leap' | 'fan' | 'backstep' | 'longshot'
@@ -494,7 +496,7 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number; /** 던진 투창. 떨어진 자리에 남고, 막은 방패에 박힌다. */ spear?: boolean }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb' | 'shell'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 화톳마루와 큰 건축에 또 곱하는 값 */ hall?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number; /** 던진 투창. 떨어진 자리에 남고, 막은 방패에 박힌다. */ spear?: boolean }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat' | 'mark'; amount: number; by: number; to: number; good?: Good; /** 총알이 박힌 자리(kind가 mark일 때): 높이, 날아온 쪽, 박힌 것 */ mark?: { y: number; dir: Vec2; on: 'ground' | 'wood' | 'stone' | 'metal'; /** 자국이 남는 반듯한 겉면 */ sticks?: true } }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
@@ -585,6 +587,10 @@ export type Command =
   | { type: 'makeVehicle'; unitId: number; vehicle: VehicleType }
   /** 가까운 탈것에 타거나, 타고 있으면 내린다. */
   | { type: 'ride'; unitId: number }
+  /** 여럿이 탄 탈것에서 모는 자리와 쏘는 자리를 맞바꾼다. */
+  | { type: 'seat'; unitId: number }
+  /** 타고 있는 것 뒤에 가까운 대포를 걸거나 뗀다. */
+  | { type: 'hitch'; unitId: number }
   /** 다 지은 건물을 한 단계 올려 짓기 시작한다. */
   | { type: 'upgrade'; civId: number; buildingId: number }
   | { type: 'discard'; unitId: number; index: number }
