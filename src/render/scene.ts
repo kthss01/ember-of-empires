@@ -157,7 +157,7 @@ export class GameView {
     this.grass.update(state, this.look, this.camera, rich);
     this.day.update(state, state.time + ahead, this.clock, this.look);
     this.ambience.update(state, hero, this.people.shown, this.look, this.clock, dt, rich);
-    this.sites.update(state, this.clock, this.day.night);
+    this.sites.update(state, this.clock, this.day.night, this.camera);
     this.town.update(state, this.look, this.camera, this.clock, this.day.night);
     const left = this.markerUntil - this.clock;
     this.marker.visible = left > 0;
