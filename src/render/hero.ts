@@ -5,15 +5,15 @@ import { BEAT } from '../sim/config';
 import { armsOf, reloading as reloadingOf, spearsOf } from '../sim/arms';
 import { ITEMS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
-import type { GameState, Job, ResourceKind, Slot, StyleId, Unit, WeaponKind } from '../sim/types';
+import type { GameState, Job, ResourceKind, Slot, Unit, WeaponKind } from '../sim/types';
 import { shown } from '../sim/wardrobe';
 import { LEAD, type Followed } from './follow';
 import { lookKey, type Look } from './heroBody';
 import { heroModel } from './heroDress';
 import { CIVS } from './looks';
 import { FETCH, Motion, WELL, type Drive } from './heroMotion';
-import { merge, paint } from './kit';
-import { BOW, loadModel, sackModel, shieldModel, toolModel, type ToolKind } from './heroTools';
+import { paint } from './kit';
+import { BOW, grenadeModel, loadModel, magazineModel, sackModel, shieldModel, sparesModel, toolModel, type ToolKind } from './heroTools';
 import { makeRig, type BoneName, type Rig } from './rig';
 import { clamp, TAU } from './sculpt';
 import { heightAt } from './terrain';
@@ -21,9 +21,9 @@ import { heightAt } from './terrain';
 // 주인공을 뼈대가 있는 모델로 그린다. 화면 한가운데 늘 보이는 사람이라 따로 공을 들인다.
 /** 가까운 수도 멀리 흩어 놓는다. */
 const mix = (n: number): number => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return (n ^ (n >>> 16)) >>> 0; };
-/** 모습이 마련된 마지막 장비 단계. 그보다 높은 단계의 장비는 이 단계의 모습으로 그린다. 새 단계의 모델이 들어오면 올린다. */
-const LOOK_TIER = 3;
-const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? Math.min(LOOK_TIER, ITEMS[u.gear[slot]!.item].tier) : 0);
+/** 모습이 마련된 마지막 장비 단계. 그보다 높은 단계의 장비는 이 단계의 모습으로 그린다. 옷과 연장은 3단계까지, 무기와 방패는 5단계까지 있다. 새 단계의 모델이 들어오면 올린다. */
+const LOOK_TIER = 3, ARM_TIER = 5;
+const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? Math.min(slot === 'weapon' ? ARM_TIER : LOOK_TIER, ITEMS[u.gear[slot]!.item].tier) : 0);
 
 /** 유닛의 겉모습. 진영, 직업, 시대, 입은 장비가 모두 드러난다. */
 export function lookOf(state: GameState, u: Unit): Look {
@@ -92,6 +92,12 @@ const STOW = {
   bow: basis([0, 0, -1], [-0.35, 0.94, 0], [0, 0.05, -0.2]),
   blade: basis([1, 0, 0], [0.08, -0.9, -0.42], [0.075, 0.03, 0.07]),
   tool: basis([-1, 0, 0], [0, 1, 0], [-0.075, -0.42, 0.02]),
+  /** 왼쪽 허리에 찬 짧은 총. 손잡이가 앞을 보고 총구는 아래 뒤를 본다. */
+  side: basis([-1, 0, 0], [0.05, -0.95, -0.3], [0.09, 0.0, 0.05]),
+  /** 등에 납작하게 멘 쇠뇌. 활대가 어깨 사이에 가로놓이고 윗면이 바깥을 본다. */
+  flat: basis([0.92, 0.4, 0], [-0.4, 0.92, 0], [0.05, -0.2, -0.1]),
+  /** 허리띠에 걸어 늘어뜨린 돌팔매 */
+  belt: new THREE.Matrix4().makeTranslation(0.095, 0.02, 0.04),
   shield: new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(0, -0.02, -0.07),
   /** 아래팔에 찬 방패. 방패의 너비(z)가 아래팔을 따라 놓이고, 높이(y)는 팔을 가로로 들면 위를 본다. 막는 자세에서도 바로 서도록 20도 기울였다. */
   arm: new THREE.Matrix4().makeRotationX((110 * Math.PI) / 180).setPosition(0.075, -0.12, 0),
@@ -112,13 +118,13 @@ const PACK = -0.306;
 const boxOf = (geo: THREE.BufferGeometry): THREE.Box3 => { if (!geo.boundingBox) geo.computeBoundingBox(); return geo.boundingBox!; };
 const JOB_TOOL: Record<Job, ToolKind | null> = { gatherer: 'axe', builder: 'hammer', crafter: 'hammer', soldier: null };
 const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold', 'coal', 'oil'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
-/** 새 종류의 모델이 나올 때까지 닮은 무기를 늘이거나 줄여 그린다. */
-const LENGTH: Partial<Record<StyleId, number>> = { dagger: 0.55, longblade: 1.15, javelin: 0.85, handgun: 0.6 };
 const zAxis = new THREE.Vector3(0, 0, 1), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), magAt = new THREE.Matrix4();
 
 interface Hero {
   holder: THREE.Group; rig: Rig; body: THREE.SkinnedMesh; shade: THREE.SkinnedMesh; motion: Motion; key: string;
-  tool: THREE.Mesh; arm: THREE.Mesh; shield: THREE.Mesh; load: THREE.Mesh; sack: THREE.Mesh; mag: THREE.Mesh; strings: THREE.Mesh[]; arrow: THREE.Mesh;
+  tool: THREE.Mesh; arm: THREE.Mesh; shield: THREE.Mesh; load: THREE.Mesh; sack: THREE.Mesh; mag: THREE.Mesh; spare: THREE.Mesh; strings: THREE.Mesh[]; arrow: THREE.Mesh;
+  /** 손에 든 총의 총구 자리 [y, z]. 총검처럼 총구보다 앞으로 나간 것이 달린 총을 쏠 때만 있다. */
+  muzzle: [number, number] | null;
   x: number; z: number; f: number; vf: number; vs: number; turn: number; ready: number; low: number; used: boolean;
   /** 지금 동작에서 한 번만 재 두는 값: 동작이 시작한 때, 옆으로 도는 방향, 잇달아 베는 마지막 차례, 다 뻗은 길이 */
   cutAt: number; cutTurn: number; cutLast: number; cutFar: number;
@@ -141,7 +147,8 @@ export class Heroes {
     if (m.parent !== h.rig.by.gripR || !m.visible) return false;
     if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
     h.holder.updateMatrixWorld(true);
-    m.localToWorld(out.tip.set(0, 0, m.geometry.boundingBox!.max.z)); m.localToWorld(out.root.set(0, 0, 0.1));
+    const muzzle = m === h.arm ? h.muzzle : null;
+    m.localToWorld(muzzle ? out.tip.set(0, muzzle[0], muzzle[1]) : out.tip.set(0, 0, m.geometry.boundingBox!.max.z)); m.localToWorld(out.root.set(0, 0, 0.1));
     return true;
   }
 
@@ -159,7 +166,7 @@ export class Heroes {
     const line = new THREE.CylinderGeometry(0.0028, 0.0028, 1, 4).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     const strings = [0, 1].map(() => new THREE.Mesh(line, STRING)), arrow = part();
     arrow.matrixAutoUpdate = true; arrow.geometry = arrowModel();
-    const h: Hero = { holder, rig, body, shade, motion: new Motion(u.id), key: '', tool: part(), arm: part(), shield: part(), load: part(), sack: part(), mag: part(MAG), strings, arrow, x: u.pos.x, z: u.pos.z, f: u.facing, vf: 0, vs: 0, turn: 0, ready: 0, low: 0, used: true, cutAt: -1, cutTurn: 1, cutLast: 0, cutFar: 0, hang: HANG };
+    const h: Hero = { holder, rig, body, shade, motion: new Motion(u.id), key: '', tool: part(), arm: part(), shield: part(), load: part(), sack: part(), mag: part(MAG), spare: part(), muzzle: null, strings, arrow, x: u.pos.x, z: u.pos.z, f: u.facing, vf: 0, vs: 0, turn: 0, ready: 0, low: 0, used: true, cutAt: -1, cutTurn: 1, cutLast: 0, cutFar: 0, hang: HANG };
     h.arm.add(...strings, arrow);
     rig.by.back.add(h.load, h.sack);
     h.sack.geometry = sackModel(); h.sack.matrix.makeTranslation(0, -0.2, -0.13);
@@ -190,11 +197,12 @@ export class Heroes {
     const kindOf = u.gear.weapon && ITEMS[u.gear.weapon.item].style, act = u.act, down = u.activity === 'down', weapon = weaponOf(u), shooter = weapon === 'bow' || weapon === 'gun', armed = !!u.gear.weapon;
     const stony = !!act?.stone || (!act && !down && !ride && !!u.hero?.aiming && !!u.hero.stone); // 돌을 들고 겨누거나 던지는 중
     const working = !act && !down && !ride && (u.activity === 'gather' || u.activity === 'build'), striking = !!act && (act.kind === 'swing' || act.kind === 'skill'), craft = striking && act!.kind === 'skill' && u.job !== 'soldier';
-    const aiming = !stony && shooter && armed && !act && !down && (!!u.hero?.aiming || u.draw > 0.02), arms = armsOf(u), poised = !stony && !!arms.toss && !act && !down && !!u.hero?.aiming && spearsOf(u) > 0, reloading = weapon === 'gun' && armed && !act && !down && reloadingOf(u, now);
+    const sling = kindOf === 'sling', cross = kindOf === 'crossbow', gun = weapon === 'gun' || cross; // 쇠뇌는 총처럼 어깨에 대고 쏘고, 쏜 뒤에 다시 잰다
+    const aiming = !stony && shooter && armed && !act && !down && (!!u.hero?.aiming || u.draw > 0.02), arms = armsOf(u), poised = !stony && !!arms.toss && !act && !down && !!u.hero?.aiming && spearsOf(u) > 0, reloading = gun && armed && !act && !down && reloadingOf(u, now);
     // 말 위에서는 걸을 때처럼 무기를 뽑아 휘두른다. 수레와 공성 무기에서는 싸우지 않는다.
     const saddle = ride?.type === 'horse';
     const fight = !down && !craft && (!ride || saddle) && (striking || u.blocking || aiming || poised || reloading || (now - u.foughtAt < 4 && !working));
-    const shotAgo = u.firedAt === undefined ? 9 : now - u.firedAt, blow = weapon === 'gun' && shotAgo >= 0 && shotAgo < 0.6 ? clamp((arms.kick?.up ?? 0.05) / 0.045, 0.3, 1.2) * Math.min(1, shotAgo / 0.025) * Math.exp(-shotAgo * 9) : 0;
+    const shotAgo = u.firedAt === undefined ? 9 : now - u.firedAt, blow = gun && shotAgo >= 0 && shotAgo < 0.6 ? (cross ? 0.3 : clamp((arms.kick?.up ?? 0.05) / 0.045, 0.3, 1.2)) * Math.min(1, shotAgo / 0.025) * Math.exp(-shotAgo * 9) : 0;
     h.ready += ((fight ? 1 : 0) - h.ready) * Math.min(1, dt * (shotAgo < 0.3 ? 22 : 7));
     const low = u.low !== undefined && !act && !down && !ride ? 1 : weapon === 'gun' && u.set && !act && !down && arms.brace ? 0.8 : 0;
     h.low += (low - h.low) * Math.min(1, dt * 11);
@@ -229,7 +237,7 @@ export class Heroes {
     else if (ride && !(saddle && striking && !craft)) mode = `ride:${ride.type}`;
     else if (stony && !act) { mode = 'throw:0'; wind = 0.6; }
     else if (poised) { mode = 'throw:0'; wind = 0.7; } // 투창을 어깨 위로 들고 겨눈다
-    else if (!act) mode = u.blocking ? 'block' : reloading && shotAgo >= 0.45 ? 'reload' : aiming || (weapon === 'gun' && armed && shotAgo < 0.45) ? 'aim' : working ? `work:${kindOfWork}` : 'move';
+    else if (!act) mode = u.blocking ? 'block' : reloading && shotAgo >= 0.45 ? 'reload' : aiming || (gun && armed && shotAgo < 0.45) ? 'aim' : working ? `work:${kindOfWork}` : 'move';
 
     // 손에 든 것과 메거나 찬 것
     const by = h.rig.by, faction = look.faction, gear = u.gear, drinking = act?.kind === 'drink' || act?.kind === 'throw' || stony;
@@ -244,43 +252,54 @@ export class Heroes {
       if (inHand) { support = kindOfWork === 'reap' || toolKind === 'hammer' ? null : m.support; held = true; reach = lengthOf(m.geo); }
     }
     h.tool.visible = !!toolKind;
-    const drawn = armed && fight && !inHand && !drinking && h.ready > 0.25, bow = weapon === 'bow';
+    const drawn = armed && fight && !inHand && !drinking && h.ready > 0.25, bow = weapon === 'bow' && !sling && !cross; // 돌팔매와 쇠뇌는 오른손에 쥔다
+    // 다시 재는 법과 그 진행(재지 않으면 -1). 뒤로 재는 강선총은 총알 한 알을 넣고, 쇠뇌는 시위를 당겨 건다.
+    const way: NonNullable<Drive['way']> = cross ? 'span' : arms.each || kindOf === 'rifle' ? 'each' : arms.mag ? 'mag' : 'ball', filling = reloading ? clamp(1 - (u.reloadAt - now) / (arms.each ?? arms.reload ?? 1), 0, 1) : -1;
+    const loading = drawn && (way === 'mag' || way === 'each') ? filling : -1, maker = gear.weapon?.own ?? faction; // 문명 전용 무기는 누가 들어도 만든 문명의 모습이다
+    h.muzzle = null;
     if (armed) {
-      const m = toolModel(weapon, tierOf(u, 'weapon'), gear.weapon!.grade, faction), size = SIZE[weapon];
-      h.arm.geometry = m.geo;
-      place(h.arm, drawn ? (bow ? by.gripL : by.gripR) : weapon === 'blade' ? by.hangL : by.back, drawn ? null : weapon === 'blade' ? STOW.blade : bow ? STOW.bow : weapon === 'spear' || weapon === 'gun' ? STOW.long : STOW.heavy, size);
-      const long = (kindOf && LENGTH[kindOf]) || 1, deep = (size ? size[2] : 1) * long; // 새 종류의 모델이 나올 때까지 닮은 무기를 늘이거나 줄여 그린다
-      if (long !== 1) h.arm.matrix.scale(v1.set(1, 1, long));
-      if (!drawn && (weapon === 'spear' || weapon === 'gun')) { // 긴 자루는 달릴 때 뒤축이 땅에 끌리지 않을 만큼 올려 멘다
+      const m = toolModel(weapon, tierOf(u, 'weapon'), gear.weapon!.grade, maker, kindOf ?? undefined), size = SIZE[weapon], side = kindOf === 'pistol' || kindOf === 'handgun', onBack = weapon !== 'blade' && !side && !sling;
+      // 돌리지 않는 돌팔매와 등에 멘 도리깨는 늘어진 모습을, 탄창을 가는 동안에는 탄창을 뺀 총을, 쏘고 난 쇠뇌는 시위가 풀린 모습을 그린다
+      h.arm.geometry = (sling || !drawn ? m.slack : null) ?? ((way === 'mag' && loading >= 0) || (cross && now < u.reloadAt) ? m.bare : null) ?? m.geo;
+      place(h.arm, drawn ? (bow ? by.gripL : by.gripR) : onBack ? by.back : by.hangL, drawn ? null : weapon === 'blade' ? STOW.blade : sling ? STOW.belt : side ? STOW.side : cross ? STOW.flat : bow ? STOW.bow : weapon === 'spear' || weapon === 'gun' ? STOW.long : STOW.heavy, size);
+      const deep = size ? size[2] : 1;
+      if (!drawn && onBack && (weapon === 'spear' || weapon === 'gun')) { // 긴 자루는 달릴 때 뒤축이 땅에 끌리지 않을 만큼 올려 멘다
         const up = (BUTT + 0.25 - boxOf(m.geo).min.z * deep * 0.917) / 0.917;
         if (up > 0) { h.arm.matrix.elements[12] -= 0.399 * up; h.arm.matrix.elements[13] += 0.917 * up; }
       }
-      if (!drawn && pack && weapon !== 'blade') h.arm.matrix.elements[14] = PACK - 0.03;
-      if (drawn && !bow) { support = m.support; held = true; reach = lengthOf(m.geo) * deep; }
+      if (!drawn && pack && onBack) h.arm.matrix.elements[14] = PACK - 0.03;
+      if (drawn && !bow) { support = m.support; held = true; reach = lengthOf(m.geo) * deep; if (m.muzzle && !act?.club) h.muzzle = m.muzzle; }
     }
     h.arm.visible = armed && !(arms.toss && (act?.toss ? now >= act.hitAt : !spearsOf(u)));
-    const twin = kindOf === 'twin', shield = weapon === 'blade' && armed && kindOf !== 'dagger' && (!twin || drawn); // 쌍칼은 방패 자리에 칼 하나를 더 쥔다.
+    // 투창의 여벌은 등에 멘다. 손에 든 것이나 등에 멘 첫 자루 말고 남은 만큼이다.
+    const spares = armed && arms.toss ? Math.min(2, spearsOf(u) - (h.arm.visible ? 1 : 0)) : 0;
+    h.spare.visible = spares > 0;
+    if (spares > 0) {
+      h.spare.geometry = sparesModel(tierOf(u, 'weapon'), maker, spares); place(h.spare, by.back, STOW.long, SIZE.spear);
+      h.spare.matrix.elements[12] -= 0.055; h.spare.matrix.elements[13] -= 0.024; if (pack) h.spare.matrix.elements[14] = PACK - 0.03;
+    }
+    const twin = kindOf === 'twin', shield = weapon === 'blade' && armed && kindOf !== 'dagger'; // 쌍칼은 방패 자리에 칼 하나를 더 쥔다.
     let push = 0; // 등에 멘 방패 위에 자루를 얹느라 뒤로 물리는 거리
-    if (shield && twin) { h.shield.geometry = h.arm.geometry; place(h.shield, by.gripL, null, SIZE.blade); }
+    if (shield && twin) { h.shield.geometry = h.arm.geometry; place(h.shield, drawn ? by.gripL : by.hangL, drawn ? null : STOW.blade, SIZE.blade); }
     else if (shield) {
-      const geo = shieldModel(tierOf(u, 'weapon'), faction), box = boxOf(geo);
+      const geo = shieldModel(tierOf(u, 'weapon'), maker), box = boxOf(geo);
       h.shield.geometry = geo; place(h.shield, drawn ? by.foreArmL : by.back, drawn ? STOW.arm : STOW.shield);
       // 방패의 바깥은 x+다. 바구니를 졌으면 바구니 바깥에 걸고, 아니면 자루가 방패 바깥에 얹힌다.
       if (!drawn) { if (pack) h.shield.matrix.elements[14] = PACK - 0.03; else push = 0.035 + box.max.x; } // 손잡이는 바구니 안으로 숨는다
     }
     h.shield.visible = shield;
     // 탄창이나 총알 한 발. 가는 동안에만 왼손이나 총에 붙여, 손이 무엇을 하는지 보이게 한다.
-    const loading = drawn && reloading && !!(arms.mag || arms.each) ? clamp(1 - (u.reloadAt - now) / (arms.each ?? arms.reload ?? 1), 0, 1) : -1;
-    h.mag.visible = loading >= 0 && (arms.each ? loading > 0.18 && loading < 0.72 : loading < 0.27 || loading > 0.4); // 멀리 뺀 사이에 새것으로 바꿔 쥔다.
-    if (h.mag.visible) { h.mag.geometry = magModel(!!arms.each); place(h.mag, by.gripR, magAt.makeTranslation(0, arms.each ? -0.05 - h.motion.reachDown * 0.12 : -0.1 - h.motion.reachDown * FETCH, WELL)); }
+    h.mag.visible = loading >= 0 && (way === 'each' ? loading > 0.18 && loading < 0.72 : loading < 0.27 || loading > 0.4); // 멀리 뺀 사이에 새것으로 바꿔 쥔다.
+    if (h.mag.visible) { h.mag.geometry = magazineModel(way === 'mag' && !MAGS.includes(kindOf) ? 'auto' : kindOf ?? undefined); place(h.mag, by.gripR, magAt.makeTranslation(0, way === 'each' ? -0.05 - h.motion.reachDown * 0.12 : -0.1 - h.motion.reachDown * FETCH, WELL)); }
     const carried = u.carry && u.carry.amount >= 1 && !down ? u.carry : null, full = carried ? clamp(carried.amount / carryMax(state, u), 0, 1) : 0;
     h.load.visible = !!carried && !(pack && drawn); h.sack.visible = !!carried && !pack; // 무기를 뽑으면 등의 바구니는 내려 둔 것으로 친다
     if (carried) { h.load.geometry = loadModel(carried.kind); h.load.matrix.makeScale(1, 0.55 + 0.45 * full, 1).setPosition(0, pack ? 0.085 : -0.13, pack ? -0.14 : -0.13 - push); h.sack.matrix.elements[14] = -0.13 - push; }
     if (stony && !(act && now >= act.hitAt)) { h.mag.visible = true; h.mag.geometry = pebble(); place(h.mag, by.gripR, null); } // 손에 쥔 돌
+    else if (act?.kind === 'throw' && !act.stone && now < act.hitAt) { h.mag.visible = true; h.mag.geometry = grenadeModel(); place(h.mag, by.gripR, null); } // 던지기 전의 수류탄
 
     const d: Drive = {
-      mode, fwd: h.vf, side: h.vs, turn: h.turn, wind, sweep, follow, after, stroke, club: !!act?.club, reload: reloading ? clamp(1 - (u.reloadAt - now) / (arms.each ?? arms.reload ?? 1), 0, 1) : null, way: arms.each ? 'each' : arms.mag ? 'mag' : 'ball', kick: blow, low: h.low < 0.01 ? 0 : h.low,
-      beat: (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null, ...(nth !== undefined && { nth }), ...(back !== undefined && { back }),
+      mode, fwd: h.vf, side: h.vs, turn: h.turn, wind, sweep, follow, after, stroke, club: !!act?.club, reload: reloading ? filling : null, way, kick: blow, low: h.low < 0.01 ? 0 : h.low,
+      beat: (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, weapon: cross ? 'gun' : weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null, ...(nth !== undefined && { nth }), ...(back !== undefined && { back }),
       cut: held && !act?.club ? cut : null, tool: reach, slip: drawn && weapon === 'spear' ? SLIP : 0, rest: act ? Math.max(0, act.until - now) : 0,
       held, support, ready: h.ready * (inHand ? 0 : 1), load: full * (working ? 0.3 : 1), draw: weapon === 'bow' && !arms.draw && !reloadingOf(u, now) ? 1 : u.draw, pitch: u.hero?.pitch ?? 0,
       dodge: act?.kind === 'dodge' ? [act.dir.x * sin + act.dir.z * cos, act.dir.x * cos - act.dir.z * sin] : [1, 0],
@@ -301,6 +320,7 @@ export class Heroes {
       const room = (by.hangL.matrixWorld.elements[13] + 0.03 - ground - CLEAR) / (lengthOf(h.arm.geometry) * size[2] * 1.02);
       h.hang = Math.min(clamp(room, 0.3, HANG), h.hang + dt * 0.12);
       hip(h.arm.matrix, h.hang, size);
+      if (twin) { h.shield.matrix.copy(h.arm.matrix); h.shield.matrix.elements[12] += 0.012; h.shield.matrix.elements[13] += 0.02; h.shield.matrix.elements[14] -= 0.05; } // 둘째 칼은 그 뒤에 나란히 찬다
     }
     if (d.slip > 0) h.arm.matrix.elements[14] = h.motion.slide * d.slip; // 찌를 때 자루가 손 안에서 앞으로 미끄러진다
     this.string(h, bow && armed, bow && drawn && (mode === 'aim' || (striking && after === 0)));
@@ -350,12 +370,10 @@ function turnOf(u: Unit, act: NonNullable<Unit['act']>): number {
   return 1;
 }
 
+/** 다시 잴 때 손에 쥐는 탄창과 총알, 던지기 전의 돌과 수류탄을 그리는 재질 */
 const MAG = new THREE.MeshLambertMaterial({ vertexColors: true });
-const magGeo: (THREE.BufferGeometry | null)[] = [null, null];
-/** 탄창과 총알 한 발. 총마다의 모델이 나오면 그쪽 것으로 바꾼다. */
-function magModel(one: boolean): THREE.BufferGeometry {
-  return (magGeo[+one] ??= one ? paint(new THREE.CylinderGeometry(0.014, 0.014, 0.075, 6), '#c0532f') : merge([paint(new THREE.BoxGeometry(0.042, 0.2, 0.085), '#6f787d'), paint(new THREE.BoxGeometry(0.03, 0.02, 0.06).translate(0, 0.105, 0), '#d2a544')]));
-}
+/** 제 모양의 탄창 조각이 있는 총. 나머지 총에 탄창이 생기면 자동 소총의 것을 쓴다. */
+const MAGS: readonly unknown[] = ['auto', 'machine', 'sniper'];
 
 let stoneGeo: THREE.BufferGeometry | null = null;
 const pebble = (): THREE.BufferGeometry => (stoneGeo ??= paint(new THREE.IcosahedronGeometry(0.06, 0).scale(1, 0.85, 1.1), '#8f8b83'));

@@ -97,33 +97,42 @@ function chain(m: Maker, pts: P2[], color: string): void {
     m.hard(ring.rotateX(tilt).translate(0, y, z), color);
   });
 }
-/** 도리깨: 자루 끝에 매단 추가 휘두르는 쪽(y-)으로 처져 있다. 나무는 끈으로 이은 짧은 몽둥이, 청동은 사슬 끝의 모난 추, 강철은 가시 돋친 쇠공. */
-function flail(m: Maker, color: string): number {
+/**
+ * 도리깨: 자루 끝에 매단 추가 휘두르는 쪽(y-)으로 처져 있다. 나무는 끈으로 이은 짧은 몽둥이, 청동은 사슬 끝의 모난 추, 강철은 가시 돋친 쇠공.
+ * hung이면 자루를 세워 등에 멨을 때의 모습이다: 추가 자루 끝에서 아래로 늘어져 자루 옆에 매달린다.
+ */
+function flail(m: Maker, color: string, hung: boolean): number {
   const t = m.tier;
   m.shaft(-0.34, 0.5, 0.0165, 0.3);
-  if (t <= 1) {
-    m.soft(strut([0, -0.03, 0.56], [0, -0.21, 0.84], 0.021, 0.026, 7), WOOD[0]).soft(ball(0.027, 0, -0.213, 0.845, 1, 1, 1, 6), WOOD[1]);
-    for (const k of [0.25, 0.7]) m.soft(wrap(0, 0.026, 0.006).rotateX(Math.atan2(0.18, 0.28)).translate(0, -0.03 - 0.18 * k, 0.56 + 0.28 * k), CORD);
-    m.soft(sweep([[0, 0.004, 0.49], [0, -0.004, 0.53], [0, -0.03, 0.565]], () => 0.007, 5, 6), CORD).soft(wrap(0.485, 0.02, 0.006), CORD).soft(wrap(0.465, 0.02, 0.006), CORD);
-  } else {
-    m.hard(turned([[0.47, 0.018], [0.478, 0.023], [0.505, 0.022], [0.515, 0.012]], 6), COLLAR[t]);
-    chain(m, [[-0.004, 0.535], [-0.022, 0.578], [-0.05, 0.62], [-0.084, 0.658]], t === 2 ? m.metal : '#8d979e');
-    if (t === 2) { // 모를 죽인 청동 추와 네 군데의 돌기
-      m.hard(rock(0.056, 0, -0.14, 0.725, 0.95, 1, 1.2, 0.3), m.metal);
-      for (const [y, z] of [[-0.085, 0.725], [-0.195, 0.725], [-0.14, 0.655], [-0.14, 0.795]]) m.hard(ball(0.016, 0, y, z, 1, 1, 1, 5), m.edge);
-      for (const q of [-1, 1]) m.hard(ball(0.016, q * 0.052, -0.14, 0.725, 1, 1, 1, 5), m.edge);
-    } else { // 가시 돋친 쇠공
-      m.hard(ball(0.05, 0, -0.142, 0.728, 1, 1, 1.05, 8), m.metal);
-      const c = new THREE.Vector3(0, -0.142, 0.728), up = new THREE.Vector3(0, 1, 0);
-      for (const d of [[0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0.1, -1], [1, 0, 0], [-1, 0, 0], [0.7, 0.7, 0.3], [-0.7, 0.7, 0.3], [0.7, -0.7, 0.3], [-0.7, -0.7, 0.3], [0.6, 0, -0.8], [-0.6, 0, -0.8]]) {
-        const v = new THREE.Vector3(...(d as P3)).normalize();
-        m.hard(facet(new THREE.ConeGeometry(0.013, 0.042, 4).translate(0, 0.065, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, v)).translate(c.x, c.y, c.z)), m.edge);
+  const head = () => {
+    if (t <= 1) {
+      m.soft(strut([0, -0.03, 0.56], [0, -0.21, 0.84], 0.021, 0.026, 7), WOOD[0]).soft(ball(0.027, 0, -0.213, 0.845, 1, 1, 1, 6), WOOD[1]);
+      for (const k of [0.25, 0.7]) m.soft(wrap(0, 0.026, 0.006).rotateX(Math.atan2(0.18, 0.28)).translate(0, -0.03 - 0.18 * k, 0.56 + 0.28 * k), CORD);
+      m.soft(sweep([[0, 0.004, 0.49], [0, -0.004, 0.53], [0, -0.03, 0.565]], () => 0.007, 5, 6), CORD);
+    } else {
+      chain(m, [[-0.004, 0.535], [-0.022, 0.578], [-0.05, 0.62], [-0.084, 0.658]], t === 2 ? m.metal : '#8d979e');
+      if (t === 2) { // 모를 죽인 청동 추와 네 군데의 돌기
+        m.hard(rock(0.056, 0, -0.14, 0.725, 0.95, 1, 1.2, 0.3), m.metal);
+        for (const [y, z] of [[-0.085, 0.725], [-0.195, 0.725], [-0.14, 0.655], [-0.14, 0.795]]) m.hard(ball(0.016, 0, y, z, 1, 1, 1, 5), m.edge);
+        for (const q of [-1, 1]) m.hard(ball(0.016, q * 0.052, -0.14, 0.725, 1, 1, 1, 5), m.edge);
+      } else { // 가시 돋친 쇠공
+        m.hard(ball(0.05, 0, -0.142, 0.728, 1, 1, 1.05, 8), m.metal);
+        const c = new THREE.Vector3(0, -0.142, 0.728), up = new THREE.Vector3(0, 1, 0);
+        for (const d of [[0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0.1, -1], [1, 0, 0], [-1, 0, 0], [0.7, 0.7, 0.3], [-0.7, 0.7, 0.3], [0.7, -0.7, 0.3], [-0.7, -0.7, 0.3], [0.6, 0, -0.8], [-0.6, 0, -0.8]]) {
+          const v = new THREE.Vector3(...(d as P3)).normalize();
+          m.hard(facet(new THREE.ConeGeometry(0.013, 0.042, 4).translate(0, 0.065, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, v)).translate(c.x, c.y, c.z)), m.edge);
+        }
       }
     }
-    m.soft(wrap(0.44, 0.02, 0.0065), color);
-  }
+  };
+  // 등에 멘 자루는 왼쪽 위로 기울어 있으므로, 추는 자루 끝에서 등 쪽(y+)으로 조금 벌어져 곧게 아래로 늘어진다
+  if (hung) m.k.at(0, 0.022, 0.512, () => m.k.at(0, 0, -0.512, head), HUNG); else head();
+  if (t <= 1) m.soft(wrap(0.485, 0.02, 0.006), CORD).soft(wrap(0.465, 0.02, 0.006), CORD);
+  else m.hard(turned([[0.47, 0.018], [0.478, 0.023], [0.505, 0.022], [0.515, 0.012]], 6), COLLAR[t]).soft(wrap(0.44, 0.02, 0.0065), color);
   return -0.26;
 }
+/** 등에 멘 도리깨의 추가 자루 끝을 축으로 돌아 늘어지는 각도 */
+const HUNG = 2.98;
 
 const HAND: Partial<Record<StyleId, [low: number, high: number]>> = { dagger: [1, 3], twin: [2, 3], longblade: [2, 3], javelin: [1, 3], flail: [1, 3] };
 /** 이 파일이 만드는 종류인가 */
@@ -136,8 +145,10 @@ export function handModel(style: StyleId, tier: number, grade: number, faction: 
   else if (style === 'twin') twin(m, color);
   else if (style === 'longblade') support = longblade(m, color);
   else if (style === 'javelin') javelin(m, color);
-  else support = flail(m, color);
-  return { geo: m.k.build(), support };
+  else support = flail(m, color, false);
+  const out: ToolModel = { geo: m.k.build(), support };
+  if (style === 'flail') { const hung = new Maker(m.tier, grade); flail(hung, color, true); out.slack = hung.k.build(); }
+  return out;
 }
 
 const spares = new Map<string, THREE.BufferGeometry>();

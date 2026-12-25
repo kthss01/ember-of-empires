@@ -14,9 +14,9 @@ export interface ToolModel {
   support: number | null;
   /** 총구의 자리 [y, z]. 총검처럼 총구보다 앞으로 나간 것이 달린 총만 준다. 없으면 +z 끝이 총구다. */
   muzzle?: [number, number];
-  /** 탄창을 뺀 모습. 다시 잴 때 탄창 조각(arms.ts의 magazineModel)과 함께 쓴다. */
+  /** 탄창을 뺀 모습. 다시 잴 때 탄창 조각(arms.ts의 magazineModel)과 함께 쓴다. 쇠뇌는 쏘고 나서 시위가 풀린 모습이다. */
   bare?: THREE.BufferGeometry;
-  /** 쓰지 않을 때 힘없이 늘어뜨린 모습(돌팔매). geo는 돌리는 동안 팽팽하게 뻗은 모습이다. */
+  /** 쓰지 않을 때 힘없이 늘어뜨린 모습. 돌팔매는 돌리지 않는 동안의 모습이고(geo는 돌리는 동안 팽팽하게 뻗은 모습), 도리깨는 등에 멨을 때 추가 아래로 늘어진 모습이다. */
   slack?: THREE.BufferGeometry;
 }
 

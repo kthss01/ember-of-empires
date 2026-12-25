@@ -209,9 +209,12 @@ function sniper(m: Maker, color: string, mag: boolean): ToolModel['support'] {
   return 0.4;
 }
 
-/** 쇠뇌. 총처럼 쥔다: 오른손이 방아쇠 자리(원점)를 잡고 살은 +z로 나간다. 활대는 x로 가로놓이고 시위는 걸쇠에 걸려 있다. */
-function crossbow(m: Maker, tier: number, color: string): ToolModel['support'] {
-  const steel = tier >= 3, span = steel ? 0.3 : 0.35, zb = steel ? 0.42 : 0.4, back = steel ? 0.085 : 0.07, nut = 0.1, ty = 0.034;
+/**
+ * 쇠뇌. 총처럼 쥔다: 오른손이 방아쇠 자리(원점)를 잡고 살은 +z로 나간다. 활대는 x로 가로놓이고 시위는 걸쇠에 걸려 있다.
+ * set이 아니면 쏘고 난 모습이다: 시위가 풀려 활대 앞에 곧게 걸려 있고 살이 없다.
+ */
+function crossbow(m: Maker, tier: number, color: string, set: boolean): ToolModel['support'] {
+  const steel = tier >= 3, span = steel ? 0.3 : 0.35, zb = steel ? 0.42 : 0.4, back = (steel ? 0.085 : 0.07) * (set ? 1 : 0.3), nut = 0.1, ty = 0.034;
   m.soft(stock([[0, -0.06, -0.33], [0, -0.03, -0.17], [0, 0, 0], [0, 0.008, 0.2], [0, 0.01, zb + 0.04]], t => [0.018 - t * 0.003, 0.034 - 0.014 * ease(t, 0, 0.5)], 14), WOOD[tier]);
   if (steel) m.soft(slab(0.02, zb - 0.03, 0.027, 0.033, 0.02, 0.002), '#e6dcc3').hard(slab(-0.345, -0.328, -0.1, -0.024, 0.036, 0.004), m.metal); // 살이 미끄러지는 뼈 판과 개머리 마구리
   // 활대: 건 시위에 당겨져 두 끝이 뒤로 휘어 있다
@@ -219,12 +222,13 @@ function crossbow(m: Maker, tier: number, color: string): ToolModel['support'] {
   m[steel ? 'hard' : 'soft'](sweep(prod, t => [(steel ? 0.015 : 0.02) * (1 - 0.45 * Math.abs(t * 2 - 1)), (steel ? 0.006 : 0.0105) * (1 - 0.35 * Math.abs(t * 2 - 1))], 6, 14, FWD), steel ? m.metal : '#d9c9a3');
   if (steel) { m.hard(slab(zb - 0.026, zb + 0.026, ty - 0.03, ty + 0.018, 0.05, 0.004), '#7d8790'); m.hard(sweep([[-0.03, 0.004, zb + 0.02], [-0.034, 0.004, zb + 0.085], [0, 0.004, zb + 0.108], [0.034, 0.004, zb + 0.085], [0.03, 0.004, zb + 0.02]], () => 0.0055, 5, 10), '#7d8790'); } // 활대를 무는 쇠와 발걸이
   else for (const q of [-1, 1]) for (const d of [0.02, 0.036, 0.052]) m.soft(wrap(zb - 0.03 + d * q * 0.6 + 0.012, 0.024, 0.0055).scale(0.95, 1.15, 1).translate(0, 0.004, 0), CORD); // 활대를 묶은 끈
-  for (const q of [-1, 1]) m.soft(strut([q * span, ty - 0.012, zb - back], [0, ty + 0.002, nut], 0.0034, 0.0034, 5), '#efe6cf'); // 걸쇠에 건 시위
+  if (set) for (const q of [-1, 1]) m.soft(strut([q * span, ty - 0.012, zb - back], [0, ty + 0.002, nut], 0.0034, 0.0034, 5), '#efe6cf'); // 걸쇠에 건 시위
+  else m.soft(strut([-span, ty - 0.012, zb - back], [span, ty - 0.012, zb - back], 0.0034, 0.0034, 5), '#efe6cf');
   m.hard(across(0.014, 0.03, 0, ty - 0.004, nut, 6), steel ? m.metal : BRONZE); // 시위를 무는 걸쇠
   m.hard(steel ? sweep([[0, -0.012, 0.085], [0, -0.04, 0.06], [0, -0.052, -0.01], [0, -0.04, -0.07]], () => [0.006, 0.0045], 5, 8, UP) : sweep([[0, -0.012, 0.09], [0, -0.036, 0.03], [0, -0.048, -0.16]], () => [0.007, 0.0045], 5, 8, UP), steel ? m.metal : BRONZE); // 긴 방아쇠 지렛대
   // 메겨 둔 짧은 살
-  m.soft(rod(nut + 0.004, zb + 0.07, 0.0058, 0.0058, 5).translate(0, ty + 0.006, 0), WOOD[1]).hard(facet(rod(zb + 0.07, zb + 0.125, 0.0105, 0.001, 4).translate(0, ty + 0.006, 0)), steel ? m.edge : BRONZE);
-  for (const a of [0.5, -0.5]) m.soft(plate([[nut + 0.008, 0], [nut + 0.07, 0], [nut + 0.058, 0.018], [nut + 0.014, 0.02]], 0.003, 0.0008).rotateZ(a).translate(0, ty + 0.006, 0), steel ? color : HIDE);
+  if (set) m.soft(rod(nut + 0.004, zb + 0.07, 0.0058, 0.0058, 5).translate(0, ty + 0.006, 0), WOOD[1]).hard(facet(rod(zb + 0.07, zb + 0.125, 0.0105, 0.001, 4).translate(0, ty + 0.006, 0)), steel ? m.edge : BRONZE);
+  if (set) for (const a of [0.5, -0.5]) m.soft(plate([[nut + 0.008, 0], [nut + 0.07, 0], [nut + 0.058, 0.018], [nut + 0.014, 0.02]], 0.003, 0.0008).rotateZ(a).translate(0, ty + 0.006, 0), steel ? color : HIDE);
   cloth(m, color, -0.11, -0.02, 0.02, 0.03);
   m.mark(0.2, 0.008, 0.026);
   return 0.26;
@@ -284,7 +288,7 @@ export function grenadeModel(): THREE.BufferGeometry {
 /** 이 파일이 만드는 종류와 그 단계. 쇠뇌는 단계에 따라 나무(2)와 강철(3)로 갈린다. */
 const SHOOTERS: Partial<Record<StyleId, number>> = { handgun: 3, scatter: 3, rifle: 4, pistol: 4, shotgun: 5, auto: 5, machine: 5, sniper: 5, crossbow: 0, sling: 1 };
 export const isShooter = (style: StyleId): boolean => style in SHOOTERS;
-/** 쏘는 무기의 새 종류 하나. 탄창이 있는 총은 탄창을 뺀 모습(bare)도, 돌팔매는 늘어뜨린 모습(slack)도 함께 준다. */
+/** 쏘는 무기의 새 종류 하나. 탄창이 있는 총은 탄창을 뺀 모습(bare)도, 쇠뇌는 시위를 풀어 둔 모습(bare)도, 돌팔매는 늘어뜨린 모습(slack)도 함께 준다. */
 export function shooterModel(style: StyleId, tier: number, grade: number, faction: FactionId): ToolModel {
   const color = FACTIONS[faction].color;
   const build = (mag: boolean, taut: boolean): ToolModel => {
@@ -298,12 +302,12 @@ export function shooterModel(style: StyleId, tier: number, grade: number, factio
     else if (style === 'auto') support = auto(m, color, mag);
     else if (style === 'machine') support = machine(m, color, mag);
     else if (style === 'sniper') support = sniper(m, color, mag);
-    else if (style === 'crossbow') support = crossbow(m, m.tier, color);
+    else if (style === 'crossbow') support = crossbow(m, m.tier, color, mag);
     else sling(m, color, taut);
     return { geo: m.k.build(), support, ...(muzzle && { muzzle }) };
   };
   const out = build(true, true);
-  if (MAGS[style]) out.bare = build(false, true).geo;
+  if (MAGS[style] || style === 'crossbow') out.bare = build(false, true).geo;
   if (style === 'sling') out.slack = build(true, false).geo;
   return out;
 }

@@ -69,8 +69,8 @@ export interface Drive {
   club: boolean;
   /** 총을 재는 진행 0~1. 재지 않으면 null */
   reload: number | null;
-  /** 다시 재는 법. ball은 화약을 붓고 다지고, mag는 탄창을 갈고, each는 총알을 하나씩 넣는다. */
-  way?: 'ball' | 'mag' | 'each';
+  /** 다시 재는 법. ball은 화약을 붓고 다지고, mag는 탄창을 갈고, each는 총알을 하나씩 넣고, span은 쇠뇌의 시위를 당겨 건다. */
+  way?: 'ball' | 'mag' | 'each' | 'span';
   /** 방금 쏜 총의 반동이 몸에 남은 정도 0~1.2 */
   kick?: number;
   /** 낮은 것 뒤에 숙이거나(1) 받침을 세우고 무릎을 꿇은(0.7) 정도 */
