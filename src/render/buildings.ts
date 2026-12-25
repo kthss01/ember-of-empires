@@ -4,7 +4,7 @@ import { BARRIER, BUILDINGS, FACTIONS, STAGES } from '../sim/config';
 import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
 import type { Building, BuildingType, Civ, Cost, Era, GameState, Good, Vec2 } from '../sim/types';
-import { buildingModel, type BuildingModel } from './architecture';
+import { buildingModel, extraModel, type BuildingModel } from './architecture';
 import { merge, paint, type P3 } from './kit';
 import { heightAt } from './terrain';
 
@@ -365,6 +365,8 @@ interface Seen {
   site: Site | null;
   /** 다친 정도와 버팀목 */
   wear: number;
+  /** 몸과 따로 그리는 부분(자라는 우주선, 도는 접시와 등대 불)과 그 열쇠, 꼭대기 높이, 초당 도는 각 */
+  extra: THREE.Group | null; extraKey: string; extraTop: number; spin: number;
 }
 const BACK = new THREE.PlaneGeometry(3.12, 0.32), FILL = new THREE.PlaneGeometry(3, 0.2).translate(1.5, 0, 0);
 const SPECK = new THREE.BufferGeometry();
@@ -420,6 +422,7 @@ export class Buildings {
       const done = b.progress >= 1;
       v.glow.visible = done && v.lit;
       if (!done) this.showSite(v, b); else if (b.upgrade !== null) this.showRaise(v, b, b.upgrade); else this.showWhole(v, b, state.time);
+      this.showExtra(v, b, civ, done, state.time);
       v.bar.visible = !done || b.hp < b.maxHp * 0.98;
       if (v.bar.visible) {
         v.bar.quaternion.copy(camera.quaternion);
@@ -450,9 +453,29 @@ export class Buildings {
     body.rotation.y = glow.rotation.y = props.rotation.y = b.rot;
     root.add(body, glow, props, bar);
     this.group.add(root);
-    const v: Seen = { root, body, glow, props, bar, fill, tint, type: b.type, x: b.pos.x, z: b.pos.z, rot: b.rot, look: -1, key: '', shape: null!, lit: false, whole: EMPTY, order: null, mode: NONE, cut: null, site: null, wear: 0 };
+    const v: Seen = { root, body, glow, props, bar, fill, tint, type: b.type, x: b.pos.x, z: b.pos.z, rot: b.rot, look: -1, key: '', shape: null!, lit: false, whole: EMPTY, order: null, mode: NONE, cut: null, site: null, wear: 0, extra: null, extraKey: '', extraTop: 0, spin: 0 };
     this.seen.set(b.id, v);
     return v;
+  }
+
+  /** 몸과 따로 그리는 부분을 맞춘다: 발사대 위의 우주선은 부품이 늘 때마다 한 칸씩 자라고, 다 지은 등대의 불과 하늘 귀의 접시는 천천히 돈다. */
+  private showExtra(v: Seen, b: Building, civ: Civ, done: boolean, time: number): void {
+    const parts = b.type === 'launchpad' ? civ.rocket?.parts ?? 0 : 0, model = done ? extraModel(b.type, civ.factionId, parts) : null, key = model ? `${civ.factionId}|${parts}` : '';
+    if (key !== v.extraKey) {
+      if (v.extra) v.root.remove(v.extra);
+      v.extra = null; v.extraKey = key; v.spin = model?.spin ?? 0;
+      if (model) {
+        const body = new THREE.Mesh(model.solid, this.solid);
+        body.castShadow = body.receiveShadow = true;
+        v.extra = new THREE.Group().add(body);
+        if (model.glow) v.extra.add(new THREE.Mesh(model.glow, this.light));
+        v.extraTop = topOf(model.solid);
+        v.root.add(v.extra);
+      }
+    }
+    if (!v.extra) return;
+    v.extra.rotation.y = b.rot + time * v.spin;
+    v.bar.position.y = Math.max(v.bar.position.y, v.extraTop + 0.6);
   }
 
   /** 공사 소품과 자르는 재질을 치우고 온전한 모습으로 돌린다. */

@@ -1,7 +1,7 @@
 import { BARRIER, BUILDINGS } from '../../sim/config';
 import { lookEra } from '../../sim/era';
 import { WONDER_IDS } from '../../sim/techs';
-import type { BuildingType, Era, WonderId } from '../../sim/types';
+import type { BuildingType, Era } from '../../sim/types';
 
 // 건물의 크기를 읽는 한 곳. 모든 건물 모델은 여기서 얻은 w, d, h로 치수를 잡는다.
 // 표는 둘이다: 지금 규칙(BUILDINGS의 반지름)에 맞춘 옛 크기와, docs/16-building.md 1절의 새 크기.
@@ -13,8 +13,12 @@ interface Row { w: number; d: number; h: [number, number, number]; round?: true 
 
 const rect = (w: number, d: number, ...h: [number, number, number]): Row => ({ w, d, h });
 const disc = (w: number, ...h: [number, number, number]): Row => ({ w, d: w, h, round: true });
-/** 세상에 하나뿐인 불가사의 여덟은 모두 같은 터를 쓴다. */
-const wonders = (row: (id: WonderId) => Row): Record<WonderId, Row> => Object.fromEntries(WONDER_IDS.map(id => [id, row(id)])) as Record<WonderId, Row>;
+/** 세상에 하나뿐인 불가사의 여덟과 발사대의 밑변과 높이(docs/11-eras-and-victory.md의 '크기와 자리'). 시대가 바뀌어도 그대로다. */
+const GREAT = {
+  lighthouse: [18, 18, 52], garden: [24, 24, 40], archive: [24, 20, 40], greatgate: [24, 14, 42], glasshall: [24, 24, 40], irontower: [22, 22, 55], skyear: [24, 24, 44], shellhouse: [24, 22, 42], launchpad: [24, 24, 55],
+} satisfies Record<(typeof WONDER_IDS)[number] | 'launchpad', [number, number, number]>;
+type Great = keyof typeof GREAT;
+const greats = (row: (id: Great, w: number, d: number, h: number) => Row): Record<Great, Row> => Object.fromEntries((Object.keys(GREAT) as Great[]).map(id => [id, row(id, ...GREAT[id])])) as Record<Great, Row>;
 
 /** 새 크기(m). 높이는 첫불 / 돌터 / 큰길에 처음 지었을 때의 꼭대기. 그 시대에 못 짓는 칸은 가장 가까운 값으로 채웠다. */
 const NEXT: Record<BuildingType, Row> = {
@@ -25,7 +29,7 @@ const NEXT: Record<BuildingType, Row> = {
   outpost: disc(6, 13, 15, 18), tower: disc(5, 14, 14, 17), slingtower: disc(6.5, 13, 13, 13),
   wall: rect(6, 2, 3.2, 4.6, 6), gate: rect(12, 3, 6, 8, 10),
   observatory: rect(18, 18, 28, 28, 28), wonder: rect(24, 24, 44, 44, 44),
-  launchpad: rect(18, 18, 28, 28, 28), ...wonders(() => rect(24, 24, 44, 44, 44)),
+  ...greats((_, w, d, h) => rect(w, d, h, h, h)),
 };
 
 /** 옛 크기: 네모난 건물은 부딪히는 원(반지름) 안에 드는 네모, 둥근 건물은 그 원. 높이는 지금까지의 모델 높이에 사람 키를 맞춘 값이다. */
@@ -39,7 +43,8 @@ const NOW: Record<BuildingType, Row> = {
   outpost: ring('outpost', 5.6, 6.1, 6.6), tower: ring('tower', 7.6, 7.6, 8.2), slingtower: ring('slingtower', 6.2, 6.2, 6.2),
   wall: rect(BARRIER.halfLength * 2, BARRIER.halfThick * 2, 2.8, 3.4, 3.9), gate: rect(BARRIER.halfLength * 2, 1.5, 4.4, 5.3, 5.8),
   observatory: old('observatory', 7, 7, 7), wonder: old('wonder', 11.6, 11.6, 11.6),
-  launchpad: old('launchpad', 7, 7, 7), ...wonders(id => old(id, 11.6, 11.6, 11.6)),
+  // 불가사의와 발사대는 제 모양 그대로, 긴 변이 옛 터에 들도록 줄인다.
+  ...greats((id, w, d, h) => { const s = old(id, 0, 0, 0).w / Math.max(w, d), r = (v: number): number => Math.round(v * s * 10) / 10; return rect(r(w), r(d), r(h), r(h), r(h)); }),
 };
 
 let forced: boolean | null = null;

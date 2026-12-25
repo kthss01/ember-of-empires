@@ -7,6 +7,7 @@ import { anvil, around, awning, banner, barrel, bays, bench, clamp, crate, DARK,
 import { oldBuilding } from './builds/old/layouts';
 import { nextSizes, sizeOf } from './builds/sizes';
 import type { Site } from './builds/types';
+import { greatModel, hasExtra, isGreat, rocketModel, turningModel } from './builds/wonders';
 import { Kit } from './kit';
 import { LANDMARKS } from './landmarks';
 
@@ -227,17 +228,29 @@ function grown(type: BuildingType, f: FactionId, era: LookEra, level: number): B
   return scale(old(level, Math.min(size.w, size.d) / 2 / s), s, s, s);
 }
 
-/** 아직 제 모습이 없는 건축은 가장 비슷한 것으로 보여 준다. 모델이 들어오면 여기서 지운다. */
-const STAND_IN: Partial<Record<BuildingType, BuildingType>> = { launchpad: 'observatory', lighthouse: 'observatory', skyear: 'observatory', archive: 'academy', garden: 'wonder', greatgate: 'wonder', glasshall: 'wonder', irontower: 'wonder', shellhouse: 'wonder' };
+/** 건물 몸과 따로 그리는 부분. spin은 터의 가운데를 지나는 세로축으로 초당 도는 각이다. */
+export interface ExtraModel extends BuildingModel { spin: number }
+const extras = new Map<string, ExtraModel | null>();
+/**
+ * 건물 몸과 따로 그리는 부분: 발사대 위에서 자라는 우주선(parts는 다 만든 부품의 수)과, 다 지은 불가사의의 도는 부분(등대의 불, 하늘 귀의 접시).
+ * 그런 것이 없는 건물이나 아직 부품이 없는 발사대는 null이다.
+ */
+export function extraModel(type: BuildingType, f: FactionId, parts = 0): ExtraModel | null {
+  if (!hasExtra(type) || (type === 'launchpad' && parts < 1)) return null;
+  const pad = type === 'launchpad', key = `${type}|${pad ? `${f}|${parts}` : ''}${nextSizes() ? '|n' : ''}`;
+  let hit = extras.get(key);
+  if (hit === undefined) extras.set(key, (hit = pad ? { ...rocketModel(parts, FACTIONS[f].color, sizeOf(type, 0)), spin: 0 } : turningModel(type, sizeOf(type, 0))));
+  return hit;
+}
 /**
  * 건물 모델. level은 건물 등급(1~3)이다. 같은 인자에는 늘 같은 결과를 돌려준다.
  * steps가 있으면 solid의 삼각형이 세워지는 차례로 놓여 있다: ends[i]는 i번째 조각까지의 꼭짓점 수, stage[i]는 그 조각의 짓는 단계(0 터, 1 뼈대, 2 벽, 3 지붕과 마무리).
  */
 export function buildingModel(type: BuildingType, f: FactionId, age: Era, level = 1): BuildingModel {
-  type = STAND_IN[type] ?? type;
   const era = lookEra(age); // 모습이 없는 새 시대는 앞 시대의 모습으로 그린다.
-  const next = nextSizes(), key = `${type}|${f}|${era}|${level}${next ? '|n' : ''}`, hit = cache.get(key);
+  const next = nextSizes(), great = isGreat(type), key = `${type}|${f}|${great ? '' : `${era}|${level}`}${next ? '|n' : ''}`, hit = cache.get(key);
   if (hit) return hit;
+  if (great) { const out = greatModel(type, FACTIONS[f].color, sizeOf(type, 0))!; cache.set(key, out); return out; } // 불가사의와 발사대는 문명의 색만 따른다
   const k = new Kit(), civ = READY[f], lv = Math.max(1, Math.min(3, Math.round(level))), plan = civ && (civ.special?.[type] ?? PLANS[type]);
   if (civ && plan) plan({ k, f, civ, s: civ.styles[era], era, level: lv, cloth: FACTIONS[f].color, ...sizeOf(type, era, lv), eave: next ? 0.6 : 0 });
   else if (!next) oldBuilding(k, type, f, era, lv); // 아직 새 크기로 옮기지 않은 문명과 건물

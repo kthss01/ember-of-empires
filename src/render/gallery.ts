@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BARRIER, BUILDINGS, ERA_NAMES, FACTIONS, UPGRADE } from '../sim/config';
 import type { BuildingType, Era, FactionId } from '../sim/types';
-import { buildingModel } from './architecture';
+import { buildingModel, extraModel } from './architecture';
 import { forceSizes, nextSizes, sizeOf } from './builds/sizes';
 
 // 건물을 시대, 진영, 등급별로 늘어놓고 보는 개발용 화면(gallery.html). 게임에는 들어가지 않는다.
@@ -58,6 +58,8 @@ const G = {
   night: 0,
   /** 짓는 차례 보기: 0이면 터도 없고 1이면 다 지은 모습 */
   built: 1,
+  /** 발사대 위 우주선의 부품 수(0~5)와, 도는 부분(등대의 불, 하늘 귀의 접시)이 돈 각 */
+  parts: 5, turn: 0,
   /** 크기 표를 바꾼다: true 새 크기, false 옛 크기, null 지금 규칙 */
   sizes(next: boolean | null): string { forceSizes(next); showSizes(); return (nextSizes() ? '새 크기' : '옛 크기') + ' · ' + G.grid(G.cells, false); },
   cells: [] as Cell[][],
@@ -74,6 +76,8 @@ const G = {
       const body = new THREE.Mesh(geo, solid); body.castShadow = body.receiveShadow = true; body.position.set(x, 0, z);
       shown.add(body);
       if (m.glow && G.built >= 1) { const g = new THREE.Mesh(m.glow, glow); g.position.set(x, 0, z); shown.add(g); }
+      const extra = G.built >= 1 ? extraModel(c.type, c.f, G.parts) : null;
+      if (extra) for (const [geo, look] of [[extra.solid, solid], [extra.glow, glow]] as const) if (geo) { const e = new THREE.Mesh(geo, look); e.castShadow = look === solid; e.position.set(x, 0, z); e.rotation.y = extra.spin ? G.turn : 0; shown.add(e); }
       if (G.opts.rings) { // 밑변. 옛 크기에서는 부딪히는 원도 함께 그린다.
         const line = c.type === 'wall' || c.type === 'gate', r = BUILDINGS[c.type].radius;
         const ring = new THREE.Mesh(size.round ? new THREE.RingGeometry(size.w / 2, size.w / 2 + 0.08, 48).rotateX(-Math.PI / 2) : outline(size.w, size.d), ringLook); ring.position.set(x, 0.03, z); shown.add(ring);
