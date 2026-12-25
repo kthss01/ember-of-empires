@@ -6,7 +6,7 @@ import { isBeast, NPCS, SKILL_LEVEL, SKILLS as SPECS, skillsFor } from './items'
 import { atWar, mayHurt } from './law';
 import { hostile, unitById } from './npc';
 import { gap, isBarrier } from './shape';
-import { bowSpeed, EYE, lead, previewShot } from './shots';
+import { bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
 import { damageOf, guardOf, level, weaponOf } from './stats';
 import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2 } from './types';
 import { dist, length, nearest, random } from './util';
@@ -69,9 +69,11 @@ function escapeDanger(c: Ctx): boolean {
   }
   return false;
 }
+/** 싸움도끼와 큰메처럼 치켜드는 데 오래 걸리는 무기. 막기가 약한 대신 치켜든 동안 잘 흔들리지 않는다. 쉬움은 여느 무기처럼 쓴다. */
+const heavy = (c: Ctx): boolean => { const w = armsOf(c.u); return c.skill.charge > 0 && !w.range && w.windup > 0.3; };
 /** 휘두르거나 시위를 당기거나 말을 달려오는 것을 보고, 반응 시간이 지난 뒤에 한 번만 피할지 막을지 정한다. */
 function react(c: Ctx, foe: Unit): void {
-  const { state, u, bot, skill } = c, canBlock = armsOf(u).guard > 0 && u.stamina > 25, free = !u.act || u.act.kind === 'swing';
+  const { state, u, bot, skill } = c, canBlock = armsOf(u).guard > 0 && u.stamina > 25, slow = heavy(c), free = !u.act || u.act.kind === 'swing';
   const roll = (from: Unit, d: number): void => {
     const to = { x: (from.pos.x - u.pos.x) / (d || 1), z: (from.pos.z - u.pos.z) / (d || 1) }, side = bot.side ?? 1, shy = !!armsOf(u).range || !armsOf(from).range || !skill.charge, r = shy ? random(state) : 1;
     // 옆으로 돌거나, 뒤로 빠지거나, 휘두르는 틈으로 파고든다.
@@ -99,11 +101,14 @@ function react(c: Ctx, foe: Unit): void {
     const d = dist(x.pos, u.pos), aimed = (a.dir.x * (u.pos.x - x.pos.x) + a.dir.z * (u.pos.z - x.pos.z)) / (d || 1), far = !!armsOf(x).range;
     if ((a.done && (far || !x.hero)) || d > (far ? 16 : 4.6) || aimed < 0.5 || state.time - a.at < skill.react || bot.seenAct === a.at + x.id * 1e-4) continue;
     bot.seenAct = a.at + x.id * 1e-4;
-    const r = random(state);
+    // 이미 치켜든 느린 무기는 거두지 않고 맞바꾼다. 곧 쓰러질 만큼 다쳤을 때만 피한다.
+    if (slow && u.act?.kind === 'swing' && !u.act.done && u.hp > u.maxHp * 0.25) return;
+    const r = random(state), left = a.hitAt - state.time;
     // 빠른 칼은 보고 나서는 늦다. 이미 지나간 뒤라면 다음 것을 막을 채비를 한다.
     if (a.done) { if (r < skill.block * 0.6 && canBlock && a.step < armsOf(x).combo.length - 1) bot.dodgeAt = a.until + armsOf(x).windup + 0.12; return; }
     if (r < skill.dodge && u.stamina > 45 && free && ready(c, 'dodge')) roll(x, d);
-    else if (r < skill.dodge + skill.block && canBlock) bot.dodgeAt = Math.max(a.hitAt, state.time) + 0.2;
+    // 느린 공격은 보고 나서 막기를 들면 늘 튕겨내기가 된다. 사람처럼 가끔만 맞춘다. 느린 무기를 들었으면 막기보다 때리는 쪽을 고른다.
+    else if (r < skill.dodge + skill.block * (left > 0.02 && left < HERO.parry ? 0.4 : slow ? 0.45 : 1) && canBlock) bot.dodgeAt = Math.max(a.hitAt, state.time) + 0.2;
     return;
   }
 }
@@ -211,9 +216,12 @@ export function duel(c: Ctx, foe: Unit): void {
   if (castSkill(c, foe, d)) { press(c, { aim: to, dir: to }); return; }
   if (w.range) return shootOut(c, foe, d, to, side);
   const reach = w.reach * 0.88;
+  const slow = heavy(c), shooter = !!foe.hero && !!armsOf(foe).range;
+  // 느린 무기는 달아나며 쏘는 상대를 걸어서는 못 잡는다. 굴러서 파고든다.
+  if (slow && shooter && !u.act && d > w.reach + 0.8 && d < w.reach + 4.5 && u.stamina > 45 && ready(c, 'rush')) { putOff(state, bot, 'rush', 2); c.out.push({ type: 'dodge', unitId: u.id, dir: to }); return; }
   if (d > reach + 3) {
     // 겨누는 상대에게는 곧장 뛰지 않고 비스듬히 다가간다.
-    const shot = foe.hero && armsOf(foe).range && d < 22;
+    const shot = shooter && d < 22;
     if (shot && c.skill.charge) { press(c, { aim: to, dir: { x: to.x + side.x * 0.7, z: to.z + side.z * 0.7 }, sprint: u.stamina > 25 }); return; }
     walk(c, foe.pos, reach, true, { aim: to }); return;
   }
@@ -221,8 +229,10 @@ export function duel(c: Ctx, foe: Unit): void {
   const pressed = u.stamina < 18 || (near(c, u.pos, 3.2, x => x.civId !== u.civId && !!x.act && !x.act.done && hostile(x)).length > 1 && u.hp < u.maxHp * 0.7), now = pressed ? 'back' : mood(c, foe);
   if (now === 'guard') { press(c, { block: true, aim: to, dir: { x: side.x * 0.6 + to.x * (d > reach ? 0.5 : 0), z: side.z * 0.6 + to.z * (d > reach ? 0.5 : 0) } }); return; }
   // 창은 상대가 파고들지 못하게 창끝 거리를 지킨다.
-  const least = kind === 'spear' ? 2.3 : Math.min(1.3, reach * 0.5), go = now === 'back' ? (d < reach + 1.4 ? -1 : 0) : d > reach ? 1 : d < least ? -0.6 : 0, around = now === 'back' ? 0.6 : 0.35;
-  press(c, { attack: now === 'press' && d <= reach + 0.3, aim: to, sprint: now === 'press' && d > reach + 1 && u.stamina > 40, dir: { x: to.x * go + side.x * around, z: to.z * go + side.z * around } });
+  const least = kind === 'spear' ? 2.3 : Math.min(1.3, reach * 0.5), go = now === 'back' ? (d < reach + 1.4 ? -1 : 0) : d > (slow ? 1.7 : reach) ? 1 : d < least ? -0.6 : 0, around = now === 'back' ? 0.6 : 0.35;
+  // 느린 무기는 더 바짝 붙고, 내려칠 때쯤 상대가 있을 자리를 보고 내딛는 만큼 먼저 치켜든다.
+  const v = velocityOf(state, foe), hits = slow ? Math.min(d - 0.5, length(dx + v.x * w.windup, dz + v.z * w.windup) - w.through * 0.6 - 0.1) <= reach + 0.3 : d <= reach + 0.3;
+  press(c, { attack: now === 'press' && hits, aim: to, sprint: now === 'press' && d > reach + 1 && u.stamina > 40, dir: { x: to.x * go + side.x * around, z: to.z * go + side.z * around } });
 }
 /** 불리하면 화톳마루로 물러난다. */
 export function shouldFlee(c: Ctx, foe: Unit): boolean {
