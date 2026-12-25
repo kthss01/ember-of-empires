@@ -151,7 +151,7 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
     if (state.civs[foe.civId].wild && foe.kind !== 'hero') killer.stock.gold += NPCS[foe.kind].gold;
   }
   if (isBeast(foe.kind)) state.nodes.push({ id: state.nextId++, kind: 'meat', pos: { ...foe.pos }, amount: foe.kind === 'boar' ? 14 : 9, max: 14 });
-  if (foe.hero && !foe.bot) pushEvent(state, '쓰러졌습니다. 곧 화톳마루에서 일어납니다.', foe.civId, foe.pos);
+  if (foe.hero && !foe.bot) pushEvent(state, '쓰러졌습니다. 곧 화톳마루에서 일어납니다.', foe.civId, foe.pos, undefined, undefined, { who: foe.id, civId: blow.civId, ...(blow.by && { by: blow.by.id }) });
 }
 /** 봉화대가 지금 몇 배로 단단한가. 화면도 이것으로 불이 오른 정도를 그린다. */
 export const rousedOf = (state: GameState, b: Building): number => (b.type === 'outpost' && b.progress >= 1 ? 1 + (state.siege.lost?.[b.civId] ?? 0) * BEACON.rouse : 1);

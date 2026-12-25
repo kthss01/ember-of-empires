@@ -318,7 +318,7 @@ export interface Civ {
 
 /** 화면이 글을 읽지 않고도 소리와 표시를 고를 수 있게 붙이는 종류. 그 밖의 소식에는 없다. */
 export type EventKind = 'attacked' | 'siege' | 'era' | 'tech' | 'victory' | 'reward' | 'raid';
-export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2; kind?: EventKind; /** 일을 벌인 문명 */ by?: number }
+export interface GameEvent { id: number; time: number; civId: number | null; text: string; at?: Vec2; kind?: EventKind; /** 일을 벌인 문명 */ by?: number; /** 쓰러진 사람(유닛 번호)과 쓰러뜨린 문명, 사람. 쓰러졌다는 소식에만 있다. 문명 소식은 같은 편 모두가 받으므로 who로 내 일인지 가린다. */ fall?: { who: number; civId: number; by?: number } }
 
 /** 이미 알린 공격. 이 근처가 until까지 조용해야 다시 알린다. */
 export interface Alarm { civId: number; at: Vec2; until: number }
