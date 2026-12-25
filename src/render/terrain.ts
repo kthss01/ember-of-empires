@@ -121,11 +121,13 @@ export class Terrain {
       Object.assign(shader.uniforms, MOOD, { uLay: { value: this.overlay }, uZone: this.zones, uBasin: this.basin });
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot; varying float vFlat;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = position; vFlat = normal.y;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${MOOD_GLSL}\nuniform sampler2D uLay, uZone; uniform float uBasin; varying vec3 vSpot; varying float vFlat; float crag, wetness;`)
+        .replace('#include <common>', `#include <common>\n${MOOD_GLSL}\nuniform sampler2D uLay, uZone; uniform float uBasin; varying vec3 vSpot; varying float vFlat; float crag, wetness, bump;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec4 zone = texture2D(uZone, vSpot.xz / ${WORLD.toFixed(1)} + 0.5), fine = texture2D(uNoise, vSpot.xz * 0.19), wide = texture2D(uNoise, vSpot.xz * 0.023);
           float grain = fine.r - 0.5, broad = wide.r - 0.5, chips = texture2D(uNoise, vSpot.xz * 0.115 + (fine.gb - 0.5) * 0.05).a, open = 1.0 - max(zone.g, max(zone.b, zone.a));
+          bump = 0.0;
           crag = smoothstep(0.84, 0.7, vFlat + grain * 0.12);
+          diffuseColor.rgb = season(diffuseColor.rgb);
           float inner = uBasin * smoothstep(41.0, 33.0, length(vSpot.xz));
           // 들판: 마른 풀과 짙은 풀이 얼룩지고, 가까이에서는 풀잎의 결이 보인다.
           diffuseColor.rgb *= 1.0 + vec3(0.52, 0.32, 0.14) * broad * (0.35 + 0.65 * open);
@@ -144,12 +146,12 @@ export class Terrain {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.33, 0.13), smoothstep(0.93, 0.99, zone.r) * smoothstep(0.42, 0.6, fine.r + broad * 0.4) * 0.5);
           diffuseColor.rgb *= 1.0 - rut * 0.34;
           diffuseColor.rgb *= 1.0 + worn * 0.22 * (smoothstep(0.34, 0.12, chips) * smoothstep(0.4, 0.6, fine.r) - 0.1);
-          // 벼랑: 옆에서 본 결로 지층과 틈을 새긴다. 삼각형마다 조금 다른 색이라 깎인 돌처럼 보인다.
+          // 벼랑: 옆에서 본 결로 지층과 틈을 새긴다. 높낮이를 bump에 담아 아래에서 울퉁불퉁하게 비춘다.
           if (crag > 0.0) {
-            vec3 facet = normalize(cross(dFdx(vSpot), dFdy(vSpot)));
             vec2 side = vec2((vSpot.x + vSpot.z) * 0.06, vSpot.y * 0.11);
             vec4 vein = texture2D(uNoise, side), crack = texture2D(uNoise, side * vec2(3.7, 1.3) + 0.4);
-            float layer = sin(vSpot.y * 1.5 + sin(vSpot.x * 0.21 + vSpot.z * 0.17) * 1.6 + vein.r * 3.0), chip = sin(facet.x * 9.0 + facet.z * 13.0 + facet.y * 7.0);
+            float layer = sin(vSpot.y * 1.5 + sin(vSpot.x * 0.21 + vSpot.z * 0.17) * 1.6 + vein.r * 3.0), chip = texture2D(uNoise, side * vec2(1.7, 0.6) + 0.21).r * 2.0 - 1.0;
+            bump = vein.r * 1.5 + chip * 0.7 + crack.r * 0.32 + 0.12 * smoothstep(-0.3, 0.3, layer);
             vec3 stone = mix(vec3(0.37, 0.31, 0.24), vec3(0.2, 0.165, 0.135), 0.42 + 0.17 * smoothstep(-0.25, 0.25, layer) + 0.24 * chip);
             stone = mix(stone, vec3(0.5, 0.45, 0.37), smoothstep(5.0, 13.0, vSpot.y) * 0.6) * (0.72 + 0.56 * vein.r) * (1.0 - 0.4 * smoothstep(0.6, 0.85, crack.a) * smoothstep(0.3, 0.6, crack.r));
             // 완만한 턱에는 이끼와 풀이 붙는다.
@@ -159,11 +161,13 @@ export class Terrain {
           float shore = smoothstep(${(WATER - 0.12).toFixed(2)}, ${(WATER + 0.3).toFixed(2)}, vSpot.y + grain * 0.12);
           diffuseColor.rgb *= mix(0.55, 1.0, shore);
           wetness = uWet * (0.45 + 0.55 * smoothstep(0.56, 0.4, wide.r * 0.5 + fine.r * 0.5)) * (1.0 - crag * 0.5);
-          diffuseColor.rgb *= (1.0 - 0.42 * wetness) * cloudShade(vSpot.xz);
+          diffuseColor.rgb *= (1.0 - 0.42 * wetness) * cloudShade(vSpot.xz) * momentLight(vSpot.xz);
           vec4 lay = texture2D(uLay, vSpot.xz / ${WORLD.toFixed(1)} + 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, lay.rgb, lay.a * step(abs(vSpot.x), ${(WORLD / 2).toFixed(1)}) * step(abs(vSpot.z), ${(WORLD / 2).toFixed(1)}));`)
-        // 바위는 면이 각지게 보이도록 삼각형마다 한 방향으로 비춘다.
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (crag > 0.0) normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), crag));')
+        // 바위는 결의 높낮이만큼 면의 방향을 비틀어 비춘다. 삼각형의 모서리는 드러나지 않는다.
+        .replace('#include <normal_fragment_maps>', `
+          { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), rx = cross(py, normal), ry = cross(normal, px); float det = dot(px, rx), k = crag * smoothstep(120.0, 30.0, length(vViewPosition));
+            normal = normalize(abs(det) * normal - sign(det) * (dFdx(bump) * rx + dFdy(bump) * ry) * k); }`)
         // 젖은 땅은 비스듬히 볼 때 하늘이 비친다.
         .replace('#include <fog_fragment>', `if (wetness > 0.02) gl_FragColor.rgb = mix(gl_FragColor.rgb, uSky, wetness * 0.42 * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0));${LOW_FOG('vSpot.y')}`);
     };
