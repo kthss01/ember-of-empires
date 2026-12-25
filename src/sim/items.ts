@@ -17,11 +17,11 @@ export interface ItemSpec {
 const AGE = ['', '돌', '청동', '강철'], TECH: (TechId | undefined)[] = [undefined, undefined, 'bronze', 'ironwork'];
 const WEAPON_DESC: Record<WeaponKind, string> = { blade: '빠른 3연속 베기와 단단한 방패', spear: '긴 찌르기로 거리를 둠', cleaver: '넓게 휘둘러 여럿을 베고 방패를 밀어냄', maul: '느리지만 크게 비틀거리게 하고 건물에 강함', bow: '당겼다 놓아 쏨. 멀수록 떨어짐', gun: '한 발이 아주 세지만 다시 재는 데 오래 걸림' };
 const table = {
-  blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 19, 29, 43], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
+  blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 21, 29, 43], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
   spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 27, 39, 57], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
   cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 27, 41, 61], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
   maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 36, 55, 81], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
-  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 31, 42, 62], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
+  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 32, 42, 62], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
 } as const;
 const wear = (slot: 'head' | 'body' | 'feet', names: string[], hp: number[], guard: number[], speed: number[], costs: Cost[]): Partial<Record<ItemId, ItemSpec>> =>
   Object.fromEntries(([1, 2, 3] as Tier[]).map(t => [`${slot}${t}`, { name: names[t], slot, tier: t, hp: hp[t], guard: guard[t], speed: speed[t], tech: TECH[t], cost: costs[t], desc: [`체력 +${hp[t]}`, guard[t] ? `피해 ${Math.round(guard[t] * 100)}% 감소` : '', speed[t] ? `이동 +${Math.round(speed[t] * 100)}%` : ''].filter(Boolean).join(', ') }]));
