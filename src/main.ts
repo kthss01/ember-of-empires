@@ -42,6 +42,8 @@ import { Guide } from './ui/guide';
 import { Hud, type Prompt, type RideJob, type Target } from './ui/hud';
 import { canTurn, Overlay, type Reticle } from './ui/overlay';
 import { SANDBOX_SEED, setUpSandbox } from './sim/sandbox';
+import { testIssue } from './sim/sandbox-build';
+import type { Trial } from './ui/sandbox-window';
 import { setUpPractice } from './ui/practice';
 import { dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read';
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
@@ -75,6 +77,8 @@ let arriving = false;
 const raise = (): void => { curtain = false; };
 let selected = new Set<number>();
 let placing: BuildingType | null = null, turn = 0;
+/** 시험 창에서 고른 건물이면 그 주인과 짓는 모습 */
+let trial: Trial | null = null;
 /** 가리킨 곳에서 실행될 명령. 지도와 3D 화면이 함께 쓴다. */
 let plans: Plan[] = [], planned = 0;
 let mapPoint: { at: Vec2; x: number; y: number } | null = null;
@@ -154,10 +158,10 @@ function orderFolk(c: FolkChoice): void { if (send(c.cmd)) { hud.notify(`주민:
 // ---------- 건설 ----------
 
 const TURN = Math.PI / 12;
-function pickBuilding(t: BuildingType): void {
+function pickBuilding(t: BuildingType, test: Trial | null = null): void {
   // 성벽은 처음에 보고 있는 방향을 가로막도록 놓는다.
   if (canTurn(t)) turn = Math.round(rig.yaw / TURN) * TURN;
-  placing = t; lineFrom = null;
+  placing = t; trial = test; lineFrom = null;
   sound.play('select');
   windows.close();
 }
@@ -167,8 +171,9 @@ function groundSpot(): Vec2 {
   const far = placing ? Math.max(8, reachOf(placing) + 2) : 8; // 큰 건물이 몸과 겹치지 않을 만큼 앞에 놓는다.
   return at && dist(at, h.pos) < 45 ? at : { x: h.pos.x + f.x * far, z: h.pos.z + f.z * far };
 }
+const placeCiv = (): number => (trial?.foe ? state.civs.find(c => !c.wild && c.id !== hero().civId)!.id : hero().civId);
 /** 성벽은 가까운 성벽 끝에 맞붙인다. */
-const placeSpot = (): Vec2 => (canTurn(placing) ? snapBarrier(state, hero().civId, groundSpot(), turn, placing!) : groundSpot());
+const placeSpot = (): Vec2 => (canTurn(placing) ? snapBarrier(state, placeCiv(), groundSpot(), turn, placing!) : groundSpot());
 /** 성벽을 끌기 시작한 자리. 3m 넘게 끌면 한 줄로 잇는다. */
 let lineFrom: Vec2 | null = null;
 const lineTo = (): Vec2 | null => { const to = lineFrom && groundSpot(); return to && dist(lineFrom!, to) > 3 ? to : null; };
@@ -178,7 +183,7 @@ function placeSpots(): PlaceSpot[] {
   const civId = hero().civId, to = lineTo();
   if (to) return wallLine(state, civId, lineFrom!, to);
   const at = placeSpot(), rot = canTurn(placing) ? turn : 0;
-  return [{ at, rot, issue: placementIssue(state, civId, placing, at, rot) }];
+  return [{ at, rot, issue: trial ? testIssue(state, placeCiv(), placing, at, rot) : placementIssue(state, civId, placing, at, rot) }];
 }
 /** 끌던 단추를 놓았을 때 */
 function endLine(): void {
@@ -189,6 +194,7 @@ function endLine(): void {
 }
 /** 놓기 전에 알려 줄 말: 이을 칸 수와, 치우며 얻을 것 */
 function placeNote(spots: PlaceSpot[], clears: ResourceNode[]): string {
+  if (placing && trial) return '재료 없이 세웁니다';
   const bad = spots.filter(s => s.issue), gain: Cost = {};
   for (const n of clears) gain[n.kind] = (gain[n.kind] ?? 0) + n.amount * SPACING.clear;
   return [
@@ -200,7 +206,8 @@ function placeNote(spots: PlaceSpot[], clears: ResourceNode[]): string {
 function confirmPlace(): void {
   if (!placing) return;
   const wall = canTurn(placing);
-  if (!send({ type: 'place', civId: hero().civId, building: placing, at: placeSpot(), ...(wall ? { rot: turn } : {}) })) return;
+  if (trial) { if (!send({ type: 'test', unitId: hero().id, test: { act: 'build', building: placing, at: placeSpot(), rot: wall ? turn : 0, ...trial } })) return; }
+  else if (!send({ type: 'place', civId: hero().civId, building: placing, at: placeSpot(), ...(wall ? { rot: turn } : {}) })) return;
   sound.play('place');
   if (placing !== 'wall') placing = null; // 성벽은 여러 개를 잇달아 놓는다.
 }
@@ -383,7 +390,7 @@ const pointer: Pointer = new Pointer(canvas, {
     rig.cut();
     if (!handsOn()) return;
     const h = hero();
-    if (placing === 'wall' && button === 0) { lineFrom = groundSpot(); return; } // 놓을 때까지 끌어 잇는다.
+    if (placing === 'wall' && button === 0 && !trial) { lineFrom = groundSpot(); return; } // 놓을 때까지 끌어 잇는다.
     if (placing) { if (button === 0) confirmPlace(); else if (button === 2) { if (lineFrom) lineFrom = null; else placing = null; } pointer.clear(); return; }
     if (button !== 0 || h.activity === 'down') return;
     boarding = 0;
@@ -727,6 +734,7 @@ function taskView(h: Unit, now: number): TaskView | null {
 }
 /** 지으려는 것과 앞으로 더 들 자재. 이미 현장에 나른 것은 뺀다. */
 function pinnedCost(site: Building | null, count = 1): { name: string; cost: Cost } | null {
+  if (placing && trial) return null;
   if (placing) return { name: BUILDINGS[placing].name, cost: Object.fromEntries(costEntries(BUILDINGS[placing].cost).map(([g, n]) => [g, n * Math.max(1, count)])) };
   if (!site || site.progress >= 1) return null;
   const cost: Cost = {};

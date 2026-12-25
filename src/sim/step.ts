@@ -101,7 +101,8 @@ export function step(state: GameState, dt: number, around?: Around): void {
   if (state.mode === 'match') stepSiege(state);
   for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
-  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepCards(state); stepBag(state); if (state.mode === 'sandbox') stepSandbox(state); }
+  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepCards(state); stepBag(state); }
+  if (state.mode === 'sandbox') stepSandbox(state, dt, passed > 0);
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
   const n = state.units.length, flip = Math.round(state.time / dt) % 2 === 1;
   for (let i = 0; i < n; i++) stepUnit(state, L, state.units[flip ? n - 1 - i : i], dt, around);

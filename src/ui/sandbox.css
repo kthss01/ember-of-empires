@@ -11,3 +11,8 @@
 .w-test .ride > div:last-child { display: flex; gap: .3rem; } .w-test .ride > div:last-child button { flex: 1; white-space: nowrap; }
 .w-test .acts { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 @media (max-width: 1180px) { .w-test .opts { grid-template-columns: 7rem 1fr; } }
+.w-test .opts button .ico { width: 1.1rem; height: 1.1rem; margin-right: .35rem; vertical-align: -.2rem; }
+.w-test .rides.folk { grid-template-columns: repeat(5, 1fr); }
+.w-test .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.6rem, 1fr)); gap: .35rem; }
+.w-test .picks button { display: grid; grid-template-columns: auto 1fr; gap: .45rem; align-items: center; text-align: left; min-width: 0; }
+.w-test .picks .ico { width: 1.6rem; height: 1.6rem; } .w-test .picks span { font-size: var(--t2); line-height: 1.2; }

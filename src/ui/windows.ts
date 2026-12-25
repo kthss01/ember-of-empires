@@ -19,14 +19,14 @@ import { CRAFT_TABS, CraftView } from './craft-window';
 import { clock, el, moveFocus, patch } from './dom';
 import { buildingIcon, dishIcon, goodIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
 import { jobsHtml } from './jobs-window';
-import { SandboxView, TEST_TABS, type TestPage } from './sandbox-window';
+import { SandboxView, TEST_TABS, type TestPage, type Trial } from './sandbox-window';
 import { BUILD_GROUPS, landTiles, marketPrice, mercs, needs, ownCount } from './read';
 
 export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place' | 'test';
 export interface WindowHooks {
   send(cmd: Command): boolean;
   /** 지을 건물을 골랐다. */
-  pick(type: BuildingType): void;
+  pick(type: BuildingType, /** 시험 모드에서 재료 없이 세울 때 */ trial?: Trial): void;
   closed(): void;
   /** 시험 모드를 처음 상태로 되돌린다. */
   reset(): void;
@@ -56,7 +56,7 @@ export class Windows {
   private cards = new CardsView();
   private bags = new BagView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd));
   private crafts = new CraftView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd), id => this.bags.seen(id));
-  private tests = new SandboxView({ close: () => this.close(), reset: () => this.hook.reset() });
+  private tests = new SandboxView({ close: () => this.close(), reset: () => this.hook.reset(), pick: (type, trial) => this.hook.pick(type, trial) });
   private met: string | null = null;
   private sure: { key: string; until: number } | null = null;
   private hovered: ItemId | null = null;

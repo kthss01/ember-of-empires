@@ -26,7 +26,13 @@ export type Difficulty = 'easy' | 'normal';
 /** match는 문명 한 판, duel은 전투 연습, sandbox는 시험 모드 */
 export type Mode = 'match' | 'duel' | 'sandbox';
 /** 시험 모드의 설정. 그 판에만 있다. by는 시험하는 사람, speed는 시간의 빠르기(화면이 읽는다), endless는 자재를 저절로 채우기 */
-export interface Sandbox { by: number; speed: number; safe: boolean; endless: boolean }
+export interface Sandbox {
+  by: number; speed: number; safe: boolean; endless: boolean;
+  /** 천천히 짓거나 올리는 건물의 id */ sites?: number[];
+  /** 불러낸 캐릭터가 다시 일어날 자리. still은 움직이지 않는 허수아비 */ posts?: { id: number; at: Vec2; still?: boolean; fell?: boolean }[];
+}
+/** 시험 모드에서 불러내는 것: 허수아비, 싸우는 캐릭터, NPC */
+export type Guest = 'dummy' | 'fighter' | Exclude<UnitKind, 'hero'>;
 /** 시험 모드에서만 통하는 일. 뜻은 sandbox.ts에 있다. */
 export type TestAct =
   | { act: 'era'; era: Era; /** 상대 문명의 시대를 바꾼다. */ foe?: boolean }
@@ -35,7 +41,16 @@ export type TestAct =
   | { act: 'fill' }
   | { act: 'ride'; vehicle: VehicleType; /** 꺼내자마자 올라탄다. */ sit: boolean }
   | { act: 'mendRides' } | { act: 'clearRides' }
-  | { act: 'set'; speed?: number; safe?: boolean; endless?: boolean; war?: boolean };
+  | { act: 'set'; speed?: number; safe?: boolean; endless?: boolean; war?: boolean }
+  /** 하루의 때를 바꾼다. part는 clock.ts의 dayPart */
+  | { act: 'sky'; part: number }
+  | { act: 'job'; job: Job; /** 그 직업의 단계 1~5 */ rank?: number } | { act: 'heroLevel'; level: number } | { act: 'cards'; all: boolean }
+  | { act: 'gear'; item: ItemId; grade: Grade; plus: number } | { act: 'supply' } | { act: 'emptyBag' }
+  /** 건물. slow면 짓는 모습을 천천히 보인다. foe면 상대의 것으로 세운다. */
+  | { act: 'build'; building: BuildingType; at: Vec2; rot?: number; slow?: boolean; foe?: boolean }
+  | { act: 'level'; buildingId: number; level: number; slow?: boolean } | { act: 'mend'; buildingId: number } | { act: 'raze'; buildingId: number } | { act: 'razeAll'; foe: boolean }
+  /** 사람을 불러낸다. mine이면 우리 편이다. era는 캐릭터의 장비와 야만인의 세기 */
+  | { act: 'spawn'; who: Guest; count: number; era: Era; mine?: boolean } | { act: 'sweep'; who?: Guest };
 /** 문명이 힘을 쏟는 방향 */
 export type Policy = 'labour' | 'arms' | 'study' | 'trade';
 export type Activity = 'idle' | 'walk' | 'gather' | 'build' | 'fight' | 'down';

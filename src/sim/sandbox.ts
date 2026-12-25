@@ -1,16 +1,18 @@
 import { refit } from './era';
-import { ERA_IDS, FACTIONS, WORLD } from './config';
-import { giveGear } from './bag';
-import { ITEMS } from './items';
+import { DAY, ERA_IDS, FACTIONS } from './config';
+import { dayPart } from './clock';
 import { landOf, sample, siteProblem } from './land';
 import { roomFor } from './ride-move';
 import { aboard, sit } from './ride-crew';
 import { RIDES, VEHICLES } from './rides';
 import { revealSeam } from './seams';
-import { gap, reachOf } from './shape';
+import { around, buildAct, clearPath, razeAll, stepSites } from './sandbox-build';
+import { spawn, stepPosts, summon, sweep } from './sandbox-folk';
+import { bodyAct, dress, SUPPLY } from './sandbox-gear';
+import { reachOf } from './shape';
 import { recomputeTerritory } from './territory';
 import { TECH_IDS, TECHS } from './techs';
-import type { BuildingType, Civ, Era, FactionId, GameState, ItemId, Sandbox, TestAct, Unit, Vec2, Vehicle, VehicleType } from './types';
+import type { BuildingType, Civ, Era, FactionId, GameState, Sandbox, TestAct, Unit, Vec2, Vehicle, VehicleType } from './types';
 import { dist } from './util';
 import { dismount, makeVehicle, vehicleOf } from './vehicle';
 import { makeBuilding } from './world';
@@ -44,6 +46,8 @@ export function setUpSandbox(state: GameState): void {
   for (let i = -3; i <= 3; i++) if (i !== 2) put(state, foe, i === 0 ? 'gate' : 'wall', { x: home.x + i * 4, z: far });
   (['house', 'storehouse', 'barracks'] as BuildingType[]).forEach((t, i) => put(state, foe, t, { x: home.x + (i - 1) * 15, z: far - 14 }));
   // 탈것은 길 양쪽에 세워 가운데를 비워 둔다. 타자마자 성문까지 곧장 달릴 수 있다.
+  // 성벽 앞에 맞혀 볼 허수아비 셋을 가까운 데서 먼 데로 세운다.
+  for (let i = 0; i < 3; i++) summon(state, foe, 'dummy', { x: home.x + 4.5 + i * 1.5, z: home.z - 29 - i * 7 }, 0, i).facing = 0;
   const half = Math.ceil(RIDE_IDS.length / 2);
   RIDE_IDS.forEach((type, i) => { const at = rideSpot(state, { x: home.x + (i < half ? i - half : i - half + 1) * 7, z: home.z - 24 }, type); if (at) makeVehicle(state, me.civId, type, at, Math.PI); });
   state.events = [];
@@ -55,23 +59,10 @@ function put(state: GameState, civId: number, type: BuildingType, near: Vec2): v
   const at = around(near, line ? 0 : 14, 2, p => !siteProblem(land, p, r) && state.buildings.every(b => dist(b.pos, p) >= (line ? 1 : r + reachOf(b.type) + 1)));
   if (at) makeBuilding(state, civId, type, at, true, 0);
 }
-/** 가운데에서 바깥으로 돌며 알맞은 자리를 찾는다. */
-function around(mid: Vec2, most: number, step: number, ok: (p: Vec2) => boolean): Vec2 | null {
-  for (let r = 0; r <= most; r += step) for (let i = 0, n = r ? 12 : 1; i < n; i++) {
-    const a = (i / n) * Math.PI * 2, p = { x: mid.x + Math.sin(a) * r, z: mid.z + Math.cos(a) * r };
-    if (Math.max(Math.abs(p.x), Math.abs(p.z)) < WORLD / 2 - 4 && ok(p)) return p;
-  }
-  return null;
-}
 /** from을 주면 그곳에서 건물에 막히지 않고 갈 수 있는 자리만 고른다. 성벽 앞에서 꺼낸 것이 성벽 너머에 놓이지 않는다. */
 function rideSpot(state: GameState, near: Vec2, type: VehicleType, from?: Vec2): Vec2 | null {
   const r = VEHICLES[type].radius, land = landOf(state);
-  return around(near, 16, 1.5, p => sample(land, p) >= r + 0.3 && roomFor(state, p, r + 0.2) && state.units.every(u => u.vehicleId !== null || dist(u.pos, p) > r + 0.6) && (!from || open(state, from, p)));
-}
-function open(state: GameState, a: Vec2, b: Vec2): boolean {
-  const n = Math.ceil(dist(a, b)), near = state.buildings.filter(x => dist(x.pos, a) < n + reachOf(x.type) + 1);
-  for (let i = 1; i < n; i++) { const p = { x: a.x + (b.x - a.x) * i / n, z: a.z + (b.z - a.z) * i / n }; if (near.some(x => gap(x, p) < 0.2)) return false; }
-  return true;
+  return around(near, 16, 1.5, p => sample(land, p) >= r + 0.3 && roomFor(state, p, r + 0.2) && state.units.every(u => u.vehicleId !== null || dist(u.pos, p) > r + 0.6) && (!from || clearPath(state, from, p)));
 }
 
 // ---------- 명령 ----------
@@ -81,10 +72,10 @@ export function testCommand(state: GameState, unitId: number, t: TestAct): strin
   if (state.mode !== 'sandbox' || !box) return '시험 모드에서만 할 수 있습니다';
   const u = state.units.find(x => x.id === unitId);
   if (!u?.hero || u.id !== box.by) return '조종할 수 없는 대상입니다';
-  const mine = state.civs[u.civId];
+  const mine = state.civs[u.civId], foe = state.civs.find(c => !c.wild && c.id !== mine.id)!;
   switch (t.act) {
     case 'era': {
-      const c = t.foe ? state.civs.find(x => !x.wild && x.id !== mine.id)! : mine;
+      const c = t.foe ? foe : mine;
       if (!isEra(t.era)) return '없는 시대입니다';
       if (c.era === t.era) return null;
       turnEra(state, c, t.era);
@@ -98,6 +89,17 @@ export function testCommand(state: GameState, unitId: number, t: TestAct): strin
     case 'mendRides': for (const v of state.vehicles) { v.hp = v.maxHp; v.cooldown = 0; delete v.stuckUntil; delete v.heat; } return null;
     case 'clearRides': state.vehicles = state.vehicles.filter(v => aboard(v).length); for (const v of state.vehicles) delete v.tow; return null;
     case 'set': return change(state, box, t);
+    case 'sky': {
+      if (!(t.part >= 0 && t.part < 1)) return '없는 때입니다';
+      // 시간은 뒤로 돌리지 않는다. 다음에 그때가 되는 데까지 나아간다.
+      state.time += ((t.part - dayPart(state.time) + 1) % 1) * DAY.length;
+      return null;
+    }
+    case 'job': case 'heroLevel': case 'cards': case 'gear': case 'supply': case 'emptyBag': return u.activity === 'down' ? '쓰러져 있습니다' : bodyAct(state, u, t);
+    case 'build': case 'level': case 'mend': case 'raze': return buildAct(state, mine.id, foe.id, t);
+    case 'razeAll': razeAll(state, t.foe ? foe.id : mine.id); return null;
+    case 'spawn': return spawn(state, u, foe.id, t);
+    case 'sweep': sweep(state, t.who); return null;
   }
   return '없는 시험입니다';
 }
@@ -131,15 +133,6 @@ function fill(c: Civ): void {
   for (const g of Object.keys(c.stock) as (keyof typeof c.stock)[]) c.stock[g] = Math.max(c.stock[g], TEST.stock);
   c.knowledge = Math.max(c.knowledge, TEST.stock);
 }
-/** 그 시대의 옷과 무기로 갈아입힌다. 무기는 들고 있던 종류를 지키고, 입던 것은 버린다. */
-function dress(state: GameState, u: Unit, era: Era): void {
-  const tier = era + 1, held = u.gear.weapon && ITEMS[u.gear.weapon.item].weapon, kind = held && held !== 'gun' ? held : 'blade';
-  for (const item of [`${kind}${tier}`, `head${tier}`, `body${tier}`, `feet${tier}`, `cloak${tier}`] as ItemId[]) {
-    const slot = ITEMS[item]?.slot;
-    if (!slot) continue;
-    u.gear[slot] = null; giveGear(state, u, { item, plus: 0, grade: 0 }, true);
-  }
-}
 /** 탈것을 앞에 꺼낸다. 너무 많으면 비어 있는 가장 오래된 것을 치운다. */
 function giveRide(state: GameState, u: Unit, type: VehicleType, on: boolean): string | null {
   if (!Object.prototype.hasOwnProperty.call(RIDES, type)) return '없는 탈것입니다';
@@ -157,11 +150,14 @@ function giveRide(state: GameState, u: Unit, type: VehicleType, on: boolean): st
 
 // ---------- 시간 ----------
 
-/** 1초에 한 번 */
-export function stepSandbox(state: GameState): void {
+/** 한 틱. passed는 1초가 지난 틱 */
+export function stepSandbox(state: GameState, dt: number, passed: boolean): void {
   const box = state.sandbox, u = box && state.units.find(x => x.id === box.by);
   if (!box || !u) return;
-  if (box.endless) fill(state.civs[u.civId]);
+  stepSites(state, dt);
+  if (!passed) return;
+  stepPosts(state);
+  if (box.endless) { for (const c of state.civs) if (!c.wild) fill(c); u.ammo = SUPPLY.ammo; if (u.bombs !== undefined) u.bombs = SUPPLY.bombs; }
   if (box.safe && u.activity !== 'down') {
     u.hp = u.maxHp; u.fed = u.warmth = 100;
     const v = vehicleOf(state, u);
