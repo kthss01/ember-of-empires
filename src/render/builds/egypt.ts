@@ -162,7 +162,7 @@ function hall2(c: Site): void {
       k.stage(3, 3).piece(() => {
         k.box(0.5, 0.4, 0.44, s.base, mx, y, mz).drum(0.06, 0.15, mh - 0.4, 6, WOOD, mx, y + 0.4, mz, false).cone(0.1, 0.34, 5, GOLD, mx, y + mh, mz);
         k.box(0.26, 0.18, mz - bz0, s.base, mx, y + by, (mz + bz0) / 2);
-        k.box(0.5, len, 0.04, cloth, mx + 0.32, y + mh - len - 0.12, mz).box(0.52, len * 0.08, 0.05, s.roof, mx + 0.32, y + mh - len * 0.94 - 0.12, mz);
+        k.box(0.5, len, 0.04, cloth, mx + 0.32, y + mh - len - 0.12, mz).box(0.52, len * 0.08, 0.05, s.trim, mx + 0.32, y + mh - len * 0.94 - 0.12, mz);
       });
     }
   });
