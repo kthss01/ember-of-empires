@@ -113,7 +113,7 @@ export function circle(state: GameState, L: Lookup, u: Unit, at: Vec2, ring: num
 /** 상대가 때리려 하거나 겨누면 방패를 든다. 때리고 난 뒤 숨을 고르는 동안에도 내리지 않는다. */
 function guardUp(state: GameState, L: Lookup, u: Unit, foe: Unit, d: number): void {
   const m = mindOf(u), resting = d < 5 && state.time < m.turnAt, struck = !!foe.act && !foe.act.done && d < 5, aimed = d > 3 && (shooting(foe) && d < 20 || L.units.some((list, c) => c !== u.civId && list.some(x => x.target === u.id && shooting(x) && dist(x.pos, u.pos) < 20)));
-  u.blocking = (resting || struck || aimed) && u.stamina > 15 && !u.act;
+  u.blocking = (resting || struck || aimed) && u.stamina > 15 && !u.act && state.time >= (u.openUntil ?? 0);
   u.blockAt = state.time - 1; // 용병은 튕겨내기를 하지 않는다.
 }
 const shooting = (x: Unit): boolean => x.activity !== 'down' && (x.draw > 0.2 || !!x.hero?.aiming || isRanged(x));

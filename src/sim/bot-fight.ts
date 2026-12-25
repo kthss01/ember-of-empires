@@ -8,7 +8,7 @@ import { isMilitia } from './merc';
 import { hostile, unitById } from './npc';
 import { gap, isBarrier } from './shape';
 import { skillAt } from './skills';
-import { bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
+import { coverFrom, bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
 import { damageOf, guardOf, level, weaponOf } from './stats';
 import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2 } from './types';
 import { isBig, isWonder } from './wonders';
@@ -206,6 +206,12 @@ function shootOut(c: Ctx, foe: Unit, d: number, to: Vec2, side: Vec2): void {
     putOff(state, bot, 'line', 0.5);
     const end = previewShot(state, c.L, u, gun ? 1 : 0.9).end;
     if (end && ('node' in end || 'building' in end) && dist(end.at, u.pos) < d - 1.5) putOff(state, bot, 'blocked', 0.9);
+  }
+  // 가까운 바위 뒤로 가서 재는 동안 숙이고, 다 재면 서서 쏜다.
+  const spot = gun && !arms.pellets && d > 8 && (d < far + 4) && ready(c, 'blocked') ? coverFrom(state, u.pos, foe.pos) : null;
+  if (spot) {
+    const off = dist(spot, u.pos), s = sight(c, foe, 1), shoot = loaded && (!arms.heat || heatOf(u, state.time) < arms.heat.most * 0.6), dir = off > 0.35 ? { x: (spot.x - u.pos.x) / off, z: (spot.z - u.pos.z) / off } : { x: 0, z: 0 };
+    if (off <= 0.35 || wait > 0.6) { press(c, { attack: shoot && off <= 0.35, aiming: shoot && off <= 0.35, aim: s.aim, pitch: s.pitch, dir, sprint: off > 3 && !u.filling && u.stamina > 40 }); return; }
   }
   // 기관총은 거리를 잡고 멈춰서 쏜다.
   if (arms.brace && ready(c, 'blocked')) { const s = sight(c, foe, 1); press(c, { attack: d < far + 6, aiming: true, aim: s.aim, pitch: s.pitch, dir: d > far + 6 ? to : { x: 0, z: 0 } }); return; }

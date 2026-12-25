@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { armsOf, braced, heatOf, loaded, roundsOf, spreadOf } from '../src/sim/arms';
 import { TICK } from '../src/sim/config';
 import { ITEMS } from '../src/sim/items';
-import { EYE, lead } from '../src/sim/shots';
+import { bodyOf, EYE, isLow, lead } from '../src/sim/shots';
 import { applyCommand, step } from '../src/sim/step';
 import type { GameState, HeroInput, ItemId, Unit } from '../src/sim/types';
 import { makeBuilding } from '../src/sim/world';
@@ -81,6 +81,30 @@ describe('굴뚝과 번갯불의 총', () => {
     for (const w of ['auto', 'shotgun', 'sniper', 'machine'] as const) { let least = 99; for (let i = 1; i <= 24; i++) least = Math.min(least, duel(w, 'maul', 5, i, true).seconds); expect(least, w).toBeGreaterThan(1.6); }
     expect(series('auto', 'sniper', 5, 24, true).mean).toBeGreaterThan(4);
   }, 60000);
+});
+
+describe('엄폐와 자국', () => {
+  const rock = (s: GameState, z: number) => { s.nodes.push({ id: s.nextId++, kind: 'stone', pos: { x: 0, z }, amount: 50, max: 50 }); };
+  it('총을 들고 바위 곁에 멈추면 숙이고, 겨누거나 움직이면 선다', () => {
+    const { s, a, b, aim } = range('rifle4', 20); rock(s, 2);
+    press(s, a); go(s, 0.2); expect(isLow(a)).toBe(true); expect(bodyOf(s, a).h).toBeLessThan(1.2);
+    press(s, a, aim()); step(s, TICK); expect(isLow(a)).toBe(false);
+    press(s, a); go(s, 0.1); expect(isLow(a)).toBe(true);
+    press(s, a, { dir: { x: 1, z: 0 } }); step(s, TICK); expect(isLow(a)).toBe(false);
+    a.gear.weapon = gear('blade4'); a.pos = { x: 0, z: 0 }; press(s, a); go(s, 0.2); expect(isLow(a)).toBe(false); expect(b.hp).toBeGreaterThan(0);
+  });
+  it('숙인 동안에는 바위가 총알을 막고, 옆에서는 맞는다', () => {
+    const shot = (from: { x: number; z: number }) => {
+      const { s, a, b } = range('rifle4', 20); b.gear.weapon = gear('rifle4'); rock(s, 18); a.pos = { ...from }; press(s, b, { aim: { x: 0, z: -1 } }); go(s, 0.2); expect(isLow(b)).toBe(true);
+      const l = lead(s, a.pos, EYE, b, armsOf(a).speed!, 0); press(s, a, { attack: true, aiming: true, aim: l.dir, pitch: l.pitch }); step(s, TICK); press(s, a); go(s, 0.4); return { hurt: taken(s, b), mark: s.hits.find(h => h.kind === 'mark')?.mark };
+    };
+    const front = shot({ x: 0, z: 0 }), side = shot({ x: 14, z: 20 });
+    expect(front.hurt).toBe(0); expect(front.mark?.on).toBe('stone'); expect(side.hurt).toBeGreaterThan(0);
+  });
+  it('빗나간 총알은 땅에 자국을 남긴다', () => {
+    const { s, a } = range('auto5', 30); press(s, a, { attack: true, aiming: true, pitch: -0.2 }); step(s, TICK); press(s, a); go(s, 0.4);
+    expect(s.hits.find(h => h.kind === 'mark')?.mark).toMatchObject({ on: 'ground', sticks: true });
+  });
 });
 
 describe('수류탄', () => {
