@@ -24,7 +24,7 @@ export function makeUnit(state: GameState, civId: number, kind: UnitKind, pos: V
     id: state.nextId++, civId, kind, name, squadId: null, hero: hero ? { dir: { x: 0, z: 0 }, sprint: false, work: false, attack: false, block: false, aiming: false, aim: { x: 0, z: 0 }, pitch: 0 } : null,
     bot: null, job: hero ? 'gatherer' : 'soldier', pos: { ...pos }, facing: 0, hp: 1, maxHp: 1, stamina: HERO.stamina, carry: null, activity: 'idle', act: null,
     push: { x: 0, z: 0 }, draw: 0, reloadAt: 0, ammo: 0, blocking: false, blockAt: 0, cooldown: 0, combo: 0, comboUntil: 0,
-    mastery: { gatherer: 0, builder: 0, crafter: 0, soldier: 0 }, ready: {}, gear: { weapon: null, head: null, body: null, feet: null, cloak: null, axe: null, pick: null, hammer: null, charm: null },
+    mastery: { gatherer: 0, builder: 0, crafter: 0, soldier: 0 }, ready: {}, gear: { weapon: null, head: null, body: null, feet: null, cloak: null, axe: null, pick: null, hammer: null, charm: null, charm2: null },
     bag: [], potions: 0, fed: 80, warmth: 100, meal: null, dishes: {}, slow: { until: 0, power: 0 }, haste: { until: 0, power: 0 }, sharpUntil: 0, tough: { until: 0, power: 0 }, focus: { until: 0, power: 0 }, poise: 0, queued: null,
     reviveAt: 0, hurtAt: -99, foughtAt: -99, staggerAt: -99, beat: 0, rhythm: 0, struck: false, idleBeats: 0, workedAt: -99, kills: 0, deaths: 0, nav: null, target: null, thinkAt: 0, campId: null, vehicleId: null, ...(hero && { cards: newBook() }),
   };
@@ -52,7 +52,7 @@ export function createGame(setup: GameSetup): GameState {
   const state: GameState = {
     time: 0, rng: setup.seed | 0, nextId: 1, mode: setup.mode ?? 'match', civs: [], units: [], squads: [], buildings: [], vehicles: [], nodes: [],
     tiles: new Array(GRID * GRID).fill(-1), tileVersion: 0, events: [], siege: firstSiege(), difficulty: setup.difficulty ?? 'easy',
-    ruins: [], alarms: [], regrowth: [], camps: [], relics: [], shots: [], hits: [], dangers: [], winner: null, winReason: '', landSeed: setup.seed | 0,
+    ruins: [], alarms: [], regrowth: [], camps: [], relics: [], shots: [], hits: [], dangers: [], drops: [], winner: null, winReason: '', landSeed: setup.seed | 0,
   };
   const land = landOf(state);
   setup.civs.forEach((c, id) => {

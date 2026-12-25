@@ -13,6 +13,7 @@ import { armsOf, braced, reloading, spreadOf } from './sim/arms';
 import { buildNear, stageOf } from './sim/build';
 import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
+import { BELT, dropNear } from './sim/bag';
 import { GRADES, ITEMS, VEHICLES, WEAPONS } from './sim/items';
 import { mayBreak, mayHurt } from './sim/law';
 import { groundAt, landOf } from './sim/land';
@@ -20,7 +21,7 @@ import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
 import { placementProblem, snapBarrier } from './sim/territory';
-import type { Building, BuildingType, Command, Cost, GameState, Mode, Order, ResourceKind, SkillId, StyleId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
+import type { Building, BuildingType, Command, Cost, DishId, GameState, Good, Mode, Order, ResourceKind, SkillId, StyleId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
 import { clamp, dist } from './sim/util';
 import { mountNear } from './sim/vehicle';
 import { nodeNear, nodeProblem } from './sim/work';
@@ -227,7 +228,7 @@ const hud = new Hud(uiRoot, {
   hoverMap: (at, x, y) => { mapPoint = at && { at, x, y }; planned = 0; },
   toggleWindow, toggleMap, togglePause, change,
   restartGuide: () => { guide.restart(state, hero().civId); change({ guide: true }); },
-  skill: useSkill, drink, eat, swap, throw: throwBomb,
+  skill: useSkill, belt: useBelt, swap,
 });
 uiRoot.prepend(overlay.root); uiRoot.append(windows.root, overlay.chip);
 
@@ -238,17 +239,24 @@ const online = new Online(uiRoot, { enter: game => { net = game; state = game.st
 function useSkill(slot: number): void { boarding = 0; if (send({ type: 'skill', unitId: heroId, slot })) autoWork = false; else hud.refuse(String(slot)); }
 /** 탄창을 채운다. 곁에 탈것이 있으면 R은 타기가 먼저다. */
 function reload(): void { if (!hero().filling) send({ type: 'reload', unitId: heroId }); }
-function throwBomb(): void { if (!send({ type: 'throw', unitId: heroId })) hud.refuse('throw'); }
-function drink(): void { if (send({ type: 'drink', unitId: heroId })) sound.play('drink'); else hud.refuse('drink'); }
-function eat(): void {
-  const dish = quickDish(hero());
-  if (!dish) { hud.refuse('eat'); return refuse('먹을 요리가 없습니다. 화덕에서 만드세요'); }
+function throwBomb(key: string): void { if (!send({ type: 'throw', unitId: heroId })) hud.refuse(key); }
+function drink(key: string): void { if (send({ type: 'drink', unitId: heroId })) sound.play('drink'); else hud.refuse(key); }
+function eat(dish: DishId | null, key: string): void {
+  if (!dish || !(hero().dishes[dish] ?? 0)) { hud.refuse(key); return refuse('먹을 요리가 없습니다. 화덕에서 만드세요'); }
   send({ type: 'eat', unitId: heroId, dish });
 }
+/** 4~7 키의 빠른 칸 */
+function useBelt(i: number): void {
+  const what = (hero().belt ?? BELT)[i], key = `belt${i}`;
+  if (!what) { hud.refuse(key); return refuse('빈 칸입니다. 가방(I)에서 물약, 음식, 수류탄을 놓으세요'); }
+  if (what === 'potion') drink(key); else if (what === 'bomb') throwBomb(key); else eat(what === 'meal' ? quickDish(hero()) : what, key);
+}
 function swap(): void {
-  const i = otherWeapon(hero());
-  if (i < 0) { hud.refuse('swap'); return refuse('바꿔 들 무기가 가방에 없습니다'); }
-  send({ type: 'equip', unitId: heroId, index: i });
+  const h = hero(), g = h.spare?.weapon ? null : otherWeapon(h);
+  // 둘째 자리가 비었으면 가방에서 가장 센 다른 무기를 그 자리에 차고 이어서 바꿔 든다.
+  if (g && !send({ type: 'equip', unitId: heroId, index: h.bag.indexOf(g), slot: 'spare' })) return hud.refuse('swap');
+  if (!h.spare?.weapon && !g) { hud.refuse('swap'); return refuse('바꿔 들 다른 무기가 없습니다'); }
+  if (!send({ type: 'swapArms', unitId: heroId })) hud.refuse('swap');
 }
 function dodge(): void { autoWork = false; boarding = 0; send({ type: 'dodge', unitId: heroId, dir: walk() }); }
 function walk(): Vec2 {
@@ -368,16 +376,15 @@ const keys: Keys = new Keys((code, e) => {
     case 'Backquote': if (pointer.locked) pointer.release(); else regrip(); return;
   }
   if (!handsOn()) return;
-  const h = hero(), digit = /^Digit([1-5])$/.exec(code)?.[1];
+  const h = hero(), digit = /^Digit([1-7])$/.exec(code)?.[1];
   if (code === 'KeyX') { if (mySquads().length) { const at = pointAt(); if (at) command(at); } return; }
   if (code === 'Enter' && placing) return confirmPlace();
   if (h.activity === 'down') return;
   if (code === 'Space') return dodge();
-  if (digit) { if (digit === '4') drink(); else if (digit === '5') eat(); else useSkill(Number(digit) - 1); return; }
+  if (digit) { if (Number(digit) > 3) useBelt(Number(digit) - 4); else useSkill(Number(digit) - 1); return; }
   if (code === 'KeyQ') return swap();
   if (code === 'KeyH') { if (send({ type: 'swapJob', unitId: heroId })) { hud.notify(`${JOBS[h.job].name}${h.job === 'crafter' ? '으로' : '로'} 맞바꿨습니다`, false); sound.play('equip'); } return; }
   if (code === 'KeyR') { if (h.vehicleId === null && !mountNear(state, h) && armsOf(h).mag) return reload(); return board(h); }
-  if (code === 'Digit6') return throwBomb();
   if (code === 'KeyE') { if (settings.autoWork) autoWork = !autoWork; return; }
   if (code === 'KeyF') {
     if (working(h)) { send({ type: 'beat', unitId: heroId }); return; }
@@ -589,8 +596,9 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
     out.push({ html: `${k('R')} 내리기` });
     return out;
   }
-  const busy = working(h), max = carryMax(state, h), full = !!h.carry && h.carry.amount >= max - 0.01, node = site ? null : nodeNear(state, h);
-  if (busy && h.activity === 'gather' && !full) out.push({ html: `${k('클릭')} 막대 끝에서 박자 맞추기` });
+  const busy = working(h), max = carryMax(state, h), full = !!h.carry && h.carry.amount >= max - 0.01, node = site ? null : nodeNear(state, h), lost = dropNear(state, h);
+  if (lost) out.push({ html: `${k('E')} 떨어진 ${GOOD_NAMES[lost.kind as Good]} ${Math.floor(lost.amount)}개 줍기` });
+  else if (busy && h.activity === 'gather' && !full) out.push({ html: `${k('클릭')} 막대 끝에서 박자 맞추기` });
   else if (site) {
     const short = site.progress < 1 ? costEntries(BUILDINGS[site.type].cost).find(([g, n]) => (site.delivered[g] ?? 0) < n && state.civs[h.civId].stock[g] < 1) : undefined;
     if (short && busy) out.push({ html: `${josa(GOOD_NAMES[short[0]], '이가')} 모자랍니다`, bad: true });
@@ -701,7 +709,7 @@ function frame(now: number): void {
   canvas.style.cursor = pointer.steering ? 'none' : placing || selected.size ? 'crosshair' : '';
   windows.update(state, h, now);
   if (running) hud.update(state, h, {
-    selected, squads: mySquads().map(s => squadReader.read(state, s)), placing, placeProblem: problem, pinned: pinnedCost(site), claim: claimAt(h.civId, at), window: windows.open, map, paused, prompts: promptsFor(h, site),
+    selected, squads: mySquads().map(s => squadReader.read(state, s)), placing, placeProblem: problem, pinned: pinnedCost(site), claim: claimAt(h.civId, at), window: windows.open, news: windows.news, map, paused, prompts: promptsFor(h, site),
     site, target, goal, goalsDone: goalsDoneUntil > now, look: rig.toWorld(0, 1), aims: map ? plans.map(p => p.at) : [], loose: handsOn() && settings.lock && !pointer.locked && !pointer.broken,
   });
   if (state.winner !== null && !ended) {

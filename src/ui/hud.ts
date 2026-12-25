@@ -1,13 +1,14 @@
 import './style.css';
 import { armsOf, itemOf, roundsOf } from '../sim/arms';
+import { BELT, SWAP } from '../sim/bag';
 import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
 import { eraProblem, studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
-import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, VEHICLES } from '../sim/items';
+import { AMMO, BOMBS, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, VEHICLES } from '../sim/items';
 import { heroLevel } from '../sim/cards';
-import { skillAt } from '../sim/skills';
+import { skillAt, skillStamina } from '../sim/skills';
 import { carryMax, weaponOf } from '../sim/stats';
-import { techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
+import { knows, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { landGains, tileShare } from '../sim/territory';
 import type { Building, BuildingType, Civ, Cost, Era, FactionId, GameState, Good, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
@@ -42,10 +43,9 @@ export interface HudActions {
   change(patch: Partial<Settings>): void;
   restartGuide(): void;
   skill(slot: number): void;
-  drink(): void;
-  eat(): void;
+  /** 4~7 키의 빠른 칸 */
+  belt(index: number): void;
   swap(): void;
-  throw(): void;
 }
 
 /** 화면 가운데가 가리키는 것 */
@@ -61,6 +61,8 @@ export interface HudView {
   /** 봉화대를 놓으려는 자리에서 새로 얻는 땅 */
   claim: ClaimView | null;
   window: WinId | null;
+  /** 아직 살펴보지 않은 새 장비의 수 */
+  news: number;
   map: boolean;
   paused: boolean;
   prompts: Prompt[];
@@ -155,7 +157,7 @@ export class Hud {
     this.deck.append(this.slots);
     this.slots.addEventListener('click', e => {
       const what = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-do]')?.dataset.do : undefined;
-      if (what === 'drink') act.drink(); else if (what === 'eat') act.eat(); else if (what === 'swap') act.swap(); else if (what === 'throw') act.throw(); else if (what) act.skill(Number(what));
+      if (what?.startsWith('belt')) act.belt(Number(what.slice(4))); else if (what === 'swap') act.swap(); else if (what) act.skill(Number(what));
     });
 
     for (const [key, icon, name, run] of TOOLS) { const b = button(`${uiIcon(icon)}<kbd>${key}</kbd><span>${name}</span>`, () => run(act)); b.dataset.key = key; this.toolRow.append(b); }
@@ -226,7 +228,7 @@ export class Hud {
     this.updateSelf(state, hero);
     this.updateDeck(state, hero, civ);
     this.updateTarget(state, v);
-    this.updateTools(state, civ, hero);
+    this.updateTools(state, civ, hero, v.news);
 
     this.scout.hidden = !v.claim;
     if (v.claim) set(this.scout, claimHtml(v.claim));
@@ -411,17 +413,24 @@ export class Hud {
       const cd = o.cd ?? 0;
       return `<button type="button" class="slot${o.off || cd > 0 ? ' off' : ''}" data-do="${what}" title="${name}"${o.color ? ` style="--g:${o.color}"` : ''}>${body}<kbd>${key}</kbd>${o.count !== undefined ? `<b>${o.count}</b>` : ''}${cd > 0 ? `<i class="cool" style="--c:${((cd / (o.total || 1)) * 360).toFixed(0)}deg"></i><em>${cd >= 1 ? Math.ceil(cd) : cd.toFixed(1)}</em>` : ''}<span>${name}</span></button>`;
     };
-    const g = u.gear.weapon, reload = kind === 'gun' && (!arms.mag || u.filling) ? Math.max(0, u.reloadAt - state.time) : 0, dish = quickDish(u), swap = otherWeapon(u);
+    const g = u.gear.weapon, reload = kind === 'gun' && (!arms.mag || u.filling) ? Math.max(0, u.reloadAt - state.time) : 0, other = u.spare?.weapon ?? otherWeapon(u), swapping = Math.max(0, (u.swapAt ?? 0) - state.time);
     const weapon = ride ? slotHtml(vehicleIcon(ride.type), 'R', 'none', VEHICLES[ride.type].name, { count: `${Math.round((ride.hp / ride.maxHp) * 100)}%` })
-      : slotHtml(itemIcon(g?.item ?? 'blade1'), swap >= 0 ? 'Q' : '', 'swap', g ? itemOf(g).name : '맨손', { cd: reload, total: arms.each ?? arms.reload, color: g ? gradeColor(g) : GRADES[0].color, count: arms.mag && g ? `${roundsOf(u)}/${u.ammo}` : kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
-    void civ;
-    patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < spec.stamina }); }).join('')}<i class="split"></i>${slotHtml(itemIcon('potion'), '4', 'drink', '물약', { count: String(u.potions), off: !u.potions })}${slotHtml(dishIcon(dish ?? 'stew'), '5', 'eat', dish ? DISHES[dish].name : '음식', { count: String(dish ? u.dishes[dish] : 0), off: !dish })}${u.bombs ? slotHtml(itemIcon('bomb'), '6', 'throw', '수류탄', { count: String(u.bombs) }) : ''}`);
+      : slotHtml(`${itemIcon(g?.item ?? 'blade1')}${other ? `<i class="other">${itemIcon(other.item)}</i>` : ''}`, other ? 'Q' : '', 'swap', g ? itemOf(g).name : '맨손', { cd: swapping || reload, total: swapping ? SWAP : arms.each ?? arms.reload, color: g ? gradeColor(g) : GRADES[0].color, count: arms.mag && g ? `${roundsOf(u)}/${u.ammo}` : kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
+    patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < skillStamina(u, s) }); }).join('')}<i class="split"></i>${(u.belt ?? BELT).map((b, i) => {
+      if (!b || (b === 'bomb' && !u.bombs && !knows(civ, BOMBS.tech))) return '';
+      if (b === 'bomb') return slotHtml(itemIcon('bomb'), String(i + 4), `belt${i}`, '수류탄', { count: String(u.bombs ?? 0), off: !u.bombs });
+      const dish = b === 'meal' ? quickDish(u) : b === 'potion' ? null : b, n = b === 'potion' ? u.potions : dish ? u.dishes[dish] ?? 0 : 0;
+      return slotHtml(b === 'potion' ? itemIcon('potion') : dishIcon(dish ?? 'stew'), String(i + 4), `belt${i}`, b === 'potion' ? '물약' : dish ? DISHES[dish].name : '음식', { count: String(n), off: !n });
+    }).join('')}`);
   }
-  private updateTools(state: GameState, civ: Civ, hero: Unit): void {
+  private updateTools(state: GameState, civ: Civ, hero: Unit, news: number): void {
     const ready = nextEra(civ) !== null && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs));
     const hall = state.buildings.find(b => b.civId === civ.id && b.type === 'hall');
-    const picks = hero.cards?.offers.length ?? 0, tag = this.toolRow.querySelector<HTMLElement>('[data-key="K"]')!, many = tag.querySelector('.many') ?? tag.appendChild(el('i', 'many'));
-    set(many, picks ? String(picks) : ''); (many as HTMLElement).hidden = !picks;
+    const picks = hero.cards?.offers.length ?? 0;
+    for (const [key, n] of [['K', picks], ['I', news]] as const) {
+      const tag = this.toolRow.querySelector<HTMLElement>(`[data-key="${key}"]`)!, many = tag.querySelector('.many') ?? tag.appendChild(el('i', 'many'));
+      set(many, n ? String(n) : ''); (many as HTMLElement).hidden = !n;
+    }
     for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'K' && picks > 0) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
   }
 

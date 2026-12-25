@@ -3,7 +3,7 @@ import { armsOf, itemOf } from '../sim/arms';
 import { BUILDINGS, MASTERY, STAGES } from '../sim/config';
 import { isBeast, ITEMS, WEAPONS, type WeaponSpec } from '../sim/items';
 import { weaponOf } from '../sim/stats';
-import type { Act, BuildingType, Danger, Era, GameState, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, StyleId, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
+import type { Act, BuildingType, Danger, Era, GameState, Gear, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, StyleId, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
 import { dist } from '../sim/util';
 import { dayView, type DayPart } from './read';
 
@@ -62,7 +62,7 @@ export const HORSE_RUN = 6.5;
 const LOADING: [number, 'powder' | 'rod'][] = [[0.1, 'powder'], [0.27, 'rod'], [0.45, 'rod'], [0.65, 'rod'], [0.82, 'rod']];
 const MAG: [number, 'out' | 'in'][] = [[0.14, 'out'], [0.62, 'in']], EACH: [number, 'shell'][] = [[0.6, 'shell']];
 const beastOf = (u: Unit | undefined): BeastKind | null => (u && isBeast(u.kind) ? (u.kind as BeastKind) : null);
-interface Seen { gear: string; slots: Record<string, string>; bag: number; potions: number; ammo: number; dishes: number; meal: number; techs: number; ideas: number; refined: number; coin: number; levels: Record<string, number>; vehicle: number | null }
+interface Seen { gear: string; slots: Record<string, string>; ids: (number | undefined)[]; crafted: number; potions: number; ammo: number; dishes: number; meal: number; techs: number; ideas: number; refined: number; coin: number; levels: Record<string, number>; vehicle: number | null }
 
 export class Watcher {
   private lastEvent = 0;
@@ -252,18 +252,17 @@ export class Watcher {
     if (u.vehicleId === null && u.draw >= 1 && !this.taut) out.push({ kind: 'taut' });
     this.taut = u.draw >= 1;
     const slots = Object.fromEntries(Object.entries(u.gear).map(([k, g]) => [k, g ? `${g.item}${g.grade}${g.plus}` : '']));
+    const mine = [...u.bag, ...Object.values(u.gear), u.spare?.weapon].filter((g): g is Gear => !!g);
     const now: Seen = {
-      gear: JSON.stringify(slots), slots, bag: u.bag.length, potions: u.potions, ammo: u.ammo, dishes: count(u.dishes), meal: u.meal?.until ?? 0, techs: c.techs.length, ideas: c.insights.length, refined: c.deeds.refined, coin: c.deeds.traded + c.deeds.hired,
+      gear: JSON.stringify(slots), slots, ids: mine.map(g => g.id), crafted: c.deeds.crafted, potions: u.potions, ammo: u.ammo, dishes: count(u.dishes), meal: u.meal?.until ?? 0, techs: c.techs.length, ideas: c.insights.length, refined: c.deeds.refined, coin: c.deeds.traded + c.deeds.hired,
       levels: Object.fromEntries((Object.keys(u.mastery) as Job[]).map(j => [j, MASTERY.filter(m => u.mastery[j] >= m).length])), vehicle: u.vehicleId,
     }, was = this.seen;
     this.seen = now;
     if (!was) return;
-    const total = (s: Seen) => s.bag + Object.values(s.slots).filter(Boolean).length;
-    if (total(now) > total(was)) {
-      // 만들면 가방에 들어오거나, 빈자리면 바로 입는다.
-      const slot = Object.keys(slots).find(k => slots[k] && !was.slots[k]) as Slot | undefined, g = now.bag > was.bag ? u.bag[u.bag.length - 1] : slot && u.gear[slot];
-      if (g) out.push({ kind: 'made', grade: g.grade, name: itemOf(g).name });
-    } else if (now.gear !== was.gear) out.push({ kind: 'equip', slot: Object.keys(slots).find(k => slots[k] !== was.slots[k]) as Slot });
+    // 만들면 가방에 들어오거나 바로 걸친다. 보관함에서 꺼낸 것은 만든 수가 늘지 않는다.
+    const made = now.crafted > was.crafted ? mine.find(g => !was.ids.includes(g.id)) : undefined;
+    if (made) out.push({ kind: 'made', grade: made.grade, name: itemOf(made).name });
+    else if (now.gear !== was.gear) out.push({ kind: 'equip', slot: Object.keys(slots).find(k => slots[k] !== was.slots[k]) as Slot });
     if (now.potions > was.potions || now.ammo > was.ammo + 1) out.push({ kind: 'brew' });
     if (now.dishes > was.dishes) out.push({ kind: 'cook' });
     if (now.meal > was.meal) out.push({ kind: 'eat' });

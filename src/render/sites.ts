@@ -92,6 +92,16 @@ const relic = (() => {
   return k.build();
 })();
 
+/** 쓰러진 사람이 떨어뜨린 짐 꾸러미. 묶은 자루와 삐져나온 끈, 멀리서도 보이는 불씨 매듭 */
+const bundle = (() => {
+  const k = new Kit();
+  k.cyl(0.3, 0.36, 0.34, 12, '#f3e6c4', 0, 0, 0).cyl(0.13, 0.3, 0.2, 12, '#f3e6c4', 0, 0.34, 0).cyl(0.2, 0.1, 0.16, 9, '#e2cf9f', 0, 0.56, 0);
+  k.cyl(0.135, 0.135, 0.06, 10, RED, 0, 0.52, 0).cyl(0.345, 0.355, 0.07, 12, RED, 0, 0.12, 0);
+  for (const s of [-1, 1]) k.beam([0, 0.55, 0.12], [s * 0.16, 0.36, 0.3], 0.035, RED);
+  k.add(new THREE.OctahedronGeometry(0.11).translate(0, 1.05, 0), '#ffc766', true);
+  return k.build();
+})();
+
 /** 땅에 번지는 빛. 밤에만 보인다. */
 function halo(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -131,6 +141,12 @@ export class Sites {
       const s = this.seen.get(r.id) ?? this.addRelic(r.id, r.pos);
       s.glow!.visible = r.found === null; s.pool.visible = false;
     }
+    for (const d of state.drops ?? []) {
+      live.add(d.id);
+      const s = this.seen.get(d.id) ?? this.addDrop(d.id, d.pos);
+      s.glow!.position.y = Math.sin(clock * 2.4 + d.id) * 0.05; s.glow!.rotation.y = clock * 1.4; s.pool.visible = true;
+      s.root.visible = d.until - state.time > 8 || Math.sin(clock * 9) > -0.4; // 곧 사라질 꾸러미는 깜박인다.
+    }
     for (const [id, s] of this.seen) if (!live.has(id)) { this.group.remove(s.root); this.seen.delete(id); }
   }
 
@@ -147,6 +163,11 @@ export class Sites {
     if (!look) this.looks.set(level, (look = camp(level)));
     const root = this.place(id, at), s: Seen = { root, live: this.mesh(root, look.live, this.solid, true), dead: this.mesh(root, look.dead, this.solid, true), glow: null, flame: this.mesh(root, FLAME, this.fire, false), pool: this.glowPool(root, 13), seed: id * 3.1 };
     this.seen.set(id, s);
+    return s;
+  }
+  private addDrop(id: number, at: { x: number; z: number }): Seen {
+    const root = this.place(id, at), s: Seen = { root, live: this.mesh(root, bundle.solid, this.solid, true), dead: null, glow: this.mesh(root, bundle.glow!, this.light, false), flame: null, pool: this.glowPool(root, 1.8), seed: id };
+    s.pool.position.y = 0.1; this.seen.set(id, s);
     return s;
   }
   private addRelic(id: number, at: { x: number; z: number }): Seen {

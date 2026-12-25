@@ -1,6 +1,7 @@
 import { lateness } from './clock';
 import { ALARM, BEACON, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, LATE, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
 import { armsOf, braced, heatOf, loaded, reloading, roundsOf } from './arms';
+import { dropLoad, swapping } from './bag';
 import { cardGuard, cardStrike, cardSum, onDodge, onFell, onParry } from './cards';
 import { feelMomentum, wallOfShields } from './civs';
 import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke, type WeaponSpec } from './items';
@@ -8,6 +9,7 @@ import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
 import { lowCover, aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, throwBomb } from './shots';
+import { perkOf, perkSum } from './perks';
 import { gap, isBarrier, pushOut } from './shape';
 import { skillPose, stepSkill, useSkill } from './skills';
 import { charmPower, damageOf, guardOf, maxHpOf, train, weaponOf, wreckPower } from './stats';
@@ -77,7 +79,7 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   if (!mayHurt(state, blow.civId, foe)) return 'none';
   const act = foe.act, id = blow.by?.id ?? 0, by = blow.by, tell = (kind: Hit['kind'], amount = 0) => note(state, { at: foe.pos, kind, amount: Math.round(amount), by: id, to: foe.id });
   if (act?.kind === 'dodge' && !blow.wound && state.time - act.at >= HERO.dodge.from && state.time - act.at <= HERO.dodge.to) { tell('dodge'); onDodge(state, foe); return 'dodge'; }
-  let damage = blow.damage, power = blow.stagger ?? 0.6, push = blow.push ?? 1.5, kind: Hit['kind'] = 'hit', result: BlowResult = 'hit';
+  let damage = blow.damage, power = (blow.stagger ?? 0.6) * (1 + (blow.wound ? 0 : perkOf(by?.gear.weapon, 'heavy'))), push = blow.push ?? 1.5, kind: Hit['kind'] = 'hit', result: BlowResult = 'hit';
   if (by && !blow.wound) by.foughtAt = state.time;
   foe.foughtAt = state.time;
   const ride = foe.vehicleId === null || blow.wound ? undefined : state.vehicles.find(v => v.id === foe.vehicleId);
@@ -95,13 +97,13 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
       tell('parry'); return 'parry';
     }
     const guard = guardPower(foe);
-    foe.stamina -= (power * COMBAT.block.power + (damage / foe.maxHp) * COMBAT.block.damage) * (1.4 - guard) * 1.6 * (blow.breaks ?? 1) * (blow.bullet ? armsOf(foe).ward ?? 1 : 1) * (1 - cardSum(foe, 'brace'));
+    foe.stamina -= (power * COMBAT.block.power + (damage / foe.maxHp) * COMBAT.block.damage) * (1.4 - guard) * 1.6 * (blow.breaks ?? 1) * (blow.bullet ? armsOf(foe).ward ?? 1 : 1) * (1 - cardSum(foe, 'brace')) * (1 - perkSum(foe, 'knot'));
     if (foe.stamina <= 0) { foe.stamina = 0; damage *= 0.6; result = kind = 'break'; }
     else { damage *= Math.max(1 - guard, blow.over ?? 0); push *= 0.5; result = kind = 'block'; }
   } else {
     let k = 1;
     if (blow.head) { k *= COMBAT.head; kind = 'crit'; }
-    if (front < -0.35 && !blow.sure) { k *= Math.max(blow.back ?? COMBAT.back, by?.gear.charm?.item === 'fang' ? COMBAT.fangBack : 0); kind = 'crit'; }
+    if (front < -0.35 && !blow.sure) { k *= Math.max(blow.back ?? COMBAT.back, by && charmPower(by, 'fang') ? COMBAT.fangBack : 0); kind = 'crit'; }
     if (act?.kind === 'stagger' && !blow.wound) k *= COMBAT.reel;
     if (kind === 'hit' && by?.hero && !blow.sure && random(state) < COMBAT.luck.chance) { k *= COMBAT.luck.power; kind = 'crit'; }
     damage *= k;
@@ -150,6 +152,7 @@ export function stepWounds(state: GameState, u: Unit): void {
   if (state.time >= w.until - TINY) delete u.bleed;
 }
 function fell(state: GameState, foe: Unit, blow: Blow): void {
+  dropLoad(state, foe);
   foe.hp = 0; foe.activity = 'down'; foe.act = null; foe.blocking = false; foe.carry = null; foe.nav = null; foe.target = null; foe.deaths++;
   delete foe.bleed; foe.draw = 0; foe.poise = 0; foe.queued = null; foe.push = { x: 0, z: 0 };
   if (foe.vehicleId !== null) dismount(state, foe);
@@ -170,7 +173,7 @@ export function hurtBuilding(state: GameState, b: Building, damage: number, civI
   if (!mayBreak(state, civId, b.civId, b) || (state.civs[civId].wild && b.type === 'hall')) return;
   alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
   damage /= rousedOf(state, b);
-  damage *= 1 + (by ? cardSum(by, 'siege') : 0);
+  damage *= 1 + (by ? cardSum(by, 'siege') + (by.vehicleId === null ? perkOf(by.gear.weapon, 'breaker') : 0) : 0);
   const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * wreckPower(state.civs[civId]);
   b.hp -= dealt; b.hurtBy = civId; b.hurtAt = state.time;
   if (b.type === 'hall') {
@@ -623,6 +626,7 @@ export function combatCommand(state: GameState, u: Unit, cmd: Command): string |
     if (u.act && !(u.act.kind === 'swing' || u.act.kind === 'drink' || (u.act.kind === 'throw' && !u.act.done) || (u.act.kind === 'skill' && u.act.done))) return wait('dodge', cmd.dir, 0, '지금은 피할 수 없습니다');
     return dodge(state, u, cmd.dir);
   }
+  if (swapping(state, u)) return '무기를 바꿔 드는 중입니다';
   if (cmd.type === 'skill') {
     // 휘두르기를 다 맞힌 뒤라면 남은 동작을 끊고 바로 이어 쓴다.
     if (u.act && !(u.act.kind === 'swing' && u.act.done)) return wait('skill', { x: 0, z: 0 }, cmd.slot, '지금은 쓸 수 없습니다');

@@ -9,6 +9,7 @@ import { mayHurt } from './law';
 import type { Lookup } from './lookup';
 import { EYE, fire, launchLob, pickTarget } from './shots';
 import { gap } from './shape';
+import { perkOf } from './perks';
 import { charmPower, damageOf, gatherRate, level, train, weaponOf } from './stats';
 import type { Act, Building, Danger, GameState, SkillId, Unit, Vec2, WeaponKind } from './types';
 import { clamp, dist, nearest } from './util';
@@ -253,7 +254,7 @@ export function skillProblem(state: GameState, u: Unit, slot: number): string | 
   if (level(u) < SKILL_LEVEL[slot]) return `숙련 ${SKILL_LEVEL[slot]}단계부터 쓸 수 있습니다`;
   const wait = (u.ready[id] ?? 0) - state.time;
   if (wait > 0) return `${Math.ceil(wait)}초 뒤에 쓸 수 있습니다`;
-  if (u.stamina < SKILLS[id].stamina) return '기력이 모자랍니다';
+  if (u.stamina < skillStamina(u, id)) return '기력이 모자랍니다';
   if ((id === 'volley' || id === 'nail' || id === 'scatter') && u.ammo <= 0) return '총알이 없습니다';
   if (id === 'float' && !u.carry) return '들고 있는 것이 없습니다';
   if (id === 'raise' && !sitesNear(state, u).length) return '짓고 있는 건물 가까이에서 쓸 수 있습니다';
@@ -263,6 +264,8 @@ export function skillProblem(state: GameState, u: Unit, slot: number): string | 
   if (id === 'hammering' && !state.buildings.some(b => b.civId === u.civId && (b.progress < 1 || b.upgrade !== null || b.hp < b.maxHp) && gap(b, u.pos) < 2.4)) return '짓거나 고칠 건물 가까이에서 쓸 수 있습니다';
   return null;
 }
+/** 드는 기력. 무기에 가뿐함이 붙으면 덜 든다. */
+export const skillStamina = (u: Unit, id: SkillId): number => SKILLS[id].stamina * (1 - perkOf(u.gear.weapon, 'light'));
 /** 다시 쓰는 데 걸리는 초. 별새 깃과 카드가 줄인다. */
 export const skillWait = (u: Unit, id: SkillId): number => SKILLS[id].cooldown * (1 - 0.12 * charmPower(u, 'feather')) * (1 - cardSum(u, 'wait'));
 
@@ -272,7 +275,7 @@ export function useSkill(state: GameState, L: Lookup, u: Unit, slot: number): st
   const problem = skillProblem(state, u, slot);
   if (problem) return problem;
   const id = skillAt(u, slot)!, spec = SKILLS[id], dir = aimOf(state, L, u, FAR.has(id) ? 24 : 8);
-  u.stamina -= spec.stamina; u.ready[id] = state.time + skillWait(u, id);
+  u.stamina -= skillStamina(u, id); u.ready[id] = state.time + skillWait(u, id);
   u.blocking = false; u.draw = 0; u.queued = null; u.combo = 0; u.facing = Math.atan2(dir.x, dir.z);
   const a: Act = { kind: 'skill', skill: id, step: 0, at: state.time, hitAt: state.time + spec.windup, until: state.time + spec.total, dir, done: false, hit: [], swept: 0, went: 0 };
   u.act = a;

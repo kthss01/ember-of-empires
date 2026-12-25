@@ -38,7 +38,7 @@ export type TechId =
 
 /** axe는 나무를 베는 도구라 싸움도끼는 cleaver라고 부른다. */
 export type WeaponKind = 'blade' | 'spear' | 'cleaver' | 'maul' | 'bow' | 'gun';
-export type Slot = 'weapon' | 'head' | 'body' | 'feet' | 'cloak' | 'axe' | 'pick' | 'hammer' | 'charm';
+export type Slot = 'weapon' | 'head' | 'body' | 'feet' | 'cloak' | 'axe' | 'pick' | 'hammer' | 'charm' | 'charm2';
 export type Tier = 1 | 2 | 3 | 4 | 5;
 /** 도구는 아직 3단계까지다. */
 export type ToolTier = 1 | 2 | 3;
@@ -50,7 +50,37 @@ export type Grade = 0 | 1 | 2 | 3;
 /** 가진 장비 하나. plus는 벼린 횟수 */
 /** 쓰는 법이 다른 새 무기 종류. 수치는 arms.ts의 STYLES */
 export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter' | 'rifle' | 'pistol' | 'shotgun' | 'auto' | 'machine' | 'sniper';
-export interface Gear { item: ItemId; plus: number; grade: Grade; /** 문명 전용으로 만든 것이면 만든 문명. 이름과 쓰는 법이 달라진다(arms.ts) */ own?: FactionId; /** 탄창에 남은 알. 없으면 가득 차 있다. */ load?: number }
+export interface Gear {
+  item: ItemId; plus: number; grade: Grade;
+  /** 문명 전용으로 만든 것이면 만든 문명. 이름과 쓰는 법이 달라진다(arms.ts) */
+  own?: FactionId;
+  /** 총에 남은 알. 없으면 가득 차 있다. 탄창이 없는 총은 비었을 때만 0이다. */
+  load?: number;
+  /** 장비마다 붙는 번호. 여럿이 함께 쓰는 보관함에서 같은 것을 가리킨다. 없으면 bag.ts가 붙인다. */
+  id?: number;
+  perks?: PerkId[];
+  /** 잠근 것은 녹이거나 팔거나 맡기지 못한다. */
+  lock?: boolean;
+  /** 가방 창에서 놓인 자리 */
+  cell?: number;
+  /** 만든 사람의 이름. 희귀 이상에만 남는다. */
+  by?: string;
+  /** 보관함에서 받을 사람의 이름표. until까지 그 사람만 꺼낸다. */
+  keep?: { unit: number; until: number };
+}
+/** 희귀와 최고급에 붙는 덤. 뜻은 perks.ts에 있다. */
+export type PerkId = 'sharp' | 'heavy' | 'breaker' | 'light' | 'thick' | 'knot' | 'cozy' | 'swift' | 'breath' | 'handy' | 'thrifty' | 'sack';
+/** 장비를 걸치는 자리. spare는 쉬고 있는 둘째 무기 */
+export type WearSlot = Slot | 'spare';
+/** 빠른 칸에 넣는 것. meal은 그때 가장 알맞은 요리 */
+export type BeltId = 'potion' | 'meal' | 'bomb' | DishId;
+/** 의상을 입는 자리와 의상의 이름. 목록은 wardrobe.ts에 있다. */
+export type LookPart = 'body' | 'head' | 'back' | 'dye';
+export type LookId = string;
+/** 장터에 내놓은 장비. until까지 팔리지 않으면 떠돌이 상인이 가져간다. */
+export interface StallItem { gear: Gear; price: number; until: number; by: number }
+/** 땅에 떨어진 등짐 */
+export interface Drop { id: number; pos: Vec2; kind: ResourceKind; amount: number; until: number }
 
 /** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
 export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
@@ -251,6 +281,25 @@ export interface Unit {
   ready: Partial<Record<SkillId, number>>;
   gear: Record<Slot, Gear | null>;
   bag: Gear[];
+  /** 쉬고 있는 둘째 무기. Q로 손에 든 것과 맞바꾼다. 손에 든 것은 늘 gear.weapon이다. */
+  spare?: { weapon: Gear | null; /** 방금 쏘고 넣은 총을 다시 쏠 수 있는 시각 */ fireAt?: number };
+  /** 바꿔 드는 동작이 끝나는 시각, 하던 동작이 끝나면 바꿔 들기로 한 것이 풀리는 시각 */
+  swapAt?: number;
+  swapNext?: number;
+  /** 가방을 키운 횟수 */
+  bagLevel?: number;
+  /** 4~7 키에 놓은 것 */
+  belt?: (BeltId | null)[];
+  /** 일반 등급이 이어서 나온 수 */
+  plain?: number;
+  /** 직업마다 마지막으로 차고 있던 장비의 번호. kitDue면 싸움에서 벗어나는 대로 갈아입는다. */
+  kits?: Partial<Record<Job, Partial<Record<WearSlot, number>>>>;
+  kitDue?: boolean;
+  /** 헌것을 저절로 녹이지 않는다. */
+  keepOld?: boolean;
+  /** 가진 의상과 입은 의상. 능력과 상관없다. */
+  looks?: LookId[];
+  wear?: Partial<Record<LookPart, LookId>>;
   potions: number;
   /** 배부름과 온기 0~100 */
   fed: number;
@@ -404,6 +453,12 @@ export interface Civ {
   yard?: YardFeast;
   /** 없으면 주민이 없는 판이다. */
   folk?: Folk;
+  /** 문명이 함께 쓰는 장비 보관함 */
+  chest?: Gear[];
+  /** 만들어 달라고 부탁한 것 */
+  asks?: { unit: number; item: ItemId }[];
+  /** 장터에 내놓은 장비 */
+  stall?: StallItem[];
 }
 /** 만드는 우주선. work는 지금 부품에 들인 초, paid는 그 재료를 넣었는가, count는 센 초 */
 export interface Rocket { parts: number; work: number; paid: boolean; /** 발사 준비를 눌렀는가 */ go: boolean; count: number }
@@ -451,6 +506,8 @@ export interface GameState {
   shots: Shot[];
   hits: Hit[];
   dangers: Danger[];
+  /** 쓰러진 사람이 떨어뜨린 등짐 */
+  drops?: Drop[];
   winner: number | null;
   winReason: string;
   /** 맵의 씨앗. 땅은 저장하지 않고 이 값에서 다시 만든다(land.ts). 없으면 평평한 빈 땅이다. */
@@ -475,11 +532,34 @@ export type Command =
   | { type: 'sideJob'; unitId: number; job: Job | null }
   /** 주직업과 부직업을 맞바꾼다. */
   | { type: 'swapJob'; unitId: number }
-  | { type: 'equip'; unitId: number; index: number }
-  | { type: 'craft'; unitId: number; item: ItemId | 'potion' | 'ammo' | 'bomb'; /** 별돌을 하나 더 넣어 좋은 등급을 노린다 */ gem?: boolean }
+  /** 가방의 장비를 걸친다. id가 있으면 번호로 찾고, slot이 없으면 알맞은 자리에 */
+  | { type: 'equip'; unitId: number; index: number; id?: number; slot?: WearSlot }
+  | { type: 'unequip'; unitId: number; slot: WearSlot; /** 놓을 칸 */ cell?: number }
+  /** 손에 든 무기와 둘째 무기를 맞바꾼다. */
+  | { type: 'swapArms'; unitId: number }
+  | { type: 'arrange'; unitId: number; id: number; cell: number }
+  | { type: 'tidy'; unitId: number }
+  | { type: 'melt'; unitId: number; ids: number[] }
+  | { type: 'keepOld'; unitId: number; on: boolean }
+  | { type: 'lock'; unitId: number; id: number; on: boolean }
+  | { type: 'growBag'; unitId: number }
+  | { type: 'belt'; unitId: number; key: number; what: BeltId | null }
+  /** 보관함에 맡기고 꺼낸다. */
+  | { type: 'stash'; unitId: number; ids: number[] }
+  | { type: 'unstash'; unitId: number; id: number }
+  | { type: 'ask'; unitId: number; item: ItemId; on: boolean }
+  /** 장터에 내놓기. price는 싸게, 제값, 비싸게(0, 1, 2) */
+  | { type: 'sell'; unitId: number; id: number; price: number }
+  /** 장터에서 사기. 우리 문명 것이면 도로 거둔다. */
+  | { type: 'buyGear'; unitId: number; civ: number; id: number }
+  /** 윗단계로 올려 벼리기, 덤 하나를 다시 새기기 */
+  | { type: 'reforge'; unitId: number; id: number }
+  | { type: 'reroll'; unitId: number; id: number; perk: PerkId }
+  | { type: 'dressUp'; unitId: number; part: LookPart; look: LookId | null }
+  | { type: 'craft'; unitId: number; item: ItemId | 'potion' | 'ammo' | 'bomb'; /** 별돌을 하나 더 넣어 좋은 등급을 노린다 */ gem?: boolean; /** 부탁한 사람. 보관함에 이름표를 달아 넣는다 */ for?: number }
   | { type: 'cook'; unitId: number; dish: DishId }
   | { type: 'eat'; unitId: number; dish: DishId }
-  | { type: 'temper'; unitId: number; slot: Slot }
+  | { type: 'temper'; unitId: number; slot: Slot; /** 있으면 자리 대신 이 번호의 장비 */ id?: number }
   | { type: 'refine'; unitId: number; good: Material; count: number }
   | { type: 'trade'; unitId: number; good: Good; buy: boolean }
   | { type: 'hire'; unitId: number; kind: UnitKind }

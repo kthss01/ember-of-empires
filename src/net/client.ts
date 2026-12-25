@@ -120,7 +120,7 @@ export class NetGame {
     const v = this.view, mine = v.units.find(u => u.id === this.heroId)!, me = this.predictor.me, ride = this.predictor.vehicle, pos = { x: me.pos.x + this.slip.x, z: me.pos.z + this.slip.z };
     // 몸이 닿은 뒤의 일(체력, 가방, 쓰러짐)은 서버의 것을, 움직임과 동작은 미리 움직인 내 몸의 것을 쓴다.
     const hero: Unit = mine.activity === 'down' ? mine : {
-      ...mine, pos, facing: me.facing, act: me.act, push: me.push, stamina: me.stamina, draw: me.draw, blocking: me.blocking, blockAt: me.blockAt, combo: me.combo, comboUntil: me.comboUntil, reloadAt: me.reloadAt, filling: me.filling, low: me.low, openUntil: me.openUntil, fireAt: me.fireAt, firedAt: me.firedAt, heat: me.heat, heatAt: me.heatAt, set: me.set, queued: me.queued,
+      ...mine, pos, facing: me.facing, act: me.act, push: me.push, stamina: me.stamina, draw: me.draw, blocking: me.blocking, blockAt: me.blockAt, combo: me.combo, comboUntil: me.comboUntil, reloadAt: me.reloadAt, filling: me.filling, low: me.low, openUntil: me.openUntil, fireAt: me.fireAt, firedAt: me.firedAt, heat: me.heat, heatAt: me.heatAt, set: me.set, ammo: me.ammo, gear: { ...mine.gear, weapon: me.gear.weapon }, spare: me.spare, swapAt: me.swapAt, swapNext: me.swapNext, queued: me.queued,
       activity: me.activity, beat: me.beat, rhythm: me.rhythm, struck: me.struck, idleBeats: me.idleBeats, workedAt: me.workedAt, ready: me.ready, hero: me.hero,
     };
     const riders = new Map<number, Vec2>();

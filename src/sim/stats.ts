@@ -4,6 +4,7 @@ import { arsenalOf, divisionOf, floodBuild, roadPace, traitOf } from './civs';
 import { itemOf } from './arms';
 import { DISHES, gearPower, ITEMS, npcOf } from './items';
 import { landOf, paceAt } from './land';
+import { perkOf, perkSum } from './perks';
 import { ownerAt } from './law';
 import { knows } from './techs';
 import type { BuildingType, Building, Civ, Gear, GameState, ItemId, Job, ResourceKind, Slot, Unit, WeaponKind } from './types';
@@ -24,14 +25,14 @@ export const powerOf = (s: GameState, id: number, type: BuildingType): number =>
 export type Comfort = 'cozy' | 'plain' | 'weak' | 'spent';
 export const comfortOf = (u: Unit): Comfort => (u.fed <= 0 || u.warmth <= 0 ? 'spent' : u.fed < SURVIVAL.weak || u.warmth < SURVIVAL.weak ? 'weak' : u.fed >= SURVIVAL.well && u.warmth >= SURVIVAL.well ? 'cozy' : 'plain');
 const byComfort = (u: Unit, cozy: number, weak: number, spent: number): number => ({ cozy, plain: 0, weak, spent })[comfortOf(u)];
-/** 이 장신구를 찼으면 등급 배율(1 이상), 아니면 0. 장신구 효과에 곱해 쓴다. */
-export const charmPower = (u: Unit, item: ItemId): number => (u.gear.charm?.item === item ? gearPower(u.gear.charm) : 0);
+/** 이 장신구를 찼으면 등급 배율(1 이상), 아니면 0. 장신구 효과에 곱해 쓴다. 두 자리 가운데 어디에 차도 같다. */
+export const charmPower = (u: Unit, item: ItemId): number => { const g = u.gear.charm?.item === item ? u.gear.charm : u.gear.charm2; return g?.item === item ? gearPower(g) : 0; };
 
 export const maxHpOf = (s: GameState, u: Unit): number =>
-  u.kind === 'hero' ? Math.round(HERO.hp + sum(u, 'hp') + powerOf(s, u.civId, 'house') * 12 + (heroLevel(u) - 1) * LEVEL.hp + cardSum(u, 'hp'))
+  u.kind === 'hero' ? Math.round(HERO.hp + sum(u, 'hp') + powerOf(s, u.civId, 'house') * 12 + (heroLevel(u) - 1) * LEVEL.hp + cardSum(u, 'hp') + perkSum(u, 'thick'))
     : Math.round(npcOf(u).hp * (u.power ?? 1) * (knows(s.civs[u.civId], 'drill') ? 1.2 : 1) * (1 + arsenalOf(s.civs[u.civId])));
 export const guardOf = (u: Unit): number => Math.min(0.6, sum(u, 'guard'));
-export const warmOf = (s: GameState, u: Unit): number => Math.min(1, sum(u, 'warm') + (traitOf(s.civs[u.civId]).cold ?? 0) + (meal(u)?.warm ?? 0));
+export const warmOf = (s: GameState, u: Unit): number => Math.min(1, sum(u, 'warm') + perkSum(u, 'cozy') + (traitOf(s.civs[u.civId]).cold ?? 0) + (meal(u)?.warm ?? 0));
 
 /** 한 번 때릴 때의 기본 피해 */
 export function damageOf(s: GameState, u: Unit): number {
@@ -39,10 +40,10 @@ export function damageOf(s: GameState, u: Unit): number {
   let k = 1 + (s.time < u.sharpUntil ? 0.25 : 0) + (c.policy === 'arms' && !c.wild ? 0.1 : 0);
   if (u.kind !== 'hero') return npcOf(u).damage * (u.power ?? 1) * (k + (knows(c, 'drill') ? 0.2 : 0) + arsenalOf(c));
   k += (level(u, 'soldier') - 1) * 0.06 * jobShare(u, 'soldier') + cardDamage(s, u) + (traitOf(c).damage ?? 0) + (meal(u)?.damage ?? 0) + powerOf(s, u.civId, 'barracks') * 0.05 + charmPower(u, 'fang') * 0.06 + byComfort(u, 0.05, 0, -0.15);
-  return (w ? itemOf(w).damage! * gearPower(w) : 8) * k * (1 + 0.1 * jobShare(u, 'soldier'));
+  return (w ? itemOf(w).damage! * gearPower(w) : 8) * k * (1 + 0.1 * jobShare(u, 'soldier')) * (1 + perkOf(w, 'sharp'));
 }
 export function speedOf(s: GameState, u: Unit): number {
-  let v = u.kind === 'hero' ? HERO.speed * (1 + sum(u, 'speed') + cardSpeed(u) + (traitOf(s.civs[u.civId]).speed ?? 0) + (knows(s.civs[u.civId], 'track') ? 0.06 : 0)) : npcOf(u).speed;
+  let v = u.kind === 'hero' ? HERO.speed * (1 + sum(u, 'speed') + perkSum(u, 'swift') + cardSpeed(u) + (traitOf(s.civs[u.civId]).speed ?? 0) + (knows(s.civs[u.civId], 'track') ? 0.06 : 0)) : npcOf(u).speed;
   v *= paceAt(landOf(s), u.pos) * roadPace(s, u);
   if (s.time < u.slow.until) v *= 1 - u.slow.power;
   if (s.time < u.haste.until) v *= 1 + u.haste.power;
@@ -52,10 +53,10 @@ export function speedOf(s: GameState, u: Unit): number {
   if (knows(c, 'rail') && ownerAt(s, u.pos) === u.civId) v *= 1.1;
   return v;
 }
-export const staminaRegen = (u: Unit): number => HERO.staminaRegen * (1 + charmPower(u, 'shell') * 0.3 + cardSum(u, 'stamina') + (meal(u)?.stamina ?? 0) + byComfort(u, 0.1, -0.25, -0.45));
+export const staminaRegen = (u: Unit): number => HERO.staminaRegen * (1 + charmPower(u, 'shell') * 0.3 + cardSum(u, 'stamina') + perkSum(u, 'breath') + (meal(u)?.stamina ?? 0) + byComfort(u, 0.1, -0.25, -0.45));
 export const regenOf = (s: GameState, u: Unit): number => HERO.regen * (knows(s.civs[u.civId], 'fire') ? 2 : 1) * (1 + byComfort(u, 0.5, -0.6, -1)) + (meal(u)?.regen ?? 0) + cardRegen(u);
 
-const toolWork = (u: Unit, slot: Slot) => { const g = u.gear[slot]; return g ? ITEMS[g.item].work! * gearPower(g) : 0; };
+const toolWork = (u: Unit, slot: Slot) => { const g = u.gear[slot]; return g ? ITEMS[g.item].work! * gearPower(g) + perkOf(g, 'handy') : 0; };
 /** 불가사의를 다 지으면 온 문명이 한동안 들뜬다. */
 export const JOY = { seconds: 90, work: 0.2, speed: 0.1 };
 export const joyful = (s: GameState, c: Civ): boolean => (c.joy ?? 0) > s.time;
@@ -79,7 +80,7 @@ export function buildRate(s: GameState, u: Unit, by: 'axe' | 'pick' | 'hammer' =
 }
 /** 1초에 현장으로 나르는 자재 */
 export const deliverRate = (s: GameState, u: Unit): number => HERO.deliver * (knows(s.civs[u.civId], 'wheel') ? 2 : 1) * (1 + 0.5 * jobShare(u, 'builder') + cardSum(u, 'deliver'));
-export const carryMax = (s: GameState, u: Unit): number => Math.round((HERO.carry + (knows(s.civs[u.civId], 'cord') ? 8 : 0) + (knows(s.civs[u.civId], 'wheel') ? 14 : 0) + (knows(s.civs[u.civId], 'rail') ? 20 : 0) + (8 + level(u, 'gatherer') * 2) * jobShare(u, 'gatherer') + cardSum(u, 'carry')) * (1 + (traitOf(s.civs[u.civId]).carry ?? 0)));
+export const carryMax = (s: GameState, u: Unit): number => Math.round((HERO.carry + (knows(s.civs[u.civId], 'cord') ? 8 : 0) + (knows(s.civs[u.civId], 'wheel') ? 14 : 0) + (knows(s.civs[u.civId], 'rail') ? 20 : 0) + (8 + level(u, 'gatherer') * 2) * jobShare(u, 'gatherer') + cardSum(u, 'carry') + perkSum(u, 'sack')) * (1 + (traitOf(s.civs[u.civId]).carry ?? 0)));
 
 /** 벼림터가 재료를 가공하는 빠르기. 곁에 장인이 있으면 크게 빨라진다. */
 export function refineRate(s: GameState, b: Building): number {

@@ -1,13 +1,15 @@
-import { itemOf } from '../sim/arms';
-import { BODY, DAY, ERAS, HERO, MASTERY } from '../sim/config';
+import { itemOf, rateOf, useOf } from '../sim/arms';
+import { bestDish, kindOf } from '../sim/bag';
+import { BODY, DAY, ERAS, ERA_NAMES, HERO, MASTERY } from '../sim/config';
 import { costEntries, GOOD_NAMES, LOT, PRICES } from '../sim/goods';
-import { DISHES, gearPower, GRADES, ITEMS, WEAPONS } from '../sim/items';
+import { gearPower, GRADES, ITEMS } from '../sim/items';
 import { atWar, ownerAt } from '../sim/law';
+import { perkOf } from '../sim/perks';
 import { gap } from '../sim/shape';
 import { level } from '../sim/stats';
 import { knows, TECHS, WONDER_IDS } from '../sim/techs';
 import { lotPrice, priceOf } from '../sim/trade';
-import type { Building, BuildingType, Civ, Cost, DishId, GameState, Gear, Good, ItemId, Job, Stock, Unit, Vec2 } from '../sim/types';
+import type { Building, BuildingType, Civ, Cost, Era, GameState, Gear, Good, ItemId, Job, Stock, Unit, Vec2 } from '../sim/types';
 
 // 화면이 상태를 읽어 사람이 볼 말과 숫자로 바꾸는 곳. 상태를 바꾸지 않는다.
 
@@ -19,7 +21,8 @@ export function josa(word: string, pair: '을를' | '이가' | '은는' | '과�
 }
 
 /** 규칙이 적은 글의 '을(를)' 같은 자리를 앞말의 받침에 맞춰 하나로 고른다. */
-export const fitJosa = (text: string): string => (text.includes('(') ? text.replace(/([가-힣])(['’"]?)(을\(를\)|이\(가\)|은\(는\)|과\(와\)|와\(과\))/g, (_, last: string, quote: string, pair: string) => last + quote + josa(last, ({ 을: '을를', 이: '이가', 은: '은는', 과: '과와', 와: '과와' } as const)[pair[0] as '을']).slice(1)) : text);
+export const fitJosa = (text: string): string => (text.includes('(') ? text.replace(/([가-힣])(['’"]?)(을\(를\)|이\(가\)|은\(는\)|과\(와\)|와\(과\))/g, (_, last: string, quote: string, pair: string) => last + quote + josa(last, ({ 을: '을를', 이: '이가', 은: '은는', 과: '과와', 와: '과와' } as const)[pair[0] as '을']).slice(1))
+  .replace(/([가-힣])(['’"]?)\(으\)로/g, (_, last: string, quote: string) => `${last}${quote}${[0, 8].includes((last.charCodeAt(0) - 0xac00) % 28) ? '' : '으'}로`) : text);
 
 // ---------- 하루와 땅 ----------
 
@@ -57,38 +60,36 @@ export function usefulGoods(civ: Civ, pinned: Cost | null, changed: Good[], max:
 
 // ---------- 장비 ----------
 
-export interface StatLine { name: string; value: number; text: string; /** 지금 것과의 차이 */ diff: number | null }
+export interface StatLine { name: string; value: number; text: string; /** 지금 것과의 차이 */ diff: number | null; /** 비율로 읽는 값인가 */ share: boolean }
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+/** 쉬지 않고 휘두르거나 쏠 때 1초에 주는 피해. 활과 칼처럼 쓰는 법이 다른 무기를 견줄 때 쓴다. */
+export function gearRate(g: Gear): number {
+  const s = itemOf(g);
+  if (!s.damage) return 0;
+  return s.damage * gearPower(g) * (1 + perkOf(g, 'sharp')) * rateOf(useOf(g.item, g.own));
+}
 /** 장비의 수치. other를 주면 차이도 함께 센다. */
 export function gearStats(g: Gear, other?: Gear | null): StatLine[] {
   const read = (x: Gear | null | undefined): Record<string, number> => {
     if (!x) return {};
     const s = itemOf(x), p = gearPower(x);
-    return { damage: (s.damage ?? 0) * p, hp: (s.hp ?? 0) * p, guard: (s.guard ?? 0) * p, work: (s.work ?? 0) * p, speed: s.speed ?? 0, warm: s.warm ?? 0 };
+    return { rate: gearRate(x), damage: (s.damage ?? 0) * p * (1 + perkOf(x, 'sharp')), hp: (s.hp ?? 0) * p + perkOf(x, 'thick'), guard: (s.guard ?? 0) * p, work: (s.work ?? 0) * p + perkOf(x, 'handy'), speed: (s.speed ?? 0) + perkOf(x, 'swift'), warm: (s.warm ?? 0) * gearPower(x, 'work') + perkOf(x, 'cozy') };
   };
-  const mine = read(g), was = read(other), names: Record<string, string> = { damage: '피해', hp: '체력', guard: '받는 피해 감소', work: '일 빠르기', speed: '이동', warm: '추위 막기' };
+  const mine = read(g), was = read(other), names: Record<string, string> = { rate: '1초 피해', damage: '한 번 피해', hp: '체력', guard: '받는 피해 감소', work: '일 빠르기', speed: '이동', warm: '추위 막기' };
   return Object.keys(names).filter(k => mine[k] || was[k]).map(k => {
-    const share = k !== 'damage' && k !== 'hp', show = (v: number) => (share ? pct(v) : v.toFixed(k === 'damage' ? 1 : 0)), d = (mine[k] ?? 0) - (was[k] ?? 0);
-    return { name: names[k], value: mine[k] ?? 0, text: show(mine[k] ?? 0), diff: other === undefined ? null : Math.abs(d) < (share ? 0.005 : 0.05) ? 0 : d };
+    const share = k !== 'damage' && k !== 'rate' && k !== 'hp', show = (v: number) => (share ? pct(v) : v.toFixed(k === 'hp' ? 0 : 1)), d = (mine[k] ?? 0) - (was[k] ?? 0);
+    return { name: names[k], value: mine[k] ?? 0, text: show(mine[k] ?? 0), diff: other === undefined ? null : Math.abs(d) < (share ? 0.005 : 0.05) ? 0 : d, share };
   });
 }
 export const gearName = (g: Gear): string => itemOf(g).name + (g.plus ? ` +${g.plus}` : '');
 /** 아직 만들 수 없는 이유 */
-export const itemLock = (civ: Civ, item: ItemId): string | null => { const t = ITEMS[item].tech; return t && !knows(civ, t) ? `'${TECHS[t].name}' 기술 필요` : null; };
-/** 가방에서 바꿔 들 무기의 번호. 지금과 다른 종류 가운데 가장 센 것 */
-export function otherWeapon(u: Unit): number {
-  const now = u.gear.weapon && ITEMS[u.gear.weapon.item].weapon;
-  let best = -1, power = 0;
-  u.bag.forEach((g, i) => {
-    const s = ITEMS[g.item], p = s.weapon && s.weapon !== now ? (s.damage ?? 0) * gearPower(g) / WEAPONS[s.weapon].total : 0;
-    if (p > power) { best = i; power = p; }
-  });
+export const itemLock = (civ: Civ, item: ItemId): string | null => { const t = ITEMS[item].tech, era = (ITEMS[item].tier - 1) as Era; return civ.era < era ? `'${ERA_NAMES[era]}' 시대부터` : t && !knows(civ, t) ? `'${TECHS[t].name}' 기술 필요` : null; };
+export const quickDish = bestDish;
+/** 가방 속 가장 센 무기. 둘째 자리가 비었을 때 Q가 대신 든다. */
+export function otherWeapon(u: Unit): Gear | null {
+  let best: Gear | null = null;
+  for (const g of u.bag) if (ITEMS[g.item].weapon && (!u.gear.weapon || kindOf(g) !== kindOf(u.gear.weapon)) && (!best || gearRate(g) > gearRate(best))) best = g;
   return best;
-}
-/** 바로 먹을 요리: 다쳤으면 바로 낫는 것, 아니면 가장 든든한 것 */
-export function quickDish(u: Unit): DishId | null {
-  const have = (Object.keys(DISHES) as DishId[]).filter(d => (u.dishes[d] ?? 0) > 0), hurt = u.hp < u.maxHp * 0.6;
-  return have.sort((a, b) => (hurt ? (DISHES[b].heal ?? 0) - (DISHES[a].heal ?? 0) : 0) || DISHES[b].fed - DISHES[a].fed)[0] ?? null;
 }
 export const gradeColor = (g: Gear) => GRADES[g.grade].color;
 
