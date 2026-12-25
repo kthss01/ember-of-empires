@@ -111,10 +111,10 @@ export function thatchHip(c: Site, W: number, D: number, y: number, rise: number
 
 /**
  * 위층 둘레에 두르는 낮은 기와지붕: 처마(w × d에서 over만큼 내민다)에서 안쪽 벽(iw × id)까지 오르는 네 면과 추녀마루, 처마 끝의 막새.
- * st는 짓는 단계다: 망대의 층 사이 처마는 벽과 함께(2) 올라간다.
+ * st는 짓는 단계다: 망대의 층 사이 처마는 벽과 함께(2) 올라간다. every는 기와등의 간격(높은 곳의 처마는 성기게 그려도 된다).
  */
-export function eaves(c: Site, w: number, d: number, y: number, up: number, over: number, iw: number, id: number, st = 3): void {
-  const { k, s } = c, W = w / 2 + over, D = d / 2 + over, a = iw / 2, b = id / 2, e = y + 0.06, r = y + up, rib = { color: s.roof2, every: 0.62, t: 0.07 };
+export function eaves(c: Site, w: number, d: number, y: number, up: number, over: number, iw: number, id: number, st = 3, every = 0.62): void {
+  const { k, s } = c, W = w / 2 + over, D = d / 2 + over, a = iw / 2, b = id / 2, e = y + 0.06, r = y + up, rib = { color: s.roof2, every, t: 0.07 };
   k.stage(st, 0).box(W * 2, 0.1, D * 2, s.roof2, 0, y - 0.05);
   k.stage(st, 1);
   slope(k, [-W, e, D], [W, e, D], [a, r, b], [-a, r, b], s.roof, rib);
@@ -123,7 +123,17 @@ export function eaves(c: Site, w: number, d: number, y: number, up: number, over
   slope(k, [-W, e, -D], [-W, e, D], [-a, r, b], [-a, r, -b], s.roof, rib);
   k.stage(st, 2);
   for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([q * W, e, v * D], [q * a, r, v * b], 0.14, s.roof2);
-  tiles(c, W, D, y, 0.62, [0, 1, 2, 3], st);
+  tiles(c, W, D, y, every, [0, 1, 2, 3], st);
+}
+
+/** 벽에 기댄 외쪽 기와지붕: 벽(z = zw, 높이 hi)에서 앞 처마(z = ze, 높이 lo)로 내려온다. X는 반 너비. 처마 끝에 막새가 선다. */
+export function pent(c: Site, X: number, zw: number, ze: number, lo: number, hi: number, st = 3): void {
+  const { k, s } = c;
+  k.stage(st, 1);
+  slope(k, [-X, lo, ze], [X, lo, ze], [X, hi, zw], [-X, hi, zw], s.roof, { color: s.roof2, every: 0.62, t: 0.07 }, s.roof2);
+  k.stage(st, 2);
+  for (const q of [-1, 1]) k.beam([q * X, lo - 0.03, ze], [q * X, hi - 0.03, zw], 0.12, s.roof2);
+  tiles(c, X, ze, lo, 0.62, [0], st);
 }
 
 function roof(c: Site, w: number, d: number, y: number, top: number, o: BlockOpt = {}): void {
@@ -173,7 +183,7 @@ export function porch(c: Site, x: number, y: number, zb: number, zf: number, dw:
     k.quad([x - dw / 2, y, zd + 0.02], [x + dw / 2, y, zd + 0.02], [x + dw / 2, y + tall, zd + 0.02], [x - dw / 2, y + tall, zd + 0.02], NIGHT); // 어두운 안
     k.quad([x + a, y, zb], [x - a, y, zb], [x - a, he, zb], [x + a, he, zb], s.wall).tri([x + a, he, zb], [x - a, he, zb], [x, hr - 0.03, zb], s.wall); // 뒤 끝(큰 지붕 밖으로 나오는 귀퉁이를 막는다)
   });
-  if (glow) k.quad([x - dw * 0.3, y + 0.06, zd + 0.04], [x + dw * 0.3, y + 0.06, zd + 0.04], [x + dw * 0.3, y + tall * 0.4, zd + 0.04], [x - dw * 0.3, y + tall * 0.4, zd + 0.04], '#ffb45e', true); // 안의 화덕 불빛
+  if (glow) { const a2 = Math.min(0.42, dw * 0.3), hi = y + Math.min(0.85, tall * 0.4); k.quad([x - a2, y + 0.06, zd + 0.04], [x + a2, y + 0.06, zd + 0.04], [x + a2, hi, zd + 0.04], [x - a2, hi, zd + 0.04], '#ffb45e', true); } // 안의 화덕 불빛
   k.stage(3, 0);
   for (const q of [-1, 1]) k.beam([x + q * A, he - 0.02, zo - 0.05], [x, hr - 0.02, zo - 0.05], 0.1, s.frame);
   k.stage(3, 1).piece(() => {
@@ -255,7 +265,8 @@ function block(c: Site, w: number, d: number, y: number, top: number, o: BlockOp
     });
   }
   const wh = era === 1 ? 0.8 : clamp(sh - 1.75, 0.8, 1.3), ww = era === 1 ? 0.72 : 1, sill = Math.max(foot + 0.25, Math.min(o.sill ?? Math.min(1.15, sh * 0.36), sh - wh - 0.55));
-  dress(c, w, d, y, h, foot, floors, o, era === 2 ? Array.from({ length: floors }, (_, i) => [y + i * sh + sill, y + i * sh + sill + wh + 0.1]).flat() : []);
+  const head = sill + wh + 0.1, more = sh - head > 2.3 ? [(head + sh) / 2] : []; // 창 위의 벽이 높으면 가로대를 하나 더 넣어 빈 면을 나눈다
+  dress(c, w, d, y, h, foot, floors, o, era === 2 ? Array.from({ length: floors }, (_, i) => [sill, head, ...more].map(v => y + i * sh + v)).flat() : []);
   openings(c, w, d, y, h, floors, { ...o, bay: o.bay ?? BAY, sill }, (_i, _last, blind) => {
     const bar = (u: number): void => { k.quad([u - 0.025, 0, 0.047], [u + 0.025, 0, 0.047], [u + 0.025, wh, 0.047], [u - 0.025, wh, 0.047], s.frame); };
     if (blind) { // 막힌 창: 돌터는 바람 구멍, 큰길은 불빛 없는 살창
@@ -401,7 +412,7 @@ function parapet(c: Site, len: number, t: number, y: number): number {
 }
 
 /** 큰 붉은 항아리: 어깨에 검은 띠와 세모 무늬 */
-function jar(c: Site, x: number, y: number, z: number, sc: number): void {
+export function jar(c: Site, x: number, y: number, z: number, sc: number): void {
   const { k, s } = c, v: number[] = [], r0 = 0.2135 * sc + 0.012, r1 = 0.1387 * sc + 0.012, y0 = y + 0.27 * sc, y1 = y + 0.406 * sc;
   k.piece(() => {
     k.pot(x, y, z, sc, s.accent, s.trim);
