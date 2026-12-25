@@ -89,6 +89,12 @@ export function borrowed(t: Trial, think: (s: GameState, u: Unit) => Command[]):
 }
 /** 두 상태가 저장했을 때도 똑같은가 */
 export const alike = (a: unknown, b: unknown): boolean => same(a, b);
+/** 어디가 다른지 첫 자리를 찾는다. */
+export function differs(a: unknown, b: unknown, at = ''): string {
+  if (alike(a, b)) return '';
+  if (typeof a === 'object' && a && typeof b === 'object' && b) for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = differs((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${at}.${k}`); if (d) return d; }
+  return `${at}: ${JSON.stringify(a)?.slice(0, 80)} / ${JSON.stringify(b)?.slice(0, 80)}`;
+}
 /** 규칙에 들어간 명령을 적어 두었다가 처음부터 되풀이한다. */
 export function record(room: Room): { log: [number, Command][]; first: GameState } {
   const log: [number, Command][] = [], first = structuredClone(room.state!);

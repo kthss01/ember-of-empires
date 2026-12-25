@@ -1,6 +1,6 @@
 // 멀티 서버. 아무것도 정하지 않으면 내 컴퓨터에서만 열린다: npm run server
 // 같은 공유기의 다른 컴퓨터도 들어오게 하려면: npm run server:lan (화면까지 함께 내준다)
-// 인터넷에 올릴 때의 설정(환경 변수)과 방법은 docs/20-server.md에 있다.
+// 인터넷에 올릴 때의 설정(환경 변수)과 방법은 docs/21-rented-server.md에 있다.
 import { randomBytes, randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';

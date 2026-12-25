@@ -53,11 +53,11 @@ export const TECH_IDS = Object.keys(TECHS) as TechId[];
 export const knows = (c: Civ, t: TechId): boolean => c.techs.includes(t);
 /** 다른 문명 하나가 알 때마다 싸지는 비율과 그 한도, 아무리 싸져도 남는 값 */
 export const SPREAD = { each: 0.12, max: 0.36, floor: 0.4 };
-/** 이 기술을 이미 아는 다른 문명의 수 */
-export const knownBy = (c: Civ, t: TechId, civs: Civ[]): number => civs.reduce((n, x) => n + (x.id !== c.id && !x.wild && x.techs.includes(t) ? 1 : 0), 0);
+/** 이 기술을 이미 아는 다른 문명의 수. 멀티의 화면에는 남의 기술 목록이 오지 않으므로 서버가 세어 준 것(spread)을 읽는다. */
+export const knownBy = (c: Civ, t: TechId, civs: Civ[]): number => c.spread ? c.spread[t] ?? 0 : civs.reduce((n, x) => n + (x.id !== c.id && !x.wild && x.techs.includes(t) ? 1 : 0), 0);
 /** 지금 배우는 데 드는 지식. 깨달음을 얻었거나 다른 문명이 이미 아는 기술은 싸다. */
 export function techCost(c: Civ, t: TechId, civs: Civ[] = []): number {
-  const known = c.spread ? c.spread[t] ?? 0 : knownBy(c, t, civs);
+  const known = knownBy(c, t, civs);
   return Math.round(TECHS[t].cost * Math.max(SPREAD.floor, (c.insights.includes(t) ? 1 - insightOff(c) : 1) * (1 - Math.min(SPREAD.max, known * SPREAD.each))));
 }
 export const techsOf = (c: Civ, era: Era): number => c.techs.filter(t => TECHS[t].era === era).length;

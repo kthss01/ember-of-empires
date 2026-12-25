@@ -10,6 +10,8 @@
     "build:server": "node server/build.mjs",
     "check:server": "node server/smoke.mjs",
     "load:server": "node server/load.mjs",
+    "meet": "node meet/local.mjs",
+    "check:p2p": "node meet/trial.mjs",
     "check:net": "node server/check.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
