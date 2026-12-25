@@ -51,6 +51,16 @@ const MATS = [
   new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.9, envMap: sky(), envMapIntensity: 1.15, side: THREE.DoubleSide }),
   new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
 ];
+// 쇠붙이에 비치는 하늘은 낮 하늘 한 장이다. 밤에는 하늘빛을 따라 어둡고 푸르게 줄여, 어두운 데서 쇠만 하얗게 뜨지 않게 한다.
+// 하늘빛의 밝기는 한낮 0.94, 해 질 녘과 새벽 0.5~0.57, 밤 0.34쯤이다(daylight.ts의 up과 fill). 낮에는 그대로이고 밤에는 달빛 받은 쇠로 가라앉는다.
+MATS[1].onBeforeCompile = shader => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+	#if NUM_HEMI_LIGHTS > 0 && defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+		vec3 envSky = hemisphereLights[ 0 ].skyColor;
+		float envLum = dot( envSky, vec3( 0.3, 0.6, 0.1 ) );
+		radiance *= mix( envSky / max( envLum, 0.001 ) * 0.24, vec3( 1.0 ), smoothstep( 0.3, 0.6, envLum ) );
+	#endif`);
+};
 // 해를 등져도 얼굴과 몸이 검게 묻히지 않게, 보는 쪽을 향한 면에 제 색의 은은한 빛을 채운다.
 // 밤에는 하늘빛을 따라 줄이고 푸르게 물들여, 혼자 등불을 켠 듯 뜨지 않게 한다.
 const FILL = 0.2;
