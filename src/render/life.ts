@@ -99,14 +99,16 @@ const MOST = 240;
 const SMOKE = 0, HALO = 1, SPARK = 2;
 /**
  * 자리 한 곳에서 나는 것. n 알의 수, size 처음 크기(m, 반지름), grow 끝날 때의 배율, rise 오르는 높이(m), life 한 알이 사는 시간(초),
- * drift 바람에 밀리는 정도, sway 좌우로 흔들리는 폭(m), alpha 짙기, far 이 거리(m)부터는 그리지 않는다, keep 고를 때 덜어 주는 거리(m)
+ * drift 바람에 밀리는 정도, sway 좌우로 흔들리는 폭(m), alpha 짙기, far 이 거리(m)부터는 그리지 않는다, keep 고를 때 덜어 주는 거리(m),
+ * near 가까이에서 옅어지는 정도(0~0.9): 30m 안으로 들어오면 옅어지기 시작해 10m 안에서 가장 옅다. 굵은 연기가 높은 카메라 앞에서 뒤의 건물을 가리지 않게 한다.
  */
-interface Puff { form: number; n: number; size: number; grow: number; rise: number; life: number; drift: number; sway: number; alpha: number; color: THREE.Color; far: number; keep: number }
+interface Puff { form: number; n: number; size: number; grow: number; rise: number; life: number; drift: number; sway: number; alpha: number; color: THREE.Color; far: number; keep: number; near?: number }
 const C = (hex: string) => new THREE.Color(hex);
 const PUFFS: Record<SpotKind, Puff[]> = {
-  thin: [{ form: SMOKE, n: 5, size: 0.52, grow: 2.6, rise: 5, life: 5.6, drift: 0.5, sway: 0.35, alpha: 0.52, color: C('#ebe7dd'), far: 170, keep: 0 }],
-  smoke: [{ form: SMOKE, n: 6, size: 0.7, grow: 2.8, rise: 7, life: 6.4, drift: 0.55, sway: 0.45, alpha: 0.6, color: C('#c9c4b8'), far: 190, keep: 10 }],
-  thick: [{ form: SMOKE, n: 10, size: 1.05, grow: 2.9, rise: 12, life: 7.6, drift: 0.6, sway: 0.6, alpha: 0.8, color: C('#35322f'), far: 260, keep: 50 }],
+  thin: [{ form: SMOKE, n: 5, size: 0.52, grow: 2.6, rise: 5, life: 5.6, drift: 0.5, sway: 0.35, alpha: 0.52, color: C('#ebe7dd'), far: 170, keep: 0, near: 0.3 }],
+  smoke: [{ form: SMOKE, n: 6, size: 0.52, grow: 2.5, rise: 7.5, life: 6.4, drift: 0.5, sway: 0.4, alpha: 0.6, color: C('#c9c4b8'), far: 190, keep: 10, near: 0.5 }],
+  // 벼림터의 짙은 연기: 멀리서는 가늘고 긴 검은 기둥으로 읽히고, 가까이에서는 옅어진다.
+  thick: [{ form: SMOKE, n: 16, size: 0.62, grow: 2.2, rise: 13, life: 7.6, drift: 0.45, sway: 0.4, alpha: 0.84, color: C('#35322f'), far: 260, keep: 50, near: 0.7 }],
   steam: [{ form: SMOKE, n: 4, size: 0.34, grow: 2.6, rise: 2.2, life: 2.3, drift: 0.3, sway: 0.16, alpha: 0.62, color: C('#f7f6f0'), far: 110, keep: 0 }],
   fire: [
     { form: HALO, n: 1, size: 2.3, grow: 1, rise: 0, life: 0, drift: 0, sway: 0, alpha: 0.5, color: C('#ffa24a'), far: 460, keep: 0 },
@@ -145,13 +147,13 @@ export class Life {
       transparent: true, depthWrite: false, toneMapped: false, fog: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: MOOD.uTime, uWind: MOOD.uWind, uNight: MOOD.uNight },
       vertexShader: /* glsl */`
-        // iAt 자리와 처음 크기, iMove 오르는 높이·사는 시간·박자·바람에 밀리는 정도, iTint 색과 짙기, iForm 끝 크기의 배율·보이는 거리·꼴(0 연기, 1 빛무리, 2 불티)·흔들리는 폭
+        // iAt 자리와 처음 크기, iMove 오르는 높이·사는 시간·박자·바람에 밀리는 정도, iTint 색과 짙기, iForm 끝 크기의 배율·보이는 거리·꼴(0 연기, 1 빛무리, 2 불티. 소수 자리는 가까이에서 옅어지는 정도의 절반)·흔들리는 폭
         attribute vec4 iAt, iMove, iTint, iForm;
         uniform float uTime, uWind, uNight;
         varying vec4 vTint; varying vec3 vUse; varying vec2 vAt;
         #include <fog_pars_vertex>
         void main() {
-          float life = iMove.y, beat = iMove.z, form = iForm.z, turn = life > 0.0 ? uTime / life + beat : 0.0, age = fract(turn), size = iAt.w, alpha = iTint.a, push = 0.0;
+          float life = iMove.y, beat = iMove.z, form = floor(iForm.z), near = fract(iForm.z) * 2.0, turn = life > 0.0 ? uTime / life + beat : 0.0, age = fract(turn), size = iAt.w, alpha = iTint.a, push = 0.0;
           float roll = fract(sin((beat * 37.0 + floor(turn)) * 12.9898) * 43758.5453); // 한 알이 새로 날 때마다 달라지는 수
           vec3 p = iAt.xyz, tint = iTint.rgb;
           // 처음에는 빨리 오르다 느려지고, 오를수록 바람에 밀리며 퍼진다.
@@ -166,6 +168,7 @@ export class Life {
           } else alpha *= 1.0 - age * age; // 불티
           vec4 mvPosition = viewMatrix * vec4(p, 1.0);
           alpha *= 1.0 - smoothstep(iForm.y * 0.72, iForm.y, -mvPosition.z); // 멀어지면 옅어지다 사라진다
+          if (form < 0.5) alpha *= (1.0 - near * (1.0 - smoothstep(10.0, 30.0, -mvPosition.z))) * smoothstep(0.8, 3.5, -mvPosition.z); // 연기는 가까이에서 옅어지고, 코앞에서는 사라진다
           mvPosition.xy += position.xy * size; mvPosition.z += push;
           gl_Position = projectionMatrix * mvPosition;
           vAt = position.xy; vTint = vec4(tint, alpha); vUse = vec3(step(0.5, form), form, roll * 40.0);
@@ -232,7 +235,7 @@ export class Life {
       at[q] = h.x + s.x * cos + s.z * sin; at[q + 1] = h.y + s.y; at[q + 2] = h.z - s.x * sin + s.z * cos; at[q + 3] = p.size * size;
       move[q] = p.rise * size; move[q + 1] = p.life * (0.9 + 0.2 * own); move[q + 2] = (m + own) / p.n; move[q + 3] = p.drift;
       tint[q] = p.color.r; tint[q + 1] = p.color.g; tint[q + 2] = p.color.b; tint[q + 3] = p.alpha;
-      form[q] = p.grow; form[q + 1] = p.far; form[q + 2] = p.form; form[q + 3] = p.sway * size;
+      form[q] = p.grow; form[q + 1] = p.far; form[q + 2] = p.form + (p.near ?? 0) * 0.5; form[q + 3] = p.sway * size;
     }
     this.count = this.geo.instanceCount = count;
     this.mesh.visible = count > 0;
