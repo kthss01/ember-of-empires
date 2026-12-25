@@ -281,6 +281,7 @@ export class Heroes {
       held, support, ready: h.ready * (inHand ? 0 : 1), load: full * (working ? 0.3 : 1), draw: weapon === 'bow' && !arms.draw && !reloadingOf(u, now) ? 1 : u.draw, pitch: u.hero?.pitch ?? 0,
       dodge: act?.kind === 'dodge' ? [act.dir.x * sin + act.dir.z * cos, act.dir.x * cos - act.dir.z * sin] : [1, 0],
       seat: ride?.type === 'horse' ? 0.42 : 0, hurt: clamp(1 - (now - u.hurtAt) / 0.35, 0, 1), dt,
+      ground: Math.abs(lift) < 0.45 ? heightAt : null, // 탈것의 짐칸에 선 사람은 발을 땅에 맞추지 않는다
     };
     h.motion.update(h.rig, d);
     // 허리에 찬 칼은 달리며 몸이 낮아질 때 끝이 땅에 끌리지 않도록 뒤로 들리고, 멈추면 천천히 제자리로 늘어진다.

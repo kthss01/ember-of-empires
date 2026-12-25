@@ -3,6 +3,7 @@ import type { SkillId, WeaponKind } from '../sim/types';
 import { BONE_COUNT, BONE_INDEX, REST, type BoneName, type Rig, type Side } from './rig';
 import { POSES as K, type PoseDef } from './heroPoses';
 import { clamp, ease, lerp, TAU } from './sculpt';
+import { cadence } from './gait';
 
 // 주인공의 몸짓. 뼈마다 [x, y, z] 각도를 정한 자세를 섞어 만든다.
 // 앞은 z+, 왼쪽은 x+. 팔다리는 x가 -면 앞으로 들리고, 무릎은 +, 팔꿈치는 -로 굽는다.
@@ -94,6 +95,8 @@ export interface Drive {
   pitch: number; dodge: [number, number];
   /** 탈것에 앉은 높이. 0이면 타지 않았다. */
   seat: number;
+  /** 세계 좌표 (x, z)의 땅 높이. 제 발로 땅을 딛고 있을 때만 준다. 없으면 발을 땅에 맞추지 않는다(탈것 위에 서 있을 때). */
+  ground?: ((x: number, z: number) => number) | null;
   /** 방금 맞은 정도 0~1 */
   hurt: number;
   dt: number;
@@ -113,11 +116,66 @@ const TILT = [-0.55, -0.6, -0.5];
 const TILT_BALL = [-0.95, -0.95, -0.2];
 /** 탄창이 들어가는 자리와, 탄창을 빼며 왼손이 총에서 멀어지는 길이(m). 총의 아래쪽으로 곧게 빼야 몸에 가리지 않는다. */
 export const WELL = 0.16, FETCH = 0.17;
-const wrap = (a: number) => a - Math.floor(a / TAU) * TAU;
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), e1 = new THREE.Euler(), e2 = new THREE.Euler(0, 0, 0, 'YXZ');
 const [v5, v6, v7, v8, v9, v10, v11] = Array.from({ length: 7 }, () => new THREE.Vector3());
 const [q3, q4, q5, q6, q7, q8, qa, qb, qc, qd] = Array.from({ length: 10 }, () => new THREE.Quaternion());
 const UP = new THREE.Vector3(0, 1, 0);
+
+// ---------- 걸음 ----------
+// 디딘 발은 세계의 제자리에 박아 두고 다리를 거기에 맞춰 푼다. 몸이 얼마나 빨리 가든 디딘 발은 땅에서 밀리지 않는다.
+// 걸음 수는 빠르기를 따르고, 발이 땅에 붙어 있는 동안 몸이 가는 길이는 다리가 닿는 데까지다. 더 빨리 가면 두 발이 다 뜨는 사이가 길어진다.
+/** 허벅지와 정강이의 길이, 발목의 높이, 발목에서 발볼 마디까지 앞으로 나간 거리와 그 마디의 높이, 발목에서 뒤꿈치가 땅에 닿는 데까지의 거리 */
+const THIGH = 0.45, SHIN = 0.4, ANKLE = 0.1, BALL = 0.1, BALL_UP = 0.03, HEEL = 0.045;
+/** 다리를 뻗을 수 있는 길이와, 디딘 다리가 쓰는 길이. 무릎이 다 펴지기 조금 전까지만 써야 무릎이 튀지 않는다. */
+const LEG_MAX = (THIGH + SHIN) * 0.998, LEG_STAND = (THIGH + SHIN) * 0.992;
+/** 발끝이 바깥으로 벌어진 각도, 옆으로 갈 때 아랫몸이 가는 쪽으로 도는 각도, 뒤꿈치를 가장 높이 든 각도와 앞꿈치를 든 각도 */
+const TOE_OUT = 0.1, TWIST = 0.7, PUSH_OFF = 1, TOES_UP = 0.42;
+/** 서 있을 때 발이 제자리에서 이만큼 벗어나면 옮겨 딛는다(m. 돌아간 각도는 0.18을 곱해 더한다) */
+const NEAR = 0.075;
+/** 두 발로 땅을 딛고 하는 몸짓. 이때만 걸음을 다리에 입힌다. */
+const WALKS = new Set(['move', 'block', 'aim', 'reload', 'swing', 'skill', 'throw', 'drink', 'work', 'ride']);
+/** 서 있을 때에도 발을 땅에 박아 두는 몸짓. 몸을 돌리면 발을 옮겨 딛는다. 나머지는 정해 둔 자세의 다리를 그대로 쓴다. */
+const STANDS = new Set(['move', 'block', 'aim', 'reload', 'drink', 'ride']);
+const wrap1 = (a: number) => a - Math.floor(a);
+/** 각도를 -π~π로 */
+const near = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const e3 = new THREE.Euler(0, 0, 0, 'YZX');
+/** 발을 굴릴 때 발목이 디딘 자리에서 앞으로, 위로 옮겨 가는 거리. 뒤꿈치를 들면 발볼을, 앞꿈치를 들면 뒤꿈치를 축으로 돈다. */
+let rollAhead = 0, rollUp = ANKLE;
+function roll(pitch: number): void {
+  const s = Math.sin(Math.abs(pitch)), c = Math.cos(pitch);
+  if (pitch >= 0) { rollAhead = BALL * (1 - c) + (ANKLE - BALL_UP) * s; rollUp = BALL_UP + (ANKLE - BALL_UP) * c + BALL * s; }
+  else { rollAhead = HEEL * (c - 1) - ANKLE * s; rollUp = ANKLE * c + HEEL * s; }
+}
+/** 땅이 발끝 쪽으로 오르는 기울기를 돌려주고, 왼쪽으로 오르는 기울기는 bankAt에 둔다. */
+let bankAt = 0;
+function slopeAt(ground: (x: number, z: number) => number, x: number, z: number, yaw: number): number {
+  const s = Math.sin(yaw), c = Math.cos(yaw);
+  bankAt = clamp(Math.atan2(ground(x + c * 0.07, z - s * 0.07) - ground(x - c * 0.07, z + s * 0.07), 0.14), -0.6, 0.6);
+  return clamp(Math.atan2(ground(x + s * 0.14, z + c * 0.14) - ground(x - s * 0.06, z - c * 0.06), 0.2), -0.6, 0.6);
+}
+/** 디딘 발의 기울기. 엉덩이보다 뒤에 남은 발은 뒤꿈치가 들리고(+), 앞에 내디딘 발은 앞꿈치가 들린다(-). behind는 발이 엉덩이보다 뒤에 있는 거리다. */
+const footPitch = (behind: number, run: number) => PUSH_OFF * clamp((behind - 0.14) / 0.36, 0, 1) ** 1.3 - TOES_UP * (1 - 0.6 * run) * clamp((-behind - 0.16) / 0.2, 0, 1);
+/** 허벅지가 앞뒤로 기운 각도. 앞으로 들리면 -다. */
+const thighPitch = (q: THREE.Quaternion) => Math.atan2(2 * (q.y * q.z + q.w * q.x), 1 - 2 * (q.x * q.x + q.z * q.z));
+
+/** 한쪽 발. 자리는 모두 세계 좌표다. */
+class Foot {
+  /** 디딘 자리(발바닥을 다 붙였을 때 발목 바로 아래의 땅)와 발끝이 향한 쪽, 땅이 앞으로와 왼쪽으로 오르는 기울기 */
+  x = 0; y = 0; z = 0; yaw = 0; slope = 0; bank = 0;
+  /** 떠 있는가, 내딛는 진행 0~1과 그 빠르기(1/초), 드는 높이, 박자에 맞춰 내딛는 중인가 */
+  air = false; s = 0; rate = 4; lift = 0; due = false;
+  /** 뗀 자리와 그때의 모습 */
+  x0 = 0; y0 = 0; z0 = 0; yaw0 = 0; pitch0 = 0; rel0 = 0; slope0 = 0; bank0 = 0;
+  /** 디딜 자리와 그곳의 땅 높이, 디딜 때까지 남은 초 */
+  tx = 0; tz = 0; tyaw = 0; ty = 0; wait = 0;
+  /** 정해 둔 자세가 발을 둔 자리(서 있을 때 돌아갈 곳)와 엉덩이 관절의 자리, 제자리에서 벗어난 정도 */
+  hx = 0; hz = 0; hyaw = 0; jx = 0; jy = 0; jz = 0; off = 0;
+  /** 이번 프레임에 발목이 갈 자리와 발의 방향, 땅의 기울기 */
+  ax = 0; ay = 0; az = 0; dir = 0; sl = 0; bk = 0;
+  /** 땅에 댄 발의 기울기(+면 뒤꿈치가 들린다), 지난번에 실제로 놓인 기울기와 정강이가 뒤로 누운 각도 */
+  pitch = 0; tilt = 0; lean = 0;
+}
 
 export class Motion {
   /** 개발 중에 자세를 손으로 맞춰 보는 값 */
@@ -129,7 +187,38 @@ export class Motion {
   private mode = '';
   private mix = 1;
   private fade = 0.16;
-  private gait = 0;
+  /** 걸음 한 바퀴의 어디인가(0~1. 0에서 왼발이, 0.5에서 오른발이 딛는다), 1초의 걸음 바퀴 수, 발이 땅에 붙어 있는 비율, 그동안 몸이 가는 길이(m) */
+  private phase = 0;
+  private beat = 1;
+  private duty = 0.62;
+  private span = 0;
+  /** 몸의 크기로 나눈 빠르기(m/s)와 가는 쪽(몸 기준 앞, 왼쪽), 돌아간 아랫몸에서 본 가는 쪽 */
+  private speed = 0;
+  private dirF = 1;
+  private dirS = 0;
+  private legF = 1;
+  private legS = 0;
+  /** 몸이 실제로 옮겨 가는 빠르기(세계 기준 m/s)와 지난번 자리 */
+  private vx = 0;
+  private vz = 0;
+  private px = 0;
+  private pz = 0;
+  private tracked = false;
+  /** 걷는 중인가, 걸음을 입힐 수 있는 몸짓인가, 걷는 정도 0~1, 다리를 걸음에 맡긴 정도 0~1 */
+  private going = false;
+  private can = false;
+  private go = 0;
+  private walk = 0;
+  /** 발의 자리를 잡아 두었는가, 걷지도 서지도 않는 몸짓에서 발을 옮겨 딛느라 보낸 초 */
+  private placed = false;
+  private linger = 0;
+  /** 옆으로 갈 때 아랫몸이 돈 각도, 걸음 때문에 골반이 내려간 높이, 지난번 몸의 자리 */
+  private twist = 0;
+  private drop = 0;
+  private hx = 0;
+  private hz = 0;
+  private wind = 0;
+  private feet = [new Foot(), new Foot()];
   private clock = 0;
   private effort = 0;
   private seed: number;
@@ -161,6 +250,7 @@ export class Motion {
     this.clock += d.dt;
     T.v.fill(0);
     this.effort = 0;
+    this.stride(rig, d, kind);
     this.base(T, d);
     this.act(T, d, kind);
     if (d.low) this.crouch(T, d.low, kind === 'aim');
@@ -184,6 +274,10 @@ export class Motion {
     this.sway(rig, d, kind);
     this.face(rig, d, kind);
     rig.root.parent?.updateMatrixWorld(true);
+    this.legs(rig, d, kind, s);
+    // 옷자락은 내디딘 다리에 밀려 앞뒤로 벌어진다. 다리가 실제로 놓인 각도를 읽는다.
+    const tl = thighPitch(rig.by.thighL.quaternion), tr = thighPitch(rig.by.thighR.quaternion);
+    rig.by.skirtF.rotation.set(Math.min(0, tl, tr) * 0.8, 0, 0); rig.by.skirtB.rotation.set(Math.max(0, tl, tr) * 0.72 + this.wind * 0.15, 0, 0);
     const fill = kind === 'reload', tilt = d.way === 'ball' ? TILT_BALL : TILT, ease14 = Math.min(1, d.dt * 14);
     this.tilt.forEach((x, i) => { this.tilt[i] += ((fill ? tilt[i] : 0) - x) * ease14; });
     if (!fill) this.reachDown = this.reachIn = 0;
@@ -196,9 +290,9 @@ export class Motion {
   /** 서기, 걷기, 달리기. 빠르기에 따라 저절로 넘어간다. */
   private base(P: Pose, d: Drive): void {
     const v = Math.hypot(d.fwd, d.side), move = ease(v, 0.2, 1.4), run = ease(v, 2.8, 5.2), sprint = ease(v, 6.4, 8), t = this.clock;
-    const dirF = v > 0.05 ? d.fwd / v : 1, dirS = v > 0.05 ? d.side / v : 0, still = 1 - move;
-    this.gait += d.dt * TAU * (0.95 + 0.115 * v) * move;
-    const g = this.gait, lean = (lerp(0.04, 0.17, run) + 0.13 * sprint) * move * dirF + d.load * 0.1;
+    const dirF = v > 0.05 ? d.fwd / v : 1, still = 1 - move;
+    // 다리는 legs가 땅에 맞춰 푼다. 여기서는 같은 박자로 몸통과 팔을 움직인다.
+    const g = this.phase * TAU, lean = (lerp(0.04, 0.17, run) + 0.13 * sprint) * move * dirF + d.load * 0.1;
     P.to(K.IDLE, still);
     P.v[at('gripR')] = P.v[at('gripL')] = GRIP;
     if (d.held) P.to(K.FIST, 1);
@@ -206,20 +300,11 @@ export class Motion {
     const breath = Math.sin(t * 1.7), shift = Math.sin(t * 0.47), look = Math.sin(t * 0.23 + 1) * Math.sin(t * 0.37);
     P.add('chest', -0.018 * breath).add('shoulderL', 0, 0, 0.02 * breath).add('shoulderR', 0, 0, -0.02 * breath).add('upperArmL', 0, 0, 0.012 * breath).add('upperArmR', 0, 0, -0.012 * breath);
     P.add('pelvis', 0, 0, 0.022 * shift * still).add('spine', 0, 0, -0.02 * shift * still).add('head', 0.03 * shift * still, 0.3 * look * still * (1 - d.ready), 0);
-    // 다리
-    const stanceEnd = lerp(1.12, 0.82, run) * Math.PI, A = lerp(0.4, 0.74, run) + 0.14 * sprint, fold = lerp(0.95, 1.7, run) + 0.2 * sprint, push = lerp(0.75, 1, run), land = -0.22 * (1 - run * 0.6);
-    for (const q of [1, -1]) {
-      const s: Side = q > 0 ? 'L' : 'R', a = wrap(g + (q > 0 ? 0 : Math.PI)), on = a < stanceEnd, st = Math.min(1, a / stanceEnd), sw = clamp((a - stanceEnd) / (TAU - stanceEnd), 0, 1);
-      const swing = (on ? lerp(-A, 0.8 * A, st) : lerp(0.8 * A, -A, ease(sw, 0, 0.9))) - lerp(0.02, 0.16, run);
-      const knee = lerp(0.1, 0.3, run) + (on ? 0.18 * run * Math.sin(Math.PI * st) : fold * Math.sin(Math.PI * sw ** 0.8) ** 1.4);
-      const foot = on ? lerp(land, 0, ease(st, 0, 0.22)) + push * ease(st, 0.58, 1) : lerp(lerp(push, 0.3, ease(sw, 0, 0.4)), land, ease(sw, 0.6, 1));
-      P.add(`thigh${s}`, swing * dirF * move, 0, -A * 0.5 * Math.cos(a) * dirS * move).add(`shin${s}`, knee * move).add(`foot${s}`, (foot - swing * dirF - knee) * move).add(`toe${s}`, -Math.min(0.7, Math.max(0, foot)) * (on ? 1 : 0.3) * move);
-    }
-    // 몸통: 골반은 내딛는 다리를 따라 돌고 가슴은 반대로 돈다
-    const c = Math.cos(g) * move * dirF, sn = Math.sin(g) * move, bank = clamp(-d.turn * 0.05 * (0.4 + run), -0.22, 0.22);
-    P.add('pelvis', lean * 0.35, -0.13 * c, 0.05 * sn).add('spine', lean * 0.4, 0.11 * c, -0.04 * sn).add('chest', lean * 0.25, 0.13 * c, -0.03 * sn);
+    // 몸통: 골반은 내딛는 다리를 따라 돌고 가슴은 반대로 돈다. 디딘 다리 쪽으로 무게가 실리고 뗀 다리 쪽 골반이 조금 내려간다.
+    const c = Math.cos(g) * move * this.legF, sn = Math.sin(g) * move, bank = clamp(-d.turn * 0.05 * (0.4 + run), -0.22, 0.22), tw = this.twist;
+    P.add('pelvis', lean * 0.35, -0.13 * c + tw, 0.05 * sn).add('spine', lean * 0.4, 0.11 * c - tw * 0.5, -0.04 * sn).add('chest', lean * 0.25, 0.13 * c - tw * 0.5, -0.03 * sn);
     P.add('neck', -lean * 0.35, -0.06 * c).add('head', -lean * 0.3, -0.05 * c);
-    P.v[ROLL] += bank * move; P.v[Y] += run * move * 0.03 * Math.max(0, Math.sin(2 * g + 2.2));
+    P.v[ROLL] += bank * move; P.v[X] += 0.02 * sn * (1 - 0.6 * run);
     // 팔: 다리와 엇갈려 흔든다. 든 것이 있으면 덜 흔든다.
     const S = (lerp(0.32, 0.7, run) + 0.2 * sprint) * move * dirF, bend = lerp(0.3, 1.4, run) * move;
     for (const q of [1, -1]) {
@@ -234,6 +319,198 @@ export class Motion {
       P.to(bow ? K.GUARD_BOW : heavy ? K.GUARD_HEAVY : long ? K.GUARD_LONG : K.GUARD_SHIELD, d.ready * (1 - (d.weapon === 'spear' ? 0.25 : 0.6) * run * move)).to(K.BRACE, d.ready * still * 0.7);
       if (long && !bow && d.support !== null) P.v[HOLD] = d.ready;
     }
+  }
+
+  /** 걸음의 박자를 센다. 빠르기에서 걸음 수와, 발이 땅에 붙어 있는 비율을 정한다. */
+  private stride(rig: Rig, d: Drive, kind: string): void {
+    const holder = rig.root.parent, was = this.going, dt = Math.min(d.dt, 0.1);
+    const ok = !!holder && !!d.ground && WALKS.has(kind) && d.seat <= 0;
+    if (!holder) { this.can = this.going = false; return; }
+    const size = holder.scale.x, hx = holder.position.x, hz = holder.position.z, yaw = holder.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
+    // 몸이 실제로 옮겨 간 거리에서 빠르기를 잰다. 걸음이 이 빠르기를 바로 따라가야 떠날 때 발이 뒤에 남지 않는다.
+    if (!this.tracked || Math.hypot(hx - this.px, hz - this.pz) > 3) { this.vx = this.vz = 0; this.tracked = true; }
+    else if (d.dt > 1e-4) { const k = 1 - Math.exp(-d.dt * 30); this.vx += ((hx - this.px) / d.dt - this.vx) * k; this.vz += ((hz - this.pz) / d.dt - this.vz) * k; }
+    this.px = hx; this.pz = hz;
+    const fwd = (this.vx * sin + this.vz * cos) / size, side = (this.vx * cos - this.vz * sin) / size, v = Math.hypot(fwd, side);
+    this.going = ok && v > (was ? 0.22 : 0.4);
+    // 무릎을 꿇고 앉은 자세는 정해 둔 다리를 그대로 쓴다. 걸음을 떼면 바로 다리를 걸음에 맡겨서, 앉은 채로 밀려가지 않고 일어서며 걷는다.
+    this.can = ok && (this.going || (d.low ?? 0) < 0.3);
+    if (v > 0.08) { this.dirF = fwd / v; this.dirS = side / v; }
+    // 옆으로 갈 때는 아랫몸이 가는 쪽으로 돈다. 그래야 다리가 엇갈려 지나가며 앞으로 걷듯이 디딘다. 곧장 뒤로 갈 때는 돌지 않는다.
+    this.twist += ((this.going ? TWIST * this.dirS * Math.min(1, 1 + this.dirF) * ease(v, 0.3, 1.2) : 0) - this.twist) * (1 - Math.exp(-dt * 9));
+    const ct = Math.cos(this.twist), st = Math.sin(this.twist), F = (this.legF = this.dirF * ct + this.dirS * st), S = (this.legS = this.dirS * ct - this.dirF * st), run = ease(v, 2.6, 5);
+    // 발이 땅에 붙어 있는 동안 몸이 갈 수 있는 길이: 앞으로는 길고 옆과 뒤로는 짧다. 옆과 뒤로는 걸음이 조금 더 잦다.
+    const far = Math.hypot(F * (F > 0 ? lerp(0.78, 0.75, run) : 0.56), S * 0.46) * (1 - 0.08 * d.load);
+    this.speed = v;
+    this.beat = cadence(v) * (1 + 0.2 * (1 - Math.max(0, F) ** 2));
+    this.span = Math.min((0.62 * v) / this.beat, far);
+    this.duty = clamp((this.span * this.beat) / Math.max(v, 1e-3), 0.14, 0.62);
+    this.go += ((this.going ? 1 : 0) - this.go) * (1 - Math.exp(-dt * 12));
+    if (!this.going) return;
+    if (!was) this.begin(holder);
+    this.phase = wrap1(this.phase + this.beat * dt);
+  }
+
+  /** 걷기 시작할 때 먼저 뗄 발을 고른다. 가는 쪽에서 뒤에 처진 발이 먼저 나가고, 옆으로 갈 때는 가는 쪽 발이 먼저 나간다. */
+  private begin(holder: THREE.Object3D): void {
+    const L = this.feet[0], R = this.feet[1], D = this.duty;
+    if (this.placed && L.air !== R.air) { this.phase = wrap1(D + (L.air ? L.s : R.s) * (1 - D) - (L.air ? 0 : 0.5)); return; }
+    const yaw = holder.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw), tx = this.dirF * sin + this.dirS * cos, tz = this.dirF * cos - this.dirS * sin;
+    const lead = this.placed ? ((L.x - R.x) * tx + (L.z - R.z) * tz) / holder.scale.x - 0.5 * this.dirS : 0;
+    // 남는 발은 몸 바로 아래에 있으니 디딘 지 조금 지난 것으로 치고, 먼저 나가는 발은 곧바로 뗀다
+    this.phase = wrap1(0.38 * D - (lead <= 0 ? 0.5 : 0));
+  }
+
+  /** 발을 뗀다. lift는 드는 높이, rate는 내딛는 빠르기(1/초)다. */
+  private raise(f: Foot, lift: number, rate: number): void {
+    f.air = true; f.s = 0; f.rate = rate; f.lift = lift; f.due = false;
+    f.x0 = f.x; f.y0 = f.y; f.z0 = f.z; f.yaw0 = f.yaw; f.pitch0 = f.pitch; f.rel0 = f.tilt - f.lean; f.slope0 = f.slope; f.bank0 = f.bank;
+  }
+
+  /** 발이 디딘 자리의 땅 높이와 기울기를 잰다. */
+  private rest(f: Foot, ground: (x: number, z: number) => number): void {
+    f.y = ground(f.x, f.z); f.slope = slopeAt(ground, f.x, f.z, f.yaw); f.bank = bankAt;
+  }
+
+  /**
+   * 다리를 땅에 맞춰 푼다. 디딘 발은 세계의 제자리에 두고, 뗀 발은 뗀 자리에서 다음에 디딜 자리까지 옮긴다.
+   * 걸을 때는 박자가 발을 떼고 딛는 때를 정하고, 서 있을 때는 제자리에서 벗어난 발을 하나씩 옮겨 딛는다(멈출 때의 마무리 걸음, 제자리에서 돌 때의 걸음).
+   */
+  private legs(rig: Rig, d: Drive, kind: string, s: Float32Array): void {
+    const holder = rig.root.parent, ground = d.ground, by = rig.by, feet = this.feet, dt = Math.min(d.dt, 0.1);
+    const can = this.can && Math.abs(near(s[YAW])) < 0.9; // 온몸으로 도는 몸짓은 정해 둔 다리를 쓴다
+    if (!holder || !ground || (!can && this.walk <= 0)) { this.walk = 0; this.placed = false; return; }
+    const size = holder.scale.x, hx = holder.position.x, hz = holder.position.z, yaw = holder.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
+    // 정해 둔 자세가 발을 둔 자리와 엉덩이 관절의 자리
+    let lost = !this.placed;
+    for (let i = 0; i < 2; i++) {
+      const f = feet[i], e = (i ? by.footR : by.footL).matrixWorld.elements, j = (i ? by.thighR : by.thighL).matrixWorld.elements;
+      f.hx = e[12]; f.hz = e[14]; f.hyaw = Math.atan2(e[8], e[10]); f.jx = j[12]; f.jy = j[13]; f.jz = j[14];
+      if (Math.hypot(f.x - f.jx, f.z - f.jz) > 1.7 * size) lost = true;
+    }
+    if (lost) { // 처음이거나 멀리 옮겨졌으면 지금 발이 있는 자리에서 다시 시작한다
+      for (let i = 0; i < 2; i++) { const f = feet[i]; f.x = f.hx; f.z = f.hz; f.yaw = f.hyaw; f.air = f.due = false; f.s = 0; f.pitch = f.tilt = f.lean = 0; this.rest(f, ground); }
+      this.placed = true; this.drop = 0; this.hx = hx; this.hz = hz;
+    }
+    let worst = 0, most = 0;
+    for (let i = 0; i < 2; i++) {
+      const f = feet[i];
+      f.off = Math.hypot(f.hx - f.x, f.hz - f.z) / size + 0.18 * Math.abs(near(f.hyaw - f.yaw));
+      if (!f.air && f.off > most) { most = f.off; worst = i; }
+    }
+    const stand = STANDS.has(kind), active = can && (this.going || feet[0].air || feet[1].air || stand || (most > NEAR && this.linger < 0.8));
+    this.linger = this.going || stand ? 0 : this.linger + dt;
+    this.walk = active ? Math.min(1, this.walk + dt / 0.1) : this.walk - dt / 0.14;
+    if (this.walk <= 0) { this.walk = 0; this.placed = false; return; }
+    const v = this.speed, run = ease(v, 2.6, 5), D = this.duty, F = this.legF, S = this.legS, front = F >= 0 ? lerp(0.38, 0.36, run) : 0.42;
+    // 가는 쪽(세계 기준)과, 디딜 때 발이 몸보다 앞서는 정도. 옆으로 갈 때는 가는 쪽 발이 더 멀리 나가 딛는다.
+    const tx = this.dirF * sin + this.dirS * cos, tz = this.dirF * cos - this.dirS * sin, leadL = lerp(front, 0.5 + 0.3 * Math.sign(S), S * S), leadR = lerp(front, 0.5 - 0.3 * Math.sign(S), S * S);
+    if (active) {
+      // 디딘 발이 뗄 자리를 지나 처졌으면(갑자기 빨라졌을 때) 박자를 당겨 바로 뗀다
+      if (this.going) for (let i = 0; i < 2; i++) {
+        const f = feet[i], back = ((f.jx - f.x) * tx + (f.jz - f.z) * tz) / size;
+        if (!f.air && wrap1(this.phase + i * 0.5) < D && (back > (1 - (i ? leadR : leadL)) * this.span + 0.09 || Math.hypot(f.x - f.jx, f.z - f.jz) > 0.62 * size)) this.phase = wrap1(D - i * 0.5);
+      }
+      for (let i = 0; i < 2; i++) {
+        const f = feet[i], ph = wrap1(this.phase + i * 0.5);
+        if (!this.going) { f.due = false; if (f.air) f.s = Math.min(1, f.s + Math.max(f.rate, 3.4) * dt); continue; }
+        if (!f.air && ph >= D) this.raise(f, (lerp(0.045, 0.13, ease(v, 0.8, 3)) + 0.25 * run + 0.07 * ease(v, 6.4, 8)) * (1 - 0.25 * d.load), 4);
+        if (!f.air) continue;
+        // 박자가 한 바퀴를 채우면 딛는다. 느려져서 디딜 때가 이미 지났으면 서둘러 내린다.
+        if (ph >= D) { f.rate = (this.beat * (1 - f.s)) / Math.max(1 - ph, 1e-3); f.s = Math.min(0.999, f.s + f.rate * dt); f.due = true; }
+        else if (f.due) f.s = 1;
+        else { f.rate = Math.max(f.rate, 7); f.s = Math.min(1, f.s + f.rate * dt); }
+      }
+      // 서 있을 때는 제자리에서 가장 많이 벗어난 발부터 하나씩 옮겨 딛는다. 몸이 휙 돌았으면 두 발을 잇달아 뗀다.
+      if (!this.going && most > NEAR && (!feet[1 - worst].air || most > 0.5)) { const far = Math.min(0.6, most); this.raise(feet[worst], 0.035 + 0.1 * far, 1 / clamp(0.15 + 0.3 * far, 0.18, 0.33)); }
+    } else for (let i = 0; i < 2; i++) { const f = feet[i]; f.x += hx - this.hx; f.z += hz - this.hz; f.x0 += hx - this.hx; f.z0 += hz - this.hz; } // 다른 몸짓으로 넘어가는 동안에는 발이 몸을 따라간다
+    this.hx = hx; this.hz = hz;
+
+    // 발목이 갈 자리
+    const vx = this.vx, vz = this.vz, half = lerp(0.085, 0.05, run) + 0.02 * Math.abs(S), m0 = this.going ? lerp(0.15, 0.3, ease(v, 1.4, 2.8)) : 0, m1 = this.going ? 0.4 * ease(v, 1.4, 3) : 0;
+    for (let i = 0; i < 2; i++) {
+      const f = feet[i], q = i ? -1 : 1;
+      if (f.air) {
+        if (this.going) { // 디딜 때 몸이 가 있을 자리에서, 가는 쪽으로 내디딘 곳
+          // 디딜 때까지 남은 시간. 박자가 한 바퀴를 채운 때는 프레임 사이에 있으므로, 디디는 프레임에서는 조금 전에 디딘 것으로 쳐서(-) 자리가 튀지 않게 한다.
+          const ph = wrap1(this.phase + i * 0.5), left = ph >= D ? (1 - ph) / this.beat : f.due ? -ph / this.beat : (1 - f.s) / Math.max(f.rate, 1), fy = yaw + this.twist + clamp(d.turn * left, -0.5, 0.5), fs = Math.sin(fy), fc = Math.cos(fy);
+          const out = this.span * (i ? leadR : leadL), lx = q * half + out * S, lz = out * F; // 돌아간 아랫몸을 기준으로 놓는다
+          f.tx = hx + vx * left + size * (lx * fc + lz * fs); f.tz = hz + vz * left + size * (lz * fc - lx * fs); f.tyaw = fy + q * TOE_OUT; f.wait = Math.max(0, left);
+        } else { f.tx = f.hx; f.tz = f.hz; f.tyaw = f.hyaw; f.wait = (1 - f.s) / Math.max(f.rate, 3.4); }
+        f.ty = ground(f.tx, f.tz);
+        if (f.s >= 1) { f.air = f.due = false; f.x = f.tx; f.z = f.tz; f.yaw = f.tyaw; this.rest(f, ground); }
+      }
+      if (f.air) {
+        // 뗀 발은 발끝으로 밀던 빠르기를 이어서 나가고, 달릴 때는 디딜 자리에 미리 가서 기다리지 않게 끝까지 앞으로 가다가 딛는다
+        const e = f.s * f.s * (3 - 2 * f.s) + f.s * (1 - f.s) * (m0 * (1 - f.s) - m1 * f.s);
+        f.x = lerp(f.x0, f.tx, e); f.z = lerp(f.z0, f.tz, e); f.y = lerp(f.y0, f.ty, e); f.dir = f.yaw0 + near(f.tyaw - f.yaw0) * e;
+        f.sl = lerp(f.slope0, slopeAt(ground, f.tx, f.tz, f.tyaw), e); f.bk = lerp(f.bank0, bankAt, e);
+        const sy = Math.sin(f.dir), cy = Math.cos(f.dir);
+        f.pitch = footPitch(((f.jx - f.x) * sy + (f.jz - f.z) * cy) / size, run); // 지금 디딘다면 발이 놓일 기울기
+        roll(f.pitch0); const a0 = rollAhead, u0 = rollUp; roll(f.pitch);
+        const ahead = lerp(a0, rollAhead, e), up = lerp(u0, rollUp, e) + f.lift * Math.sin(Math.PI * f.s ** 0.75);
+        f.ax = f.x + sy * ahead * size; f.az = f.z + cy * ahead * size; f.ay = f.y + up * size;
+      } else {
+        const turn = near(f.yaw - yaw); if (Math.abs(turn) > 1.2) f.yaw = yaw + Math.sign(turn) * 1.2; // 몸이 많이 돌면 디딘 발도 그 자리에서 따라 돈다
+        const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw);
+        f.pitch = footPitch(((f.jx - f.x) * sy + (f.jz - f.z) * cy) / size, run);
+        roll(f.pitch);
+        f.ax = f.x + sy * rollAhead * size; f.az = f.z + cy * rollAhead * size; f.ay = f.y + rollUp * size; f.dir = f.yaw; f.sl = f.slope; f.bk = f.bank;
+      }
+    }
+
+    // 골반의 높이. 걸을 때는 두 발이 다 닿은 때에 가장 낮고 한 발로 설 때 가장 높다.
+    // 달릴 때는 발을 딛고 떼는 높이에서, 한 발로 몸을 받치는 동안 더 내려갔다가 두 발이 뜬 동안 떠오른다.
+    const even = ease(D, 0.42, 0.56), since = wrap1(this.phase * 2) / 2, air = Math.max(0, 0.5 - D), hop = Math.min(0.04, (9.8 * (air / this.beat) ** 2) / 8);
+    const dipWalk = 0.01 + 0.035 * Math.min(1, (this.span / 0.75) ** 2) * (0.5 + 0.5 * Math.cos(2 * TAU * (this.phase - (D - 0.5) / 2)));
+    const dipRun = 0.052 + (since < D ? 0.025 * Math.sin((Math.PI * since) / D) : -hop * (1 - ((2 * (since - D)) / Math.max(air, 1e-3) - 1) ** 2));
+    let room = -lerp(dipRun, dipWalk, even) * this.go * ease(v, 0.2, 1.4);
+    for (let i = 0; i < 2; i++) {
+      // 디딘 다리가 닿는 데까지만 오른다.
+      const f = feet[i];
+      let dx = f.ax - f.jx, dz = f.az - f.jz, up = f.ay, slack = 0;
+      if (f.air) {
+        // 곧 디딜 발은 디딜 때의 자리와 발 모양으로 미리 헤아린다. 디딜 때가 다가올수록 그 높이로 천천히 내려가서, 딛는 순간에 골반이 뚝 떨어지지 않는다.
+        const sy = Math.sin(f.tyaw), cy = Math.cos(f.tyaw), jx = f.jx + vx * f.wait, jz = f.jz + vz * f.wait;
+        roll(footPitch(((jx - f.tx) * sy + (jz - f.tz) * cy) / size, run));
+        dx = f.tx + sy * rollAhead * size - jx; dz = f.tz + cy * rollAhead * size - jz; up = f.ty + rollUp * size; slack = 0.3 * (1 - f.s) ** 2;
+      }
+      room = Math.min(room, (up - f.jy) / size + Math.sqrt(Math.max(0.02, LEG_STAND * LEG_STAND - (dx * dx + dz * dz) / (size * size))) + slack);
+    }
+    // 내려갈 때는 바로 따르고 올라올 때는 조금 늦게 따른다. 서서 발을 옮겨 디딜 때는 더 천천히 일어난다.
+    this.drop = room < this.drop ? Math.max(room, this.drop - 1.5 * dt) : this.drop + (room - this.drop) * (1 - Math.exp(-dt * lerp(6, 22, this.go)));
+    by.pelvis.position.y += this.drop * this.walk;
+    by.pelvis.updateMatrixWorld(true);
+    for (let i = 0; i < 2; i++) this.leg(rig, i, feet[i], this.walk, run);
+  }
+
+  /** 한쪽 다리를 푼다. 엉덩이에서 발목까지의 거리로 무릎의 굽힘을 정하고, 무릎은 발끝이 보는 쪽으로 낸다. */
+  private leg(rig: Rig, i: number, f: Foot, w: number, run: number): void {
+    const by = rig.by, pelvis = by.pelvis, thigh = i ? by.thighR : by.thighL, shin = i ? by.shinR : by.shinL, foot = i ? by.footR : by.footL, toe = i ? by.toeR : by.toeL;
+    qa.copy(thigh.quaternion); qb.copy(shin.quaternion); qc.copy(foot.quaternion);
+    const T = pelvis.worldToLocal(v1.set(f.ax, f.ay, f.az)).sub(thigh.position), far = T.length(), r = clamp(far, 0.3, LEG_MAX), u = T.divideScalar(far || 1);
+    const bend = Math.acos(clamp((r * r - THIGH * THIGH - SHIN * SHIN) / (2 * THIGH * SHIN), -1, 1)), lead = Math.atan2(SHIN * Math.sin(bend), THIGH + SHIN * Math.cos(bend));
+    const n = v2.set(Math.sin(f.dir), 0, Math.cos(f.dir)).applyQuaternion(pelvis.getWorldQuaternion(q3).invert());
+    n.addScaledVector(u, -n.dot(u));
+    if (n.lengthSq() < 1e-4) n.set(0, 0, 1).addScaledVector(u, -u.z);
+    n.normalize();
+    // 허벅지는 발목 쪽에서 무릎 쪽으로 lead만큼 벗어나 있고, 정강이가 그만큼을 되돌린다
+    const c = Math.cos(lead), sn = Math.sin(lead), y = v3.copy(u).multiplyScalar(-c).addScaledVector(n, -sn), z = v4.copy(n).multiplyScalar(c).addScaledVector(u, -sn);
+    thigh.quaternion.setFromRotationMatrix(m1.makeBasis(v5.crossVectors(y, z), y, z));
+    shin.quaternion.set(Math.sin(bend / 2), 0, 0, Math.cos(bend / 2));
+    if (w < 1) { thigh.quaternion.copy(qa.slerp(thigh.quaternion, w)); shin.quaternion.copy(qb.slerp(shin.quaternion, w)); }
+    thigh.updateMatrixWorld(true);
+    // 발: 디딘 발은 땅에 붙인다. 뗀 발은 정강이에 매달린 채 가다가 디딜 모양으로 돌아온다.
+    const e = shin.matrixWorld.elements, lean = Math.atan2(e[4] * Math.sin(f.dir) + e[6] * Math.cos(f.dir), e[5]);
+    let tilt = f.pitch - f.sl, curl = clamp(f.pitch, 0, 0.9);
+    if (f.air) {
+      tilt = lerp(lean + lerp(f.rel0, lerp(0.25, 0.5, run), ease(f.s, 0, 0.35)), tilt, ease(f.s, 0.6, 1));
+      curl = clamp(f.pitch0, 0, 0.9) * (1 - ease(f.s, 0, 0.3));
+    }
+    f.lean = lean; f.tilt = tilt;
+    foot.quaternion.copy(shin.getWorldQuaternion(q4).invert().multiply(q5.setFromEuler(e3.set(tilt, f.dir, f.bk))));
+    if (w < 1) foot.quaternion.copy(qc.slerp(foot.quaternion, w));
+    toe.rotation.x = lerp(toe.rotation.x, -curl, w);
   }
 
   /** 지금 하는 일이나 싸움의 몸짓을 덧입힌다. */
@@ -447,9 +724,7 @@ export class Motion {
     const headPitch = lean + s[at('neck')] + s[at('head')];
     const tx = this.tail[0].step(flat ? 0 : clamp(-headPitch * 0.8 + wind * 0.8, -0.25, 1.1), 90, 10, dt), tz = this.tail[1].step(flat ? 0 : clamp(-d.turn * 0.09 - d.side * 0.06 - s[at('head') + 2], -0.6, 0.6), 80, 9, dt);
     by.tail0.rotation.set(tx * 0.6, 0, tz * 0.6); by.tail1.rotation.set(tx * 0.5 + Math.sin(t * 7) * wind * 0.12, 0, tz * 0.5);
-    // 옷자락은 내디딘 다리에 밀려 앞뒤로 벌어진다
-    const tl = s[at('thighL')], tr = s[at('thighR')];
-    by.skirtF.rotation.set(Math.min(0, tl, tr) * 0.8, 0, 0); by.skirtB.rotation.set(Math.max(0, tl, tr) * 0.72 + wind * 0.15, 0, 0);
+    this.wind = wind;
     const dangle = this.hang.step(clamp(-s[at('pelvis')] - speed * 0.015, -0.5, 0.5), 60, 7, dt);
     by.hangL.rotation.set(dangle, 0, 0); by.hangR.rotation.set(dangle, 0, 0);
   }
