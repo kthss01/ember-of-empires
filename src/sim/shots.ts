@@ -1,5 +1,5 @@
 import { BARRIER, BODY, BUILDINGS, COMBAT, HERO, WORLD } from './config';
-import { hurtBuilding, hurtUnit, nearestFoe, paceOf } from './combat';
+import { hurtBuilding, hurtUnit, nearestFoe, note, paceOf } from './combat';
 import { armsOf, spreadOf } from './arms';
 import { VEHICLES, WEAPONS } from './items';
 import { isCliff } from './land';
@@ -20,10 +20,31 @@ const TALL: Partial<Record<BuildingType, number>> = { wall: 2.4, gate: 3.1, towe
 export const tallOf = (b: Building): number => (TALL[b.type] ?? 3.2) * Math.max(0.15, b.progress);
 /** 화살과 총알을 막아 주는 자원의 [굵기, 높이]. 나무 뒤에는 숨을 수 있고, 바위는 낮게 나는 것만 막는다. */
 const COVER: Partial<Record<ResourceKind, [number, number]>> = { wood: [0.32, 4], stone: [0.8, 1], copper: [0.8, 1], iron: [0.8, 1], gem: [0.7, 1] };
-/** 몸의 반지름과 키. 탈것에 타면 탈것의 크기가 된다. */
+/** 숙였을 때의 키와 겨눌 가슴 */
+const LOW = { height: 1.05, chest: 0.6 };
+export const isLow = (u: Unit): boolean => u.low !== undefined && !u.act && u.vehicleId === null && u.activity !== 'down';
+/** 몸을 숨길 수 있는 낮은 것인가. 바위와 화덕, 짓는 중인 담처럼 가슴 높이인 것 */
+const waist = (h: number): boolean => h >= 0.8 && h <= 1.5;
+/** 바로 곁에 숨을 만한 낮은 것이 있는가 */
+export function lowCover(state: GameState, L: Lookup, at: Vec2): boolean {
+  for (const n of state.nodes) { const c = COVER[n.kind]; if (c && n.amount > 0 && waist(c[1]) && Math.abs(n.pos.x - at.x) < 2.4 && dist(n.pos, at) < c[0] + 1.5) return true; }
+  return nearBuildings(L, at).some(b => waist(tallOf(b)) && gap(b, at) < 1.1);
+}
+/** from에서 오는 총알을 가려 줄, 8m 안에서 가장 가까운 바위 뒤 */
+export function coverFrom(state: GameState, at: Vec2, from: Vec2): Vec2 | null {
+  let best: Vec2 | null = null, bestD = 8;
+  for (const n of state.nodes) {
+    const c = COVER[n.kind];
+    if (!c || n.amount <= 0 || !waist(c[1]) || Math.abs(n.pos.x - at.x) > 9 || Math.abs(n.pos.z - at.z) > 9) continue;
+    const d = dist(n.pos, from) || 1, k = (c[0] + 1.25) / d, p = { x: n.pos.x + (n.pos.x - from.x) * k, z: n.pos.z + (n.pos.z - from.z) * k }, far = dist(p, at);
+    if (far < bestD && d > 7) { bestD = far; best = p; }
+  }
+  return best;
+}
+/** 몸의 반지름과 키. 탈것에 타면 탈것의 크기가 되고, 숙이면 낮아진다. */
 export function bodyOf(state: GameState, u: Unit): { r: number; h: number } {
   const v = u.vehicleId === null ? undefined : state.vehicles.find(x => x.id === u.vehicleId);
-  return v ? { r: VEHICLES[v.type].radius, h: VEHICLE_HEIGHT[v.type] } : { r: BODY.radius, h: BODY.height };
+  return v ? { r: VEHICLES[v.type].radius, h: VEHICLE_HEIGHT[v.type] } : { r: BODY.radius, h: isLow(u) ? LOW.height : BODY.height };
 }
 
 // ---------- 부딪힘 ----------
@@ -165,7 +186,7 @@ export function aimShot(state: GameState, L: Lookup, u: Unit, draw = u.draw): Ai
 export function lead(state: GameState, from: Vec2, y: number, foe: Unit, speed: number, part: number): { dir: Vec2; pitch: number } {
   const v = velocityOf(state, foe), wait = (dist(from, foe.pos) / speed) * part;
   const dx = foe.pos.x + v.x * wait - from.x, dz = foe.pos.z + v.z * wait - from.z, d = length(dx, dz) || 1;
-  return { dir: { x: dx / d, z: dz / d }, pitch: pitchFor(d, BODY.chest - y, speed) };
+  return { dir: { x: dx / d, z: dz / d }, pitch: pitchFor(d, (isLow(foe) ? LOW.chest : BODY.chest) - y, speed) };
 }
 /** 이대로 쏘면 날아갈 길과 부딪히는 것. 화면의 조준점과 AI의 판단에 쓰며 상태를 바꾸지 않는다. */
 export function previewShot(state: GameState, L: Lookup, u: Unit, draw = 1): { points: { x: number; y: number; z: number }[]; end: Contact | null } {
@@ -259,10 +280,17 @@ function land(state: GameState, L: Lookup, s: Shot, c: Contact): boolean {
     if (s.pierce && got === 'hit') { s.damage *= 0.85; return false; }
     return !(got === 'hit' && through(s, 1, u.id));
   }
+  if (s.kind === 'bullet') mark(state, s, c);
   if ('vehicle' in c) { hurtVehicle(state, c.vehicle, hurtOf(s), s.civId, by); return true; }
   if ('node' in c) return !(c.node.kind === 'wood' && through(s, 1.5, c.node.id));
   if ('building' in c && s.siege) hurtBuilding(state, c.building, hurtOf(s) * s.siege, s.civId, by, c.at);
   return true;
+}
+/** 총알이 박힌 자리를 화면에 알린다. 총알은 한 틱 안에 날아가 박히기도 해서 화면이 스스로 알 수 없다. */
+function mark(state: GameState, s: Shot, c: Contact): void {
+  const on = 'vehicle' in c ? 'metal' : 'node' in c ? (c.node.kind === 'wood' ? 'wood' : 'stone') : 'building' in c ? (state.civs[c.building.civId].era < 2 && c.building.type !== 'wall' ? 'wood' : 'stone') : 'ground';
+  const flat = 'ground' in c ? c.y < 0.05 : 'building' in c ? isBarrier(c.building.type) : 'node' in c && c.node.kind === 'wood';
+  note(state, { at: c.at, kind: 'mark', amount: 0, by: s.by ?? 0, to: 0, mark: { y: c.y, dir: { ...s.dir }, on: on === 'ground' && !flat ? 'stone' : on, ...(flat && { sticks: true as const }) } });
 }
 /** 모든 투사체와 불길을 한 틱 나아가게 한다. */
 export function stepShots(state: GameState, L: Lookup, dt: number): void {

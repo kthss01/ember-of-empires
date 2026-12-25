@@ -14,14 +14,14 @@ import { buildNear, stageOf } from './sim/build';
 import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
 import { BELT, dropNear } from './sim/bag';
-import { GRADES, VEHICLES, WEAPONS } from './sim/items';
+import { GRADES, ITEMS, VEHICLES, WEAPONS } from './sim/items';
 import { mayBreak, mayHurt } from './sim/law';
 import { groundAt, landOf } from './sim/land';
 import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
 import { placementProblem, snapBarrier } from './sim/territory';
-import type { Building, BuildingType, Command, Cost, DishId, GameState, Good, Mode, Order, ResourceKind, SkillId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
+import type { Building, BuildingType, Command, Cost, DishId, GameState, Good, Mode, Order, ResourceKind, SkillId, StyleId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
 import { clamp, dist } from './sim/util';
 import { mountNear } from './sim/vehicle';
 import { nodeNear, nodeProblem } from './sim/work';
@@ -314,6 +314,7 @@ function control(h: Unit): void {
   const attack = hands && !busy && !boarding && (pointer.left || tapped), right = hands && pointer.right && (pointer.steering || !!riding || shoots || WEAPONS[w].guard > 0);
   const aiming = shoots && !riding && (right || (w === 'bow' && attack));
   rig.mode = !hands || riding ? 'none' : aiming ? (w as AimMode) : right && WEAPONS[w].guard > 0 ? 'guard' : 'none';
+  rig.scope = h.gear.weapon ? ITEMS[h.gear.weapon.item].style ?? null : null;
   const sprint = keys.has('ShiftLeft', 'ShiftRight') && moving;
   rig.sprint = sprint && h.stamina > 1 && !h.act;
   const ahead = rig.toWorld(0, 1), aim = !look || look.distance < 1.2 ? ahead : look.dir;
@@ -418,7 +419,9 @@ const BEAST_SOUND: Record<Extract<Signal, { kind: 'beast' }>['beast'], Record<Ex
   boar: { alert: 'boar.grunt', charge: 'boar.charge', bite: 'boar.grunt', hurt: 'boar.squeal', dead: 'boar.squeal', flee: 'boar.squeal' },
   deer: { alert: 'deer.call', charge: 'deer.patter', bite: 'deer.call', hurt: 'deer.call', dead: 'deer.call', flee: 'deer.patter' },
 };
-const LOAD_SOUND = { powder: 'powder', rod: 'rod', cock: 'cock', out: 'empty', in: 'cock', shell: 'empty' } as const;
+const LOAD_SOUND = { powder: 'powder', rod: 'rod', cock: 'cock', out: 'mag.out', in: 'mag.in', shell: 'shell' } as const;
+const GUN_SOUND: Partial<Record<StyleId, Sfx>> = { rifle: 'gun.rifle', pistol: 'gun.pistol', shotgun: 'gun.shotgun', auto: 'gun.auto', machine: 'gun.machine', sniper: 'gun.sniper' };
+let sideways = 1;
 const SHOT_SOUND = { arrow: 'loose', bullet: 'gun', stone: 'throw', flask: 'throw', boulder: 'heave', bomb: 'throw' } as const;
 
 function react(s: Signal, h: Unit): void {
@@ -459,11 +462,15 @@ function react(s: Signal, h: Unit): void {
     case 'hit': return feelHit(s, h, play);
     case 'shot': {
       const k = clamp((s.speed / WEAPONS.bow.speed! - 0.5) * 2, 0, 1); // 활은 시위를 많이 당겼을수록 손에 크게 튀고 높이 운다.
-      if (s.shot === 'bullet') { if (s.mine) sound.play('gun'); else sound.at('gun', s.at, 1, { reach: 90 }); }
+      if (s.shot === 'bullet') {
+        const name = (s.style && GUN_SOUND[s.style]) ?? 'gun', after = s.style === 'sniper' ? 'bolt' : s.style === 'shotgun' ? 'pump' : null;
+        if (s.mine) sound.play(name); else sound.at(name, s.at, 1, { reach: 90 });
+        if (after) { if (s.mine) sound.play(after, 0.9, { wait: 0.45 }); else sound.at(after, s.at, 0.6, { wait: 0.45 }); }
+      }
       else if (s.shot === 'boulder') loud('heave', s.at);
       else play(SHOT_SOUND[s.shot], s.at, s.shot === 'arrow' ? (s.mine ? 0.6 + 0.4 * k : 0.8) : s.mine ? 1 : 0.8, s.shot === 'arrow' ? 0.88 + 0.16 * k : 1);
       if (s.mine && s.shot === 'arrow') sound.draw(false);
-      if (s.mine && s.shot === 'bullet') { const k = s.by?.kick, up = k?.up ?? 0.05; rig.recoil(up); rig.shake(up * 7.6); rig.punch(up * 64); }
+      if (s.mine && s.shot === 'bullet') { const k = s.by?.kick, up = k?.up ?? 0.05; sideways = -sideways; rig.recoil(up, k ? k.side * sideways * (0.4 + Math.random() * 0.6) : 0); rig.shake(Math.min(0.4, up * 7.6)); rig.punch(up * 64); }
       else if (s.mine && s.shot === 'arrow') { rig.recoil(0.004 + 0.011 * k); rig.shake(0.08 + 0.12 * k); rig.punch(0.6 + 1.4 * k); }
       return;
     }
@@ -472,6 +479,7 @@ function react(s: Signal, h: Unit): void {
       else if (s.splash > 0) sound.at(s.shot === 'flask' ? 'fire' : 'boom', s.at, 1, { reach: 50 });
       else play(s.shot === 'stone' ? 'land.stone' : 'land.arrow', s.at);
       if (s.splash > 0 && s.shot !== 'flask') rig.shake(clamp(0.6 - dist(s.at, h.pos) / 40, 0, 0.5)); return;
+    case 'mark': return play(`bullet.${s.on}`, s.at, 0.8);
     case 'draw': return sound.draw(true);
     case 'gain': hud.gain(s.good, s.amount); sound.play(s.stored ? 'stored' : 'refined', 0.8); return;
     case 'beat': sound.play('beat', 0.6 + s.rhythm * 0.1, { rate: 1 + s.rhythm * 0.06 }); return;

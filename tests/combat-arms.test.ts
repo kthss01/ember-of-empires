@@ -54,6 +54,10 @@ describe('문명 전용 무기', () => {
     const hit = pulled('seori:spear', false); expect(hit.by).toBeGreaterThan(0.7); expect(hit.by).toBeLessThan(1.6); expect(hit.slow).toBe(true); expect(hit.gap).toBeGreaterThan(0.8);
     expect(pulled('spear', false).by).toBeLessThan(0); const held = pulled('seori:spear', true); expect(held.by).toBeLessThan(0.1); expect(held.slow).toBe(false);
   });
+  it('코페시의 마지막 공격을 막으면 방패가 걸려 내려가 0.9초 동안 막지 못한다. 앞의 두 번은 괜찮다', () => {
+    const held = (arm: Arm, step0: number) => { const { s, a, b } = pair(arm, 2); hold(s, b, { block: true, aim: { x: 0, z: -1 } }); steps(s, 0.5); a.combo = step0; a.comboUntil = s.time + 1; hold(s, a, { attack: true }); step(s, TICK); hold(s, a, {}); steps(s, 0.6); const open = !b.blocking; steps(s, 1); return { open, again: b.blocking, json: JSON.stringify(b).includes('openUntil') }; };
+    expect(held('irang:blade', 2)).toEqual({ open: true, again: true, json: true }); expect(held('irang:blade', 0).open).toBe(false); expect(held('blade', 2).open).toBe(false);
+  });
   it('마콰위틀에 베이면 4초에 걸쳐 25%를 더 잃는다. 겹치지 않고, 막으면 나지 않고, 구르기로 피할 수 없다', () => {
     const { s, a, b } = pair('neoul:cleaver', 2); combo(s, a, 1); a.pos = { x: 0, z: -30 };
     const first = b.maxHp - b.hp; expect(first).toBeGreaterThan(0); expect(b.bleed).toBeDefined(); expect(JSON.parse(JSON.stringify(b))).toEqual(b);

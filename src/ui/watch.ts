@@ -3,7 +3,7 @@ import { armsOf, itemOf } from '../sim/arms';
 import { BUILDINGS, MASTERY, STAGES } from '../sim/config';
 import { isBeast, ITEMS, WEAPONS, type WeaponSpec } from '../sim/items';
 import { weaponOf } from '../sim/stats';
-import type { Act, BuildingType, Danger, Era, GameState, Gear, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
+import type { Act, BuildingType, Danger, Era, GameState, Gear, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, StyleId, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
 import { dist } from '../sim/util';
 import { dayView, type DayPart } from './read';
 
@@ -26,7 +26,9 @@ export type Signal =
   | { kind: 'load'; part: 'powder' | 'rod' | 'cock' | 'out' | 'in' | 'shell'; at: Vec2; mine: boolean }
   | { kind: 'hit'; hit: Hit; /** 충차가 들이받았거나 탈것으로 친 것 */ engine: VehicleType | null; beast: BeastKind | null; club: boolean; at: Vec2; weapon: WeaponKind | null; /** 갑옷이나 건물처럼 단단한 것 */ hard: boolean; dealt: boolean; taken: boolean; from: Vec2 | null }
   /** by는 총을 쏜 사람의 총. 산탄처럼 한 번에 여러 알이 나가도 한 번만 온다. */
-  | { kind: 'shot'; shot: Shot['kind']; speed: number; at: Vec2; mine: boolean; by?: WeaponSpec }
+  | { kind: 'shot'; shot: Shot['kind']; speed: number; at: Vec2; mine: boolean; by?: WeaponSpec; style?: StyleId }
+  /** 총알이 땅이나 벽에 박혔다. */
+  | { kind: 'mark'; on: NonNullable<Hit['mark']>['on']; at: Vec2 }
   | { kind: 'land'; shot: Shot['kind']; splash: number; at: Vec2 }
   | { kind: 'draw'; at: Vec2 }
   | { kind: 'gain'; good: Good; amount: number; stored: boolean }
@@ -106,6 +108,7 @@ export class Watcher {
       if (h.kind === 'gain') { if (h.to === hero.id && h.good) out.push({ kind: 'gain', good: h.good, amount: h.amount, stored: dist(h.at, hero.pos) < 0.5 }); continue; }
       if (h.kind === 'beat') { if (h.to === hero.id) out.push({ kind: 'beat', rhythm: h.amount }); continue; }
       if (!near(h.at)) continue;
+      if (h.kind === 'mark') { out.push({ kind: 'mark', on: h.mark!.on, at: h.at }); continue; }
       const by = state.units.find(u => u.id === h.by), to = h.kind === 'building' ? undefined : state.units.find(u => u.id === h.to);
       const beast = beastOf(by), engine = by && by.vehicleId !== null ? state.vehicles.find(v => v.id === by.vehicleId)?.type ?? null : null;
       const prey = beastOf(to);
@@ -214,7 +217,7 @@ export class Watcher {
     }
     // 사람이 쏜 총은 총알이 한 틱 안에 맞고 사라지기도 해서 쏜 때를 본다.
     for (const u of state.units) if (u.firedAt !== undefined) {
-      if (u.firedAt !== (this.fired.get(u.id) ?? u.firedAt) || (!this.fired.has(u.id) && state.time - u.firedAt < 0.1)) if (near(u.pos)) out.push({ kind: 'shot', shot: 'bullet', speed: armsOf(u).speed ?? 60, at: { ...u.pos }, mine: u.id === hero.id, by: armsOf(u) });
+      if (u.firedAt !== (this.fired.get(u.id) ?? u.firedAt) || (!this.fired.has(u.id) && state.time - u.firedAt < 0.1)) if (near(u.pos)) out.push({ kind: 'shot', shot: 'bullet', speed: armsOf(u).speed ?? 60, at: { ...u.pos }, mine: u.id === hero.id, by: armsOf(u), style: (u.gear.weapon && ITEMS[u.gear.weapon.item].style) ?? undefined });
       this.fired.set(u.id, u.firedAt);
     }
     for (const s of state.shots) {
@@ -222,7 +225,7 @@ export class Watcher {
       if (!this.shots.has(s.id) && !(s.kind === 'bullet' && this.fired.has(s.by!)) && near(s.pos)) out.push({ kind: 'shot', shot: s.kind, speed: s.speed, at: { ...s.pos }, mine: s.by === hero.id });
       this.shots.set(s.id, s);
     }
-    for (const [id, s] of this.shots) if (!live.has(id)) { this.shots.delete(id); if (near(s.pos) || (s.kind === 'boulder' && dist(s.pos, hero.pos) < FAR)) out.push({ kind: 'land', shot: s.kind, splash: s.splash, at: { ...s.pos } }); }
+    for (const [id, s] of this.shots) if (!live.has(id)) { this.shots.delete(id); if ((near(s.pos) && s.kind !== 'bullet') || (s.kind === 'boulder' && dist(s.pos, hero.pos) < FAR)) out.push({ kind: 'land', shot: s.kind, splash: s.splash, at: { ...s.pos } }); }
   }
   private buildings(state: GameState, hero: Unit, out: Signal[]): void {
     const live = new Set<number>();

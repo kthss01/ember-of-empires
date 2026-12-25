@@ -150,6 +150,8 @@ export interface WeaponSpec {
   back?: number;
   /** 막은 채 걷는 빠르기의 비율 */
   guardPace?: number;
+  /** 연속 공격의 마지막을 막으면 방패를 걸어 내려, 이만큼(초) 다시 들지 못하게 한다. */
+  unhook?: number;
   /** 연속 공격의 마지막을 맞히면 끌어당기는 거리(m)와 느려지는 비율, 초 */
   pull?: { reach: number; slow: number; seconds: number };
   /** 맞은 적이 seconds초에 걸쳐 더 잃는 피해의 비율. 겹치지 않고 센 것 하나만 남는다. */

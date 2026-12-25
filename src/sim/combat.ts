@@ -8,7 +8,7 @@ import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke, type WeaponSpec } 
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
-import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, throwBomb } from './shots';
+import { lowCover, aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, throwBomb } from './shots';
 import { perkOf, perkSum } from './perks';
 import { gap, isBarrier, pushOut } from './shape';
 import { skillPose, stepSkill, useSkill } from './skills';
@@ -377,7 +377,8 @@ function sweep(state: GameState, L: Lookup, u: Unit, a: Act): void {
   const inside = (p: Vec2, r: number): boolean => stroke.shape === 'arc' ? inArc(from, a.dir, lo, hi, reach, p, r) : stroke.shape === 'thrust' ? inLine(from, a.dir, reach, 0.18, p, r) : p1 >= 1 && (dist(p, tip) < 1.05 + r || inLine(from, a.dir, reach, 0.2, p, r));
   const power = (a.club && spec.mag ? 1 : spec.stagger) * (a.club && spec.stab ? 0.6 : 1) * (last ? 1.5 : 1), damage = damageOf(state, u) * spec.combo[a.step % spec.combo.length] * club, close = spec.close;
   const far = !close || !L.units.some((list, c) => c !== u.civId && list.some(f => f.activity !== 'down' && dist(f.pos, from) < close.under && inside(f.pos, BODY.radius)));
-  const ok = strike(state, L, u, a, { inside, damage: damage * (far ? 1 : close!.power), siege: spec.siege, ride: spec.ride, through: spec.through, blow: { stagger: power, push: 1.6 * power, breaks: spec.breaks ?? 1, over: spec.over, back: spec.back }, onHit: spec.pull || spec.bleed ? (foe, got) => {
+  const ok = strike(state, L, u, a, { inside, damage: damage * (far ? 1 : close!.power), siege: spec.siege, ride: spec.ride, through: spec.through, blow: { stagger: power, push: 1.6 * power, breaks: spec.breaks ?? 1, over: spec.over, back: spec.back }, onHit: spec.pull || spec.bleed || spec.unhook ? (foe, got) => {
+    if (spec.unhook && last && got === 'block') { foe.blocking = false; foe.openUntil = state.time + spec.unhook; }
     if (got !== 'hit') return;
     if (spec.bleed) wound(state, foe, u, damage * spec.bleed.share, spec.bleed.seconds);
     if (spec.pull && last && foe.vehicleId === null) drag(state, u, foe, spec.pull);
@@ -427,7 +428,7 @@ export function paceOf(state: GameState, u: Unit): number {
 }
 /** 막기를 들고 내린다. 새로 들 때마다 기력이 조금 들어 마구 눌러서는 튕겨낼 수 없다. */
 export function stepGuard(state: GameState, u: Unit, wants: boolean): boolean {
-  const on = wants && !u.act && guardPower(u) > 0 && (u.blocking || u.stamina > COMBAT.block.raise);
+  const on = wants && !u.act && state.time >= (u.openUntil ?? 0) && guardPower(u) > 0 && (u.blocking || u.stamina > COMBAT.block.raise);
   if (on && !u.blocking) { u.blockAt = state.time; u.stamina -= COMBAT.block.raise; u.draw = 0; }
   return (u.blocking = on);
 }
@@ -435,6 +436,7 @@ export function stepGuard(state: GameState, u: Unit, wants: boolean): boolean {
 export function stepHands(state: GameState, L: Lookup, u: Unit, dt: number): boolean {
   const h = u.hero!, w = weaponOf(u), spec = armsOf(u);
   if (u.queued && u.queued.until < state.time) u.queued = null;
+  hide(state, L, u);
   if (spec.reload && h.sprint && state.time < u.reloadAt && (!spec.mag || u.filling) && length(h.dir.x, h.dir.z) > 0.01) u.reloadAt += dt; // 달리면서는 재지 못한다.
   if (u.act) { if (u.act.kind === 'swing' && state.time < u.act.hitAt) track(state, L, u, u.act, dt); return true; }
   const next = u.queued;
@@ -501,6 +503,13 @@ export function startFill(state: GameState, u: Unit): string | null {
   if (u.ammo <= 0) return '총알이 없습니다';
   u.filling = true; u.reloadAt = state.time + (w.each ?? w.reload!);
   return null;
+}
+/** 총을 들고 낮은 것 곁에 멈춰 서면 저절로 숙인다. 겨누거나 쏘거나 움직이거나 일하면 바로 선다. */
+function hide(state: GameState, L: Lookup, u: Unit): void {
+  const h = u.hero!, busy = weaponOf(u) !== 'gun' || !u.gear.weapon || !!u.act || h.aiming || h.attack || !!u.queued || h.work || h.block || length(h.dir.x, h.dir.z) > 0.01;
+  if (busy) { delete u.low; return; }
+  if (u.low !== undefined) return;
+  if (lowCover(state, L, u.pos) && (state.time - u.foughtAt < 10 || nearestFoe(state, L, u.civId, u.pos, 45))) u.low = state.time;
 }
 /** 기관총의 받침. 멈춰서 겨누거나 쏘려 하면 세우고, 걷거나 구르거나 너무 돌면 거둔다. */
 function stand(state: GameState, L: Lookup, u: Unit, want: boolean): void {
