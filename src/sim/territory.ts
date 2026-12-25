@@ -63,10 +63,12 @@ const crowd = (state: GameState): number => clamp(state.civs.filter(c => !c.wild
 /** 주민의 수: 처음 몇 명에 다 지은 살림집마다 한 명, 시대마다 정한 한도까지 */
 export const folkLimit = (state: GameState, civId: number): number =>
   !state.civs[civId].folk ? 0 : Math.min(FOLK.cap[crowd(state)][state.civs[civId].era], FOLK.first + state.buildings.filter(b => b.civId === civId && b.type === 'house' && b.progress >= 1).length);
+/** 한 문명의 주민과 용병을 더한 한도 */
+export const crowdLimit = (state: GameState): number => FOLK.total[crowd(state)];
 /** 붐비지 않게 주민과 용병을 더한 수에도 한도가 있다. 주민의 자리를 먼저 뺀 나머지가 용병의 몫이다. */
-export const mercLimit = (state: GameState, civId: number): number => Math.min(mercRoom(state, civId), FOLK.total[crowd(state)] - folkLimit(state, civId));
+export const mercLimit = (state: GameState, civId: number): number => Math.min(mercRoom(state, civId), crowdLimit(state) - folkLimit(state, civId));
 /** 땅과 살림집을 늘려도 용병 자리가 더 늘지 않는가 */
-export const mercFull = (state: GameState, civId: number): boolean => mercRoom(state, civId) >= FOLK.total[crowd(state)] - folkLimit(state, civId);
+export const mercFull = (state: GameState, civId: number): boolean => mercRoom(state, civId) >= crowdLimit(state) - folkLimit(state, civId);
 
 /** 땅이 지금 주는 이득. culture는 문화 배율에 더해지는 값, goods는 1분에 저절로 모이는 자원, next는 건물 한도와 용병 자리가 하나 더 늘 때까지 남은 칸 */
 export interface LandGains { tiles: number; share: number; gold: number; study: number; culture: number; goods: Cost; limit: number; mercs: number; next: number }

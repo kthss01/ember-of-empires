@@ -18,7 +18,7 @@ import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
 import { finaleCommand } from './finale';
-import { stepFolk } from './folk';
+import { folkCommand, stepFolk } from './folk';
 import { checkWinner, cultureGoal } from './victory';
 import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
@@ -64,7 +64,7 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       return null;
     }
   }
-  for (const run of [eraCommand, buildCommand, (s: GameState, c: Command) => finaleCommand(s, c, cultureGoal(s.time))]) { const r = run(state, cmd); if (r !== undefined) return r; }
+  for (const run of [eraCommand, buildCommand, folkCommand, (s: GameState, c: Command) => finaleCommand(s, c, cultureGoal(s.time))]) { const r = run(state, cmd); if (r !== undefined) return r; }
   return null;
 }
 function setInput(state: GameState, u: Unit, input: import('./types').HeroInput): string | null {

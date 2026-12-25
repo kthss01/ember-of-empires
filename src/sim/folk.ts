@@ -1,16 +1,18 @@
-import { BUILDINGS, CAMPS, FOLK, HERO, STAGES } from './config';
+import { BUILDINGS, CAMPS, FOLK, FOLK_WARS, FOLK_WORKS, HERO, STAGES } from './config';
 import { buildProblem, workOn } from './build';
-import { ownerAt } from './law';
+import { atWar, ownerAt } from './law';
 import type { Lookup } from './lookup';
+import { isMilitia, mercCount, mercMove } from './merc';
 import { face, goTo, goToBuilding } from './move';
 import { hostile, makeNpc, mindOf } from './npc';
 import { gap } from './shape';
 import { folkGather, maxHpOf } from './stats';
-import { folkLimit } from './territory';
-import type { Building, GameState, ResourceKind, ResourceNode, Unit, Vec2 } from './types';
+import { crowdLimit, folkLimit } from './territory';
+import type { Building, Command, GameState, ResourceKind, ResourceNode, Unit, Vec2 } from './types';
 import { dist, nearest, random } from './util';
 
-// 주민. 평소에는 우리 땅에서 흔한 자원을 캐고 플레이어가 시작한 공사를 거든다.
+// 주민. 평소에는 우리 땅에서 흔한 자원을 캐고 플레이어가 시작한 공사를 거들고, 전쟁을 알리는 종이 울리면 무기를 들고 민병이 된다.
+// 민병의 싸움은 merc.ts가 용병과 함께 맡는다.
 // 주인공이 할 일을 빼앗지 않게 수, 솜씨, 할 수 있는 일을 모두 좁혀 둔다(docs/15-npc.md).
 
 const alive = (u: Unit): boolean => u.kind === 'villager' && u.activity !== 'down';
@@ -21,7 +23,7 @@ export const folkOf = (state: GameState, civId: number): Unit[] => state.units.f
 /** 처음 주민을 불러 모은다. */
 export function settle(state: GameState): void {
   for (const c of state.civs) if (!c.wild) {
-    c.folk = { work: 'even', war: 'guard', nextAt: FOLK.back.peace };
+    c.folk = { work: 'even', war: 'guard', nextAt: FOLK.back };
     for (let i = 0; i < FOLK.first; i++) arrive(state, c.id, i);
   }
 }
@@ -39,15 +41,37 @@ function dress(state: GameState, u: Unit): void {
   const max = maxHpOf(state, u);
   if (max !== u.maxHp) { u.hp *= max / u.maxHp; u.maxHp = max; }
 }
-/** 빈자리를 채운다 (1초에 한 번). 쓰러진 사람의 자리도 여기서 하나씩 돌아온다. */
+/** 빈자리를 채운다 (1초에 한 번). 쓰러진 사람의 자리도 여기서 하나씩 돌아온다. 공방전에서 쓰러지면 그 공방전이 끝난 뒤에 온다. */
 export function stepFolk(state: GameState): void {
   for (const c of state.civs) {
     if (!c.folk) continue;
-    const mine = folkOf(state, c.id), wait = state.siege.phase === 'active' ? FOLK.back.war : FOLK.back.peace;
+    const mine = folkOf(state, c.id);
     for (const u of mine) dress(state, u);
-    if (mine.length >= folkLimit(state, c.id)) c.folk.nextAt = state.time + wait;
-    else if (state.time >= c.folk.nextAt) { arrive(state, c.id, mine.length); c.folk.nextAt = state.time + wait; }
+    if (atWar(state) || mine.length >= folkLimit(state, c.id) || mine.length + mercCount(state, c.id) >= crowdLimit(state)) c.folk.nextAt = state.time + FOLK.back;
+    else if (state.time >= c.folk.nextAt) { arrive(state, c.id, mine.length); c.folk.nextAt = state.time + FOLK.back; }
   }
+}
+
+// ---------- 명령 ----------
+
+/** 주민에게 내리는 명령. 다루지 않는 명령이면 undefined */
+export function folkCommand(state: GameState, cmd: Command): string | null | undefined {
+  if (cmd.type !== 'folkWork' && cmd.type !== 'folkWar') return undefined;
+  const folk = state.civs[cmd.civId].folk;
+  if (!folk) return '주민이 없는 판입니다';
+  if (cmd.type === 'folkWork') {
+    if (!FOLK_WORKS[cmd.work]) return '없는 명령입니다';
+    folk.work = cmd.work;
+    // 하던 일을 마저 하지 않고 바로 다시 고른다. 손에 든 것은 맡기고 간다.
+    if (state.siege.phase === 'peace') for (const u of folkOf(state, cmd.civId)) { u.target = null; u.nav = null; u.thinkAt = 0; }
+    return null;
+  }
+  if (!FOLK_WARS[cmd.war]) return '없는 명령입니다';
+  if (cmd.war === 'follow' && !state.units.some(u => u.id === cmd.leadId && u.hero && u.civId === cmd.civId)) return '따라갈 사람이 없습니다';
+  folk.war = cmd.war;
+  if (cmd.war === 'follow') folk.leadId = cmd.leadId; else delete folk.leadId;
+  if (state.siege.phase !== 'peace') for (const u of folkOf(state, cmd.civId)) { u.target = null; u.nav = null; u.thinkAt = 0; }
+  return null;
 }
 
 // ---------- 한 틱 ----------
@@ -55,8 +79,10 @@ export function stepFolk(state: GameState): void {
 export function folkMove(state: GameState, L: Lookup, u: Unit, dt: number): void {
   const folk = state.civs[u.civId].folk, hall = L.halls[u.civId];
   if (!folk || !hall) return;
-  if (state.siege.phase !== 'peace') return shelter(state, L, u, dt);
+  if (state.siege.phase !== 'peace' && folk.war === 'hide') return shelter(state, L, u, dt);
   if (u.inside !== undefined) leave(u);
+  if (state.siege.phase !== 'peace') return isMilitia(u) ? mercMove(state, L, u, dt) : arm(state, L, u, hall, dt);
+  if (u.job === 'soldier') { u.job = 'gatherer'; u.target = null; u.nav = null; mindOf(u).mode = 'rest'; } // 전쟁이 끝나면 무기를 놓는다.
   if (scared(state, L, u, hall, dt)) return;
   const m = mindOf(u);
   if (state.time < m.until) return; // 한숨 돌리는 중
@@ -87,7 +113,13 @@ function scared(state: GameState, L: Lookup, u: Unit, hall: Building, dt: number
   goToBuilding(state, L, u, hall, 1.2, dt);
   return true;
 }
-/** 전쟁을 알리는 종이 울리면 가까운 집으로 들어간다. 안에서는 다치지 않는다. */
+/** 전쟁을 알리는 종이 울리면 화톳마루로 돌아와 무기를 든다. */
+function arm(state: GameState, L: Lookup, u: Unit, hall: Building, dt: number): void {
+  if (!goToBuilding(state, L, u, hall, 2.5, dt)) return;
+  unload(state, u);
+  u.job = 'soldier'; u.target = null; u.nav = null; u.thinkAt = 0; Object.assign(mindOf(u), { mode: 'rest', until: 0, turnUntil: 0, turnAt: 0, heavyAt: 0, spot: null });
+}
+/** 숨으라고 하면 가까운 집으로 들어간다. 안에서는 다치지 않는다. */
 function shelter(state: GameState, L: Lookup, u: Unit, dt: number): void {
   if (u.inside !== undefined) {
     if (!L.buildings[u.civId].some(b => b.id === u.inside && b.hp > 0)) leave(u);
@@ -95,7 +127,7 @@ function shelter(state: GameState, L: Lookup, u: Unit, dt: number): void {
   }
   const home = nearest(L.buildings[u.civId], u.pos, Infinity, b => b.progress >= 1 && b.hp > 0 && (b.type === 'hall' || b.type === 'house'));
   u.target = null;
-  if (home && goToBuilding(state, L, u, home, 1, dt)) { unload(state, u); u.inside = home.id; u.nav = null; }
+  if (home && goToBuilding(state, L, u, home, 1, dt)) { unload(state, u); u.job = 'gatherer'; u.inside = home.id; u.nav = null; }
 }
 function leave(u: Unit): void { delete u.inside; }
 /** 할 일이 없으면 화덕이나 화톳마루 곁에 모인다. */

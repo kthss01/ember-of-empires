@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { hurtUnit } from '../src/sim/combat';
 import { FOLK, STAGES } from '../src/sim/config';
 import { folkOf, settle } from '../src/sim/folk';
 import { NODES } from '../src/sim/goods';
+import { mayHurt } from '../src/sim/law';
+import { isMilitia } from '../src/sim/merc';
+import { readCommand } from '../src/net/guard';
 import { makeNpc } from '../src/sim/npc';
 import { gatherRate, folkGather, maxHpOf } from '../src/sim/stats';
+import { applyCommand } from '../src/sim/step';
 import { folkLimit, mercLimit } from '../src/sim/territory';
-import type { GameState, ResourceKind, Vec2 } from '../src/sim/types';
+import type { FolkWork, GameState, ResourceKind, Unit, UnitKind, Vec2 } from '../src/sim/types';
 import { dist } from '../src/sim/util';
 import { createGame, makeBuilding } from '../src/sim/world';
-import { arena, done, game, hall, hero, rich, run } from './helpers';
+import { arena, done, game, hall, hero, rich, run, startSiege } from './helpers';
 
 /** 빈 판에 우리 주민만 부른다. */
 function village(): GameState {
@@ -34,6 +39,86 @@ describe('주민의 수', () => {
     expect(folkLimit(two, 0)).toBe(8); expect(folkLimit(four, 0)).toBe(5); expect(mercLimit(four, 0)).toBeLessThanOrEqual(6);
   });
   it('전투 연습에는 없다', () => { expect(createGame({ seed: 1, mode: 'duel', civs: [{ factionId: 'moru', heroes: 1 }, { factionId: 'neoul', heroes: 0 }] }).units.some(u => u.kind === 'villager')).toBe(false); });
+});
+
+/** 무기를 든 주민 n명을 at에 세운다. */
+function militia(s: GameState, civId: number, n: number, at: Vec2, era: 0 | 1 | 2 | 3 | 4 = 0): Unit[] {
+  s.civs[civId].era = era; s.civs[civId].folk ??= { work: 'even', war: 'guard', nextAt: 1e9 };
+  return Array.from({ length: n }, (_, i) => { const u = makeNpc(s, civId, 'villager', { x: at.x + i * 1.5, z: at.z }); u.job = 'soldier'; u.garb = era; u.hp = u.maxHp = maxHpOf(s, u); return u; });
+}
+function hired(s: GameState, civId: number, kind: UnitKind, at: Vec2): Unit {
+  const u = makeNpc(s, civId, kind, at), squad = { id: s.nextId++, civId, name: '', kind, order: { type: 'attack' as const, at: { ...at } } };
+  s.squads.push(squad); u.squadId = squad.id; return u;
+}
+
+describe('전쟁 때의 주민', () => {
+  it('예고 종이 울리면 돌아와 무기를 들고, 끝나면 다시 일한다', () => {
+    const s = village(), u = folkOf(s, 0)[0]; node(s, 'wood', near(s, 20, 0)); hero(s).pos = { x: 0, z: 60 }; u.pos = near(s, 22, 0);
+    s.siege = { phase: 'warning', until: s.time + 60, round: 1 }; run(s, 15);
+    expect(folkOf(s, 0).every(isMilitia)).toBe(true);
+    s.siege = { phase: 'peace', until: s.time + 900, round: 1 }; run(s, 20);
+    expect(folkOf(s, 0).some(isMilitia)).toBe(false); expect(folkOf(s, 0).some(x => x.job === 'gatherer' && x.target !== null)).toBe(true);
+  });
+  it('어느 시대에도 민병 둘이 같은 시대 용병 한 명을 못 이긴다', () => {
+    for (const [era, kind] of [[0, 'pikeman'], [1, 'bulwark'], [2, 'bulwark'], [3, 'musketeer'], [4, 'musketeer']] as const) {
+      let lost = 0;
+      for (let seed = 1; seed <= 8; seed++) {
+        const s = arena(); s.rng = seed * 977; startSiege(s); s.units = s.units.filter(u => !u.hero || (u.pos = { x: 100, z: 100 }, false));
+        const us = militia(s, 0, 2, { x: hall(s).pos.x + 18, z: hall(s).pos.z }, era), foe = hired(s, 1, kind, { x: hall(s).pos.x + 24, z: hall(s).pos.z }); s.civs[0].folk!.nextAt = 1e9;
+        for (let i = 0; i < 120 && foe.activity !== 'down' && us.some(u => u.activity !== 'down'); i++) run(s, 1);
+        if (us.every(u => u.activity === 'down')) lost++;
+      }
+      expect(lost, `${era} ${kind}`).toBeGreaterThanOrEqual(6);
+    }
+  });
+  it('우리 땅에 들어온 적을 막지만 남의 땅으로 쳐들어가지 않는다', () => {
+    const s = village(); s.units = s.units.filter(u => u.kind !== 'villager'); const us = militia(s, 0, 3, near(s, 8, 0)), foe = hired(s, 1, 'pikeman', near(s, 22, 0)); startSiege(s);
+    run(s, 8); expect(foe.hurtAt).toBeGreaterThan(0); foe.pos = { x: 48, z: -40 }; foe.hp = 95; run(s, 10);
+    for (const u of us) if (u.activity !== 'down') expect(dist(u.pos, hall(s).pos)).toBeLessThan(45);
+  });
+  it('따라오라고 하면 나를 따라다닌다', () => {
+    const s = village(), u = hero(s); s.units = s.units.filter(x => x.kind !== 'villager'); const us = militia(s, 0, 3, near(s, 8, 0));
+    Object.assign(s.civs[0].folk!, { war: 'follow', leadId: u.id }); startSiege(s); u.pos = { x: 0, z: 0 }; run(s, 25);
+    for (const x of us) expect(dist(x.pos, u.pos)).toBeLessThan(10);
+  });
+  it('숨으라고 하면 집에 들어가 다치지 않고, 끝나면 나온다', () => {
+    const s = village(); s.civs[0].folk!.war = 'hide'; startSiege(s); run(s, 15);
+    const u = folkOf(s, 0)[0]; expect(u.inside).toBe(hall(s).id); expect(mayHurt(s, 1, u)).toBe(false); expect(hurtUnit(s, u, { damage: 20, civId: 1, by: null, from: { x: 0, z: 0 } })).toBe('none');
+    expect(JSON.parse(JSON.stringify(s))).toEqual(s);
+    s.siege = { phase: 'peace', until: s.time + 900, round: 1 }; run(s, 1); expect(folkOf(s, 0).every(x => x.inside === undefined)).toBe(true);
+  });
+  it('쓰러뜨려도 금을 주지 않고, 전쟁이 끝난 뒤에 돌아온다', () => {
+    const s = village(); startSiege(s); run(s, 1.1); const u = folkOf(s, 0)[0], gold = s.civs[1].stock.gold; hurtUnit(s, u, { damage: 999, civId: 1, by: null, from: { x: 0, z: 0 } });
+    expect(s.civs[1].stock.gold).toBe(gold); run(s, 60); expect(folkOf(s, 0)).toHaveLength(2); s.siege = { phase: 'peace', until: s.time + 900, round: 1 }; run(s, 15); expect(folkOf(s, 0)).toHaveLength(3);
+  });
+  it('평화에 우리 땅의 주민은 야만인 말고는 아무도 다치게 할 수 없다', () => {
+    const s = village(), u = folkOf(s, 0)[0]; expect(mayHurt(s, 1, u)).toBe(false); expect(mayHurt(s, s.civs.length - 1, u)).toBe(true); startSiege(s); expect(mayHurt(s, 1, u)).toBe(true);
+  });
+});
+
+describe('주민에게 내리는 명령', () => {
+  it('평소의 명령에 따라 짓는 사람의 수가 달라진다', () => {
+    const count = (work: FolkWork) => {
+      const s = village(); rich(s); s.nodes = []; for (let i = 0; i < 4; i++) node(s, 'wood', near(s, 14, i * 4 - 6));
+      for (const x of [-14, -20]) makeBuilding(s, 0, 'house', near(s, x, 12)).progress = 0.3;
+      expect(applyCommand(s, { type: 'folkWork', civId: 0, work })).toBeNull(); run(s, 4);
+      return folkOf(s, 0).filter(u => u.job === 'builder').length;
+    };
+    expect(count('gather')).toBe(0); expect(count('even')).toBe(2); expect(count('build')).toBe(3);
+  });
+  it('따라오기는 우리 편 캐릭터만 따른다', () => {
+    const s = village(), u = hero(s), foe = s.units.find(x => x.bot)!;
+    expect(applyCommand(s, { type: 'folkWar', civId: 0, war: 'follow', leadId: foe.id })).not.toBeNull(); expect(s.civs[0].folk!.war).toBe('guard');
+    expect(applyCommand(s, { type: 'folkWar', civId: 0, war: 'follow', leadId: u.id })).toBeNull(); expect(s.civs[0].folk).toMatchObject({ war: 'follow', leadId: u.id });
+    expect(applyCommand(s, { type: 'folkWar', civId: 0, war: 'hide' })).toBeNull(); expect(s.civs[0].folk!.leadId).toBeUndefined();
+    const who = { unitId: u.id, civId: 0, allies: [u.id] };
+    expect(readCommand({ type: 'folkWar', war: 'follow', leadId: foe.id }, who)).toBeNull(); expect(readCommand({ type: 'folkWork', work: 'constructor' }, who)).toBeNull();
+    expect(readCommand({ type: 'folkWork', work: 'build', civId: 1 }, who)).toEqual({ type: 'folkWork', civId: 0, work: 'build' });
+  });
+  it('정복을 노리는 AI는 민병을 데리고 나선다', () => {
+    const s = game(5, 'normal'), b = s.units.find(u => u.bot)!; b.bot!.aim = 'conquest'; s.civs[b.civId].era = 1; b.bot!.later = { aim: 1e9 }; s.siege = { ...s.siege, round: 2 }; run(s, 5);
+    expect(s.civs[b.civId].folk).toMatchObject({ war: 'follow', leadId: b.id });
+  });
 });
 
 describe('평소의 주민', () => {

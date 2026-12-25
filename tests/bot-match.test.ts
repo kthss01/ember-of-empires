@@ -44,9 +44,9 @@ describe('AI끼리 한 판', () => {
       const c = s.civs[u.civId], note = `문명 ${c.id}`;
       expect(idle[i], `${note} 멈춤`).toBeLessThan(75);
       expect(c.era, `${note} 시대`).toBeGreaterThanOrEqual(1);
-      if (level === 'normal' && s.time > 60 * 60) expect(c.era, `${note} 한 시간 뒤의 시대`).toBeGreaterThanOrEqual(3);
       expect(most[i], `${note} 건물`).toBeGreaterThanOrEqual(8);
       if (!s.buildings.some(b => b.civId === c.id && b.type === 'hall')) continue; // 싸움에 져서 나라가 무너진 쪽
+      if (level === 'normal' && s.time > 60 * 60) expect(c.era, `${note} 한 시간 뒤의 시대`).toBeGreaterThanOrEqual(3);
       // 건강한 판은 가장 길어야 54초, 막힌 공사터를 오가며 헛돌던 판은 163초였다(씨앗 1~6).
       expect(empty[i], `${note} 자원이 모자란데 빈손으로 보낸 초`).toBeLessThan(100);
       // 주민이 거들어도 손으로 캐기를 잊지 않는다.

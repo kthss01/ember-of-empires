@@ -425,6 +425,10 @@ export type Command =
   | { type: 'worldFeast'; civId: number }
   | { type: 'squadOrder'; civId: number; squadId: number; order: Order }
   | { type: 'setPolicy'; civId: number; policy: Policy }
+  /** 주민에게 평소에 먼저 할 일을 시킨다. */
+  | { type: 'folkWork'; civId: number; work: FolkWork }
+  /** 전쟁 때 주민이 할 일을 정한다. 따라오기는 누구를 따를지 함께 보낸다. */
+  | { type: 'folkWar'; civId: number; war: FolkWar; leadId?: number }
   | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }
   /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
   | { type: 'demolish'; civId: number; buildingId: number };
