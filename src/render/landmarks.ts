@@ -60,6 +60,8 @@ function trap(c: Site): void {
   for (let g = 0; g < 6; g++) k.piece(() => { // 뾰족하게 깎은 말뚝
     for (let i = g * 2; i < g * 2 + 2; i++) { const a = (i / 12) * TAU + 0.26, r = i % 2 ? R * 0.74 : R * 0.42, h = H * (0.62 + ((i * 5) % 4) * 0.12); k.frustum(0.17, 0.17, h, 0, 0, i % 3 ? '#b99c70' : '#cdb48a', Math.sin(a) * r, 0.05, Math.cos(a) * r); }
   });
+  k.stage(3, 3); // 마무리: 구덩이를 가리려고 걸쳐 놓은 잔가지와 풀
+  for (let i = 0; i < 3; i++) k.piece(() => { const a = (i / 3) * TAU + 1.1, r = R * 0.8; k.beam([Math.sin(a) * r, 0.1, Math.cos(a) * r], [-Math.sin(a + 0.7) * r, 0.17, -Math.cos(a + 0.7) * r], 0.05, i % 2 ? '#7a6a48' : '#8a7a52').cone(0.16, 0.3, 4, '#6f8f45', Math.sin(a) * r * 0.5, 0.1, Math.cos(a) * r * 0.5); });
 }
 
 function mine(c: Site): void {
