@@ -1,241 +1,247 @@
-import * as THREE from 'three';
 import type { BuildingType } from '../sim/types';
-import { awning, BRONZE, cover, CREAM, DARK, deck, fence, fire, GOLD, hay, IRON, logs, NIGHT, place, PLANK, ring, ROCK, SOIL, STRAW, TAU, tree, WATER, wheel, yard } from './builds/common';
+import { around, banner, barrel, bays, bench, BRONZE, clamp, crate, CREAM, DARK, door, drape, dummy, fence, fire, GOLD, hay, IRON, ladder, LOG, logs, MAN, NIGHT, pad, place, PLANK, ROCK, ROPE, sack, shade, slope, SOIL, steps, STRAW, TAU, trough, WATER, wheel } from './builds/common';
 import type { Site } from './builds/types';
 
-// 살림, 공성, 문화, 과학 건물. 벽과 지붕과 기둥은 문명의 건축 부품(builds/)을 받아 쓴다. 앞은 z+
-// 시대는 재료와 양식을, 등급은 덩치(곁채, 위층, 더 높은 몸통)를 바꾼다.
-export function landmark(c: Site, type: BuildingType): boolean {
-  const { k, s, civ, era, level, cloth } = c;
-  switch (type) {
-    case 'cookfire': {
-      const y0 = yard(c);
-      if (era === 0) { // 돌을 두른 모닥불과 삼발이 솥
-        k.drum(0.5, 0.6, 0.16, 8, ROCK, 0, y0).flame(0, y0 + 0.1, 0, 0.7);
-        ring(3, a => k.beam([Math.sin(a) * 0.8, y0, Math.cos(a) * 0.8], [Math.sin(a) * 0.06, y0 + 1.75, Math.cos(a) * 0.06], 0.07, s.frame), 0.5);
-        k.drum(0.3, 0.2, 0.26, 7, DARK, 0, y0 + 0.8, 0).beam([0, y0 + 1.7, 0], [0, y0 + 1.06, 0], 0.03, DARK);
-      } else { // 지붕을 인 화덕. 큰길에서는 굴뚝이 선다.
-        k.batter(1, 0.7, 0.8, 0.08, s.base, -0.1, y0, -0.3).arch(-0.1, y0 + 0.08, 0.11, 0.4, 0.42, '#ff8a2e', 0, true);
-        if (era === 2) k.batter(0.42, 2.1, 0.42, 0.05, s.frame, -0.1, y0 + 0.7, -0.48).box(0.5, 0.1, 0.5, s.trim, -0.1, y0 + 2.8, -0.48);
-        else k.drum(0.34, 0.26, 0.3, 7, DARK, -0.1, y0 + 0.7, -0.3).drum(0.3, 0.3, 0.02, 7, '#c98a4a', -0.1, y0 + 0.98, -0.3);
-        for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.09, 1.7, 0.09, s.frame, a * 0.68, y0, -0.1 + b * 0.56);
-        cover(c, 0, -0.1, 1.5, 1.26, y0 + 1.7, 'small');
-      }
-      k.pot(-0.78, y0, 0.55, 1, s.accent, CREAM).pot(0.75, y0, 0.6, 0.8, s.roof, CREAM);
-      return true;
-    }
-    case 'farm': {
-      const y0 = 0.08;
-      k.drum(c.r - 0.1, c.r - 0.03, y0, 14, '#84694a');
-      [-1.9, -1.1, -0.3, 0.5].forEach((x, i) => { // 이랑마다 다른 작물
-        const len = 2 * Math.sqrt(6.76 - x * x) - 0.5, n = Math.round(len / 0.62);
-        k.box(0.58, 0.12, len, SOIL, x, 0.05, 0);
-        for (let j = 0; j < n; j++) {
-          const z = ((j + 0.5) / n - 0.5) * (len - 0.3), t = ((i * 5 + j * 3) % 7) / 7;
-          if (i % 3 === 0) k.cone(0.13, 0.6 + t * 0.2, 4, '#d9b652', x, 0.15, z);
-          else if (i % 3 === 1) k.cone(0.24, 0.3, 5, t > 0.5 ? '#7fae52' : '#6a9b48', x, 0.15, z);
-          else k.cone(0.12, 0.8 + t * 0.15, 4, '#5f8f4b', x, 0.15, z).cone(0.07, 0.22, 3, '#e8a93f', x + 0.08, 0.62, z);
-        }
-      });
-      k.drum(0.05, 0.07, 1.6, 5, s.frame, 1.75, y0, 1.2, false).box(1, 0.08, 0.08, s.frame, 1.75, 1.15, 1.2).drum(0.12, 0.26, 0.6, 5, cloth, 1.75, 0.7, 1.2).bead(0.18, STRAW, 1.75, 1.55, 1.2).cone(0.3, 0.26, 6, STRAW, 1.75, 1.66, 1.2); // 허수아비
-      if (era === 0) k.beam([1.5, y0, -0.6], [1.72, 1.25, -0.78], 0.05, PLANK).beam([1.9, y0, -0.5], [1.76, 1.2, -0.76], 0.05, PLANK).drum(0.26, 0.2, 0.26, 6, STRAW, 1.6, y0, 0.2); // 첫불: 뒤지개와 바구니
-      else { // 돌터부터: 물길과 울타리. 큰길에서는 물길에 돌을 두른다.
-        if (era === 2) k.box(0.34, 0.07, 4.3, s.pave, 0.98, 0.04, -0.1);
-        k.box(0.16, 0.05, 4.3, WATER, 0.98, 0.07, -0.1);
-        let px = 0, pz = 0;
-        for (let i = 0; i <= 6; i++) { const a = 1.95 + i * 0.4, x = Math.sin(a) * 2.62, z = Math.cos(a) * 2.62; k.box(0.1, 0.8, 0.1, s.frame, x, y0, z); if (i) k.beam([px, 0.6, pz], [x, 0.6, z], 0.07, PLANK); px = x; pz = z; }
-      }
-      if (level > 1) { place(c, 1.65, -0.95, 0.9, 0.9, 1, y0, { roof: 'small', door: [0, 0.4, 0.75] }); hay(k, 1.45, y0, 0.25); hay(k, 1.45, y0 + 0.48, 0.25, 0.8); } // 2등급부터: 헛간과 짚단
-      if (level > 2) k.drum(0.42, 0.46, 1.9, 8, s.wall, 2.02, y0, 0.3, false).drum(0.47, 0.47, 0.1, 8, s.trim, 2.02, y0 + 1.5, 0.3, false).cone(0.54, 0.62, 8, s.roof, 2.02, y0 + 1.9, 0.3); // 3등급: 곡식 탑
-      return true;
-    }
-    case 'trap': {
-      const tip = ['#d8c7a0', BRONZE, '#c8d0d4'][era], wood = era === 2 ? IRON : PLANK;
-      k.drum(0.9, 0.97, 0.05, 10, SOIL).drum(0.72, 0.72, 0.02, 8, '#3f3026', 0, 0.05);
-      ring(era === 2 ? 8 : 6, (a, i) => { const x = Math.sin(a), z = Math.cos(a), h = 0.5 + (i % 3) * 0.06; k.beam([x * 0.5, 0.04, z * 0.5], [x * 0.68, h, z * 0.68], 0.07, wood).cone(0.05, 0.2, 4, tip, x * 0.7, h + 0.02, z * 0.7); });
-      if (era === 0) ring(3, a => k.beam([Math.sin(a) * 0.15, 0.04, Math.cos(a) * 0.15], [Math.sin(a) * 0.2, 0.55, Math.cos(a) * 0.2], 0.07, s.frame), 0.4);
-      else if (era === 1) { ring(5, a => k.box(0.2, 0.12, 0.16, ROCK, Math.sin(a) * 0.84, 0.04, Math.cos(a) * 0.84, a), 0.3); k.cone(0.09, 0.6, 4, tip, 0, 0.05, 0); }
-      else { k.drum(0.74, 0.74, 0.08, 8, IRON, 0, 0.05, 0, false); for (const q of [0, 1]) k.box(1.4, 0.06, 0.1, IRON, 0, 0.07, 0, (q * Math.PI) / 2 + 0.4); k.cone(0.1, 0.66, 4, tip, 0, 0.1, 0); }
-      return true;
-    }
-    case 'mine': {
-      const y0 = yard(c, c.r - 0.03, '#8d7c66');
-      for (const [x, y, z, r, q] of [[0, 0.5, -0.85, 1.3, 0.9], [-1.1, 0.35, -0.6, 0.85, 0.9], [1.15, 0.3, -0.7, 0.85, 0.95], [-0.3, 1.3, -1.05, 0.8, 0.8], [0.6, 1.05, -1.1, 0.75, 0.85]] as const) k.bead(r, x > 0.5 ? '#77746d' : ROCK, x, y, z, q);
-      for (const [x, y, z, col] of [[-0.9, 0.95, 0.05, '#d08a4c'], [1.05, 0.9, 0, '#8fb7d0'], [0.3, 1.8, -0.6, '#d08a4c']] as const) k.bead(0.14, col, x, y, z, 1.3);
-      k.box(1.1, 1.35, 0.5, NIGHT, 0, y0, 0.1);
-      if (era === 2) { // 큰길: 돌을 쌓은 굴 어귀
-        for (const q of [-1, 1]) k.batter(0.4, 1.6, 0.6, 0.04, s.base, q * 0.75, y0, 0.45);
-        k.box(1.9, 0.3, 0.64, s.pave, 0, y0 + 1.6, 0.45).box(0.36, 0.36, 0.06, s.trim, 0, y0 + 1.57, 0.76);
-      } else { // 통나무 틀
-        for (const q of [-1, 1]) k.beam([q * 0.72, y0, 0.45], [q * 0.6, y0 + 1.55, 0.45], 0.2, s.frame);
-        k.box(1.7, 0.2, 0.24, s.frame, 0, y0 + 1.5, 0.45).box(1.8, 0.07, 0.6, s.roof, 0, y0 + 1.7, 0.5);
-      }
-      k.box(0.4, 0.4, 0.04, cloth, 0, y0 + 1.02, 0.6 + era * 0.09);
-      for (const q of [-1, 1]) k.box(0.06, 0.06, 1.7, IRON, q * 0.28, y0, 1.25);
-      for (let i = 0; i < 4; i++) k.box(0.8, 0.05, 0.13, s.frame, 0, y0 - 0.01, 0.6 + i * 0.43);
-      k.at(0, y0 + 0.14, 1.5, 0, () => { // 광석 수레
-        k.batter(0.7, 0.4, 0.8, -0.06, PLANK, 0, 0.1, 0);
-        for (const z of [-0.25, 0.25]) k.box(0.86, 0.2, 0.2, DARK, 0, 0, z);
-        for (const [x, z, col] of [[-0.14, 0.18, '#c77b3c'], [0.16, 0, '#8d8a84'], [-0.04, -0.2, '#c77b3c']] as const) k.bead(0.19, col, x, 0.56, z);
-      });
-      k.drum(0.05, 0.06, 1.5, 5, s.frame, 1.3, y0, 1.2, false).lamp(1.3, y0 + 1.5, 1.2, 1, s.frame);
-      if (level > 1) { // 2등급부터: 두레박 틀
-        for (const q of [-1, 1]) k.beam([-1.45 + q * 0.5, y0, 1], [-1.45, y0 + 2.1, 1], 0.12, s.frame);
-        k.box(0.7, 0.1, 0.1, s.frame, -1.45, y0 + 1.1, 1);
-        wheel(k, -1.45, y0 + 1.95, 1, 0.2, BRONZE);
-        k.beam([-1.45, y0 + 1.9, 1.12], [-1.45, y0 + 0.55, 1.12], 0.03, CREAM).drum(0.16, 0.12, 0.26, 6, PLANK, -1.45, y0 + 0.3, 1.12, false);
-      }
-      if (level > 2) { // 3등급: 광석 칸과 깃발
-        for (const [x, col] of [[1.2, '#c77b3c'], [1.82, '#8d8a84']] as const) k.box(0.56, 0.4, 0.56, PLANK, x, y0, 0.25).bead(0.26, col, x, y0 + 0.44, 0.25, 0.7);
-        k.flag(-1.9, y0, 0.2, 2.4, cloth, s.frame, 0.6);
-      }
-      return true;
-    }
-    case 'stable': {
-      const y0 = yard(c), z = -1.2, w = 3.8, d = 1.6, h = 1.75, fz = z + d / 2 - 0.1;
-      k.box(w, h, 0.16, s.wall, 0, y0, z - d / 2 + 0.08).box(w + 0.04, h * 0.25, 0.2, s.base, 0, y0, z - d / 2 + 0.08);
-      for (const x of [-w / 2 + 0.08, -0.63, 0.63, w / 2 - 0.08]) { civ.column(c, x, fz, y0, h, 0.09); k.box(0.1, 1.1, d - 0.25, s.wall, x, y0, z); }
-      k.box(w, 0.14, 0.16, s.frame, 0, y0 + h - 0.14, fz);
-      for (const x of [-1.27, 0, 1.27]) k.box(1.1, 0.08, 0.07, PLANK, x, y0 + 0.62, fz).box(1.05, 0.05, d - 0.5, STRAW, x, y0, z);
-      cover(c, 0, z, w, d, y0 + h, 'main');
-      k.at(1.6, y0, 1, 0.25, () => { k.batter(1.2, 0.4, 0.5, -0.05, s.frame).box(1.1, 0.03, 0.4, WATER, 0, 0.37, 0); }); // 물통
-      hay(k, -1.9, y0, 0.5); hay(k, -1.4, y0, 0.85, 0.9); hay(k, -1.7, y0 + 0.48, 0.62, 0.85);
-      fence(k, -2.2, 1.3, -1.4, 2.25, s.frame, y0); fence(k, -1.4, 2.25, -0.4, 2.6, s.frame, y0); fence(k, 0.6, 2.6, 1.7, 2.2, s.frame, y0);
-      if (era === 2) { for (const x of [-0.2, 0.7]) k.box(0.09, 1, 0.09, s.frame, x, y0, 1.5); k.box(1.1, 0.08, 0.08, s.frame, 0.25, y0 + 0.92, 1.5).box(0.4, 0.2, 0.36, cloth, 0.25, y0 + 0.98, 1.5); } // 큰길: 안장 걸이
-      k.flag(1.9, y0, 0.2, 2.8, cloth, s.frame, 0.6);
-      return true;
-    }
-    case 'siegeyard': {
-      const y0 = yard(c, c.r - 0.03, '#a48c6a'), H = era === 2 ? 4.3 : 3.6;
-      place(c, -1.1, -1.3, 1.9, 1.4, 1.45, y0, { door: [0, 0.85, 1.1] });
-      // 기중기와 매달린 공성 망치
-      k.beam([1.6, y0, -2], [1.6, y0 + H, -1.3], 0.22, s.frame).beam([0.95, y0, -0.7], [1.6, y0 + H - 0.2, -1.3], 0.16, s.frame).beam([2.25, y0, -0.7], [1.6, y0 + H - 0.2, -1.3], 0.16, s.frame);
-      k.beam([1.75, y0 + H - 0.9, -1.8], [0.6, y0 + H + 0.1, 0.5], 0.18, PLANK).beam([0.6, y0 + H + 0.05, 0.45], [0.6, y0 + 2.05, 0.45], 0.035, CREAM);
-      k.add(new THREE.CylinderGeometry(0.16, 0.18, 1.8, 6).rotateX(Math.PI / 2).translate(0.6, y0 + 1.9, 0.45), PLANK).add(new THREE.CylinderGeometry(0.1, 0.22, 0.32, 6).rotateX(Math.PI / 2).translate(0.6, y0 + 1.9, 1.5), era === 2 ? IRON : BRONZE);
-      if (era === 2) wheel(k, 2, y0 + 0.75, -1.3, 0.7, PLANK); // 큰길: 밟아 돌리는 바퀴
-      k.at(0.5, y0, 1.1, 0, () => { // 짓다 만 차대
-        for (const q of [-1, 1]) { k.box(0.16, 0.16, 2.3, s.frame, q * 0.65, 0.45, 0); for (const z of [-0.75, 0.75]) wheel(k, q * 0.82, 0.4, z, 0.4, DARK); k.beam([q * 0.65, 0.55, -0.8], [q * 0.6, 1.5, -0.8], 0.12, PLANK); }
-        for (const z of [-1, 0, 1]) k.box(1.3, 0.12, 0.14, s.frame, 0, 0.47, z);
-        if (era === 2) k.box(1.3, 0.5, 0.06, IRON, 0, 0.6, 1.1);
-      });
-      logs(k, -1.9, y0, 0.9, 1.7, 0.25);
-      for (const [x, y, z] of [[0, 0.2, 0], [0.42, 0.2, 0.1], [0.2, 0.2, 0.4], [0.2, 0.5, 0.16]] as const) k.bead(0.24, ROCK, 2 + x, y0 + y, 0.8 + z);
-      k.flag(-2.6, y0, -0.2, 3.2, cloth, s.frame);
-      return true;
-    }
-    case 'slingtower': {
-      const y0 = yard(c), t = civ.shaft(c, 2.4, 2.9 + (level - 1) * 0.5, y0), w = t.w + 0.3, top = deck(c, w, t.y);
-      k.at(0, top, 0, 0.5, () => { // 위에 얹은 투석기
-        for (const q of [-1, 1]) k.beam([q * 0.42, 0, -0.6], [q * 0.36, 1.1, 0.08], 0.13, s.frame).beam([q * 0.42, 0, 0.66], [q * 0.36, 1.1, 0.08], 0.13, s.frame);
-        k.beam([-0.5, 1.08, 0.08], [0.5, 1.08, 0.08], 0.14, BRONZE).beam([0, 0.45, 0.9], [0, 1.9, -0.9], 0.13, PLANK).box(0.5, 0.45, 0.45, ROCK, 0, 0.25, 0.9).bead(0.19, ROCK, 0, 2.02, -0.92);
-      });
-      k.bead(0.16, ROCK, w / 2 - 0.42, top + 0.14, w / 2 - 0.45).bead(0.16, ROCK, w / 2 - 0.45, top + 0.14, w / 2 - 0.8);
-      k.box(0.7, 1.2, 0.04, cloth, 0, t.y - 1.26, w / 2 - 0.02);
-      if (level > 1) for (const a of [-1, 1]) for (const b of [-1, 1]) k.batter(0.55, 1.5 + level * 0.2, 0.55, 0.13, s.base, a * 1.0, y0, b * 1.0); // 2등급부터: 버팀벽
-      if (level > 2) { k.flag(-w / 2 + 0.12, top, -w / 2 + 0.12, 1.8, cloth, s.frame, 0.6); for (const q of [-1, 1]) k.lamp(q * (w / 2 - 0.16), top + 0.5, w / 2 - 0.16, 0.9, s.trim); }
-      return true;
-    }
-    case 'market': {
-      const y0 = yard(c);
-      k.drum(1, 1, 0.03, 12, s.base, 0, y0);
-      const wares: (() => void)[] = [
-        () => k.bead(0.1, '#d0503c', -0.2, 0.92, 0.2).bead(0.1, '#e0a53c', 0, 0.92, 0.1).bead(0.1, '#7fae52', 0.22, 0.92, 0.18),
-        () => k.pot(-0.2, 0.82, 0.1, 0.62, s.accent, CREAM).bead(0.12, '#c98a55', 0.25, 0.92, 0.12),
-        () => { for (let i = 0; i < 3; i++) k.box(0.36, 0.08, 0.32, [cloth, CREAM, s.accent][i], 0.05, 0.82 + i * 0.08, 0.1); },
-        () => k.box(0.12, 0.06, 0.4, '#b9c2c6', -0.15, 0.82, 0.1).box(0.12, 0.06, 0.4, BRONZE, 0.1, 0.82, 0.1).box(0.12, 0.06, 0.4, GOLD, 0.35, 0.82, 0.1),
-      ];
-      (level > 1 ? [-2.2, -1.05, 1.05, 2.2] : [-2, Math.PI, 2]).forEach((a, i) => k.at(Math.sin(a) * 1.9, y0, Math.cos(a) * 1.9, a + Math.PI, () => { // 2등급부터 가게가 넷
-        if (era === 2) { // 큰길: 뒷벽과 기둥에 문명의 지붕을 인 가게
-          k.box(1.6, 1.75, 0.14, s.wall, 0, 0, -0.48);
-          for (const x of [-0.7, 0.7]) civ.column(c, x, 0.42, 0, 1.75, 0.09);
-          civ.roof(c, 1.6, 1.1, 1.75, 'small', 0.1);
-        } else { // 장대에 천을 친 좌판
-          for (const x of [-0.75, 0.75]) k.box(0.08, 2.05, 0.08, s.frame, x, 0, -0.48).box(0.08, 1.66, 0.08, s.frame, x, 0, 0.5);
-          awning(k, 1.7, 1.3, 1.95, i % 2 ? s.accent : cloth, CREAM);
-        }
-        k.box(1.5, 0.75, 0.5, PLANK, 0, 0, 0.1).box(1.6, 0.07, 0.6, s.frame, 0, 0.75, 0.1);
-        wares[i % 4]();
-      }));
-      if (level > 1) { // 2등급부터: 가운데 정자
-        for (const a of [-1, 1]) for (const b of [-1, 1]) civ.column(c, a * 0.55, b * 0.55, y0, 1.9, 0.09);
-        const r = cover(c, 0, 0, 1.4, 1.4, y0 + 1.9, 'small');
-        k.drum(0.3, 0.34, 0.5, 7, s.base, 0, y0, 0).drum(0.26, 0.26, 0.02, 7, WATER, 0, y0 + 0.46, 0);
-        if (level > 2) { // 3등급: 깃발 줄과 금빛 꼭지
-          k.bead(0.16, GOLD, 0, r.top + 0.12, 0, 1.3);
-          ring(4, (a, i) => { const e = [Math.sin(a) * 2.2, y0 + 2.1, Math.cos(a) * 2.2] as const; k.beam([0, r.top, 0], [...e], 0.025, CREAM); for (let n = 1; n < 4; n++) k.cone(0.1, 0.22, 3, [cloth, s.accent, s.trim][(n + i) % 3], e[0] * (n / 4.5), r.top + (e[1] - r.top) * (n / 4.5) - 0.24, e[2] * (n / 4.5)); }, 0.55);
-        }
-      } else k.flag(0, y0, 0, 3.2, cloth, s.frame, 0.8);
-      k.box(0.46, 0.46, 0.46, '#b9864c', 0.35, y0, 2.3, 0.3).pot(-0.35, y0, 2.3, 1.4, s.accent, CREAM);
-      return true;
-    }
-    case 'academy': {
-      const y0 = yard(c), z = -0.75, w = 3.2, d = 1.9, h = era === 2 ? 2 : 1.8;
-      let y = y0;
-      k.at(0, 0, -0.4, 0, () => { y = civ.podium(c, 4, 3.1, era === 2 ? 0.5 : 0.35, y0, 1.7); });
-      const low = place(c, 0, z, w, d, h, y, { windows: 2, door: [0, 0.9, 1.4], roof: level > 1 ? 'under' : 'main' }), cz = z + low.face + 0.55, ch = h - 0.1;
-      for (const x of [-1.4, -0.55, 0.55, 1.4]) civ.column(c, x, cz, y, ch, 0.13);
-      k.box(3.2, 0.18, 0.34, s.frame, 0, y + ch, cz).box(3.3, 0.09, 0.44, s.trim, 0, y + ch + 0.18, cz).box(3.2, 0.05, 0.56, s.roof2, 0, y + ch + 0.2, cz - 0.3);
-      for (const q of [-1, 1]) k.add(new THREE.BoxGeometry(0.5, 0.04, 0.4).rotateX(0.9).rotateZ(q * 0.16).translate(q * 0.25, y + ch + 0.5, cz + 0.05), CREAM); // 펼친 두루마리
-      k.box(0.07, 0.4, 0.1, cloth, 0, y + ch + 0.28, cz + 0.08);
-      if (level > 1) { // 2등급부터: 위층 서고. 3등급은 별을 보는 다락을 더 얹는다.
-        const up = place(c, 0, z, w * 0.62, d * 0.72, 1.15, low.seat, { windows: 1, roof: level > 2 ? 'under' : 'main' });
-        if (level > 2) { const lo = place(c, 0, z, 1.05, 1.05, 1.05, up.seat, { roof: 'small' }); k.bead(0.14, GOLD, 0, lo.top + 0.1, z, 1.3); }
-      }
-      k.drum(0.3, 0.36, 0.5, 7, s.base, 1.9, y0, 1.4).beam([1.9, y0 + 0.5, 1.55], [1.9, y0 + 0.9, 1.28], 0.05, BRONZE); // 해시계
-      tree(k, -1.85, y0, 1.35, 1.5, '#7ba356');
-      return true;
-    }
-    case 'monument': {
-      const y0 = yard(c), H = 2.6 + era * 0.3 + (level - 1) * 0.45;
-      let y = y0;
-      for (let i = 0; i < (era > 1 ? 3 : 2); i++) { k.box(2.6 - i * 0.6, 0.26, 2.6 - i * 0.6, i % 2 ? s.pave : s.base, 0, y); y += 0.26; }
-      k.frustum(1, 1, H, 0.66, 0.66, era === 2 ? s.wall : s.base, 0, y).box(1.08, 0.14, 1.08, s.trim, 0, y).box(0.8, 0.12, 0.8, s.trim, 0, y + H * 0.72);
-      ring(4, a => k.at(0, 0, 0, a, () => k.box(0.42, 0.5, 0.04, cloth, 0, y + H * 0.3, 0.47)));
-      k.batter(0.8, 0.2, 0.8, -0.07, s.trim, 0, y + H).drum(0.4, 0.22, 0.26, 7, BRONZE, 0, y + H + 0.2).flame(0, y + H + 0.4, 0, 0.9); // 꼭대기의 불
-      if (level > 1) for (const a of [-1, 1]) for (const b of [-1, 1]) k.drum(0.06, 0.09, 0.8, 5, s.frame, a * 1.1, y0 + 0.26, b * 1.1, false).bead(0.12, GOLD, a * 1.1, y0 + 1.16, b * 1.1); // 2등급부터: 네 귀의 금빛 기둥
-      if (level > 2) { k.box(0.9, 0.1, 0.9, GOLD, 0, y + H * 0.5); for (const q of [-1, 1]) k.flag(q * 1.25 - (q > 0 ? 0.54 : 0), y0, 0, 2.3, cloth, s.frame, 0.5); } // 3등급: 금띠와 깃발
-      return true;
-    }
-    case 'stage': {
-      const y0 = yard(c), z = -1.25, w = 4.4, d = 2.2, top = y0 + 0.61;
-      k.box(w, 0.55, d, s.frame, 0, y0, z).box(w + 0.02, 0.06, d + 0.02, PLANK, 0, y0 + 0.55, z);
-      for (let i = 0; i < 6; i++) k.box(0.5, 0.38, 0.04, i % 2 ? cloth : CREAM, -1.85 + i * 0.74, y0 + 0.08, z + d / 2 + 0.02);
-      k.at(0, y0, 0, 0, () => k.stairs(1, 0.6, 0.6, 3, PLANK, 0, z + d / 2));
-      for (const a of [-1, 1]) for (const b of [-1, 1]) civ.column(c, a * (w / 2 - 0.15), z + b * (d / 2 - 0.15), top, 2.5, 0.11);
-      k.box(w - 0.2, 2.1, 0.08, s.leaf, 0, top, z - d / 2 + 0.12); // 뒷막
-      for (let i = 0; i < 7; i++) if (i !== 3) k.box(0.36, 2.1, 0.1, i % 2 ? cloth : s.accent, -1.8 + i * 0.6, top, z - d / 2 + 0.2);
-      k.add(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 10).rotateX(Math.PI / 2).translate(0, top + 1.3, z - d / 2 + 0.2), GOLD);
-      cover(c, 0, z, w, d, top + 2.5, 'main');
-      for (let i = 0; i < 5; i++) k.bead(0.13, i % 2 ? '#ffb45a' : '#ffd98a', -1.6 + i * 0.8, top + 2.2, z + d / 2 - 0.1, 1, true); // 등불 줄
-      k.drum(0.34, 0.28, 0.5, 8, s.accent, -1.3, top, z + 0.1).drum(0.22, 0.18, 0.36, 7, s.roof, 1.35, top, z); // 북
-      for (const [r, n] of [[1.6, 3], [2.55, 4]] as const) for (let i = 0; i < n; i++) { const a = (i / (n - 1) - 0.5) * 1.5; k.at(Math.sin(a) * r, y0, Math.cos(a) * r, a, () => { k.box(0.9, 0.08, 0.3, PLANK, 0, 0.28, 0).box(0.7, 0.28, 0.1, s.frame, 0, 0, 0); }); } // 구경꾼 걸상
-      return true;
-    }
-    case 'wonder': {
-      const y0 = yard(c), y1 = civ.podium(c, 6.1, 6.1, 0.55, y0, 2.2), y = civ.podium(c, 5.2, 5.2, 0.5, y1, 2.2);
-      const a = place(c, 0, 0, 3.6, 3.6, 2.4, y, { windows: 2, door: [0, 1.1, 1.7], roof: 'under' });
-      for (const x of [-1.5, -0.8, 0.8, 1.5]) civ.column(c, x, 2.2, y, 2.3, 0.16);
-      k.box(3.5, 0.2, 0.36, s.frame, 0, y + 2.3, 2.2).box(3.6, 0.1, 0.46, GOLD, 0, y + 2.5, 2.2);
-      const b = place(c, 0, 0, 2.5, 2.5, 1.8, a.seat, { windows: 1, roof: 'under' }), t = place(c, 0, 0, 1.6, 1.6, 1.4, b.seat, { roof: 'under' });
-      k.drum(0.9, 0.5, 0.5, 10, BRONZE, 0, t.seat).drum(0.95, 0.95, 0.1, 10, GOLD, 0, t.seat + 0.5, 0, false); // 꺼지지 않는 불
-      for (const [r, h, x, z, col] of [[0.7, 2.3, 0, 0, '#ff7d24'], [0.45, 1.8, 0.25, 0.15, '#ff9f38'], [0.3, 1.3, -0.2, -0.2, '#ffe08a']] as const) k.cone(r, h, 7, col, x, t.seat + 0.55, z, true);
-      for (const p of [-1, 1]) for (const q of [-1, 1]) fire(c, p * 2.25, y, q * 2.25, 1.2);
-      for (const q of [-1, 1]) k.flag(q * 2.6 - (q > 0 ? 0.85 : 0), y1, 2.6, 3.4, cloth, s.frame, 0.8);
-      return true;
-    }
-    case 'observatory': {
-      const y0 = yard(c), y = civ.podium(c, 5.2, 5.2, 0.6, y0, 1.8), top = y + 3.66;
-      ring(12, (a, i) => { if (i) k.box(0.14, 0.45, 0.14, i % 3 ? s.pave : GOLD, Math.sin(a) * 2.2, y, Math.cos(a) * 2.2, a); }); // 둘레의 눈금돌
-      k.drum(1.75, 1.9, 3.4, 12, s.wall, 0, y, 0, false).drum(1.96, 2, 0.3, 12, s.base, 0, y, 0, false).drum(1.85, 1.85, 0.12, 12, s.trim, 0, y + 2.1, 0, false);
-      k.box(1.1, 1.55, 0.1, s.frame, 0, y, 1.86).box(0.9, 1.45, 0.1, s.leaf, 0, y, 1.9);
-      ring(5, a => k.pane(Math.sin(a) * 1.8, y + 2.4, Math.cos(a) * 1.8, 0.3, 0.45, s.frame, a), TAU / 6);
-      k.drum(2, 1.8, 0.26, 12, s.frame, 0, y + 3.4);
-      k.add(new THREE.SphereGeometry(1.9, 12, 5, Math.PI / 2 + 0.3, TAU - 0.6, 0, Math.PI / 2).translate(0, top, 0), s.roof).dome(1.78, '#2a2c3a', 0, top, 0, 1, 10, 4); // 하늘이 열리는 둥근 지붕
-      k.beam([0, top + 0.5, 0.7], [0, top + 1.9, 2.3], 0.4, BRONZE).beam([0, top + 1.75, 2.1], [0, top + 2.1, 2.55], 0.5, GOLD).bead(0.2, GOLD, 0, top + 2.05, 0, 1.3); // 별을 보는 통
-      k.at(-1.9, y, 1.9, 0, () => { k.drum(0.14, 0.26, 0.6, 6, s.base).add(new THREE.TorusGeometry(0.45, 0.04, 4, 12).translate(0, 1.1, 0), GOLD).add(new THREE.TorusGeometry(0.42, 0.04, 4, 12).rotateX(1.1).translate(0, 1.1, 0), BRONZE).bead(0.14, '#ffe6a0', 0, 1.1, 0, 1, true); }); // 고리 기구
-      k.flag(1.6, y, 1.9, 2.8, cloth, s.frame, 0.6);
-      return true;
-    }
-  }
-  return false;
+// 살림과 싸움, 배움에 쓰는 건물들의 짜임. 치수는 모두 밑변 w × d와 높이 h에서 얻고, 사람 키 1.8m에 맞춘다. 앞은 z+
+// 밭과 장터는 걸어서 지나가는 자리를 비운다.
+
+const CROPS = ['#7da04a', '#c9b45a', '#5f8f3e', '#9ab04e'];
+
+function cookfire(c: Site): void {
+  const { k, s, era, w: W, h: H } = c, y0 = pad(c, '#8f8372', 0.1), R = W / 2, big = W > 3, hr = Math.min(0.66, R * 0.37), ps = hr / 0.66;
+  k.stage(0).drum(hr, hr + 0.12, 0.3, 9, ROCK, 0, y0, 0, false).drum(hr - 0.06, hr - 0.06, 0.1, 9, DARK, 0, y0 + 0.06, 0); // 화덕 돌 둘레
+  const th = Math.min(H - 0.2, 2.7); // 삼발이와 솥
+  k.stage(1);
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU + 0.5; k.beam([Math.sin(a) * (hr + 0.28), y0, Math.cos(a) * (hr + 0.28)], [-Math.sin(a) * 0.1, th, -Math.cos(a) * 0.1], 0.09, s.frame); }
+  k.stage(3, 3).piece(() => k.beam([0, th - 0.35, 0], [0, y0 + 1.25, 0], 0.03, IRON).drum(0.34 * ps, 0.26 * ps, 0.32, 8, DARK, 0, y0 + 0.93, 0, false).drum(0.3 * ps, 0.3 * ps, 0.03, 8, '#c9a46a', 0, y0 + 1.2, 0));
+  k.flame(0, y0 + 0.16, 0, 0.75 * ps);
+  const r = R - 0.3; // 둘러앉는 통나무 걸상. 앞은 드나들게 비우고, 뒤에는 가마나 장작을 둔다.
+  k.stage(2);
+  (big ? [55, 112, 248, 305] : [70, 290]).forEach((deg, i) => { const a = (deg / 360) * TAU; k.box(big ? 1 : 0.7, MAN.seat, 0.36, i % 2 ? LOG : shade(LOG, 0.05), Math.sin(a) * r, y0, Math.cos(a) * r, a); });
+  if (era > 0) { // 돌터부터: 뒤에 빵 굽는 가마와 굴뚝
+    const ow = big ? 0.85 : 0.5, z = -(hr + 0.15 + ow * 0.45);
+    k.stage(2).piece(() => k.box(ow, 0.6, ow * 0.9, s.base, 0, y0, z).dome(ow * 0.5, s.wall, 0, y0 + 0.6, z, 1, 8, 3));
+    k.stage(2, 1).arch(0, y0 + 0.62, z + ow * 0.5 + 0.02, ow * 0.44, ow * 0.4, '#ff8a2e', 0, true);
+    k.stage(3).frustum(0.3, 0.3, H - y0 - 0.9, 0.22, 0.22, era === 1 ? ROCK : s.frame, 0, y0 + 0.9, z - ow * 0.2).box(0.36, 0.1, 0.36, s.trim, 0, H - 0.1, z - ow * 0.2);
+  } else logs(k.stage(3, 3), 0, y0, -(R - 0.55), big ? 1 : 0.6, 3);
+  if (big) k.stage(3, 3).pot(Math.sin(2.62) * (R - 0.45), y0, Math.cos(2.62) * (R - 0.45), 1.3, '#b8693f', s.trim);
 }
+
+function farm(c: Site): void {
+  const { k, s, era, level, cloth, w: W, d: D, h: H } = c, y0 = 0.08;
+  k.stage(0).slab(W, y0, D, 0.3, shade(SOIL, -0.03));
+  const lane = clamp(Math.min(W, D) * 0.2, 1.1, 2.4), bw = (W - lane) / 2 - 0.5, bd = (D - lane) / 2 - 0.5, wood = era === 0 ? LOG : s.frame;
+  let i = 0;
+  for (const q of [-1, 1]) for (const v of [-1, 1]) { // 밭 네 뙈기. 가운데 열십자 길은 걸어서 지나간다.
+    const cx = q * (lane / 2 + bw / 2), cz = v * (lane / 2 + bd / 2), rows = Math.max(2, Math.round(bd / 0.85)), kind = i++, tall = 0.4 + level * 0.14 + (kind % 2) * 0.2;
+    const zr = (j: number) => cz + ((j + 0.5) / rows - 0.5) * bd;
+    k.stage(0).piece(() => { for (let j = 0; j < rows; j++) k.frustum(bw, 0.62, 0.2, bw - 0.2, 0.24, j % 2 ? SOIL : shade(SOIL, 0.035), cx, y0, zr(j)); });
+    k.stage(3, 1).piece(() => { for (let j = 0; j < rows; j++) for (const u of bays(bw - 0.4, level > 2 ? 0.8 : 1.1)) k.cone(kind % 2 ? 0.13 : 0.24, tall, 4, CROPS[(kind + (level > 1 ? j : 0)) % 4], cx + u, y0 + 0.18, zr(j)); });
+  }
+  const fx = W / 2 - 0.2, fz = D / 2 - 0.2, g = lane / 2 + 0.1; // 울타리. 길머리는 터 둔다.
+  k.stage(2);
+  for (const v of [-1, 1]) for (const q of [-1, 1]) { fence(k, [q * fx, v * fz], [q * g, v * fz], y0, wood, 1.1, 2.3); fence(k, [q * fx, v * fz], [q * fx, v * g], y0, wood, 1.1, 2.3); }
+  // 허수아비와 볏단 말리는 틀. 틀의 꼭대기가 밭에서 가장 높다.
+  const hx = lane / 2 + bw * 0.5, hz = -(lane / 2 + bd) + 0.1, rw = Math.min(2.4, bw * 0.6);
+  k.stage(1);
+  for (const q of [-1, 1]) k.frustum(0.14, 0.14, H - y0, 0.1, 0.1, wood, hx + q * rw / 2, y0, hz);
+  k.box(rw + 0.3, 0.1, 0.1, wood, hx, H - 0.25, hz).box(rw + 0.3, 0.1, 0.1, wood, hx, H * 0.55, hz);
+  k.stage(3, 3).piece(() => { for (const u of bays(rw - 0.2, 0.5)) k.drum(0.06, 0.2, 0.75, 5, STRAW, hx + u, H - 1, hz, false); });
+  dummy(k, -(lane / 2 + bw * 0.5), y0, lane / 2 + bd * 0.5, wood, cloth, 0.4);
+  if (level > 1) k.stage(0).box(0.4, 0.05, D - 0.6, WATER, -lane / 2 - 0.25, y0 - 0.02, 0); // 2등급부터: 밭머리의 물길
+  if (level > 2) { hay(k.stage(3, 3), lane / 2 + 0.6, y0, lane / 2 + 0.55, 0.9); hay(k, -(lane / 2 + 0.6), y0, -(lane / 2 + 0.55), 0.8); }
+}
+
+function trap(c: Site): void {
+  const { k, w: W, h: H } = c, R = W / 2;
+  k.stage(0).drum(R - 0.08, R, 0.06, 10, shade(SOIL, -0.05)).drum(R * 0.6, R * 0.68, 0.04, 8, NIGHT, 0, 0.04, 0); // 얕은 구덩이
+  k.stage(1).box(W * 0.86, 0.12, 0.12, LOG, 0, 0.06, 0, 0.5).box(W * 0.86, 0.12, 0.12, shade(LOG, 0.05), 0, 0.07, 0, 0.5 + Math.PI / 2);
+  k.stage(2);
+  for (let g = 0; g < 6; g++) k.piece(() => { // 뾰족하게 깎은 말뚝
+    for (let i = g * 2; i < g * 2 + 2; i++) { const a = (i / 12) * TAU + 0.26, r = i % 2 ? R * 0.74 : R * 0.42, h = H * (0.62 + ((i * 5) % 4) * 0.12); k.frustum(0.17, 0.17, h, 0, 0, i % 3 ? '#b99c70' : '#cdb48a', Math.sin(a) * r, 0.05, Math.cos(a) * r); }
+  });
+}
+
+function mine(c: Site): void {
+  const { k, s, civ, level, w: W, d: D, h: H } = c, y0 = pad(c, '#8d8578', 0.1), big = W > 6;
+  const pr = clamp(Math.min(W, D) * 0.16, 0.6, 1.2), px = -W * 0.17, pz = -D * 0.06, top = H - 0.8, a = Math.min(pr + 0.55, W / 2 + px - 0.14), b = Math.min(0.42, a * 0.4);
+  k.stage(0).piece(() => k.slab(Math.min(pr * 2 + 0.7, a * 2 - 0.3), 0.55, Math.min(pr * 2 + 0.7, a * 2 - 0.3), 0.2, s.base, px, y0, pz).box(Math.min(pr * 2, a * 2 - 0.9), 0.04, Math.min(pr * 2, a * 2 - 0.9), NIGHT, px, y0 + 0.53, pz)); // 돌을 두른 갱 입구
+  // 도르래 틀: 위로 모이는 다리 넷과 층마다의 가로대, 뒤로 뻗은 버팀다리
+  const at = (t: number) => a + (b - a) * t;
+  k.stage(1);
+  for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([px + q * a, y0, pz + v * a], [px + q * b, top, pz + v * b], 0.24, s.frame);
+  for (const t of [0.36, 0.7, 1]) k.piece(() => { const r = at(t), yy = y0 + (top - y0) * t; for (const v of [-1, 1]) k.box(r * 2 + 0.24, 0.16, 0.16, s.frame, px, yy - 0.16, pz + v * r).box(0.16, 0.16, r * 2 + 0.24, s.frame, px + v * r, yy - 0.16, pz); });
+  for (const v of [-1, 1]) k.beam([px + b, top - 0.3, pz + v * b], [Math.min(W / 2 - 0.5, px + a + (top - y0) * 0.36), y0, pz + v * a * 0.8], 0.2, s.frame);
+  k.stage(2);
+  for (const [t0, t1] of [[0, 0.36], [0.36, 0.7], [0.7, 1]]) k.piece(() => { // 층마다의 가새
+    const r0 = at(t0), r1 = at(t1), ya = y0 + (top - y0) * t0 + 0.1, yb = y0 + (top - y0) * t1 - 0.2;
+    for (const v of [-1, 1]) k.beam([px - v * r0, ya, pz + v * r0], [px + v * r1, yb, pz + v * r1], 0.11, s.trim);
+  });
+  // 권양기 헛간(오른쪽 뒤). 터가 좁으면 짓지 않는다.
+  const hw = clamp(W * 0.32, 1.9, 2.8), hd = clamp(D * 0.34, 1.7, 2.6), hx = W / 2 - 0.4 - hw / 2, hz = -D / 2 + 0.4 + hd / 2;
+  if (big) place(c, hx, hz, hw, hd, y0, clamp(H * 0.48, 3.2, 4.2), { door: [0, Math.min(MAN.doorW, hw * 0.6), 2.3], windows: [], roof: 'small', floors: 1, room: 0.4 });
+  // 도르래 바퀴와 밧줄, 두레박
+  k.stage(3, 0);
+  wheel(k, px, top + 0.2, pz, 0.6, IRON);
+  k.stage(3, 3).piece(() => k.beam([px, top + 0.2, pz + 0.55], [px, y0 + 1.5, pz + 0.3], 0.04, ROPE).drum(0.3, 0.24, 0.42, 7, PLANK, px, y0 + 1.1, pz + 0.3, false).beam([px, top + 0.25, pz - 0.55], big ? [hx - hw * 0.2, y0 + 1.2, hz + hd / 2 + 0.3] : [px + a * 0.9, y0 + 0.4, pz - a * 0.9], 0.04, ROPE));
+  ladder(k, [px - pr * 0.5, y0 + 0.3, pz + pr - 0.15], [px - pr * 0.5, y0 + 1.9, pz + pr + 0.4], s.trim, 0.5);
+  // 버력 더미와 광차
+  const rx = W * 0.22, rz = D / 2 - 1;
+  k.piece(() => { k.bead(0.55, ROCK, rx, y0 + 0.36, rz, 0.8).bead(0.4, shade(ROCK, 0.05), rx + 0.6, y0 + 0.27, rz - 0.25, 0.8); if (big) k.bead(0.36, shade(ROCK, -0.05), rx - 0.55, y0 + 0.24, rz + 0.2, 0.8).bead(0.14, BRONZE, rx + 0.1, y0 + 0.62, rz + 0.1).bead(0.12, GOLD, rx + 0.62, y0 + 0.48, rz - 0.1); });
+  if (big) k.piece(() => { const cx = px + 0.1, cz = D / 2 - 1.1; k.box(1.2, 0.55, 0.8, PLANK, cx, y0 + 0.25, cz).box(1.3, 0.12, 0.12, DARK, cx, y0 + 0.14, cz - 0.3).box(1.3, 0.12, 0.12, DARK, cx, y0 + 0.14, cz + 0.3).bead(0.3, ROCK, cx, y0 + 0.82, cz, 0.7); for (const q of [-1, 1]) k.box(0.1, 0.06, D / 2 - 0.5 - pz - pr, shade(PLANK, -0.08), cx + q * 0.45, y0, (pz + pr + D / 2 - 0.5) / 2); });
+  if (level > 1) k.piece(() => k.frustum(0.12, 0.12, 2.2, 0.09, 0.09, s.frame, -W / 2 + 0.45, y0, D / 2 - 0.45).lamp(-W / 2 + 0.45, y0 + 2.2, D / 2 - 0.45, 1.4, IRON)); // 2등급부터: 갱 앞의 등불
+  if (level > 2 && big) { crate(k, hx - hw / 2 - 0.6, y0, hz + 0.2, 0.7, 0.2); barrel(k, hx - hw / 2 - 0.55, y0, hz - 0.6); }
+  if (big) civ.clutter(c, hx, hz + hd / 2 + 0.7, y0, 1);
+}
+
+function stable(c: Site): void {
+  const { k, s, civ, level, w: W, d: D, h: H } = c, y0 = pad(c, shade(c.s.pave, -0.04));
+  const front = clamp(D * 0.26, 0.9, 2.2), bw = W - 0.7, bd = D - 0.35 - front, bz = (0.35 - front) / 2, big = bw > 8;
+  const dw = clamp(bw * 0.3, 1.5, 3), dh = clamp(H * 0.42, MAN.door, 3); // 말이 드나드는 문
+  const b = place(c, 0, bz, bw, bd, y0, H, { door: [0, dw, dh], windows: [1, 2, 3], sill: 1.7, bay: 2.8, room: 0.35 }), fz = bz + b.face;
+  if (big) for (const q of [-1, 1]) for (const i of [0, 1]) { // 칸마다의 반문: 아래 짝만 닫혀 있다.
+    const x = q * (dw / 2 + 1.35 + i * 2);
+    if (Math.abs(x) < bw / 2 - 0.9) k.stage(2, 1).piece(() => k.box(1.3, 2.2, 0.06, NIGHT, x, y0, fz + 0.02).box(1.3, 1.15, 0.1, s.leaf, x, y0, fz + 0.05).box(1.56, 0.14, 0.16, s.frame, x, y0 + 2.2, fz + 0.04));
+  }
+  if (level > 1) { // 2등급부터: 꼴을 올리는 다락 문과 도르래
+    const ly = Math.min(b.wall - 1.7, y0 + dh + 0.9);
+    if (ly > y0 + dh + 0.4) k.stage(2, 1).piece(() => k.box(1.3, 1.3, 0.08, s.leaf, 0, ly, fz + 0.04).box(1.5, 0.12, 0.14, s.frame, 0, ly + 1.3, fz + 0.04));
+    k.stage(3, 2).beam([0, b.wall - 0.25, fz - 0.3], [0, b.wall - 0.25, fz + Math.min(1, front - 0.3)], 0.16, s.frame);
+  }
+  k.stage(3, 3);
+  hay(k, bw * 0.4, y0, D / 2 - 0.12 - 0.7 * (big ? 1.2 : 0.7), big ? 1.2 : 0.7);
+  if (big) { hay(k, bw * 0.4 - 1.3, y0, fz + 0.75, 0.9); trough(k, -bw * 0.3, y0, D / 2 - 0.75, 1.8, 0, s.frame); }
+  const rx = dw / 2 + 0.7, gx = W / 2 - 0.3; // 앞 울타리와 말 매는 가로대. 문 앞은 터 둔다.
+  if (front > 1.2) for (const q of [-1, 1]) fence(k, [q * gx, D / 2 - 0.22], [q * rx, D / 2 - 0.22], y0, s.frame, 1.15, 2);
+  if (big) civ.clutter(c, -bw * 0.44 + 0.3, fz + 0.5, y0, 1);
+}
+
+function siegeyard(c: Site): void {
+  const { k, s, civ, era, level, w: W, d: D, h: H } = c, y0 = pad(c, shade(c.s.pave, -0.07)), big = W > 9;
+  // 뒤채: 연장과 재목을 두는 집
+  const bw = W - 0.8, bd = clamp(D * 0.3, 2.2, 3.8), bz = -D / 2 + 0.4 + bd / 2;
+  place(c, 0, bz, bw, bd, y0, Math.max(H * 0.62, 3.6), { door: [-bw * 0.22, Math.min(1.8, bw * 0.3), MAN.door], windows: [0, 1, 3], room: 0.4 });
+  // 조립 마당: 옆은 낮은 울, 앞은 너비 5m의 큰 문틀
+  const z0 = bz + bd / 2, z1 = D / 2 - 0.45, x1 = W / 2 - 0.4, gw = clamp(W * 0.36, 2, 5), gh = clamp(H * 0.48, 2.8, 4.6), wood = era === 0 ? LOG : s.frame;
+  k.stage(1);
+  for (const q of [-1, 1]) k.frustum(0.56, 0.56, gh + 0.5, 0.44, 0.44, wood, q * (gw / 2 + 0.28), y0, z1);
+  k.box(gw + 1.5, 0.4, 0.44, wood, 0, y0 + gh, z1);
+  k.stage(2);
+  for (const q of [-1, 1]) { fence(k, [q * x1, z0 + 0.2], [q * x1, z1], y0, wood, 1.3, 2.2); fence(k, [q * x1, z1], [q * (gw / 2 + 0.6), z1], y0, wood, 1.3, 2.2); }
+  drape(c, 0, y0 + gh - 1.1, z1 + 0.24, Math.min(1.5, gw * 0.4), 1);
+  // 들보 기중기: 돛대 기둥과 버팀목, 비스듬한 긴 팔과 밧줄
+  const mx = W * 0.27, mz = z0 + (z1 - z0) * 0.3, mt = y0 + (H - y0) * 0.8, tip: [number, number, number] = [-W * 0.1, H - 0.1, z0 + (z1 - z0) * 0.56];
+  k.stage(1).frustum(0.5, 0.5, mt - y0, 0.34, 0.34, wood, mx, y0, mz);
+  k.beam([Math.min(x1 - 0.2, mx + 1.5), y0, mz - 0.5], [mx, y0 + (mt - y0) * 0.55, mz], 0.2, wood).beam([mx + 0.3, y0, mz + Math.min(1.8, (z1 - mz) * 0.6)], [mx, y0 + (mt - y0) * 0.55, mz], 0.2, wood);
+  k.stage(3, 0).beam([mx, y0 + 1.3, mz], tip, 0.26, wood);
+  k.stage(3, 2).piece(() => k.beam([mx, mt, mz], tip, 0.05, ROPE).beam(tip, [tip[0], y0 + 3.1, tip[2]], 0.05, ROPE).box(0.24, 0.3, 0.24, IRON, tip[0], y0 + 2.8, tip[2]).box(Math.min(2.4, W * 0.2), 0.26, 0.26, shade(LOG, 0.06), tip[0], y0 + 2.5, tip[2], 0.3));
+  // 짓고 있는 충차: A꼴 틀 둘에 매단 통나무와 바퀴
+  const rx = -W * 0.16, rz = z0 + (z1 - z0) * 0.52, rl = clamp(W * 0.3, 1.8, 4.2), rh = Math.min(2.3, gh - 0.5);
+  k.stage(3, 3).piece(() => {
+    for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([rx + q * rl * 0.36, y0 + 0.5, rz + v * 0.8], [rx + q * rl * 0.36, y0 + rh, rz], 0.14, wood);
+    k.box(rl, 0.14, 0.14, wood, rx, y0 + rh - 0.07, rz).box(rl * 0.9, 0.2, 1.7, PLANK, rx, y0 + 0.4, rz);
+    k.box(rl * 1.25, 0.34, 0.34, shade(LOG, -0.04), rx + rl * 0.1, y0 + 1.15, rz).frustum(0.44, 0.44, 0.4, 0.3, 0.3, IRON, rx + rl * 0.73, y0 + 1.12, rz);
+  });
+  for (const q of [-1, 1]) wheel(k, rx + q * rl * 0.3, y0 + 0.45, rz + 0.95, 0.45, PLANK, Math.PI / 2);
+  if (big) { logs(k, -x1 + 1, y0, z0 + (z1 - z0) * 0.4, 3, 5, Math.PI / 2); k.piece(() => { for (let i = 0; i < 4; i++) k.bead(0.3, i % 2 ? ROCK : shade(ROCK, 0.05), x1 - 1 - (i % 2) * 0.55, y0 + 0.25 + (i > 2 ? 0.42 : 0), z1 - 0.8 - (i > 1 ? 0.5 : 0), 0.95); }); }
+  if (level > 1) banner(c, mx, mt, mz, 1.6, 1.1);
+  if (big) civ.clutter(c, -bw * 0.4, z0 + 0.6, y0, 1);
+}
+
+function slingtower(c: Site): void {
+  const { k, s, civ, era, level, w: W, h: H } = c, y0 = pad(c), R = W / 2, sw = (R - 0.15) * 1.4, next = c.eave > 0;
+  const deck = next ? Math.min(9, H - 3) : H * 0.6, sh = civ.shaft(c, sw, y0, deck), dw = Math.min(sh.w + 0.8, (R + c.eave) * 1.4), y = sh.y + 0.18;
+  door(c, 0, y0, sw / 2 + 0.02, Math.min(MAN.doorW, sw * 0.4), Math.min(MAN.door, deck * 0.42), era === 0 ? s.frame : s.base, s.leaf, { bar: IRON });
+  k.stage(3, 0).box(dw, 0.18, dw, era === 0 ? s.frame : s.base, 0, sh.y);
+  around(c, dw, dw, 0.34, len => civ.parapet(c, len, 0.34, y));
+  // 던지는 틀: A꼴 다리 둘과 굴대, 긴 던짐대. 긴 쪽이 앞 위로 솟는다.
+  const ah = (H - y) * 0.6, ax = dw * 0.24, tipY = H - 0.15, tipZ = dw * 0.44, tail: [number, number, number] = [0, y + ah - (tipY - y - ah) * 0.42, -tipZ * 0.42];
+  k.stage(3, 0);
+  for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([q * ax, y, v * dw * 0.3], [q * ax, y + ah, 0], 0.2, s.frame);
+  k.box(ax * 2 + 0.5, 0.2, 0.2, IRON, 0, y + ah - 0.1, 0);
+  k.stage(3, 1).beam(tail, [0, tipY, tipZ], 0.2, PLANK);
+  k.stage(3, 3).piece(() => k.box(0.8, 0.7, 0.7, ROCK, 0, tail[1] - 0.8, tail[2]).beam(tail, [0, tail[1] - 0.2, tail[2]], 0.06, ROPE).beam([0, tipY, tipZ], [0, tipY - 1.3, tipZ - 0.25], 0.04, ROPE).bead(0.28, shade(ROCK, 0.06), 0, tipY - 1.45, tipZ - 0.27));
+  k.piece(() => { for (let i = 0; i < 3; i++) k.bead(0.26, i % 2 ? ROCK : shade(ROCK, 0.05), dw * 0.3 - (i % 2) * 0.5, y + 0.24 + (i > 1 ? 0.4 : 0), -dw * 0.28 + (i > 1 ? 0 : 0.1), 0.95); });
+  if (level > 1) for (const f of [0, 2]) k.box(dw * 0.5, 0.8, 0.07, c.cloth, 0, y - 1.3, (f ? -1 : 1) * (sh.w / 2 + 0.06));
+  if (level > 2) banner(c, -dw / 2 + 0.25, y, -dw / 2 + 0.25, 2.6, 1.1);
+}
+
+function market(c: Site): void {
+  const { k, s, civ, level, cloth, w: W, d: D, h: H } = c, y0 = pad(c), big = W > 8;
+  const lane = clamp(W * 0.3, 1.5, 3.6), od = clamp(D * 0.26, 1.8, 2.8), ow = clamp(W * 0.4, 2.4, 5), oz = -D / 2 + 0.4 + od / 2;
+  k.stage(0).box(lane, 0.04, D - 0.6, shade(s.pave, 0.06), 0, y0 - 0.01, 0); // 가운데로 걸어 들어가는 길
+  place(c, 0, oz, ow, od, y0, Math.max(H * 0.8, 3.6), { door: [0, Math.min(MAN.doorW, ow * 0.5), MAN.door], roof: 'small', windows: [0], floors: 1, room: 0.4 }); // 뒤의 셈방
+  // 길 양쪽의 가게: 판매대와 기둥 넷, 길 쪽으로 기운 천막
+  const zs = oz + od / 2 + 0.3, zl = D / 2 - 0.4 - zs, n = Math.max(1, Math.round(zl / 3)), sl = zl / n, sdp = (W - lane) / 2 - 0.35, tones = [cloth, CREAM, shade(cloth, 0.12), '#c9a05a'];
+  let i = 0;
+  for (const q of [-1, 1]) for (let j = 0; j < n; j++) {
+    const tone = tones[(i++ + (q > 0 ? 1 : 0)) % tones.length], goods = i;
+    k.at(q * (lane / 2 + sdp / 2), y0, zs + sl * (j + 0.5), q > 0 ? -Math.PI / 2 : Math.PI / 2, () => {
+      const a = sl / 2 - 0.2, f = sdp / 2 - 0.15, b = -sdp / 2 + 0.2, lo = 2.5, hi = Math.min(3.4, H * 0.55);
+      k.stage(1);
+      for (const u of [-1, 1]) k.frustum(0.14, 0.14, lo, 0.1, 0.1, s.frame, u * a, 0, f).frustum(0.14, 0.14, hi, 0.1, 0.1, s.frame, u * a, 0, b);
+      k.stage(2).box(sl - 0.5, 0.95, 0.6, PLANK, 0, 0, f - 0.5).box(sl - 0.4, 0.07, 0.7, shade(PLANK, 0.06), 0, 0.95, f - 0.5);
+      k.stage(3, 1).piece(() => k.quad([-a - 0.15, lo, f + 0.2], [a + 0.15, lo, f + 0.2], [a + 0.15, hi, b], [-a - 0.15, hi, b], tone).quad([a + 0.15, lo - 0.03, f + 0.2], [-a - 0.15, lo - 0.03, f + 0.2], [-a - 0.15, hi - 0.03, b], [a + 0.15, hi - 0.03, b], shade(tone, -0.1)).box(sl - 0.1, 0.26, 0.04, shade(tone, -0.05), 0, lo - 0.24, f + 0.2));
+      k.stage(3, 3);
+      if (goods % 3 === 0) { k.pot(-a * 0.5, 1.02, f - 0.5, 1.2, '#b8693f', s.trim).pot(a * 0.1, 1.02, f - 0.5, 1, '#c98a58', s.accent); barrel(k, a * 0.6, 0, b + 0.5, 0.9); }
+      else if (goods % 3 === 1) { for (let g = 0; g < 3; g++) k.bead(0.2, ['#c94a3a', '#d9a23a', '#7da04a'][g], (g - 1) * a * 0.5, 1.2, f - 0.5, 0.8); crate(k, -a * 0.5, 0, b + 0.5, 0.7, 0.2); }
+      else { k.box(0.9, 0.16, 0.44, tones[(goods + 1) % 4], -a * 0.3, 1.02, f - 0.5).box(0.8, 0.16, 0.4, tones[(goods + 2) % 4], -a * 0.26, 1.18, f - 0.5, 0.12); sack(k, a * 0.5, 0, b + 0.5); sack(k, a * 0.5, 0.95, f - 0.5, 0.7, '#c8ab74'); }
+    });
+  }
+  // 들머리: 높은 장대 둘 사이에 건 진영 색 천. 그 아래로 수레가 지나간다.
+  const px = lane / 2 + 0.25, pz = D / 2 - 0.35, clear = Math.min(4.4, H - 1.4);
+  k.stage(1);
+  for (const q of [-1, 1]) k.frustum(0.3, 0.3, H - y0, 0.2, 0.2, s.frame, q * px, y0, pz);
+  k.stage(3, 2).piece(() => k.box(px * 2 + 0.5, 0.16, 0.16, s.frame, 0, H - 0.3, pz).box(px * 2 - 0.3, H - 0.4 - clear, 0.05, cloth, 0, clear, pz).box(px * 2 - 0.3, 0.14, 0.06, s.trim, 0, clear + 0.14, pz));
+  for (const q of [-1, 1]) k.stage(3, 3).lamp(q * px, y0 + 2.6, pz - 0.26, 1.5, s.frame);
+  if (level > 1 && big) fire(c, 0, y0, zs + 0.5, 0.8);
+  if (big) civ.clutter(c, -lane / 2 - 0.4, D / 2 - 0.9, y0, level);
+}
+
+function academy(c: Site): void {
+  const { k, s, civ, era, level, w: W, d: D, h: H } = c, y0 = pad(c), big = W > 8;
+  const ph = clamp(H * 0.07, 0.4, 0.9), run = Math.round(ph / MAN.step) * 0.3, porch = clamp(D * 0.2, 0.9, 2), pd = D - 0.5 - run, pz = -D / 2 + 0.3 + pd / 2, pw = W - 0.7;
+  let y = y0;
+  k.at(0, 0, pz, 0, () => { y = civ.podium(c, pw, pd, ph, y0, clamp(W * 0.36, 1.6, 4.4)); });
+  const bw = pw - 0.6, bd = pd - porch - 0.5, bz = pz - pd / 2 + 0.25 + bd / 2;
+  const b = place(c, 0, bz, bw, bd, y, H, { door: [0, Math.min(1.8, bw * 0.4), Math.min(2.8, H * 0.34)], room: 0.5 }), fz = bz + b.face;
+  // 앞 주랑: 기둥과 들보, 그 위로 벽에서 내려오는 지붕
+  const n = Math.max(2, Math.round(bw / 2.6) + 1), cz = pz + pd / 2 - 0.4, ch = clamp((b.wall - y) * 0.5, 2.6, 4.2), top = y + ch + 0.36;
+  k.stage(1);
+  for (let i = 0; i < n; i++) civ.column(c, (i / (n - 1) - 0.5) * (bw - 0.6), cz, y, ch, big ? 0.26 : 0.18);
+  k.box(bw, 0.36, 0.5, era === 0 ? s.frame : s.base, 0, y + ch, cz);
+  k.stage(3, 1);
+  slope(k, [-bw / 2 - 0.1, top, cz + 0.36], [bw / 2 + 0.1, top, cz + 0.36], [bw / 2 + 0.1, top + 0.8, fz], [-bw / 2 - 0.1, top + 0.8, fz], s.roof, { color: s.roof2, every: 1.2 });
+  k.stage(3, 0).box(bw + 0.2, 0.08, cz + 0.36 - fz, s.roof2, 0, top - 0.06, (cz + 0.36 + fz) / 2);
+  k.stage(3, 3);
+  if (big) { for (const q of [-1, 1]) k.piece(() => k.drum(0.3, 0.36, 0.5, 8, s.base, q * (bw / 2 - 0.3), y, cz - 0.9, false).cone(0.42, 1.1, 6, '#5f8f3e', q * (bw / 2 - 0.3), y + 0.5, cz - 0.9)); bench(k, bw * 0.24, y, fz + 0.4, 1.6, 0, s.frame); } // 화분과 걸상
+  k.piece(() => k.drum(0.4, 0.46, 0.9, 8, s.pave, -W / 2 + 1, y0, D / 2 - 0.8).beam([-W / 2 + 1, y0 + 0.9, D / 2 - 0.8], [-W / 2 + 1.25, y0 + 1.5, D / 2 - 1], 0.06, BRONZE)); // 해시계
+  if (level > 1) for (const q of [-1, 1]) k.piece(() => k.drum(0.06, 0.1, 1.5, 6, BRONZE, q * (Math.min(1.8, bw * 0.4) / 2 + 0.6), y, fz + 0.3, false).lamp(q * (Math.min(1.8, bw * 0.4) / 2 + 0.6), y + 1.5, fz + 0.3, 1.4, BRONZE)); // 2등급부터: 문 옆의 등잔
+  if (level > 2) banner(c, 0, b.top - 0.1, bz, 1.5, 1.1); // 3등급: 용마루의 깃발
+  if (big) civ.clutter(c, W / 2 - 1.1, D / 2 - 0.7, y0, 1);
+}
+
+function stage(c: Site): void {
+  const { k, s, civ, era, cloth, w: W, d: D, h: H } = c, y0 = pad(c), big = W > 8;
+  // 무대 뒷집: 가운데 큰 문과 양옆 작은 문
+  const bw = W - 1, bd = clamp(D * 0.2, 1.5, 2.8), bz = -D / 2 + 0.4 + bd / 2, sh = clamp(H * 0.12, 0.6, 1.2), run = Math.round(sh / MAN.step) * 0.26, sd = clamp(D * 0.22, 1.5, 3), sw = Math.min(bw - 0.4, W - 0.7 - run * 2);
+  const b = place(c, 0, bz, bw, bd, y0, H, { door: [0, Math.min(1.8, bw * 0.3), Math.min(2.8 + sh, H * 0.4)], windows: [0, 1, 3], from: 1, room: 0.4 }), fz = bz + b.face;
+  if (big) for (const q of [-1, 1]) door(c, q * bw * 0.3, y0 + sh, fz, 1.2, 2.2, era === 0 ? s.frame : s.base, s.leaf, { bar: BRONZE });
+  // 무대와 양 끝의 계단
+  k.stage(0).slab(sw, sh, sd, 0.12, s.pave, 0, y0, fz + sd / 2).box(sw + 0.06, 0.16, sd + 0.06, s.trim, 0, y0 + sh - 0.3, fz + sd / 2);
+  for (const q of [-1, 1]) k.at(q * (sw / 2), 0, fz + sd * 0.6, q * Math.PI / 2, () => steps(c, Math.min(1.3, sd * 0.6), sh, s.base, 0, y0, 0, 0.26));
+  // 무대 위의 차일: 앞 기둥 둘과 진영 색 천
+  const ah = clamp(H * 0.56, 2.6, 6.2) - sh;
+  k.stage(1);
+  for (const q of [-1, 1]) civ.column(c, q * (sw / 2 - 0.4), fz + sd - 0.4, y0 + sh, ah - 0.6, 0.2);
+  k.stage(3, 1).piece(() => k.quad([-sw / 2, y0 + sh + ah - 0.6, fz + sd - 0.2], [sw / 2, y0 + sh + ah - 0.6, fz + sd - 0.2], [sw / 2, y0 + sh + ah, fz], [-sw / 2, y0 + sh + ah, fz], cloth).quad([sw / 2, y0 + sh + ah - 0.64, fz + sd - 0.2], [-sw / 2, y0 + sh + ah - 0.64, fz + sd - 0.2], [-sw / 2, y0 + sh + ah - 0.04, fz], [sw / 2, y0 + sh + ah - 0.04, fz], shade(cloth, -0.1)).box(sw, 0.3, 0.05, s.trim, 0, y0 + sh + ah - 0.9, fz + sd - 0.2));
+  // 계단 자리: 무대를 보고 앞으로 갈수록 높아진다. 가운데 길로 걸어 들어간다.
+  const zs = fz + sd + clamp(D * 0.16, 1, 2.4), depth = D / 2 - 0.3 - zs, rows = clamp(Math.floor(depth / 0.9), 1, 4), rd = depth / rows, aisle = clamp(W * 0.16, 1.2, 2.4), len = W / 2 - 0.4 - aisle / 2;
+  for (let i = 0; i < rows; i++) for (const q of [-1, 1]) k.stage(0).box(len, (i + 1) * MAN.seat, rd, i % 2 ? s.base : shade(s.base, 0.04), q * (aisle / 2 + len / 2), y0, zs + rd * (i + 0.5));
+  k.stage(3, 3);
+  for (const q of [-1, 1]) { fire(c, q * (sw / 2 - 0.5), y0 + sh, fz + sd - 1, 0.8); if (big) drape(c, q * (aisle / 2 + len / 2), y0 + rows * MAN.seat - 1.2, D / 2 - 0.3 + 0.02, 1.2, 1); }
+  if (big) for (const q of [-1, 1]) banner(c, q * (bw / 2 - 0.5), b.top - 0.1, bz, 1.4, 1.1); // 용마루 양 끝의 깃발
+  if (big) civ.clutter(c, -W / 2 + 1, zs - 0.9, y0, 1);
+}
+
+export const LANDMARKS: Partial<Record<BuildingType, (c: Site) => void>> = { cookfire, farm, trap, mine, stable, siegeyard, slingtower, market, academy, stage };

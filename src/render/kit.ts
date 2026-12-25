@@ -21,6 +21,13 @@ export class Kit {
   private light: THREE.BufferGeometry[] = [];
   private stack = [new THREE.Matrix4()];
   private n = 0;
+  /** solid 부품마다의 짓는 차례(단계 × 4 + 단계 안의 순서)와 덩이 번호. stage()를 한 번도 부르지 않으면 쓰지 않는다. */
+  private marks: number[] = [];
+  private lumps: number[] = [];
+  private cur = -1;
+  private sub = 0;
+  private depth = 0;
+  private lump = 0;
 
   /** smooth면 둥근 면을 매끈하게 남긴다. 사람처럼 가까이서 보는 모델에 쓴다. */
   constructor(private smooth = false) {}
@@ -30,6 +37,23 @@ export class Kit {
     const c = new THREE.Color(color);
     if (!glow) c.offsetHSL(0, 0, (((this.n++ * 7919) % 13) / 13 - 0.5) * 0.035);
     (glow ? this.light : this.solid).push(paint(geo, c, this.smooth).applyMatrix4(this.stack[this.stack.length - 1]));
+    if (!glow) { this.marks.push(Math.max(0, this.cur) * 4 + this.sub); this.lumps.push(this.depth ? this.lump : ++this.lump); }
+    return this;
+  }
+
+  // ---------- 짓는 차례 ----------
+
+  /**
+   * 이 뒤에 더하는 모양이 속할 짓는 단계: 0 터(단, 주춧돌, 바닥), 1 뼈대(기둥, 들보), 2 벽(벽, 문틀, 창), 3 지붕과 마무리.
+   * sub(0~3)는 그 단계 안의 순서다: 서까래 0, 지붕면 1, 용마루와 가슴막이 2, 깃발과 소품 3처럼 쓴다.
+   * 한 번이라도 부르면 build()가 solid를 세워지는 차례로 늘어놓고 steps를 함께 돌려준다.
+   */
+  stage(n: number, sub = 0): this { this.cur = Math.max(0, Math.min(3, Math.round(n))); this.sub = Math.max(0, Math.min(3, Math.round(sub))); return this; }
+  /** 안에서 만든 모양을 짓는 차례에서 한 덩이로 친다(기둥과 그 머리, 창과 창틀). */
+  piece(make: () => void): this {
+    if (this.depth++ === 0) this.lump++;
+    make();
+    this.depth--;
     return this;
   }
   /** 안에서 만든 부품을 함께 옮기고 돌린다. */
@@ -176,6 +200,38 @@ export class Kit {
     return this.cone(0.34 * s, 1 * s, 6, '#ff9a2e', x, y, z, true).cone(0.19 * s, 0.66 * s, 5, '#ffe08a', x + 0.05 * s, y, z + 0.1 * s, true);
   }
 
+  /** 네모 한 장. 꼭짓점은 보는 쪽에서 시계 반대 방향으로 적는다. */
+  quad(a: P3, b: P3, c: P3, d: P3, color: string, glow = false): this {
+    return this.add(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)), color, glow);
+  }
+  /** 볼록한 밑그림([x, z]. +x, +z, -x, -z의 차례로 돈다)을 h만큼 세운 기둥. 밑면은 없고, inset만큼 위가 좁아진다. */
+  prism(pts: P2[], h: number, color: string, x = 0, y = 0, z = 0, top = true, inset = 0): this {
+    const n = pts.length, v: number[] = [], cx = pts.reduce((s, p) => s + p[0], 0) / n, cz = pts.reduce((s, p) => s + p[1], 0) / n;
+    const up = pts.map(([px, pz]): P2 => { const l = Math.hypot(px - cx, pz - cz) || 1; return [px - ((px - cx) / l) * inset, pz - ((pz - cz) / l) * inset]; });
+    const put = (p: P2, yy: number) => v.push(p[0] + x, yy, p[1] + z);
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; put(pts[i], y); put(up[j], y + h); put(pts[j], y); put(pts[i], y); put(up[i], y + h); put(up[j], y + h); }
+    if (top) for (let i = 1; i < n - 1; i++) { put(up[0], y + h); put(up[i + 1], y + h); put(up[i], y + h); }
+    return this.add(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3)), color);
+  }
+  /** 네 모서리를 cut만큼 깎은 네모 덩어리. 밑면은 없다. */
+  slab(w: number, h: number, d: number, cut: number, color: string, x = 0, y = 0, z = 0, inset = 0): this {
+    const a = w / 2, b = d / 2, c = Math.min(cut, a * 0.45, b * 0.45);
+    return this.prism([[a, b - c], [a - c, b], [-a + c, b], [-a, b - c], [-a, -b + c], [-a + c, -b], [a - c, -b], [a, -b + c]], h, color, x, y, z, true, inset);
+  }
+  /** z+ 쪽으로 내려가는 계단. 디딤판과 챌판과 옆면만 만든다. (x, y + h, z)가 맨 윗단의 안쪽 끝이다. */
+  flight(w: number, h: number, run: number, steps: number, color: string, x = 0, y = 0, z = 0): this {
+    const v: number[] = [], a = w / 2, n = Math.max(1, Math.round(steps));
+    const quad = (p: P3, q: P3, r: P3, s: P3) => { for (const t of [p, q, r, p, r, s]) v.push(t[0] + x, t[1] + y, t[2] + z); };
+    for (let i = 0; i < n; i++) {
+      const top = (h * (n - i)) / n, low = (h * (n - i - 1)) / n, z0 = (run * i) / n, z1 = (run * (i + 1)) / n;
+      quad([-a, top, z0], [-a, top, z1], [a, top, z1], [a, top, z0]);
+      quad([-a, low, z1], [a, low, z1], [a, top, z1], [-a, top, z1]);
+      quad([a, 0, z1], [a, 0, z0], [a, top, z0], [a, top, z1]);
+      quad([-a, 0, z0], [-a, 0, z1], [-a, top, z1], [-a, top, z0]);
+    }
+    return this.add(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3)), color);
+  }
+
   /**
    * 단면을 z축을 따라 이어 붙인 지붕.
    * half는 용마루에서 처마까지의 [가로 비율, 높이 비율], sweep은 양 끝이 들리는 정도.
@@ -201,12 +257,63 @@ export class Kit {
     return this.add(g, color);
   }
 
-  build(): { solid: THREE.BufferGeometry; glow: THREE.BufferGeometry | null } {
-    const solid = merge(this.solid.map(g => { if (!g.getAttribute('normal')) g.computeVertexNormals(); return g; }));
+  /**
+   * 부품을 세워지는 차례로 늘어놓는다: 단계 순(단계 안에서는 sub 순), 그 안에서는 아래에서 위로, 같은 높이면 앞(z+)에서 한 바퀴 도는 차례.
+   * 덩이가 max개를 넘으면 차례가 이웃한 것끼리 묶는다.
+   */
+  private order(max = 40): { parts: THREE.BufferGeometry[]; ends: Uint32Array; stage: Uint8Array } {
+    interface Lump { mark: number; band: number; turn: number; first: number; parts: THREE.BufferGeometry[]; verts: number; weight: number }
+    const byId = new Map<number, Lump & { lo: number; x0: number; x1: number; z0: number; z1: number }>();
+    this.solid.forEach((g, i) => {
+      if (!g.boundingBox) g.computeBoundingBox();
+      const b = g.boundingBox!, id = this.lumps[i];
+      let l = byId.get(id);
+      if (!l) byId.set(id, (l = { mark: this.marks[i], band: 0, turn: 0, first: i, parts: [], verts: 0, weight: 0, lo: Infinity, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }));
+      l.parts.push(g); l.verts += g.getAttribute('position').count;
+      l.lo = Math.min(l.lo, b.min.y); l.x0 = Math.min(l.x0, b.min.x); l.x1 = Math.max(l.x1, b.max.x); l.z0 = Math.min(l.z0, b.min.z); l.z1 = Math.max(l.z1, b.max.z);
+      l.weight += Math.sqrt((b.max.x - b.min.x) * (b.max.y - b.min.y) + (b.max.z - b.min.z) * (b.max.y - b.min.y) + (b.max.x - b.min.x) * (b.max.z - b.min.z)) + 0.2;
+    });
+    const all = [...byId.values()];
+    for (const l of all) {
+      const cx = (l.x0 + l.x1) / 2, cz = (l.z0 + l.z1) / 2;
+      l.band = Math.round(l.lo / 0.3);
+      l.turn = Math.abs(cx) + Math.abs(cz) < 0.05 ? 0 : (Math.atan2(cx, cz) + Math.PI * 2) % (Math.PI * 2);
+    }
+    all.sort((a, b) => a.mark - b.mark || a.band - b.band || a.turn - b.turn || a.first - b.first);
+    // 단계마다 몫을 나눈다. 덩이가 있는 단계는 적어도 하나, 많아도 덩이 수만큼.
+    const stages = [0, 1, 2, 3].map(s => all.filter(l => l.mark >> 2 === s)), quota = stages.map(l => l.length);
+    if (all.length > max) {
+      const want = stages.map(l => (l.length * max) / all.length);
+      for (let s = 0; s < 4; s++) quota[s] = stages[s].length ? Math.max(1, Math.min(stages[s].length, Math.floor(want[s]))) : 0;
+      for (let left = max - quota.reduce((a, b) => a + b, 0); left > 0; left--) {
+        let pick = -1;
+        for (let s = 0; s < 4; s++) if (quota[s] < stages[s].length && (pick < 0 || want[s] - quota[s] > want[pick] - quota[pick])) pick = s;
+        if (pick < 0) break;
+        quota[pick]++;
+      }
+    }
+    const parts: THREE.BufferGeometry[] = [], ends: number[] = [], stage: number[] = [];
+    let verts = 0;
+    for (let s = 0; s < 4; s++) {
+      const list = stages[s], q = quota[s], total = list.reduce((n, l) => n + l.weight, 0);
+      let run = 0, made = 0;
+      list.forEach((l, i) => {
+        parts.push(...l.parts); verts += l.verts; run += l.weight;
+        const left = list.length - i - 1;
+        // 무게가 몫만큼 찼거나, 남은 덩이가 남은 조각 수와 같아지면 끊는다.
+        if (left === 0 || (made < q - 1 && (run >= (total * (made + 1)) / q - 1e-9 || left === q - made - 1))) { ends.push(verts); stage.push(s); made++; }
+      });
+    }
+    return { parts, ends: Uint32Array.from(ends), stage: Uint8Array.from(stage) };
+  }
+
+  build(): { solid: THREE.BufferGeometry; glow: THREE.BufferGeometry | null; steps?: { ends: Uint32Array; stage: Uint8Array } } {
+    const plan = this.cur >= 0 && !this.smooth && this.solid.length ? this.order() : null;
+    const solid = merge((plan ? plan.parts : this.solid).map(g => { if (!g.getAttribute('normal')) g.computeVertexNormals(); return g; }));
     if (this.smooth) return { solid, glow: null };
     // 땅에 가까울수록 살짝 어둡게 해 무게감을 준다.
     const p = solid.getAttribute('position'), c = solid.getAttribute('color');
     for (let i = 0; i < p.count; i++) { const k = 0.78 + 0.22 * Math.min(1, Math.max(0, p.getY(i) / 1.6)); c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k); }
-    return { solid, glow: this.light.length ? merge(this.light) : null };
+    return plan ? { solid, glow: this.light.length ? merge(this.light) : null, steps: { ends: plan.ends, stage: plan.stage } } : { solid, glow: this.light.length ? merge(this.light) : null };
   }
 }
