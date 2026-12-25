@@ -1,4 +1,4 @@
-import { archWall, bays, bench, BRONZE, clamp, door, faces, fence, fire, GOLD, LAMP, logs, MAN, NIGHT, onFace, pad, place, ROPE, roundel, shade, standard, TAU } from './common';
+import { archWall, barrel, bays, bench, BRONZE, clamp, crate, door, faces, fence, fire, GOLD, LAMP, logs, MAN, NIGHT, onFace, pad, place, PLANK, ramp, ROPE, roundel, sack, shade, stack, standard, TAU } from './common';
 import { GLOW } from '../kit';
 import type { Civ, Site } from './types';
 
@@ -49,7 +49,7 @@ function hall0(c: Site): void {
   const zy = D / 2 - 0.55, way = Math.max(dw + 2.2, W * 0.3);
   for (const q of [-1, 1]) {
     fire(c, q * (way / 2 - 0.3), y0, zy - 0.2, clamp(front / 2.8, 0.5, 1.1));
-    standard(c, q * (W / 2 - 1), y0, zy, clamp(H * 0.42, 3.4, 6), Math.min(1, front * 0.5));
+    standard(c, q * (W / 2 - 1), y0, zy, clamp(H * 0.56, 3.4, 9), Math.min(1.3, front * 0.5)); // 문명 깃발 둘: 화톳마루를 멀리서 알아보는 표시다
     k.stage(2); fence(k, [q * (W / 2 - 0.3), zy + 0.25], [q * (way / 2 + 0.5), zy + 0.25], y0, s.frame, 1.1);
   }
   if (W > 9) { k.stage(3, 3); logs(k, -W * 0.3, y0, zy - 1.1, 2, 5); bench(k, -W * 0.16, y0, fz + 0.9, 1.5, 0.3, s.frame); civ.clutter(c, W * 0.27, zy - 0.9, y0, 4); }
@@ -86,7 +86,7 @@ function hall1(c: Site): void {
   const fx = sw / 2 + 0.6, fzz = pz + pd / 2 + Math.min(0.5, run * 0.4);
   for (const q of [-1, 1]) {
     if (run > 1) { k.stage(0).box(0.9, ph * 0.6, 0.9, s.base, q * fx, y0, fzz); fire(c, q * fx, y0 + ph * 0.6, fzz, 0.9); }
-    standard(c, q * (pw / 2 - 0.45), y, pz + pd / 2 - 0.45, clamp(H * 0.26, 2.8, 4.8), 0.9);
+    standard(c, q * (pw / 2 - 0.45), y, pz + pd / 2 - 0.45, clamp(H * 0.4, 2.8, 8), W > 9 ? 1.2 : 0.9);
   }
   if (W > 9) civ.clutter(c, W / 2 - 2, D / 2 - 0.7, y0, 3);
 }
@@ -139,7 +139,7 @@ function hall2(c: Site): void {
   k.spot('thin', 0, lt + 0.25, bz, 2);
   // 기단 앞의 깃발과 월계수 화분, 앞마당의 놋쇠 등잔
   for (const q of [-1, 1]) {
-    standard(c, q * (pw / 2 - 0.5), y, pz + pd / 2 - 0.45, clamp(H * 0.2, 2.8, 4.8), 0.9);
+    standard(c, q * (pw / 2 - 0.5), y, pz + pd / 2 - 0.45, clamp(H * 0.34, 2.8, 8.5), W > 9 ? 1.2 : 0.9);
     if (W <= 9) continue;
     const gx = q * (pwid / 2 + 0.9), lx = q * (sw / 2 + 0.75), lz = D / 2 - 0.3 - court * 0.5;
     k.stage(3, 3).piece(() => k.drum(0.34, 0.4, 0.55, 8, s.base, gx, y, fz + porch * 0.5, false).cone(0.46, 1.3, 6, '#5f8f3e', gx, y + 0.55, fz + porch * 0.5));
@@ -148,4 +148,31 @@ function hall2(c: Site): void {
   if (W > 9) civ.clutter(c, W / 2 - 1.6, D / 2 - 0.75, y0, 2);
 }
 
-export const special: Civ['special'] = { hall: c => [hall0, hall1, hall2][c.era](c) };
+/**
+ * 첫불의 곳간: 땅의 물기와 쥐를 피해 통나무 다리 위에 올린 타원 다락. 긴 마루의 가파른 이엉을 얹고, 넓은 문으로 통나무 비탈이 오른다.
+ * 다리 사이가 비어 보이고 앞마당에 통나무와 자루가 쌓여 있어, 고깔 지붕의 살림집과 멀리서도 구별된다.
+ */
+function granary0(c: Site): void {
+  const { k, s, level, w: W, d: D, h: H } = c, y0 = pad(c);
+  const front = clamp(D * 0.36, 0.9, 2.6), pw = W - 0.9, pd = D - 0.6 - front, pz = -D / 2 + 0.3 + pd / 2, ph = clamp(H * 0.17, 0.7, 1.1), y = y0 + ph, fz = pz + pd / 2;
+  k.stage(1);
+  for (let i = 0; i < 8; i++) { // 통나무 다리와 쥐 막이 돌: 마루 가장자리를 따라 세워 다리 사이가 비어 보인다
+    const a = ((i + 0.5) / 8) * TAU, x = Math.sin(a) * (pw / 2 - 0.42), z = pz + Math.cos(a) * (pd / 2 - 0.42);
+    k.piece(() => k.drum(0.17, 0.21, ph - 0.16, 6, PEELED, x, y0, z, false).drum(0.34, 0.3, 0.07, 6, s.base, x, y - 0.23, z));
+  }
+  k.drum(1, 1, 0.16, 12, PLANK, 0, y - 0.16, pz, true, pw / 2, pd / 2); // 널 마루
+  const dw = clamp(pw * 0.32, MAN.doorW, 2.3);
+  place(c, 0, pz, pw - 0.5, pd - 0.45, y, H, { door: [0, dw, MAN.door], long: true, room: 0.3 });
+  ramp(k.stage(0), dw + 0.2, ph, Math.min(front - 0.5, ph * 1.9), PLANK, 0, y0, fz - 0.06); // 짐을 지고 오르는 널 비탈
+  // 앞마당의 자재 더미: 곳간을 멀리서 알아보는 표시다. 왼쪽에 통나무, 오른쪽에 돌과 자루. 등급이 오르면 더 쌓인다.
+  const zf = D / 2 - 0.25, lx = (W / 2 - 0.3 + dw / 2 + 0.35) / 2, lw = W / 2 - 0.3 - dw / 2 - 0.5;
+  k.stage(3, 3);
+  logs(k, -lx, y0, zf - 0.6, Math.min(2.3, lw + 0.2), 6);
+  if (lw > 1.2) stack(k, 'stone', lx, y0, zf - 1.5, 3, level > 1 ? 3 : 2);
+  sack(k, lx - 0.4, y0, zf - 0.45, 1.1); sack(k, lx + 0.25, y0, zf - 0.3, 1, '#c8ab74'); sack(k, lx - 0.1, y0 + 0.42, zf - 0.4, 0.9);
+  for (const q of [-1, 1]) k.pot(q * (dw / 2 + 0.55), y0, fz + 0.3, 1.7, q > 0 ? '#b8693f' : '#c98a58', s.trim);
+  if (level > 1 && lw > 1.2) { logs(k, -lx, y0, zf - 1.75, Math.min(1.9, lw), 3, 0, shade(PEELED, -0.05)); crate(k, lx + 0.8, y0, zf - 0.5, 0.62, 0.3); }
+  if (level > 2 && lw > 1.2) { barrel(k, lx - 1.05, y0, zf - 0.35); crate(k, lx + 0.76, y0 + 0.62, zf - 0.47, 0.5, 0.7, '#c69658'); }
+}
+
+export const special: Civ['special'] = { hall: c => [hall0, hall1, hall2][c.era](c), storehouse: c => (c.era === 0 ? granary0(c) : false) };
