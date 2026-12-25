@@ -55,14 +55,54 @@ export interface Vehicle { id: number; civId: number; type: VehicleType; pos: Ve
 export type SkillId =
   | 'dash' | 'bash' | 'whirl' | 'pierce' | 'sweep' | 'leap' | 'fan' | 'backstep' | 'longshot'
   | 'cleave' | 'hook' | 'frenzy' | 'smash' | 'quake' | 'roar' | 'steady' | 'butt' | 'volley'
-  | 'heavy' | 'wind' | 'harvest' | 'hammering' | 'mend' | 'brace' | 'flask' | 'quick' | 'whet';
+  | 'heavy' | 'wind' | 'harvest' | 'hammering' | 'mend' | 'brace' | 'flask' | 'quick' | 'whet' | CardSkill;
+/** 카드로 얻는 스킬. 카드의 아이디와 같다. */
+export type CardSkill =
+  | 'reed' | 'wave' | 'thorns' | 'wheel' | 'stump' | 'grit' | 'bell' | 'crater' | 'string' | 'emberfall' | 'nail' | 'scatter'
+  | 'seed' | 'float' | 'raise' | 'stakes' | 'smoke' | 'bellows';
+
+/** 카드. 뜻과 수치는 card-list.ts에 있다. */
+export type CardId = CardSkill
+  | 'hide' | 'eye' | 'foot' | 'breath' | 'callus' | 'hands' | 'warmth' | 'pounce' | 'snare' | 'graze' | 'return' | 'hunt'
+  | 'pickaxe' | 'rack' | 'homeward' | 'glitter' | 'hammer' | 'cart' | 'mending' | 'keeper' | 'saver' | 'blast' | 'sidefire' | 'temperer' | 'vanguard' | 'shieldarm' | 'breaker' | 'laststand'
+  | 'causeway' | 'ranks' | 'flood' | 'beacon';
+/** 카드의 결: 불꽃, 바위, 바람, 뿌리 */
+export type Suit = 'flame' | 'rock' | 'wind' | 'root';
+/** 카드 석 장이 나온 까닭 */
+export type OfferFrom = 'start' | 'level' | 'den' | 'fort' | 'relic' | 'era';
+export interface CardOffer { cards: CardId[]; from: OfferFrom; /** 다시 뽑아 치운 것. 이번에는 다시 나오지 않는다. */ gone?: CardId[] }
+/** 직업 하나의 판. 칸은 cards.ts가 정한 때에 열린다. */
+export interface CardBoard { body: (CardId | null)[]; job: (CardId | null)[] }
+/** 캐릭터의 레벨과 카드 */
+export interface CardBook {
+  /** 캐릭터 레벨과 불씨 그릇에 모인 양. 직업 단계(stats.ts의 level)와 다르다. */
+  level: number; pot: number;
+  /** 이번 그릇을 채운 일. 많이 한 일의 카드가 더 잘 나온다. */
+  work: Partial<Record<Job, number>>;
+  /** 이 판에서 들어 본 무기 */
+  held: WeaponKind[];
+  /** 가진 카드와 겹 1~3 */
+  own: Partial<Record<CardId, number>>;
+  boards: Partial<Record<Job, CardBoard>>;
+  /** 골라 둔 스킬 카드. 무기(일하는 직업은 직업)와 자리마다 하나 */
+  skills: CardSkill[];
+  offers: CardOffer[];
+  /** 부직업과, 다시 맞바꿀 수 있는 때 */
+  side: Job | null; swapAt: number;
+  /** 뒤처져서 그릇이 더 빨리 차는 배율 */
+  boost?: number;
+  /** '스친 바람'이 끝나는 때, '되돌려 받기'를 다시 쓸 수 있는 때 */
+  gustUntil?: number; returnAt?: number;
+  /** 이 사람을 쓰러뜨려 그릇을 채운 때 */
+  fells?: Record<number, number>;
+}
 
 export type DishId = 'roast' | 'stew' | 'bread' | 'tea' | 'feast';
 /** 요리를 먹고 얻은 효과 */
 export interface Meal { dish: DishId; until: number }
 
-/** hero는 사람이나 AI가 조종하는 캐릭터. 나머지는 용병과 야만인 */
-export type UnitKind = 'hero' | 'pikeman' | 'archer' | 'bulwark' | 'musketeer' | 'raider' | 'slinger' | 'chief' | 'deer' | 'boar' | 'wolf';
+/** hero는 사람이나 AI가 조종하는 캐릭터. villager는 주민, 나머지는 용병과 야만인 */
+export type UnitKind = 'hero' | 'pikeman' | 'archer' | 'bulwark' | 'musketeer' | 'raider' | 'slinger' | 'chief' | 'deer' | 'boar' | 'wolf' | 'villager';
 
 export type Order =
   | { type: 'auto' }
@@ -184,6 +224,8 @@ export interface Unit {
   comboUntil: number;
   /** 직업별 숙련 점수 */
   mastery: Record<Job, number>;
+  /** 레벨과 카드. 캐릭터에게만 있다. */
+  cards?: CardBook;
   /** 스킬을 다시 쓸 수 있는 시각 */
   ready: Partial<Record<SkillId, number>>;
   gear: Record<Slot, Gear | null>;
@@ -234,6 +276,10 @@ export interface Unit {
   mind?: Mind | null;
   /** 야만인과 짐승의 센 정도. 체력과 피해에 곱한다. 없으면 1 */
   power?: number;
+  /** 주민의 무기와 옷이 따르는 시대 */
+  garb?: Era;
+  /** 숨어 들어간 건물. 그동안 다치지 않고 보이지 않는다. */
+  inside?: number;
 }
 
 export interface Squad { id: number; civId: number; name: string; kind: UnitKind; order: Order }
@@ -288,6 +334,13 @@ export interface Raid { civId: number; targetId: number; goAt: number; until: nu
 /** 한 번 살펴볼 수 있는 옛터 */
 export interface Relic { id: number; pos: Vec2; found: number | null; progress: number }
 
+/** 주민에게 평소에 먼저 시킬 일: 고르게, 자원 먼저, 짓기 먼저 */
+export type FolkWork = 'even' | 'gather' | 'build';
+/** 전쟁 때 주민이 할 일: 우리 땅 지키기, 따라오기, 집에 숨기 */
+export type FolkWar = 'guard' | 'follow' | 'hide';
+/** leadId는 따라갈 캐릭터, nextAt은 다음 주민이 올 수 있는 시각 */
+export interface Folk { work: FolkWork; war: FolkWar; leadId?: number; nextAt: number }
+
 export interface Civ {
   id: number;
   factionId: FactionId;
@@ -328,6 +381,8 @@ export interface Civ {
   /** 온누리 잔치를 지켜 낸 초. 열지 않았으면 없다. */
   feastHold?: number;
   yard?: YardFeast;
+  /** 없으면 주민이 없는 판이다. */
+  folk?: Folk;
 }
 /** 만드는 우주선. work는 지금 부품에 들인 초, paid는 그 재료를 넣었는가, count는 센 초 */
 export interface Rocket { parts: number; work: number; paid: boolean; /** 발사 준비를 눌렀는가 */ go: boolean; count: number }
@@ -344,7 +399,7 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat'; amount: number; by: number; to: number; good?: Good }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
@@ -390,6 +445,11 @@ export type Command =
   /** 일하는 박자에 맞춰 한 번 누른다. */
   | { type: 'beat'; unitId: number }
   | { type: 'setJob'; unitId: number; job: Job }
+  /** 카드 석 장에서 고르기(pick), 금으로 받기, 다시 뽑기, 꽂기, 빼기, 좋은 대로 꽂기. job은 고칠 판이고 없으면 지금 직업 */
+  | { type: 'card'; unitId: number; act: 'pick' | 'gold' | 'reroll' | 'slot' | 'clear' | 'auto'; index?: number; card?: CardId; job?: Job }
+  | { type: 'sideJob'; unitId: number; job: Job | null }
+  /** 주직업과 부직업을 맞바꾼다. */
+  | { type: 'swapJob'; unitId: number }
   | { type: 'equip'; unitId: number; index: number }
   | { type: 'craft'; unitId: number; item: ItemId | 'potion' | 'ammo'; /** 별돌을 하나 더 넣어 좋은 등급을 노린다 */ gem?: boolean }
   | { type: 'cook'; unitId: number; dish: DishId }
@@ -412,6 +472,10 @@ export type Command =
   | { type: 'worldFeast'; civId: number }
   | { type: 'squadOrder'; civId: number; squadId: number; order: Order }
   | { type: 'setPolicy'; civId: number; policy: Policy }
+  /** 주민에게 평소에 먼저 할 일을 시킨다. */
+  | { type: 'folkWork'; civId: number; work: FolkWork }
+  /** 전쟁 때 주민이 할 일을 정한다. 따라오기는 누구를 따를지 함께 보낸다. */
+  | { type: 'folkWar'; civId: number; war: FolkWar; leadId?: number }
   | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }
   /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
   | { type: 'demolish'; civId: number; buildingId: number };

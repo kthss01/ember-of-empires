@@ -1,8 +1,9 @@
-import { BUILDINGS, FACTIONS, JOBS, POLICIES } from '../sim/config';
+import { CARDS } from '../sim/card-list';
+import { BUILDINGS, FACTIONS, FOLK_WARS, FOLK_WORKS, JOBS, POLICIES } from '../sim/config';
 import { GOOD_NAMES, RECIPES } from '../sim/goods';
 import { DISHES, ITEMS, NPCS, SLOT_NAMES, VEHICLES } from '../sim/items';
 import { TECHS } from '../sim/techs';
-import type { Command, FactionId, Order, Vec2 } from '../sim/types';
+import type { CardId, Command, FactionId, Job, Order, Vec2 } from '../sim/types';
 import { MODES } from './modes';
 import { FRAME_COMMANDS, type Frame, type Pressed, type ToServer } from './protocol';
 
@@ -20,6 +21,8 @@ const count = (v: unknown, max: number): v is number => typeof v === 'number' &&
 const num = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
 const spot = (v: unknown, max: number): Vec2 | null => (isRaw(v) && num(v.x, max) && num(v.z, max) ? { x: v.x, z: v.z } : null);
 const MAP = 400, ID = 1e9;
+type Act = Of<'card'>['act'];
+const ACTS: readonly Act[] = ['pick', 'gold', 'reroll', 'slot', 'clear', 'auto'];
 
 function order(v: unknown, who: Owner): Order | null {
   if (!isRaw(v)) return null;
@@ -37,6 +40,12 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   beat: (_, w) => ({ type: 'beat', unitId: w.unitId }),
   ride: (_, w) => ({ type: 'ride', unitId: w.unitId }),
   setJob: (r, w) => (named(JOBS, r.job) ? { type: 'setJob', unitId: w.unitId, job: r.job } : null),
+  card: (r, w) => {
+    if (!ACTS.includes(r.act as Act) || (r.index !== undefined && !count(r.index, 9)) || (r.card !== undefined && !named(CARDS, r.card)) || (r.job !== undefined && !named(JOBS, r.job))) return null;
+    return { type: 'card', unitId: w.unitId, act: r.act as Act, ...(r.index !== undefined && { index: r.index as number }), ...(r.card !== undefined && { card: r.card as CardId }), ...(r.job !== undefined && { job: r.job as Job }) };
+  },
+  sideJob: (r, w) => (r.job === null || named(JOBS, r.job) ? { type: 'sideJob', unitId: w.unitId, job: r.job } : null),
+  swapJob: (_, w) => ({ type: 'swapJob', unitId: w.unitId }),
   equip: (r, w) => (count(r.index, 99) ? { type: 'equip', unitId: w.unitId, index: r.index } : null),
   discard: (r, w) => (count(r.index, 99) ? { type: 'discard', unitId: w.unitId, index: r.index } : null),
   craft: (r, w) => (r.item === 'potion' || r.item === 'ammo' || named(ITEMS, r.item) ? { type: 'craft', unitId: w.unitId, item: r.item, gem: r.gem === true } : null),
@@ -55,6 +64,8 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   worldFeast: (_, w) => ({ type: 'worldFeast', civId: w.civId }),
   squadOrder: (r, w) => { const o = order(r.order, w); return o && count(r.squadId, ID) ? { type: 'squadOrder', civId: w.civId, squadId: r.squadId, order: o } : null; },
   setPolicy: (r, w) => (named(POLICIES, r.policy) ? { type: 'setPolicy', civId: w.civId, policy: r.policy } : null),
+  folkWork: (r, w) => (named(FOLK_WORKS, r.work) ? { type: 'folkWork', civId: w.civId, work: r.work } : null),
+  folkWar: (r, w) => (!named(FOLK_WARS, r.war) ? null : r.war !== 'follow' ? { type: 'folkWar', civId: w.civId, war: r.war } : w.allies.includes(r.leadId as number) ? { type: 'folkWar', civId: w.civId, war: r.war, leadId: r.leadId as number } : null),
   place: (r, w) => { const at = spot(r.at, MAP); return at && named(BUILDINGS, r.building) && (r.rot === undefined || num(r.rot, 100)) ? { type: 'place', civId: w.civId, building: r.building, at, ...(r.rot !== undefined && { rot: r.rot }) } : null; },
 };
 export function readCommand(v: unknown, who: Owner): Command | null {

@@ -8,7 +8,7 @@ import { batter, brawl, isRanged, leaveDanger, makeNpc, march, mindOf, seek, ski
 import { gap, isBarrier, pushOut } from './shape';
 import { maxHpOf, speedOf, upkeepRate } from './stats';
 import { knows } from './techs';
-import { mercLimit } from './territory';
+import { mercFull, mercLimit } from './territory';
 import type { Building, Civ, Command, GameState, Order, Unit, UnitKind, Vec2 } from './types';
 import { dist, length, pushEvent } from './util';
 import { runFrom } from './wild';
@@ -30,7 +30,7 @@ export function hireProblem(state: GameState, u: Unit, kind: UnitKind): string |
   if (kind === 'musketeer' && !knows(civ, 'gunpowder')) return "'화약' 기술을 먼저 배워야 합니다";
   if (!barracksNear(state, u)) return '수련터 가까이에서 고용할 수 있습니다';
   const limit = mercLimit(state, u.civId);
-  if (mercCount(state, u.civId) >= limit) return `용병은 지금 ${limit}명까지 거느릴 수 있습니다. 살림집을 짓거나 땅을 넓히면 늘어납니다`;
+  if (mercCount(state, u.civId) >= limit) return mercFull(state, u.civId) ? `용병은 ${limit}명까지 거느릴 수 있습니다` : `용병은 지금 ${limit}명까지 거느릴 수 있습니다. 살림집을 짓거나 땅을 넓히면 늘어납니다`;
   return civ.stock.gold < mercPrice(civ, kind) ? `금이 ${mercPrice(civ, kind)} 필요합니다` : null;
 }
 const barracksNear = (state: GameState, u: Unit): Building | undefined => state.buildings.find(b => b.civId === u.civId && b.type === 'barracks' && b.progress >= 1 && gap(b, u.pos) < HERO.near);
@@ -77,13 +77,22 @@ export function stepMercs(state: GameState): void {
 /** 앞줄부터 방패잡이, 창잡이, 활잡이, 총잡이 */
 const RANK: Partial<Record<UnitKind, number>> = { bulwark: 0, pikeman: 1, archer: 2, musketeer: 3 };
 const sameOrder = (a: Order, b: Order): boolean => a.type === b.type && (!('at' in a) || !('at' in b) || dist(a.at, b.at) < 4) && (a.type !== 'follow' || b.type !== 'follow' || a.unitId === b.unitId);
-/** 같은 명령을 받은 용병은 조가 달라도 한 대형으로 선다. */
-function groupOf(L: Lookup, u: Unit, order: Order): Unit[] {
-  return L.units[u.civId].filter(x => x.squadId !== null && x.activity !== 'down' && sameOrder(L.squads.get(x.squadId)?.order ?? { type: 'auto' }, order));
+/** 무기를 든 주민 */
+export const isMilitia = (u: Unit): boolean => u.kind === 'villager' && u.job === 'soldier' && u.inside === undefined;
+const AUTO: Order = { type: 'auto' };
+/** 지금 따르는 명령. 용병은 조의 명령을, 민병은 문명이 주민에게 내린 명령을 따른다. */
+function orderOf(state: GameState, L: Lookup, u: Unit): Order {
+  if (u.squadId !== null) return L.squads.get(u.squadId)?.order ?? AUTO;
+  const folk = state.civs[u.civId].folk;
+  return folk?.war === 'follow' && folk.leadId !== undefined ? { type: 'follow', unitId: folk.leadId } : AUTO;
+}
+/** 같은 명령을 받은 용병과 민병은 조가 달라도 한 대형으로 선다. */
+function groupOf(state: GameState, L: Lookup, u: Unit, order: Order): Unit[] {
+  return L.units[u.civId].filter(x => (x.squadId !== null || isMilitia(x)) && x.activity !== 'down' && sameOrder(orderOf(state, L, x), order));
 }
 /** 대형에서 내가 설 자리. at이 앞줄 가운데이고 dir이 앞쪽이다. */
 export function slotOf(L: Lookup, u: Unit, group: Unit[], at: Vec2, dir: Vec2): Vec2 {
-  const WIDE = 5, rank = (x: Unit) => RANK[x.kind] ?? 1;
+  const WIDE = 5, rank = (x: Unit) => RANK[x.kind] ?? (isRanged(x) ? 3 : 1);
   let line = 0;
   for (let r = 0; r < rank(u); r++) line += Math.ceil(group.reduce((n, x) => n + (rank(x) === r ? 1 : 0), 0) / WIDE);
   const row = group.filter(x => rank(x) === rank(u)).sort((a, b) => a.id - b.id), i = row.indexOf(u), sub = Math.floor(i / WIDE), n = Math.min(WIDE, row.length - sub * WIDE);
@@ -98,18 +107,18 @@ const middle = (us: Unit[]): Vec2 => ({ x: us.reduce((n, u) => n + u.pos.x, 0) /
 // ---------- 명령 ----------
 
 /** 아직 잠든 야영지는 명령 없이 건드리지 않는다. 상대 용병은 늘 깨어 있다. */
-const awake = (foe: Unit): boolean => !foe.mind || foe.squadId !== null || foe.mind.mode !== 'rest';
+const awake = (foe: Unit): boolean => !foe.mind || foe.squadId !== null || foe.kind === 'villager' || foe.mind.mode !== 'rest';
 
-/** 용병 한 명의 한 틱. 명령마다 어디에 서고, 누구를 어디까지 쫓는지가 다르다. */
+/** 용병이나 민병 한 명의 한 틱. 명령마다 어디에 서고, 누구를 어디까지 쫓는지가 다르다. */
 export function mercMove(state: GameState, L: Lookup, u: Unit, dt: number): void {
   const m = mindOf(u), hall = L.halls[u.civId], war = atWar(state);
-  let order: Order = (u.squadId === null ? undefined : L.squads.get(u.squadId)?.order) ?? { type: 'auto' };
+  let order = orderOf(state, L, u);
   const leader = order.type === 'follow' ? unitById(L, order.unitId) : null;
-  if (order.type === 'follow' && !leader) order = { type: 'auto' }; // 따르던 사람이 쓰러지면 마을로 돌아간다.
+  if (order.type === 'follow' && !leader) order = AUTO; // 따르던 사람이 쓰러지면 마을로 돌아간다.
   if (leaveDanger(state, u, dt)) return;
   if (m.mode === 'flee') { if (state.time < m.until && m.spot) { goTo(state, L, u, m.spot, 1, dt, 1.1); return; } m.mode = 'rest'; m.spot = null; }
 
-  const group = groupOf(L, u, order), home = hall ? hall.pos : m.home, center = { x: 0, z: 0 };
+  const group = groupOf(state, L, u, order), home = hall ? hall.pos : m.home, center = { x: 0, z: 0 };
   let at: Vec2, dir: Vec2, pace = 1, find: () => Unit | null;
   if (leader) {
     // 따라가기: 앞장선 사람의 뒤에 서고, 그 사람의 싸움만 거든다.
@@ -132,10 +141,12 @@ export function mercMove(state: GameState, L: Lookup, u: Unit, dt: number): void
     find = () => seek(state, L, u, u.pos, NPC.aggro + 2, foe => dist(foe.pos, mid) < MERC.leash.attack);
   } else {
     // 마을 지키기: 우리 땅에 들어온 적을 찾아가 쫓아낸다. 공격받는 곳이 있으면 그쪽으로 모인다.
-    const out = toward(home, center) ?? { x: 0, z: 1 }, alarm = state.alarms.find(a => a.civId === u.civId && a.until > state.time && ownerAt(state, a.at) === u.civId);
+    // 민병은 화톳마루 둘레만 지킨다. 먼 봉화대는 용병과 플레이어의 몫이다.
+    const reach = u.kind === 'villager' ? MERC.leash.folk : Infinity, inReach = (p: Vec2) => reach === Infinity || dist(p, home) < reach;
+    const out = toward(home, center) ?? { x: 0, z: 1 }, alarm = state.alarms.find(a => a.civId === u.civId && a.until > state.time && ownerAt(state, a.at) === u.civId && inReach(a.at));
     at = alarm ? alarm.at : { x: home.x + out.x * 12, z: home.z + out.z * 12 }; dir = out;
     pace = alarm ? 1.2 : 1;
-    find = () => seek(state, L, u, u.pos, 48, foe => ownerAt(state, foe.pos) === u.civId || (dist(foe.pos, u.pos) < MERC.leash.auto && state.time - foe.foughtAt < 3 && dist(u.pos, home) < 45));
+    find = () => seek(state, L, u, u.pos, 48, foe => inReach(foe.pos) && (ownerAt(state, foe.pos) === u.civId || (dist(foe.pos, u.pos) < MERC.leash.auto && state.time - foe.foughtAt < 3 && dist(u.pos, home) < 45)));
   }
 
   let foe = unitById(L, u.target);

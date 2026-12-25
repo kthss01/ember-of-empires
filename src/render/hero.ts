@@ -190,12 +190,14 @@ export class Heroes {
     h.ready += ((fight ? 1 : 0) - h.ready) * Math.min(1, dt * 7);
 
     // 동작의 진행. 휘두르기는 규칙이 맞았다고 세는 때와 같은 값을 읽는다.
+    let nth: number | undefined, back: number | undefined;
     let wind = 0, sweep = 0, follow = 0, after = 0, stroke: Drive['stroke'] = 'left', mode = 'move', cut: Drive['cut'] = null;
     if (act) {
       const part = (from: number, to: number) => clamp((now - from) / Math.max(1e-3, to - from), 0, 1), pose = swingPose(u, now);
       wind = act.hitAt > act.at ? part(act.at, act.hitAt) : 1; after = now < act.hitAt ? 0 : Math.max(0.001, part(act.hitAt, act.until));
       if (pose && !(shooter && !act.club)) {
         sweep = pose.phase === 'windup' ? 0 : pose.phase === 'active' ? Math.max(0.001, pose.p) : 1; follow = pose.phase === 'recover' ? pose.p : 0;
+        nth = pose.beat; if (nth && pose.phase === 'windup') back = pose.p; else if (nth !== undefined && pose.phase === 'recover' && now < act.until - 0.24) follow = 0;
         const spec = WEAPONS[weapon].strokes[act.step % WEAPONS[weapon].strokes.length];
         stroke = spec.shape === 'arc' ? (spec.to >= spec.from ? 'left' : 'right') : spec.shape;
         if (!shooter) { // 무기 끝이 규칙과 같은 자리를 지나게 그 길을 몸짓에 넘긴다
@@ -258,7 +260,7 @@ export class Heroes {
 
     const d: Drive = {
       mode, fwd: h.vf, side: h.vs, turn: h.turn, wind, sweep, follow, after, stroke, club: !!act?.club, reload: reloading ? clamp(1 - (u.reloadAt - now) / WEAPONS.gun.reload!, 0, 1) : null,
-      beat: (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null,
+      beat: (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null, ...(nth !== undefined && { nth }), ...(back !== undefined && { back }),
       cut: held && !act?.club ? cut : null, tool: reach, slip: drawn && weapon === 'spear' ? SLIP : 0, rest: act ? Math.max(0, act.until - now) : 0,
       held, support, ready: h.ready * (inHand ? 0 : 1), load: full * (working ? 0.3 : 1), draw: u.draw, pitch: u.hero?.pitch ?? 0,
       dodge: act?.kind === 'dodge' ? [act.dir.x * sin + act.dir.z * cos, act.dir.x * cos - act.dir.z * sin] : [1, 0],

@@ -21,17 +21,19 @@ const at0: Vec2 = Object.freeze({ x: 0, z: 0 });
 const NO_READY = Object.freeze({}), NO_MASTERY = Object.freeze({ gatherer: 0, builder: 0, crafter: 0, soldier: 0 });
 /** 남의 몸에서 겉으로 보이는 것만 남긴다. 가방, 기력, 숙련, 배고픔, 생각은 비운다. */
 function outside(u: Unit): Unit {
-  const m = u.mind, h = u.hero;
+  const m = u.mind, h = u.hero, c = u.cards;
   return {
     ...u, bot: null, stamina: 100, ammo: u.ammo > 0 ? 1 : 0, cooldown: 0, poise: 0, combo: 0, comboUntil: 0, mastery: NO_MASTERY, ready: NO_READY, bag: [], potions: 0, fed: 100, warmth: 100, meal: null, dishes: NO_READY,
     queued: null, nav: null, target: null, thinkAt: 0, rhythm: 0, struck: false, idleBeats: 0, deaths: 0, kills: 0, push: at0,
     hero: h && { dir: h.dir, sprint: h.sprint, work: h.work, attack: false, block: h.block, aiming: h.aiming, aim: h.aiming ? h.aim : at0, pitch: h.aiming ? h.pitch : 0 },
+    // 레벨만 보인다. 무엇을 꽂았는지는 싸워 보고 안다.
+    ...(c && { cards: { level: c.level, pot: 0, work: {}, held: [], own: {}, boards: {}, skills: [], offers: [], side: null, swapAt: 0 } }),
     ...(m && { mind: { mode: m.mode, until: 0, home: at0, turnUntil: 0, turnAt: 0, heavyAt: 0, side: 1, spot: null, slams: [] } }),
   };
 }
 const own = (u: Unit): Unit => ({ ...u, bot: null });
 /** 상대 문명은 모두에게 알리는 승리 진행만 보인다. 판이 끝나면 결과 화면에서 견줄 수 있게 다 보여 준다. */
-const rival = (c: Civ): Civ => ({ ...c, stock: noStock(), knowledge: 0, research: 0, techs: [], insights: [], policy: 'labour', policyAt: 0, prices: {}, debt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 } });
+const rival = (c: Civ): Civ => ({ ...c, stock: noStock(), knowledge: 0, research: 0, techs: [], insights: [], policy: 'labour', policyAt: 0, prices: {}, debt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, ...(c.folk && { folk: { work: 'even' as const, war: 'guard' as const, nextAt: 0 } }) });
 const rivalWork = (b: Building): Building => ({ ...b, cooldown: 0, queue: [], braceUntil: 0 });
 const ownWork = (b: Building): Building => (b.cooldown ? { ...b, cooldown: 0 } : b);
 const rivalRide = (v: Vehicle): Vehicle => ({ ...v, load: {} });
@@ -108,6 +110,7 @@ export class Lens {
 /** 이 사람이 저 유닛을 볼 수 있는가. 남에게 보내지 않을 것은 모두 여기서 정한다. */
 export function visible(state: GameState, me: Vec2, scouts: Vec2[], u: Unit, wild: number): boolean {
   const d = dist(me, u.pos);
+  if (u.inside !== undefined) return false;
   if (d <= SIGHT.forest) return true;
   if (u.civId === wild) return d < SIGHT.far;
   const eyes = (r: number) => d < r || scouts.some(p => dist(p, u.pos) < Math.min(r, SIGHT.eyes));

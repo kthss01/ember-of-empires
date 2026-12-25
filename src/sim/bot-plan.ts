@@ -1,6 +1,8 @@
 import { campReach, canClear } from './bot-fight';
 import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAST, YARD, yardNear, yardProblem } from './finale';
 import { cultureGoal, OBSERVE, starNear, starProblem, victories, type VictoryKind } from './victory';
+import { cardChores, swapTo } from './bot-cards';
+import { skillAt } from './skills';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
 import { BUILDINGS, ERAS, LAND, LAST_ERA, SIEGE, STAGES, TILE, UPGRADE } from './config';
@@ -8,11 +10,12 @@ import { eraCost } from './era';
 import { costEntries, LOT, NODES, PRICES, RECIPES } from './goods';
 import { DISHES, gearWorth, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
 import { mercCount, mercLimit, mercPrice, upkeepPay } from './merc';
+import { needsHands } from './folk';
 import { gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf, WONDER_IDS } from './techs';
 import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem } from './territory';
-import type { Building, BuildingType, Civ, Command, Cost, DishId, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId } from './types';
+import type { Building, BuildingType, Civ, Command, Cost, DishId, FolkWar, FolkWork, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId } from './types';
 import { dist, nearest, random } from './util';
 import { isBig, isWonder } from './wonders';
 import { nodeNear, nodeProblem } from './work';
@@ -316,6 +319,7 @@ function stageNeeds(b: Building): Cost {
 /** 직업은 화톳마루 곁을 지날 때 일에 맞게 바꾼다. */
 const JOB: Record<string, Job> = { gather: 'gatherer', store: 'gatherer', build: 'builder', craft: 'crafter', refine: 'crafter', temper: 'crafter', camp: 'soldier', hunt: 'soldier' };
 export function changeJob(c: Ctx, job: Job | undefined): void {
+  if (job && c.u.job !== job && swapTo(c, job)) return;
   if (job && c.u.job !== job && dist(c.u.pos, c.hall.pos) < 14 && may(c, { type: 'setJob', unitId: c.u.id, job })) { c.out.push({ type: 'setJob', unitId: c.u.id, job }); putOff(c.state, c.bot, 'setJob', 8); }
 }
 /** 비용을 마련하는 다음 걸음. 다 갖췄으면 'ready', 방법이 없으면 'stuck' */
@@ -410,13 +414,14 @@ export function perform(c: Ctx): boolean {
       if (!n || n.amount <= 0 || nodeProblem(state, u, n)) return true;
       // 바로 곁까지 가야 다른 자원을 건드리지 않는다.
       if (!walk(c, n.pos, 1.05)) { if (dist(n.pos, u.pos) > 28) trick(c, 1); return false; }
-      if (trick(c, 0) || (state.nodes.filter(x => x.amount > 0 && dist(x.pos, u.pos) < 7).length >= 3 && trick(c, 2))) press(c); else work(c);
+      if (trick(c, 0) || (state.nodes.filter(x => x.amount > 0 && dist(x.pos, u.pos) < 7).length >= 3 && skillAt(u, 2) !== 'float' && trick(c, 2))) press(c); else work(c);
       return false;
     }
     case 'store': {
       if (!u.carry) return true;
       const s = c.L.stores[u.civId].reduce<Building | null>((m, x) => (!m || gap(x, u.pos) < gap(m, u.pos) ? x : m), null);
       if (!s) return true;
+      if (gap(s, u.pos) > 22 && skillAt(u, 2) === 'float' && trick(c, 2)) { press(c); return false; }
       if (walkTo(c, s, 3)) press(c);
       return false;
     }
@@ -513,7 +518,7 @@ const LATER: Record<string, TechId[]> = {
 /** 1초에 한 번: 배우기, 시대, 정책, 먹기, 갈아입기 */
 export function chores(c: Ctx): void {
   const { state, u, civ, bot } = c, send = (cmd: Command) => { if (may(c, cmd)) c.out.push(cmd); };
-  pickAim(c);
+  pickAim(c); cardChores(c);
   const list = [...EARLY, ...(civ.era >= 1 ? MIDDLE : []), ...(civ.era >= 2 ? LATE[bot.aim ?? 'land'] : []), ...(civ.era >= 3 ? LATER[bot.aim ?? 'land'].filter(t => TECHS[t].era <= civ.era) : [])].filter(t => !knows(civ, t));
   // 이 시대에 꼭 필요한 기술부터. 깨달음을 얻어 싸진 것이 있으면 먼저 배운다.
   const now = list.filter(t => TECHS[t].era === civ.era), left = civ.era < LAST_ERA ? ERAS[civ.era].techs - techsOf(civ, civ.era) : 1, pool = left > 0 && now.length ? now : list;
@@ -521,11 +526,22 @@ export function chores(c: Ctx): void {
   if (next && civ.knowledge >= techCost(civ, next, state.civs)) send({ type: 'learn', civId: civ.id, tech: next });
   const { phase } = state.siege, policy: Policy = phase !== 'peace' && mercCount(state, civ.id) ? 'arms' : civ.debt ? 'trade' : civ.era >= 1 && bot.aim === 'science' ? 'study' : 'labour';
   if (policy !== civ.policy && state.time >= civ.policyAt) send({ type: 'setPolicy', civId: civ.id, policy });
+  villageOrders(c, send);
   if (u.fed < 55 && state.time - u.foughtAt > 7) { const d = (['feast', 'stew', 'bread', 'roast', 'tea'] as DishId[]).find(x => (u.dishes[x] ?? 0) > 0 && ready(c, `eat:${x}`)); if (d) send({ type: 'eat', unitId: u.id, dish: d }); }
   if (u.act || !u.bag.length || !ready(c, '*equip')) return;
   const better = u.bag.findIndex(g => { const old = u.gear[ITEMS[g.item].slot]; return ITEMS[g.item].weapon !== 'gun' && (!old || gearWorth(g) > gearWorth(old)); });
   if (better >= 0) send({ type: 'equip', unitId: u.id, index: better });
   else if (u.bag.length > 8) send({ type: 'discard', unitId: u.id, index: 0 });
+}
+/** 주민에게 내리는 명령 둘. 정복을 노리면 무기를 든 주민을 데리고 나선다. */
+function villageOrders(c: Ctx, send: (cmd: Command) => void): void {
+  const { state, u, civ, bot } = c, folk = civ.folk;
+  if (!folk) return;
+  const war: FolkWar = bot.aim === 'conquest' && state.difficulty !== 'easy' && state.siege.round >= 2 ? 'follow' : 'guard';
+  if (war !== folk.war) send(war === 'follow' ? { type: 'folkWar', civId: civ.id, war, leadId: u.id } : { type: 'folkWar', civId: civ.id, war });
+  if (!ready(c, 'folk')) return;
+  const works = c.L.buildings[civ.id].filter(b => needsHands(state, b)).length, work: FolkWork = Math.min(civ.stock.wood, civ.stock.stone) < 60 ? 'gather' : works > 2 ? 'build' : 'even';
+  if (work !== folk.work) { putOff(state, bot, 'folk', 45); send({ type: 'folkWork', civId: civ.id, work }); }
 }
 /** 돌터부터 노릴 승리를 정하고, 형편이 바뀌면 고친다. */
 function pickAim(c: Ctx): void {

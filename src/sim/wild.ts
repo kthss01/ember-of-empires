@@ -1,4 +1,5 @@
 import { BEASTS, BUILDINGS, CAMP, CAMPS, MATCH_SECONDS, NPC, RAID, RELIC, WORLD } from './config';
+import { campCards, relicCards } from './cards';
 import { holdCamp } from './civs';
 import { isNight } from './clock';
 import { hurtUnit, note, startSwing } from './combat';
@@ -49,6 +50,7 @@ function reward(state: GameState, camp: Camp, civId: number): void {
   if (civ.era >= 2 && camp.level === 3) got.steel = 6;
   for (const [g, n] of costEntries(got)) civ.stock[g] += n;
   civ.deeds.camps++;
+  campCards(state, camp.level, civId, camp.pos);
   const near = people(state).filter(u => u.hero && u.civId === civId && dist(u.pos, camp.pos) < 32);
   let gear = '';
   if (near.length && random(state) < spec.gear) {
@@ -175,6 +177,7 @@ export function searchRelic(state: GameState, u: Unit, dt: number): boolean {
   if (r.progress < 1) return true;
   const civ = state.civs[u.civId], late = 1 + state.time / MATCH_SECONDS, gold = Math.round(RELIC.gold * late), know = Math.round(RELIC.knowledge * late);
   r.found = u.civId; civ.deeds.relics++;
+  relicCards(state, u.civId, r.pos);
   civ.stock.gold += gold; civ.stock.gem += RELIC.gem; civ.knowledge += know;
   note(state, { at: r.pos, kind: 'gain', amount: gold, by: u.id, to: u.id, good: 'gold' });
   pushEvent(state, `옛터에서 찾은 것: 금 ${gold}, 별돌 ${RELIC.gem}, 지식 ${know}`, u.civId, r.pos, 'reward');

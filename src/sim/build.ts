@@ -1,4 +1,5 @@
 import { BEAT, BUILDINGS, ERA_NAMES, STAGES, UPGRADE } from './config';
+import { jobShare } from './cards';
 import { traitOf } from './civs';
 import { addCost, costEntries, GOOD_NAMES, payCost, RECIPES, scaleCost } from './goods';
 import type { Lookup } from './lookup';
@@ -66,7 +67,7 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
   const gain = b.progress - before;
   b.hp = Math.min(b.maxHp, b.hp + gain * b.maxHp * 0.9);
   // 지붕을 올릴 때 가락이 이어질수록 솜씨 좋게 끝난다.
-  if (stage === STAGES[STAGES.length - 1]) b.fine = Math.min(1, b.fine + (gain / (1 - STAGES[STAGES.length - 2].upto)) * Math.min(1, (u.rhythm + (u.job === 'builder' ? 1 : 0)) / BEAT.max));
+  if (stage === STAGES[STAGES.length - 1]) b.fine = Math.min(1, b.fine + (gain / (1 - STAGES[STAGES.length - 2].upto)) * Math.min(1, (u.rhythm + jobShare(u, 'builder')) / BEAT.max));
   train(u, 'builder', dt * 1.1);
   if (b.progress >= 1) finish(state, b);
 }
@@ -76,7 +77,7 @@ function finish(state: GameState, b: Building): void {
   b.maxHp = b.hp = hpFor(b, civ.era, gated(state, civ.id)); b.doneAt = state.time; civ.deeds.built++;
   const before = landGains(state, b.civId);
   if (BUILDINGS[b.type].claim) { recomputeTerritory(state); state.ruins = state.ruins.filter(r => dist(r.pos, b.pos) > BUILDINGS[b.type].radius * 2); }
-  const now = landGains(state, b.civId), more = costEntries(now.goods).map(([g, n]): [Good, number] => [g, n - (before.goods[g] ?? 0)]).filter(([g, n]) => g !== 'gem' && n > 0.25).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  const now = landGains(state, b.civId), more = costEntries(now.goods).map(([g, n]): [Good, number] => [g, n - (before.goods[g] ?? 0)]).filter(([g, n]) => g !== 'gem' && n > 0.1).sort((x, y) => y[1] - x[1]).slice(0, 3);
   if (now.tiles > before.tiles) pushEvent(state, `땅이 ${now.tiles - before.tiles}칸 넓어졌습니다${more.length ? `. 1분마다 ${more.map(([g, n]) => `${GOOD_NAMES[g]} ${Math.round(n * 10) / 10}`).join(', ')}씩 더 모입니다` : ''}`, b.civId, b.pos);
   pushEvent(state, `${BUILDINGS[b.type].name} 완성${b.fine >= 0.7 ? '. 솜씨가 좋아 더 튼튼합니다' : ''}`, b.civId, b.pos);
   bigDone(state, b);

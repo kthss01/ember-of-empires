@@ -74,7 +74,7 @@ describe('장비 만들기', () => {
     expect(withGem).toBeGreaterThan(a); expect(master).toBeGreaterThan(withGem); expect(china).toBeGreaterThan(master);
   });
   it('많이 만들면 실제로 나온 등급이 확률과 비슷하고, 같은 씨앗이면 같다', () => {
-    const roll = () => { const { s, u, craft } = bench(); u.job = 'crafter'; u.mastery.crafter = 700; const n = [0, 0, 0, 0], want = gradeOdds(s, u); for (let i = 0; i < 600; i++) { u.bag = []; u.gear.axe = null; craft('axe1'); n[u.gear.axe!.grade]++; s.civs[0].stock.wood = s.civs[0].stock.stone = 500; } return { n, want }; };
+    const roll = () => { const { s, u, craft } = bench(); u.job = 'crafter'; u.mastery.crafter = 900; const n = [0, 0, 0, 0], want = gradeOdds(s, u); for (let i = 0; i < 600; i++) { u.bag = []; u.gear.axe = null; craft('axe1'); n[u.gear.axe!.grade]++; s.civs[0].stock.wood = s.civs[0].stock.stone = 500; } return { n, want }; };
     const { n, want } = roll(); expect(roll().n).toEqual(n);
     want.forEach((p, i) => expect(Math.abs(n[i] / 600 - p)).toBeLessThan(0.07));
   });

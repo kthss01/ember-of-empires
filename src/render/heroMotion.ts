@@ -48,7 +48,11 @@ const SKILL_MOVE: Record<SkillId, 'lunge' | 'bash' | 'spin' | 'low' | 'slam' | '
   dash: 'lunge', bash: 'bash', whirl: 'spin', pierce: 'lunge', sweep: 'low', leap: 'slam', fan: 'shoot', backstep: 'shoot', longshot: 'shoot',
   cleave: 'spin', hook: 'lunge', frenzy: 'flurry', smash: 'slam', quake: 'slam', roar: 'shout', steady: 'shout', butt: 'bash', volley: 'shout',
   heavy: 'slam', wind: 'shout', harvest: 'spin', hammering: 'flurry', mend: 'shout', brace: 'shout', flask: 'throw', quick: 'shout', whet: 'shout',
+  reed: 'spin', wave: 'flurry', thorns: 'flurry', wheel: 'spin', stump: 'slam', grit: 'shout', bell: 'spin', crater: 'slam', string: 'shoot', emberfall: 'shoot', nail: 'shoot', scatter: 'shoot',
+  seed: 'slam', float: 'throw', raise: 'flurry', stakes: 'slam', smoke: 'throw', bellows: 'shout',
 };
+/** 온몸으로 돌지 않고 무기만 옆으로 지나가는 스킬 */
+const SIDEWAYS: Partial<Record<SkillId, 'left' | 'right'>> = { reed: 'left', bell: 'right' };
 
 /** 한 프레임에 몸짓을 정하는 값. hero.ts가 유닛의 상태에서 뽑아 준다. */
 export interface Drive {
@@ -74,6 +78,8 @@ export interface Drive {
   cut: { shape: 'arc' | 'thrust' | 'slam'; angle: number; length: number; far: number; p: number; turn: number; more: boolean } | null;
   /** 손아귀에서 무기 끝까지의 길이, 찌를 때 자루가 손 안에서 앞으로 미끄러지는 길이, 동작이 끝날 때까지 남은 초 */
   tool: number; slip: number; rest: number;
+  /** 잇달아 때리는 스킬의 몇 번째인가(0부터)와, 다음 것을 위해 되돌리는 진행 0~1 */
+  nth?: number; back?: number;
   /** 오른손에 든 것이 있는가, 왼손이 잡을 자루의 자리(없으면 null) */
   held: boolean; support: number | null;
   /** 무기를 들고 살피는 정도, 진 짐의 무게, 활시위를 당긴 정도 (모두 0~1) */
@@ -226,7 +232,10 @@ export class Motion {
       const move = d.skill ? SKILL_MOVE[d.skill] : null, g = d.after, shooter = (d.weapon === 'bow' || d.weapon === 'gun') && !d.club, c = d.cut, seated = d.seat > 0;
       P.to(K.FIST).to(K.BRACE, still);
       if (shooter && (!move || move === 'shoot')) { if (d.weapon === 'gun') this.fire(P, d, g); else this.shoot(P, d, g > 0 ? 1 : ease(w, 0, 0.85), g); }
-      else if (move === 'spin') { // 크게 한 바퀴 돌며 휘두른다. 몸은 규칙의 칼끝보다 조금 앞서 돈다.
+      else if (d.skill && SIDEWAYS[d.skill]) this.strike(P, SIDEWAYS[d.skill] === 'left' ? SLASH_L : SLASH_R, w, d.sweep, f, d);
+      else if (d.skill === 'wheel') { // 창을 눕혀 잡고 제자리에서 두 바퀴 돈다
+        this.strike(P, SLASH_R, w, d.nth ? 1 : ease(d.sweep, 0, 0.3), f, d); if (!seated) P.v[YAW] = d.sweep * TAU; P.to(K.BRACE, 0.6);
+      } else if (move === 'spin') { // 크게 한 바퀴 돌며 휘두른다. 몸은 규칙의 칼끝보다 조금 앞서 돈다.
         this.strike(P, SLASH_R, w, d.sweep, f, d);
         if (c && !seated) { P.v[YAW] = c.angle + 0.4 * ease(w, 0.7, 1) * (1 - ease(f, 0.3, 1)) - 0.55 * ease(w, 0, 0.6) * (1 - ease(w, 0.7, 1)); this.wield(P, d, 'spin'); }
         else if (!seated) P.v[YAW] = (ease(w, 0.5, 1) * 0.2 + d.sweep * 0.65 + ease(f, 0, 0.5) * 0.15) * TAU;
@@ -240,6 +249,10 @@ export class Motion {
         if (!seated) P.v[Y] += (d.skill === 'leap' ? 0.9 : 0.25) * Math.sin(Math.PI * ease(w, 0.1, 1)) * (g > 0 ? 0 : 1);
         P.to(K.MINE_HIT, d.sweep * (1 - ease(f, 0.4, 1)) * 0.8);
         if (c) this.wield(P, d, 'plain');
+      } else if (move === 'flurry' && d.nth !== undefined) { // 규칙이 세는 번째와 진행을 그대로 따른다
+        const n = d.nth, thorn = d.skill === 'thorns';
+        this.strike(P, thorn ? THRUST : n % 2 ? SLASH_L : SLASH_R, n ? 1 : w, thorn && d.back !== undefined ? 1 - ease(d.back, 0, 0.8) : d.sweep, f, d);
+        if (thorn) P.v[AIM] = ease(w, 0.6, 1) * (1 - ease(f, 0.3, 0.9));
       } else if (move === 'flurry') { // 좌우로 잇달아 벤다
         const n = Math.min(3, Math.floor(g * 4)), u = g * 4 - n;
         if (g <= 0) this.strike(P, SLASH_R, w, 0, 0, d); else this.strike(P, n % 2 ? SLASH_L : SLASH_R, 1, ease(u, 0.25, 0.8), n === 3 ? ease(u, 0.8, 1) : 0, d);

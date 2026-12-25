@@ -18,7 +18,7 @@ function field(level: Difficulty = 'normal'): { s: GameState; b: Unit; me: Unit 
   return { s, b, me };
 }
 /** 무기와 갑옷을 갖추고 체력을 채운다. */
-function arm(s: GameState, u: Unit, kind: WeaponKind): void { u.pos = { x: -60, z: u.civId * 9 }; dress(u, kind, 2); u.mastery.soldier = 400; if (u.bot) u.bot.thinkAt = 1e9; step(s, TICK); u.hp = u.maxHp; }
+function arm(s: GameState, u: Unit, kind: WeaponKind): void { u.pos = { x: -60, z: u.civId * 9 }; dress(u, kind, 2); u.mastery.soldier = 500; if (u.bot) u.bot.thinkAt = 1e9; step(s, TICK); u.hp = u.maxHp; }
 /** 봇의 솜씨로 한 가지 일만 시킨다. 봇은 명령으로만 움직인다. */
 function drive(s: GameState, b: Unit, seconds: number, act: (c: Ctx) => void, each?: () => boolean | void): void {
   const skill = SKILLS[s.difficulty]; let next = 0;

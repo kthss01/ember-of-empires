@@ -2,10 +2,12 @@ import { count, mine, press, putOff, ready, walk, walkTo, type Ctx } from './bot
 import { charger, engage, engineFor, horseOf, joust } from './bot-ride';
 import { armsOf } from './arms';
 import { BODY, CAMPS, HERO, SIEGE } from './config';
-import { isBeast, NPCS, SKILL_LEVEL, SKILLS as SPECS, skillsFor } from './items';
+import { isBeast, npcOf, SKILL_LEVEL, SKILLS as SPECS } from './items';
 import { atWar, mayHurt } from './law';
+import { isMilitia } from './merc';
 import { hostile, unitById } from './npc';
 import { gap, isBarrier } from './shape';
+import { skillAt } from './skills';
 import { bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
 import { damageOf, guardOf, level, weaponOf } from './stats';
 import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2 } from './types';
@@ -15,9 +17,11 @@ import { dist, length, nearest, random } from './util';
 // ---------- 힘 재기 ----------
 
 const alive = (u: Unit): boolean => u.activity !== 'down';
+/** 일하는 주민은 싸울 힘으로 치지 않는다. */
+const fights = (u: Unit): boolean => u.kind !== 'villager' || isMilitia(u);
 /** 1초에 줄 수 있는 피해 */
 function dps(state: GameState, u: Unit): number {
-  if (u.kind !== 'hero') return damageOf(state, u) / NPCS[u.kind].total;
+  if (u.kind !== 'hero') return damageOf(state, u) / npcOf(u).total;
   const w = armsOf(u);
   return (damageOf(state, u) * w.combo.reduce((a, b) => a + b, 0)) / w.combo.length / (w.total + (w.reload ?? 0));
 }
@@ -25,7 +29,7 @@ const tough = (u: Unit): number => u.hp / (1 - guardOf(u));
 /** 무리의 힘. 한꺼번에 때리는 피해와 버티는 체력을 함께 본다. */
 export const forceOf = (state: GameState, us: Unit[]): number => Math.sqrt(us.reduce((n, u) => n + dps(state, u), 0) * us.reduce((n, u) => n + tough(u), 0));
 const near = (c: Ctx, at: Vec2, range: number, ok: (u: Unit) => boolean): Unit[] => c.state.units.filter(u => alive(u) && dist(u.pos, at) < range && ok(u));
-const ours = (c: Ctx, range = 25): Unit[] => near(c, c.u.pos, range, u => u.civId === c.u.civId);
+const ours = (c: Ctx, range = 25): Unit[] => near(c, c.u.pos, range, u => u.civId === c.u.civId && fights(u));
 
 /** 이 야영지를 지금 이길 수 있는가. 무리는 차례로 덤비므로 걸리는 시간으로 잰다. */
 export function canClear(c: Ctx, camp: Camp): boolean {
@@ -39,7 +43,8 @@ export function canClear(c: Ctx, camp: Camp): boolean {
 // ---------- 맞붙어 싸우기 ----------
 
 /** 스킬마다 쓰기 좋은 거리 */
-const NEAR: Partial<Record<SkillId, [number, number]>> = { dash: [2, 6], bash: [0, 2.1], whirl: [0, 2.6], pierce: [0, 4.8], sweep: [0, 3.4], leap: [4, 7.5], cleave: [0, 2.6], hook: [2.5, 4.8], frenzy: [0, 3], smash: [0, 3], quake: [0, 6], roar: [0, 5], fan: [0, 16], backstep: [0, 7], longshot: [8, 26], steady: [6, 30], butt: [0, 2], volley: [4, 40], flask: [3, 13] };
+const NEAR: Partial<Record<SkillId, [number, number]>> = { dash: [2, 6], bash: [0, 2.1], whirl: [0, 2.6], pierce: [0, 4.8], sweep: [0, 3.4], leap: [4, 7.5], cleave: [0, 2.6], hook: [2.5, 4.8], frenzy: [0, 3], smash: [0, 3], quake: [0, 6], roar: [0, 5], fan: [0, 16], backstep: [0, 7], longshot: [8, 26], steady: [6, 30], butt: [0, 2], volley: [4, 40], flask: [3, 13] ,
+  reed: [0, 5], wave: [0, 3.4], thorns: [0, 3.4], wheel: [0, 3], stump: [0, 3], grit: [0, 12], bell: [0, 3], crater: [0, 3.8], string: [3, 18], emberfall: [6, 22], nail: [3, 20], scatter: [0, 6], stakes: [0, 3.8], smoke: [0, 5] };
 
 /** 지금 상대해야 할 적. 덤벼드는 야만인과 짐승, 다칠 수 있는 자리의 다른 문명 */
 export function findFoe(c: Ctx, range: number): Unit | null {
@@ -135,12 +140,25 @@ function worth(c: Ctx, id: SkillId, foe: Unit, d: number): number {
     case 'steady': return u.reloadAt - state.time < 1 && d > 7 ? 1.4 : -1;
     case 'butt': return d < 2 ? 2.6 : -1;
     case 'volley': return u.reloadAt - state.time > 2.2 ? 1.8 : -1;
+    case 'reed': return reeling ? 2.6 : open ? 1.5 : weak ? 0.2 : 0.8;
+    case 'wave': return reeling ? 2.8 : open || many > 1 ? 1.8 : foe.blocking || weak ? -1 : 0.6;
+    case 'thorns': return reeling ? 2.4 : open ? 1.8 : foe.blocking || weak ? -1 : 0.7;
+    case 'wheel': return many > 1 ? 2.6 : foe.act && !foe.act.done ? 1.4 : weak ? -1 : 0.6;
+    case 'stump': return foe.slow.until > state.time ? 2.6 : open || foe.blocking ? 1.6 : 0.5;
+    case 'grit': return u.hp < u.maxHp * 0.5 ? 2.8 : -1;
+    case 'bell': return many > 1 ? 2.2 : foe.blocking || open ? 1.5 : 0.6;
+    case 'crater': return foe.slow.until > state.time ? -1 : many > 1 ? 2.4 : 0.9;
+    case 'string': return weak ? 0.4 : 1.5;
+    case 'emberfall': return many > 1 ? 2.2 : foe.act || foe.draw > 0 || !foe.hero ? 1.4 : 0.6;
+    case 'nail': return u.ammo < 1 || foe.slow.until > state.time ? -1 : d < 12 ? 1.8 : 0.8;
+    case 'scatter': return u.ammo < 1 ? -1 : d < 4.5 ? 2.6 : 0.8;
+    case 'stakes': case 'smoke': return foe.slow.until > state.time ? -1 : many > 1 || u.hp < u.maxHp * 0.6 ? 2 : 1;
     default: return 1;
   }
 }
 /** 형편에 맞는 스킬을 고른다. 쉬움은 드물게, 아무거나 쓴다. */
 function castSkill(c: Ctx, foe: Unit, d: number): boolean {
-  const { state, u, skill } = c, list = skillsFor(u.job, weaponOf(u));
+  const { state, u, skill } = c, list = [0, 1, 2].map(i => skillAt(u, i)!);
   if (u.act || random(state) > skill.cast || (u.job === 'soldier' && !u.gear.weapon) || !ready(c, '*skill')) return false;
   let best = -1, bestScore = skill.charge ? 0.35 : -9;
   for (let slot = 0; slot < 3; slot++) {
@@ -239,7 +257,7 @@ export function duel(c: Ctx, foe: Unit): void {
 export function shouldFlee(c: Ctx, foe: Unit): boolean {
   const { state, u } = c;
   if (state.time < (c.bot.fleeUntil ?? 0)) return true;
-  const home = dist(u.pos, c.hall.pos) < 14, foes = near(c, u.pos, 14, x => x.civId !== u.civId && hostile(x) && mayHurt(state, x.civId, u) && (!x.mind || x.squadId !== null || x.mind.mode !== 'rest'));
+  const home = dist(u.pos, c.hall.pos) < 14, foes = near(c, u.pos, 14, x => x.civId !== u.civId && hostile(x) && mayHurt(state, x.civId, u) && (!x.mind || x.squadId !== null || isMilitia(x) || x.mind.mode !== 'rest'));
   if (!foes.length || home) return false;
   const odds = forceOf(state, ours(c, 16)) / (forceOf(state, foes.length > 3 ? foes.slice(0, 4) : foes) || 1);
   // 이미 거의 쓰러뜨렸으면 끝까지 싸운다.
@@ -267,7 +285,7 @@ export function alarmAt(c: Ctx): Vec2 | null {
 }
 /** 약하고 가까운 곳부터. 이길 만한 곳이 없으면 null */
 export function pickTarget(c: Ctx): Building | null {
-  const { state, u, skill } = c, team = state.units.filter(x => alive(x) && x.civId === u.civId), strong = forceOf(state, team) + (engineFor(c, null) ? 50 : 0);
+  const { state, u, skill } = c, team = state.units.filter(x => alive(x) && x.civId === u.civId && (x.kind !== 'villager' || (isMilitia(x) && c.civ.folk?.war === 'follow'))), strong = forceOf(state, team) + (engineFor(c, null) ? 50 : 0);
   // 정복을 노리면 탈것이 갖춰진 뒤의 공방전에서는 봉화대를 두고 곧장 화톳마루로 간다.
   const crush = c.bot.aim === 'conquest' && state.siege.round >= 3 && !!engineFor(c, null);
   // 땅으로 이기기 직전인 문명은 봉화대를 무너뜨려야 멈춘다.

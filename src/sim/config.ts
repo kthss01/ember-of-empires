@@ -1,4 +1,4 @@
-import type { BuildingType, Cost, Difficulty, Era, FactionId, Job, Policy, ResourceKind, Stock, UnitKind } from './types';
+import type { BuildingType, Cost, Difficulty, Era, FactionId, FolkWar, FolkWork, Job, Policy, ResourceKind, Stock, UnitKind } from './types';
 
 export const TICK = 1 / 20;
 /** 칸 하나의 한 변(m). 맵의 크기를 바꿀 때 칸의 수(GRID)를 그대로 두면 땅에 관한 수치를 다시 맞추지 않아도 된다. */
@@ -105,7 +105,7 @@ export const JOBS: Record<Job, { name: string; desc: string }> = {
 };
 export const JOB_NAMES: Record<Job, string> = { gatherer: '채집가', builder: '건축가', crafter: '장인', soldier: '전사' };
 /** 숙련 1~5단계에 필요한 점수 */
-export const MASTERY = [0, 60, 170, 360, 640];
+export const MASTERY = [0, 60, 180, 420, 850];
 
 export const POLICIES: Record<Policy, { name: string; desc: string }> = {
   labour: { name: '부지런한 손', desc: '채집과 건설이 12% 빨라집니다' },
@@ -229,7 +229,33 @@ export const NPC = {
 export const MERC = {
   gap: 1.5, discount: 0.8, warn: 30, leave: 60, every: 15,
   /** 명령마다 적을 쫓아가는 한계 거리 */
-  leash: { auto: 16, guard: 9, attack: 20, follow: 13 },
+  leash: { auto: 16, guard: 9, attack: 20, follow: 13, /** 지키는 민병이 화톳마루에서 벗어나지 않는 거리 */ folk: 34 },
+};
+
+/**
+ * 주민: 평소에 일하고 전쟁 때 민병이 된다. 규칙은 folk.ts, 정한 까닭은 docs/15-npc.md.
+ * gather와 build는 맨손 플레이어에 견준 솜씨, use는 캔 양에 비해 자원이 줄어드는 비율, crew는 한 공사에 붙는 수,
+ * shy는 캐는 플레이어와 야영지에서 떨어지는 거리, fear는 덤비는 적을 보고 달아나는 거리, want는 창고에 바라는 양의 비
+ */
+export const FOLK = {
+  first: 3, gather: 0.25, build: 0.25, carry: 5, use: 0.4, crew: 2, rest: 13, pace: 0.8, shy: 5, fear: 12, patience: 40,
+  /** 빈자리에 다음 사람이 오기까지의 초. 공방전 중에는 아무도 오지 않는다. */
+  back: 12,
+  want: { wood: 200, stone: 180, food: 110, fiber: 60 } as Partial<Record<ResourceKind, number>>,
+  /** 문명 수마다, 시대별 주민의 한도와 용병까지 더한 한도 */
+  cap: { 2: [5, 6, 7, 8, 8], 3: [5, 5, 6, 7, 7], 4: [4, 4, 5, 5, 5] } as Record<number, number[]>,
+  total: { 2: 18, 3: 15, 4: 11 } as Record<number, number>,
+};
+
+export const FOLK_WORKS: Record<FolkWork, { name: string; desc: string }> = {
+  even: { name: '고르게', desc: '절반까지 공사를 거들고 나머지는 자원을 캡니다' },
+  gather: { name: '자원 먼저', desc: '모두 나무, 돌, 곡식, 섬유를 캡니다' },
+  build: { name: '짓기 먼저', desc: '공사와 고치기부터 합니다' },
+};
+export const FOLK_WARS: Record<FolkWar, { name: string; desc: string }> = {
+  guard: { name: '지키기', desc: '무기를 들고 화톳마루 둘레로 들어온 적을 막습니다' },
+  follow: { name: '따라오기', desc: '무기를 들고 나를 따라다닙니다. 마을은 빕니다' },
+  hide: { name: '숨기', desc: '집에 들어가 다치지 않습니다. 싸우지도 않습니다' },
 };
 
 export interface CampSpec { name: string; crew: UnitKind[]; power: number; /** 다시 모이는 초 */ back: number; /** 알아채는 거리 */ wake: number; gold: number; loot: Cost; /** 장비가 나올 확률 */ gear: number; /** 큰 공격의 반경 */ slam: number }

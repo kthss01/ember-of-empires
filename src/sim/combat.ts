@@ -1,8 +1,9 @@
 import { lateness } from './clock';
 import { ALARM, BEACON, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, LATE, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
 import { armsOf, reloading } from './arms';
+import { cardGuard, cardStrike, cardSum, onDodge, onFell, onParry } from './cards';
 import { feelMomentum, wallOfShields } from './civs';
-import { FINISH, isBeast, NPCS, VEHICLES, type Stroke } from './items';
+import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke } from './items';
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
@@ -60,7 +61,7 @@ export type BlowResult = 'none' | 'dodge' | 'parry' | 'block' | 'break' | 'hit';
 /** 막을 때 줄어드는 피해 비율. 맨손이면 조금만 막는다. */
 export const guardPower = (u: Unit): number => (u.kind === 'hero' && !u.gear.weapon ? 0.3 : armsOf(u).guard);
 /** 흔들림이 이만큼 쌓이면 비틀거린다. */
-export const poiseOf = (u: Unit): number => (u.kind === 'hero' ? COMBAT.poise.base + guardOf(u) * COMBAT.poise.guard : 40 + NPCS[u.kind].hp * 0.5);
+export const poiseOf = (u: Unit): number => (u.kind === 'hero' ? COMBAT.poise.base + guardOf(u) * COMBAT.poise.guard : 40 + npcOf(u).hp * 0.5);
 /** 하던 동작을 끊고 seconds초 동안 비틀거리게 한다. 말을 타고 있었으면 떨어진다. */
 export function stagger(state: GameState, u: Unit, seconds: number): void {
   if (u.activity === 'down') return;
@@ -73,7 +74,7 @@ export function stagger(state: GameState, u: Unit, seconds: number): void {
 export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   if (!mayHurt(state, blow.civId, foe)) return 'none';
   const act = foe.act, id = blow.by?.id ?? 0, by = blow.by, tell = (kind: Hit['kind'], amount = 0) => note(state, { at: foe.pos, kind, amount: Math.round(amount), by: id, to: foe.id });
-  if (act?.kind === 'dodge' && !blow.wound && state.time - act.at >= HERO.dodge.from && state.time - act.at <= HERO.dodge.to) { tell('dodge'); return 'dodge'; }
+  if (act?.kind === 'dodge' && !blow.wound && state.time - act.at >= HERO.dodge.from && state.time - act.at <= HERO.dodge.to) { tell('dodge'); onDodge(state, foe); return 'dodge'; }
   let damage = blow.damage, power = blow.stagger ?? 0.6, push = blow.push ?? 1.5, kind: Hit['kind'] = 'hit', result: BlowResult = 'hit';
   if (by && !blow.wound) by.foughtAt = state.time;
   foe.foughtAt = state.time;
@@ -88,10 +89,11 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
     if (state.time - foe.blockAt <= HERO.parry) {
       foe.stamina = Math.min(HERO.stamina, foe.stamina + COMBAT.block.parryGain);
       if (by && !blow.shot && dist(by.pos, foe.pos) < 6) { stagger(state, by, COMBAT.stagger.parried); by.push.x += (dx / d) * 2.5; by.push.z += (dz / d) * 2.5; }
+      onParry(state, foe);
       tell('parry'); return 'parry';
     }
     const guard = guardPower(foe);
-    foe.stamina -= (power * COMBAT.block.power + (damage / foe.maxHp) * COMBAT.block.damage) * (1.4 - guard) * 1.6 * (blow.breaks ?? 1);
+    foe.stamina -= (power * COMBAT.block.power + (damage / foe.maxHp) * COMBAT.block.damage) * (1.4 - guard) * 1.6 * (blow.breaks ?? 1) * (1 - cardSum(foe, 'brace'));
     if (foe.stamina <= 0) { foe.stamina = 0; damage *= 0.6; result = kind = 'break'; }
     else { damage *= Math.max(1 - guard, blow.over ?? 0); push *= 0.5; result = kind = 'block'; }
   } else {
@@ -102,6 +104,8 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
     if (kind === 'hit' && by?.hero && !blow.sure && random(state) < COMBAT.luck.chance) { k *= COMBAT.luck.power; kind = 'crit'; }
     damage *= k;
   }
+  if (by && !blow.wound) damage *= cardStrike(state, by, foe);
+  damage *= 1 - cardGuard(state, foe);
   damage *= (1 - guardOf(foe)) * (state.time < foe.tough.until ? 1 - foe.tough.power : 1) * wallOfShields(state, foe);
   if (foe.hero && !blow.shot && !blow.wound && result !== 'block') flinch(state, foe);
   if (d > 0.05) { foe.push.x -= (dx / d) * push; foe.push.z -= (dz / d) * push; }
@@ -145,9 +149,9 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
   foe.hp = 0; foe.activity = 'down'; foe.act = null; foe.blocking = false; foe.carry = null; foe.nav = null; foe.target = null; foe.deaths++;
   delete foe.bleed; foe.draw = 0; foe.poise = 0; foe.queued = null; foe.push = { x: 0, z: 0 };
   if (foe.vehicleId !== null) dismount(state, foe);
-  foe.reviveAt = state.time + (foe.kind === 'hero' ? HERO.revive : state.civs[foe.civId].wild ? 4 : NPC.revive);
+  foe.reviveAt = state.time + (foe.kind === 'hero' ? HERO.revive : state.civs[foe.civId].wild || foe.kind === 'villager' ? 4 : NPC.revive);
   const killer = state.civs[blow.civId];
-  if (blow.by) { blow.by.kills++; feelMomentum(state, blow.by, HERO.stamina); }
+  if (blow.by) { blow.by.kills++; feelMomentum(state, blow.by, HERO.stamina); onFell(state, blow.by, foe); }
   if (!killer.wild) {
     killer.deeds.kills++;
     if (state.civs[foe.civId].wild && foe.kind !== 'hero') killer.stock.gold += NPCS[foe.kind].gold;
@@ -162,6 +166,7 @@ export function hurtBuilding(state: GameState, b: Building, damage: number, civI
   if (!mayBreak(state, civId, b.civId, b) || (state.civs[civId].wild && b.type === 'hall')) return;
   alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
   damage /= rousedOf(state, b);
+  damage *= 1 + (by ? cardSum(by, 'siege') : 0);
   const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * wreckPower(state.civs[civId]);
   b.hp -= dealt; b.hurtBy = civId; b.hurtAt = state.time;
   if (b.type === 'hall') {
@@ -256,7 +261,7 @@ export function shotPose(u: Unit, time: number): ShotPose | null {
   if (a) {
     if (a.club || (a.kind !== 'swing' && a.kind !== 'skill')) return null;
     if (w === 'gun') return a.skill === 'volley' && u.ammo > 0 ? (time < a.hitAt - TINY ? load(loaded(a.at) + (1 - loaded(a.at)) * part(a.at, a.hitAt)) : { phase: 'ready', p: 1, power: 1 }) : a.kind === 'swing' ? { phase: 'recoil', p: part(a.hitAt, a.until), power: 1 } : null;
-    if (a.skill && a.skill !== 'fan' && a.skill !== 'backstep' && a.skill !== 'longshot') return null;
+    if (a.skill && a.skill !== 'fan' && a.skill !== 'backstep' && a.skill !== 'longshot' && a.skill !== 'string' && a.skill !== 'emberfall') return null;
     return time < a.hitAt - TINY ? { phase: 'draw', p: part(a.at, a.hitAt), power: part(a.at, a.hitAt) } : { phase: 'loose', p: part(a.hitAt, a.until), power: a.draw ?? 1 };
   }
   if (!spec.reload) return u.draw > 0 ? { phase: u.draw < 1 ? 'draw' : 'hold', p: u.draw, power: u.draw } : null;
@@ -268,7 +273,7 @@ const LOAD = [0.3, 0.8];
 /** 무기를 휘두르기 시작한다. 실제로 맞는 것은 stepAct가 무기가 지나가는 동안 가린다. */
 export function startSwing(state: GameState, u: Unit, dir: Vec2, club = false): boolean {
   if (u.act || u.cooldown > 0) return false;
-  const w = armsOf(u), npc = u.kind === 'hero' ? null : NPCS[u.kind];
+  const w = armsOf(u), npc = u.kind === 'hero' ? null : npcOf(u);
   const step = npc || state.time >= u.comboUntil ? 0 : u.combo % w.combo.length, last = step > 0 && step === w.combo.length - 1;
   const windup = npc?.windup ?? w.windup, total = (npc?.total ?? w.total) * (last ? FINISH : 1), len = length(dir.x, dir.z);
   const to = len > 1e-4 ? { x: dir.x / len, z: dir.z / len } : { x: Math.sin(u.facing), z: Math.cos(u.facing) };
@@ -304,7 +309,7 @@ function sip(state: GameState, u: Unit): void {
 }
 
 /** 한 번의 동작으로 때릴 것들. inside는 몸이, touches는 건물이 닿았는지를 본다. 같은 대상은 a.hit에 남아 한 번만 맞는다. */
-export interface Strike { inside(p: Vec2, r: number): boolean; touches?(b: Building): boolean; damage: number; siege: number; through?: number; blow?: Partial<Blow>; onHit?(foe: Unit, result: BlowResult): void }
+export interface Strike { inside(p: Vec2, r: number): boolean; /** 이 적에게만 곱하는 피해 */ each?(foe: Unit): number; touches?(b: Building): boolean; damage: number; siege: number; through?: number; blow?: Partial<Blow>; onHit?(foe: Unit, result: BlowResult): void }
 /** 돌려주는 값이 false면 튕겨나거나 쓰러져 동작이 끊긴 것이다. */
 export function strike(state: GameState, L: Lookup, u: Unit, a: Act, s: Strike): boolean {
   const from = { x: u.pos.x, z: u.pos.z }, near = nearBuildings(L, from).length > 0;
@@ -315,7 +320,7 @@ export function strike(state: GameState, L: Lookup, u: Unit, a: Act, s: Strike):
     if (foe.activity === 'down' || a.hit.includes(foe.id)) continue;
     const r = foe.vehicleId === null ? BODY.radius : bodyOf(state, foe).r;
     if (!s.inside(foe.pos, r) || !mayHurt(state, u.civId, foe) || !open(foe.pos, r)) continue;
-    const damage = amount();
+    const damage = amount() * (s.each?.(foe) ?? 1);
     a.hit.push(foe.id);
     const result = hurtUnit(state, foe, { damage, civId: u.civId, by: u, from, ...s.blow });
     s.onHit?.(foe, result);
@@ -510,7 +515,7 @@ function clump(state: GameState, L: Lookup, b: Building, range: number): Unit | 
 export function clearFallen(state: GameState): void {
   if (state.ruins.some(r => r.until <= state.time)) state.ruins = state.ruins.filter(r => r.until > state.time);
   if (state.hits.length && state.hits[0].time < state.time - 1.2) state.hits = state.hits.filter(h => h.time >= state.time - 1.2);
-  // 쓰러진 용병과 야만인은 잠시 뒤 사라진다. 용병은 다시 고용해야 한다.
+  // 쓰러진 용병과 야만인은 잠시 뒤 사라진다. 용병은 다시 고용해야 하고, 주민은 folk.ts가 하나씩 돌려보낸다.
   if (state.units.some(u => u.activity === 'down' && u.kind !== 'hero' && state.time > u.reviveAt)) state.units = state.units.filter(u => u.activity !== 'down' || u.kind === 'hero' || state.time <= u.reviveAt);
   if (!state.buildings.some(b => b.hp <= 0)) return;
   for (const b of state.buildings) if (b.hp <= 0) {

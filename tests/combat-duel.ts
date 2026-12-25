@@ -21,7 +21,7 @@ for (const [t, k] of [[4, 1], [5, 2]] as const) for (const id of ['blade', 'spea
   const x: ItemSpec = ITEMS[`${id}3` as ItemId]; (ITEMS as Record<string, ItemSpec>)[`${id}${t}`] ??= { ...x, damage: x.damage && x.damage * 1.12 ** k, hp: x.hp && x.hp * 1.2 ** k };
 }
 /** 한 사람의 차림. 무기와 옷의 등급을 따로 준다. */
-export interface Kit { tier: 1 | 2 | 3 | 4 | 5; arm?: Grade; wear?: Grade; plus?: number }
+export interface Kit { tier: 1 | 2 | 3 | 4 | 5; arm?: Grade; wear?: Grade; plus?: number; /** 카드를 꽂거나 단계를 올리는 일 */ prep?: (u: Unit) => void }
 /** 무기 종류, 새 종류, 또는 '문명:종류' */
 export type Arm = WeaponKind | StyleId | `${FactionId}:${WeaponKind}`;
 export function dress(u: Unit, arm: Arm, as: Kit['tier'] | Kit, armour = true): void {
@@ -30,6 +30,7 @@ export function dress(u: Unit, arm: Arm, as: Kit['tier'] | Kit, armour = true): 
   u.gear.weapon = { ...worn(`${weapon}${tier}`), grade: kit.arm ?? 0, ...(own && { own: own as FactionId }) };
   if (armour) { u.gear.head = worn(`head${tier}`); u.gear.body = worn(`body${tier}`); u.gear.feet = worn(`feet${tier}`); }
   u.job = 'soldier'; u.ammo = 40;
+  kit.prep?.(u);
 }
 /** 능력이 하나도 없는 시험용 문명. 문명의 능력을 고쳐도 무기의 균형 시험이 흔들리지 않게 한다. */
 const PLAIN = 'plain' as FactionId;
@@ -44,6 +45,8 @@ export function field(seed = 1): { s: GameState; a: Unit; b: Unit } {
   a.pos = { x: 0, z: -5 }; b.pos = { x: 0, z: 5 };
   return { s, a, b };
 }
+/** 카드로 얻는 스킬을 쓰는 거리 */
+const CARD_NEAR: Partial<Record<SkillId, number>> = { reed: 5, wave: 3.4, thorns: 3.2, wheel: 2.8, stump: 2.8, grit: 12, bell: 2.8, crater: 3.8, string: 16, emberfall: 20, nail: 20, scatter: 5, stakes: 3.8, smoke: 5 };
 interface Mind { block: number; until: number; seen: number; act: number; strafe: number; held: number }
 const mind = (): Mind => ({ block: 0, until: 0, seen: -1, act: 0, strafe: 1, held: 0 });
 
@@ -60,8 +63,8 @@ function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, 
     else if (r < 0.42 && spec.guard > 0) m.block = s.time + 0.35;
   }
   if (skills && !u.act && s.time > m.act) {
-    const order = [2, 1, 0].filter(i => skillProblem(s, u, i) === null), near: Partial<Record<SkillId, number>> = { dash: 6, bash: 2.2, whirl: 2.6, pierce: 5, sweep: 3.4, leap: 7, cleave: 2.6, hook: 4.8, frenzy: 3, smash: 3, quake: 6, roar: 5, fan: 14, backstep: 7, longshot: 25, steady: 40, butt: 1.9, volley: 40 };
-    const slot = order.find(i => { const id = skillAt(u, i)!; return d < near[id]! && !(id === 'volley' && s.time >= u.reloadAt) && !(id === 'steady' && u.reloadAt - s.time > 1); });
+    const own = (i: number) => (skillAt(u, i)! in CARD_NEAR ? 1 : 0), order = [2, 1, 0].filter(i => skillProblem(s, u, i) === null).sort((x, y) => own(y) - own(x)), near: Partial<Record<SkillId, number>> = { dash: 6, bash: 2.2, whirl: 2.6, pierce: 5, sweep: 3.4, leap: 7, cleave: 2.6, hook: 4.8, frenzy: 3, smash: 3, quake: 6, roar: 5, fan: 14, backstep: 7, longshot: 25, steady: 40, butt: 1.9, volley: 40, ...CARD_NEAR };
+    const slot = order.find(i => { const id = skillAt(u, i)!; return d < near[id]! && !(id === 'volley' && s.time >= u.reloadAt) && !(id === 'steady' && u.reloadAt - s.time > 1) && !(id === 'grit' && u.hp > u.maxHp * 0.6); });
     if (slot !== undefined && random(rng) < 0.25) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ aim: to }) }); applyCommand(s, { type: 'skill', unitId: u.id, slot }); m.act = s.time + SKILLS[skillAt(u, slot)!].total + 0.6; return; }
   }
   const block = s.time < m.block, wobble = (random(rng) - 0.5) * 0.24, aim = { x: to.x * Math.cos(wobble) + to.z * Math.sin(wobble), z: to.z * Math.cos(wobble) - to.x * Math.sin(wobble) };
@@ -86,7 +89,7 @@ export interface Result { winner: 0 | 1 | -1; seconds: number }
 export function duel(wa: Arm, wb: Arm, tier: Kit['tier'] | [Kit, Kit], seed: number, skills = false, armour = true, watch?: (s: GameState) => void): Result {
   const { s, a, b } = field(seed), ma = mind(), mb = mind(), rng = { rng: seed * 7919 };
   dress(a, wa, Array.isArray(tier) ? tier[0] : tier, armour); dress(b, wb, Array.isArray(tier) ? tier[1] : tier, armour);
-  if (skills) a.mastery.soldier = b.mastery.soldier = 400;
+  if (skills) for (const u of [a, b]) u.mastery.soldier = Math.max(500, u.mastery.soldier);
   step(s, TICK); a.hp = a.maxHp; b.hp = b.maxHp;
   // 싸우는 시간은 처음 피해가 난 때부터 센다.
   let first = -1;
