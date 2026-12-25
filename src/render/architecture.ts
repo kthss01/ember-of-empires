@@ -1,5 +1,6 @@
+import type * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
-import { lookEra } from '../sim/era';
+import { lookEra, type LookEra } from '../sim/era';
 import type { BuildingType, Era, FactionId } from '../sim/types';
 import { READY } from './builds';
 import { anvil, around, awning, banner, barrel, bays, bench, clamp, crate, DARK, door, drape, dummy, fenceWall, fire, guardH, IRON, LOG, logs, lookout, MAN, NIGHT, pad, place, PLANK, ramp, ROCK, ROPE, sack, shade, SOIL, spears, steps, trough, wheel } from './builds/common';
@@ -206,6 +207,26 @@ const PLANS: Partial<Record<BuildingType, Plan>> = { house, storehouse, workshop
 
 export type BuildingModel = ReturnType<Kit['build']>;
 const cache = new Map<string, BuildingModel>();
+/** 옛 성벽과 성문 한 칸의 길이와 두께, 성문에 뚫린 길의 너비(builds/old/layouts.ts) */
+const OLD_BARRIER = { w: 3.5, d: 1.1, way: 1.6 };
+const boxOf = (g: THREE.BufferGeometry): THREE.Box3 => { g.computeBoundingBox(); return g.boundingBox!; };
+/**
+ * 아직 새 크기로 옮기지 않은 건물을 새 터에 맞춰 그린다(임시). 옛 모델은 사람보다 작게 지어져 있어서, 통째로 키워 문과 사람 키를 맞추고 밑변이 부딪히는 자리와 같아지게 한다.
+ * 성벽과 성문은 칸이 이어져야 하므로 길이, 두께, 높이를 따로 맞춘다. 문명의 새 모델이 들어오면(builds/index.ts의 READY) 쓰이지 않는다.
+ */
+function grown(type: BuildingType, f: FactionId, era: LookEra, level: number): BuildingModel {
+  const size = sizeOf(type, era, level), old = (lv: number, pad: number): BuildingModel => { const k = new Kit(); oldBuilding(k, type, f, era, lv, pad); return k.build(); };
+  const scale = (m: BuildingModel, x: number, y: number, z: number): BuildingModel => { m.solid.scale(x, y, z); m.glow?.scale(x, y, z); return m; };
+  if (type === 'wall' || type === 'gate') {
+    // 성문은 뚫린 길의 너비를 규칙에 맞춘다(새 크기에서 6m). 그만큼 넓어진 기둥은 옆 칸 성벽 속으로 조금 들어간다.
+    const x = type === 'gate' ? (size.w - 2 * clamp(size.w * 0.25, 0.8, 3)) / OLD_BARRIER.way : size.w / OLD_BARRIER.w;
+    return scale(old(level, 0), x, sizeOf(type, era, 1).h / boxOf(old(1, 0).solid).max.y, size.d / OLD_BARRIER.d);
+  }
+  // 마당을 빼고 지은 몸의 크기를 재서 밑변과 높이를 넘지 않는 가장 큰 배율을 고른다. 마당은 그 배율로 키웠을 때 밑변에 맞도록 미리 줄여 깐다.
+  const b = boxOf(old(level, 0.3).solid), s = Math.max(1, Math.min(size.w / (2 * Math.max(-b.min.x, b.max.x)), size.d / (2 * Math.max(-b.min.z, b.max.z)), size.h / b.max.y));
+  return scale(old(level, Math.min(size.w, size.d) / 2 / s), s, s, s);
+}
+
 /** 아직 제 모습이 없는 건축은 가장 비슷한 것으로 보여 준다. 모델이 들어오면 여기서 지운다. */
 const STAND_IN: Partial<Record<BuildingType, BuildingType>> = { launchpad: 'observatory', lighthouse: 'observatory', skyear: 'observatory', archive: 'academy', garden: 'wonder', greatgate: 'wonder', glasshall: 'wonder', irontower: 'wonder', shellhouse: 'wonder' };
 /**
@@ -219,8 +240,8 @@ export function buildingModel(type: BuildingType, f: FactionId, age: Era, level 
   if (hit) return hit;
   const k = new Kit(), civ = READY[f], lv = Math.max(1, Math.min(3, Math.round(level))), plan = civ && (civ.special?.[type] ?? PLANS[type]);
   if (civ && plan) plan({ k, f, civ, s: civ.styles[era], era, level: lv, cloth: FACTIONS[f].color, ...sizeOf(type, era, lv), eave: next ? 0.6 : 0 });
-  else oldBuilding(k, type, f, era, lv); // 아직 새 크기로 옮기지 않은 문명과 건물
-  const out = k.build();
+  else if (!next) oldBuilding(k, type, f, era, lv); // 아직 새 크기로 옮기지 않은 문명과 건물
+  const out = civ && plan ? k.build() : next ? grown(type, f, era, lv) : k.build();
   cache.set(key, out);
   return out;
 }

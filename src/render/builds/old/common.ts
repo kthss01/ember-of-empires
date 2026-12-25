@@ -12,8 +12,10 @@ export function eaveRoom(c: Site, w: number, d: number, cx = 0, cz = 0): number 
   const a = Math.abs(cx) + w / 2, b = Math.abs(cz) + d / 2, fit = c.r - 0.03;
   return Math.max(0, (-(a + b) + Math.sqrt(Math.max(0, (a + b) ** 2 - 2 * (a * a + b * b - fit * fit)))) / 2);
 }
+/** 마당의 반지름 */
+export const padOf = (c: Site): number => (c.pad ?? c.r) - 0.03;
 /** 마당 바닥. 윗면의 높이를 돌려준다. */
-export function yard(c: Site, r = c.r - 0.03, color = c.s.pave): number {
+export function yard(c: Site, r = padOf(c), color = c.s.pave): number {
   const h = [0.08, 0.1, 0.12][c.era];
   c.k.drum(r - 0.07, r, h, 18, color);
   return h;

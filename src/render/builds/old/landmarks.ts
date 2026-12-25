@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildingType } from '../../../sim/types';
-import { awning, BRONZE, cover, CREAM, DARK, deck, fence, fire, GOLD, hay, IRON, logs, NIGHT, place, PLANK, ring, ROCK, SOIL, STRAW, TAU, tree, WATER, wheel, yard } from './common';
+import { awning, BRONZE, cover, CREAM, DARK, deck, fence, fire, GOLD, hay, IRON, logs, NIGHT, padOf, place, PLANK, ring, ROCK, SOIL, STRAW, TAU, tree, WATER, wheel, yard } from './common';
 import type { Site } from './types';
 
 // 살림, 공성, 문화, 과학 건물. 벽과 지붕과 기둥은 문명의 건축 부품(builds/)을 받아 쓴다. 앞은 z+
@@ -26,7 +26,7 @@ export function landmark(c: Site, type: BuildingType): boolean {
     }
     case 'farm': {
       const y0 = 0.08;
-      k.drum(c.r - 0.1, c.r - 0.03, y0, 14, '#84694a');
+      k.drum(padOf(c) - 0.07, padOf(c), y0, 14, '#84694a');
       [-1.9, -1.1, -0.3, 0.5].forEach((x, i) => { // 이랑마다 다른 작물
         const len = 2 * Math.sqrt(6.76 - x * x) - 0.5, n = Math.round(len / 0.62);
         k.box(0.58, 0.12, len, SOIL, x, 0.05, 0);
@@ -59,7 +59,7 @@ export function landmark(c: Site, type: BuildingType): boolean {
       return true;
     }
     case 'mine': {
-      const y0 = yard(c, c.r - 0.03, '#8d7c66');
+      const y0 = yard(c, padOf(c), '#8d7c66');
       for (const [x, y, z, r, q] of [[0, 0.5, -0.85, 1.3, 0.9], [-1.1, 0.35, -0.6, 0.85, 0.9], [1.15, 0.3, -0.7, 0.85, 0.95], [-0.3, 1.3, -1.05, 0.8, 0.8], [0.6, 1.05, -1.1, 0.75, 0.85]] as const) k.bead(r, x > 0.5 ? '#77746d' : ROCK, x, y, z, q);
       for (const [x, y, z, col] of [[-0.9, 0.95, 0.05, '#d08a4c'], [1.05, 0.9, 0, '#8fb7d0'], [0.3, 1.8, -0.6, '#d08a4c']] as const) k.bead(0.14, col, x, y, z, 1.3);
       k.box(1.1, 1.35, 0.5, NIGHT, 0, y0, 0.1);
@@ -106,7 +106,7 @@ export function landmark(c: Site, type: BuildingType): boolean {
       return true;
     }
     case 'siegeyard': {
-      const y0 = yard(c, c.r - 0.03, '#a48c6a'), H = era === 2 ? 4.3 : 3.6;
+      const y0 = yard(c, padOf(c), '#a48c6a'), H = era === 2 ? 4.3 : 3.6;
       place(c, -1.1, -1.3, 1.9, 1.4, 1.45, y0, { door: [0, 0.85, 1.1] });
       // 기중기와 매달린 공성 망치
       k.beam([1.6, y0, -2], [1.6, y0 + H, -1.3], 0.22, s.frame).beam([0.95, y0, -0.7], [1.6, y0 + H - 0.2, -1.3], 0.16, s.frame).beam([2.25, y0, -0.7], [1.6, y0 + H - 0.2, -1.3], 0.16, s.frame);
