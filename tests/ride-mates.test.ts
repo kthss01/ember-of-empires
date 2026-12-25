@@ -39,6 +39,7 @@ describe('용병 태우기', () => {
     const c = board('chariot'), [p, q] = follow(c.s, c.a, ['pikeman', 'archer']); run(c.s, 5); expect(p.vehicleId).toBeNull(); expect(q.vehicleId).toBe(c.v.id);
   });
   it('병기에는 둘을 곁에 남기고 탄다', () => { const { s, a, v } = board('tortoise'), m = follow(s, a, ['pikeman', 'pikeman', 'pikeman', 'pikeman']); run(s, 6); expect(m.filter(x => x.vehicleId === v.id)).toHaveLength(2); });
+  it('줄당김 투석기에는 하나만 남기고 줄을 당긴다', () => { const { s, a, v } = board('puller'), m = follow(s, a, ['pikeman', 'pikeman', 'pikeman']); run(s, 6); expect(m.filter(x => x.vehicleId === v.id)).toHaveLength(2); });
   it('저장했다 불러와도 똑같이 이어진다', () => {
     const { s, a } = board('truck'); follow(s, a, ['archer', 'pikeman']); run(s, 2); act(s, a, { dir: N }); const t = JSON.parse(JSON.stringify(s)) as GameState; run(s, 3); run(t, 3); expect(JSON.stringify(t)).toBe(JSON.stringify(s));
   });

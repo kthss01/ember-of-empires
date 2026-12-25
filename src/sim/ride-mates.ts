@@ -13,17 +13,17 @@ import { dismount, landing } from './vehicle';
 
 // 따라오는 용병이 앞장선 사람의 탈것에 함께 타는 법. 몰지도, 포와 총탑을 맡지도 않는다.
 
-/** 타러 오는 거리, 올라탈 수 있는 빠르기, 병기 곁에 남아 지키는 수 */
-export const MATES = { from: 20, slow: 3, reach: 1.7, guards: 2 };
+/** 타러 오는 거리, 올라탈 수 있는 빠르기, 병기 곁에 남아 지키는 수. 줄당김 투석기는 당기는 손이 있어야 제값을 해서 하나만 남긴다. */
+export const MATES = { from: 20, slow: 3, reach: 1.7, guards: 2, pullers: 1 };
 
 /** 앞장선 사람이 탄 것에 이 용병이 앉을 자리. 없으면 -1 */
 function seatFor(state: GameState, L: Lookup, v: Vehicle, u: Unit, leader: Unit): number {
   if (v.civId !== u.civId || !readyOf(state, v) || (v.type === 'chariot' && !isRanged(u))) return -1;
-  // 충차와 투석기는 곁을 지킬 둘을 남기고 탄다. 화살을 쏘는 이는 밖에서 더 쓸모 있어 나중에 부른다.
+  // 충차와 투석기는 곁을 지킬 이를 남기고 탄다. 화살을 쏘는 이는 밖에서 더 쓸모 있어 나중에 부른다.
   const base = baseOf(v.type);
   if (base === 'ram' || base === 'catapult') {
     const out = L.units[u.civId].filter(x => x.squadId !== null && x.vehicleId === null && x.activity !== 'down' && dist(x.pos, leader.pos) < MATES.from).sort((a, b) => Number(isRanged(b)) - Number(isRanged(a)) || a.id - b.id);
-    if (out.indexOf(u) < MATES.guards) return -1;
+    if (out.indexOf(u) < (v.type === 'puller' ? MATES.pullers : MATES.guards)) return -1;
   }
   return mateSeat(v);
 }
