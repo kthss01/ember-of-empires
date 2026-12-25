@@ -1,6 +1,6 @@
 import { itemOf, useOf } from '../sim/arms';
 import { bestDish, kindOf } from '../sim/bag';
-import { BODY, DAY, ERAS, HERO, MASTERY } from '../sim/config';
+import { BODY, DAY, ERAS, ERA_NAMES, HERO, MASTERY } from '../sim/config';
 import { costEntries, GOOD_NAMES, LOT, PRICES } from '../sim/goods';
 import { gearPower, GRADES, ITEMS } from '../sim/items';
 import { atWar, ownerAt } from '../sim/law';
@@ -9,7 +9,7 @@ import { gap } from '../sim/shape';
 import { level } from '../sim/stats';
 import { knows, TECHS, WONDER_IDS } from '../sim/techs';
 import { lotPrice, priceOf } from '../sim/trade';
-import type { Building, BuildingType, Civ, Cost, GameState, Gear, Good, ItemId, Job, Stock, Unit, Vec2 } from '../sim/types';
+import type { Building, BuildingType, Civ, Cost, Era, GameState, Gear, Good, ItemId, Job, Stock, Unit, Vec2 } from '../sim/types';
 
 // 화면이 상태를 읽어 사람이 볼 말과 숫자로 바꾸는 곳. 상태를 바꾸지 않는다.
 
@@ -21,7 +21,8 @@ export function josa(word: string, pair: '을를' | '이가' | '은는' | '과�
 }
 
 /** 규칙이 적은 글의 '을(를)' 같은 자리를 앞말의 받침에 맞춰 하나로 고른다. */
-export const fitJosa = (text: string): string => (text.includes('(') ? text.replace(/([가-힣])(['’"]?)(을\(를\)|이\(가\)|은\(는\)|과\(와\)|와\(과\))/g, (_, last: string, quote: string, pair: string) => last + quote + josa(last, ({ 을: '을를', 이: '이가', 은: '은는', 과: '과와', 와: '과와' } as const)[pair[0] as '을']).slice(1)) : text);
+export const fitJosa = (text: string): string => (text.includes('(') ? text.replace(/([가-힣])(['’"]?)(을\(를\)|이\(가\)|은\(는\)|과\(와\)|와\(과\))/g, (_, last: string, quote: string, pair: string) => last + quote + josa(last, ({ 을: '을를', 이: '이가', 은: '은는', 과: '과와', 와: '과와' } as const)[pair[0] as '을']).slice(1))
+  .replace(/([가-힣])(['’"]?)\(으\)로/g, (_, last: string, quote: string) => `${last}${quote}${[0, 8].includes((last.charCodeAt(0) - 0xac00) % 28) ? '' : '으'}로`) : text);
 
 // ---------- 하루와 땅 ----------
 
@@ -83,7 +84,7 @@ export function gearStats(g: Gear, other?: Gear | null): StatLine[] {
 }
 export const gearName = (g: Gear): string => itemOf(g).name + (g.plus ? ` +${g.plus}` : '');
 /** 아직 만들 수 없는 이유 */
-export const itemLock = (civ: Civ, item: ItemId): string | null => { const t = ITEMS[item].tech; return t && !knows(civ, t) ? `'${TECHS[t].name}' 기술 필요` : null; };
+export const itemLock = (civ: Civ, item: ItemId): string | null => { const t = ITEMS[item].tech, era = (ITEMS[item].tier - 1) as Era; return civ.era < era ? `'${ERA_NAMES[era]}' 시대부터` : t && !knows(civ, t) ? `'${TECHS[t].name}' 기술 필요` : null; };
 export const quickDish = bestDish;
 /** 가방 속 가장 센 무기. 둘째 자리가 비었을 때 Q가 대신 든다. */
 export function otherWeapon(u: Unit): Gear | null {

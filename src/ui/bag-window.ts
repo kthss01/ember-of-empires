@@ -11,7 +11,7 @@ import { dyeProblem, hasLook, LOOK_IDS, LOOK_PARTS, LOOKS } from '../sim/wardrob
 import type { Portrait } from '../render/portrait';
 import type { Tools } from './cards-window';
 import { clock } from './dom';
-import { dishIcon, goodIcon, uiIcon } from './icons';
+import { dishIcon, goodIcon, jobIcon, uiIcon } from './icons';
 import { ghostArt, itemArt } from './item-art';
 import { gearName, gearStats, gradeColor, quickDish } from './read';
 
@@ -36,7 +36,7 @@ export function gearCard(g: Gear, other?: Gear | null, vs = ''): string {
   return `<div class="item"><div class="cell big g${g.grade}">${gearFace(g)}</div><div><b class="name" style="color:${gradeColor(g)}">${gearName(g)}</b><p class="dim">${GRADES[g.grade].name} ${kind}${s.slot === 'charm' ? '' : ` ${s.tier}단계`}${g.by ? `<br>${g.by}이(가) 만듦` : ''}</p></div></div>
     <ul class="lines">${gearStats(g, other).map(l => `<li><span>${l.name}</span><b>${l.text}</b>${l.diff === null ? '' : l.diff === 0 ? '<em>=</em>' : `<em class="${l.diff > 0 ? 'good' : 'bad'}">${l.diff > 0 ? '▲' : '▼'} ${amount(l)}</em>`}</li>`).join('')}</ul>
     ${g.perks?.length ? `<ul class="perks">${g.perks.map(p => `<li><b>${PERKS[p].name}</b> ${PERKS[p].desc}</li>`).join('')}</ul>` : ''}
-    <p class="about">${s.desc}${w ? `<br><span class="dim">${w.range ? `사거리 ${w.range}m${w.reload ? `, 다시 재는 데 ${w.reload}초` : ''}` : `닿는 거리 ${w.reach}m, 연속 ${w.combo.length}번`}</span>` : ''}</p>${vs}`;
+    <p class="gearabout">${s.desc}${w ? `<br><span class="dim">${w.range ? `사거리 ${w.range}m${w.reload ? `, 다시 재는 데 ${w.reload}초` : ''}` : `닿는 거리 ${w.reach}m, 연속 ${w.combo.length}번`}</span>` : ''}</p>${vs}`;
 }
 
 export class BagView {
@@ -93,6 +93,8 @@ export class BagView {
 
   /** 아직 살펴보지 않은 새 장비의 수 */
   get news(): number { return this.fresh.size; }
+  /** 다른 창에서 이미 본 장비 */
+  seen(id: number): void { this.known.add(id); this.fresh.delete(id); }
   /** 새로 들어온 장비에 표시를 붙인다. 창이 닫혀 있을 때도 부른다. */
   watch(hero: Unit, first: boolean): void {
     if (first) { this.known.clear(); this.fresh.clear(); this.reset(); }
@@ -184,12 +186,12 @@ export class BagView {
   private gear(state: GameState, u: Unit, t: Tools): string {
     const civ = state.civs[u.civId], old = outdatedIn(u), next = nextBag(u), grow = growProblem(state, u);
     const stats: [string, string][] = [['피해', damageOf(state, u).toFixed(1)], ['체력', `${u.maxHp}`], ['피해 감소', pct(guardOf(u))], ['이동', `${speedOf(state, u).toFixed(1)}m/s`], ['추위 막기', pct(warmOf(state, u))], ['드는 양', `${carryMax(state, u)}`]];
-    const doll = `<section class="doll"><div class="side">${(['head', 'body', 'feet', 'cloak'] as const).map(s => this.worn(t, u, s)).join('')}</div>
+    const doll = `<section class="doll"><div class="slotcol">${(['head', 'body', 'feet', 'cloak'] as const).map(s => this.worn(t, u, s)).join('')}</div>
       <div class="me" data-keep="portrait"></div>
-      <div class="side">${this.worn(t, u, 'weapon')}${this.worn(t, u, 'spare', 'Q')}${this.worn(t, u, 'charm')}${this.worn(t, u, 'charm2')}</div>
+      <div class="slotcol">${this.worn(t, u, 'weapon')}${this.worn(t, u, 'spare', 'Q')}${this.worn(t, u, 'charm')}${this.worn(t, u, 'charm2')}</div>
       <div class="toolrow">${(['axe', 'pick', 'hammer'] as const).map(s => this.worn(t, u, s)).join('')}</div>
       <dl class="stats">${stats.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></section>`;
-    const bag = `<section class="sack"><div class="row"><h3>가방 <small>${u.bag.length}/${bagSize(u)}</small></h3>${this.melting ? '' : `${t.btn('<kbd>R</kbd> 가지런히', () => this.cmd({ type: 'tidy' }), { cls: 'quiet' })}${t.btn('녹이기', () => { this.melting = new Set(old.map(g => g.id!)); this.sel = null; }, { cls: 'quiet', off: !u.bag.length })}`}</div>${this.grid(t, u)}
+    const bag = `<section class="sack"><div class="row"><h3>가방 <small>${u.bag.length}/${bagSize(u)}</small></h3>${this.melting ? '' : `${t.btn('<kbd>R</kbd> 가지런히', () => this.cmd({ type: 'tidy' }), { cls: 'quiet' })}${t.btn('녹이기', () => { this.melting = new Set(old.map(g => g.id!)); this.sel = this.beltSel = this.slotSel = null; }, { cls: 'quiet', off: !u.bag.length })}`}</div>${this.grid(t, u)}
       ${next && !this.melting ? t.btn(`${uiIcon('up')}<span>${next.cells}칸으로 키우기</span>${costHtml(civ.stock, next.cost)}`, () => this.cmd({ type: 'growBag' }), { cls: 'line grow', off: !!grow, label: `${next.cells}칸으로 키우기` }) : ''}
       <div class="belt" aria-label="빠른 칸">${(u.belt ?? BELT).map((b, i) => this.beltCell(t, u, b, i)).join('')}</div></section>`;
     return `<div class="bagw">${doll}${bag}<section class="detail">${this.side(state, u, t)}</section></div>`;
@@ -279,10 +281,10 @@ export class BagView {
 
   private looks(state: GameState, u: Unit, t: Tools): string {
     const list = LOOK_IDS.filter(id => LOOKS[id].part === this.part), on = u.wear?.[this.part], show = this.lookOver ? LOOKS[this.lookOver] : on ? LOOKS[on] : null, problem = this.lookOver ? dyeProblem(state, u, this.lookOver) : null;
-    const swatch = (id: LookId) => { const s = LOOKS[id].show; return s.dye ? `<i class="dye" style="--d:${s.dye}"></i>` : itemArt(s.head ? `head${s.head as 1}` : s.cloak ? `cloak${s.cloak as 1}` : s.body ? `body${s.body as 1}` : 'body1'); };
+    const swatch = (id: LookId) => { const s = LOOKS[id].show; return s.dye ? `<i class="dye" style="--d:${s.dye}"></i>` : s.job ? jobIcon(s.job) : s.era !== undefined ? `<span class="era">${uiIcon('warm').repeat(s.era + 1)}</span>` : itemArt(s.head ? `head${s.head as 1}` : s.cloak ? `cloak${s.cloak as 1}` : s.body ? `body${s.body as 1}` : 'body1'); };
     return `<div class="bagw wardrobe"><section class="doll wide"><div class="me" data-keep="portrait"></div></section>
       <section class="sack"><div class="seg parts">${(Object.keys(LOOK_PARTS) as LookPart[]).map(p => t.btn(`${LOOK_PARTS[p]}${u.wear?.[p] ? ' <i class="dot"></i>' : ''}`, () => { this.part = p; }, { on: this.part === p })).join('')}</div>
-      <div class="looks">${t.btn(`${uiIcon('shield')}<span>${this.part === 'dye' ? '본디 색' : '입은 장비 그대로'}</span>`, () => this.cmd({ type: 'dressUp', part: this.part, look: null }), { cls: 'lookcard', on: !on, data: ' data-look=""' })}${list.map(id => { const have = hasLook(u, id); return t.btn(`${have || LOOKS[id].cost ? '' : `<i class="locked">${uiIcon('lock')}</i>`}${LOOKS[id].show.head === 0 || LOOKS[id].show.cloak === 0 ? '<i class="blank"></i>' : swatch(id)}<span>${LOOKS[id].name}</span>`, () => this.cmd({ type: 'dressUp', part: this.part, look: id }), { cls: `lookcard${LOOKS[id].part === 'body' && LOOKS[id].show.job ? ' job' : ''}${have ? '' : LOOKS[id].cost ? ' dyeable' : ' lock'}`, on: on === id, data: ` data-look="${id}"` }); }).join('')}</div></section>
+      <div class="looks">${t.btn(`${uiIcon('shield')}<span>${this.part === 'dye' ? '본디 색' : '입은 장비 그대로'}</span>`, () => this.cmd({ type: 'dressUp', part: this.part, look: null }), { cls: 'lookcard', on: !on, data: ' data-look=""' })}${list.map(id => { const have = hasLook(u, id); return t.btn(`${have || LOOKS[id].cost ? '' : `<i class="locked">${uiIcon('lock')}</i>`}${LOOKS[id].show.head === 0 || LOOKS[id].show.cloak === 0 ? '<i class="blank"></i>' : swatch(id)}<span>${LOOKS[id].name}</span>`, () => this.cmd({ type: 'dressUp', part: this.part, look: id }), { cls: `lookcard${have ? '' : LOOKS[id].cost ? ' dyeable' : ' lock'}`, on: on === id, data: ` data-look="${id}"` }); }).join('')}</div></section>
       <section class="detail"><h3>${show ? show.name : LOOK_PARTS[this.part]}</h3>${show ? `<p class="dim">${this.lookOver && hasLook(u, this.lookOver) ? '가지고 있습니다. 누르면 입습니다.' : `얻는 길: ${show.how}`}</p>${show.cost && this.lookOver && !hasLook(u, this.lookOver) ? costHtml(state.civs[u.civId].stock, show.cost) : ''}${problem ? `<p class="bad">${problem}</p>` : ''}` : '<p class="dim">올려 보면 입은 모습이 바로 보입니다.</p>'}
         <p>의상은 모습만 바꿉니다. 능력은 입은 장비가 정하고, 손에 든 무기는 늘 그대로 보입니다.</p></section></div>`;
   }

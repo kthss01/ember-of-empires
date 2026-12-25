@@ -1,27 +1,25 @@
 import { feastFor, feastProblem, holdFor, launchProblem, WORLD_FEAST } from '../sim/finale';
 import { isBig } from '../sim/wonders';
 import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FACTIONS, HERO, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
-import { itemOf, ownMark, specOfItem, useOf } from '../sim/arms';
 import { extraLimit } from '../sim/civs';
-import { bagSize } from '../sim/bag';
 import { landOf } from '../sim/land';
 import { stageOf, upgradeCost } from '../sim/build';
-import { gradeOdds } from '../sim/craft';
 import { eraCost, eraProblem, studyRate } from '../sim/era';
 import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES } from '../sim/goods';
-import { AMMO, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS, type WeaponSpec } from '../sim/items';
+import { DISHES, HIRABLE, NPCS, VEHICLES, WEAPONS } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap } from '../sim/shape';
 import { knows, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
-import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Gear, Good, ItemId, Policy, Slot, TechId, Unit, VehicleType } from '../sim/types';
+import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Good, ItemId, Policy, TechId, Unit, VehicleType } from '../sim/types';
 import { cultureGoal, landGoal, victories } from '../sim/victory';
 import { BagView, type BagPage } from './bag-window';
 import { CardsView, type Tools } from './cards-window';
+import { CRAFT_TABS, CraftView } from './craft-window';
 import { clock, el, moveFocus, patch } from './dom';
-import { buildingIcon, dishIcon, goodIcon, itemIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
+import { buildingIcon, dishIcon, goodIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
 import { jobsHtml } from './jobs-window';
-import { BUILD_GROUPS, gearName, gearStats, gradeColor, itemLock, landTiles, marketPrice, masteryView, mercs, needs, ownCount } from './read';
+import { BUILD_GROUPS, landTiles, marketPrice, mercs, needs, ownCount } from './read';
 
 export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place';
 export interface WindowHooks {
@@ -35,12 +33,10 @@ interface Ctx { state: GameState; hero: Unit; civ: Civ }
 interface Tab { id: string; name: string }
 
 const TITLES: Record<Exclude<WinId, 'place'>, string> = { bag: '가방과 장비', card: '카드', tech: '문명', job: '직업', victory: '승리', build: '짓기' };
-const CRAFT_TABS: { id: string; name: string; slots: Slot[] }[] = [
-  { id: 'arms', name: '무기', slots: ['weapon'] }, { id: 'wear', name: '옷', slots: ['head', 'body', 'feet', 'cloak'] }, { id: 'tools', name: '도구', slots: ['axe', 'pick', 'hammer'] }, { id: 'charm', name: '장신구', slots: ['charm'] },
-];
+
 /** 건물마다 열리는 창의 탭 */
 const PLACE_TABS: Partial<Record<BuildingType, Tab[]>> = {
-  workshop: [{ id: 'refine', name: '가공' }, ...CRAFT_TABS, { id: 'supply', name: '물약과 총알' }, { id: 'temper', name: '벼리기' }], cookfire: [{ id: 'cook', name: '요리' }], market: [{ id: 'market', name: '재료' }, { id: 'stall', name: '장비' }], storehouse: [{ id: 'chest', name: '보관함' }],
+  workshop: [{ id: 'refine', name: '가공' }, ...CRAFT_TABS, { id: 'temper', name: '손보기' }], cookfire: [{ id: 'cook', name: '요리' }], market: [{ id: 'market', name: '재료' }, { id: 'stall', name: '장비' }], storehouse: [{ id: 'chest', name: '보관함' }],
   barracks: [{ id: 'hire', name: '용병' }], stable: [{ id: 'ride', name: '탈것' }], siegeyard: [{ id: 'ride', name: '공성 무기' }], hall: [{ id: 'job', name: '직업' }, { id: 'chest', name: '보관함' }],
 };
 
@@ -53,10 +49,10 @@ export class Windows {
   private tabs: Record<string, string> = {};
   private acts: ((e: MouseEvent) => void)[] = [];
   private drawn = 0;
-  private gem = false;
   private count = 5;
   private cards = new CardsView();
   private bags = new BagView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd));
+  private crafts = new CraftView(this.root, () => { this.drawn = 0; }, cmd => this.hook.send(cmd), id => this.bags.seen(id));
   private met: string | null = null;
   private sure: { key: string; until: number } | null = null;
   private hovered: ItemId | null = null;
@@ -80,7 +76,7 @@ export class Windows {
   show(id: WinId, placeId: number | null = null): void {
     const fresh = this.open !== id || this.placeId !== placeId;
     this.open = id; this.placeId = placeId; this.drawn = 0; this.root.hidden = false; this.sure = null;
-    if (fresh) { this.cards.reset(); this.bags.reset(); this.root.scrollTop = 0; this.root.focus({ preventScroll: true }); this.hook.tick(); }
+    if (fresh) { this.cards.reset(); this.bags.reset(); this.crafts.reset(); this.root.scrollTop = 0; this.root.focus({ preventScroll: true }); this.hook.tick(); }
   }
   close(): void {
     if (!this.open) return;
@@ -167,20 +163,13 @@ export class Windows {
     }
   }
 
-  private gearDetail(g: Gear, other?: Gear | null): string {
-    const s = itemOf(g), lines = gearStats(g, other);
-    return `<div class="item"><div class="big g${g.grade}">${itemIcon(g.item)}</div><div><b style="color:${gradeColor(g)}">${gearName(g)}</b><p class="dim">${GRADES[g.grade].name} ${SLOT_NAMES[s.slot]}, ${s.tier}단계</p></div></div>
-      <ul class="lines">${lines.map(l => `<li><span>${l.name}</span><b>${l.text}</b>${l.diff === null ? '' : l.diff === 0 ? '<em>같음</em>' : `<em class="${l.diff > 0 ? 'good' : 'bad'}">${l.diff > 0 ? '▲' : '▼'} ${l.name === '피해' ? Math.abs(l.diff).toFixed(1) : l.name === '체력' ? Math.abs(l.diff).toFixed(0) : `${Math.round(Math.abs(l.diff) * 100)}%`}</em>`}</li>`).join('')}</ul>
-      <p>${s.desc}</p>${other === undefined ? '' : `<p class="dim">지금: ${other ? `${GRADES[other.grade].name} ${gearName(other)}` : '없음'}</p>`}`;
-  }
-
   // ---------- 건물 ----------
 
   private place(c: Ctx, b: Building): string {
     const done = b.progress >= 1, own = done ? PLACE_TABS[b.type] ?? [] : [], tabs = [...own, { id: 'info', name: '건물' }], key = `place:${b.type}`, tab = this.tab(key, tabs);
     const spec = BUILDINGS[b.type], craft = CRAFT_TABS.find(t => t.id === tab);
     this.root.dataset.tab = tab;
-    const body = craft ? this.craft(c, craft.slots) : tab === 'refine' ? this.refine(c, b) : tab === 'supply' ? this.supply(c) : tab === 'temper' ? this.temper(c) : tab === 'cook' ? this.cook(c) : tab === 'market' ? this.market(c, b)
+    const body = craft ? this.crafts.render(c.state, c.hero, this.tools, craft.id) : tab === 'refine' ? this.refine(c, b) : tab === 'temper' ? this.crafts.repair(c.state, c.hero, this.tools) : tab === 'cook' ? this.cook(c) : tab === 'market' ? this.market(c, b)
       : tab === 'chest' || tab === 'stall' ? this.bags.render(c.state, c.hero, this.tools, tab)
       : tab === 'hire' ? this.hire(c) : tab === 'ride' ? this.vehicles(c, b.type as 'stable' | 'siegeyard') : tab === 'job' ? this.jobs(c) : this.info(c, b);
     return this.head(spec.name, buildingIcon(b.type), tabs, tab, key, b.type === 'hall' ? '' : `<span class="note">${b.level}단계</span>`) + body;
@@ -219,29 +208,6 @@ export class Windows {
         return this.btn(`${goodIcon(m)}<span><b>${GOOD_NAMES[m]}</b> <small>가진 것 ${Math.floor(c.civ.stock[m])}</small></span>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, total)}<small class="dim">${this.count}개에 ${Math.round(r.seconds * this.count)}초</small>`, () => this.hook.send({ type: 'refine', unitId: c.hero.id, good: m, count: this.count }), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, r.cost), n: i + 1 });
       }).join('')}</div>`;
   }
-  private craft(c: Ctx, slots: Slot[]): string {
-    const list = ITEM_IDS.filter(i => slots.includes(ITEMS[i].slot)), show = this.hovered && list.includes(this.hovered) ? this.hovered : list[0], s = ITEMS[show], odds = gradeOdds(c.state, c.hero, this.gem), full = c.hero.bag.length >= bagSize(c.hero);
-    return `<div class="craft"><div class="grid three">${list.map((id, i) => {
-      const it = specOfItem(id, c.civ.factionId), lock = itemLock(c.civ, id), cost = this.withGem(it.cost), worn = c.hero.gear[it.slot]?.item === id;
-      return this.btn(`${itemIcon(id)}<span><b>${it.name}</b>${worn ? ' <small class="good">쓰는 중</small>' : ''}</span>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, cost)}`, () => this.hook.send({ type: 'craft', unitId: c.hero.id, item: id, ...(this.gem ? { gem: true } : {}) }), { cls: 'tile', off: !!lock || full || !canAfford(c.civ.stock, cost), item: id, n: i + 1 });
-    }).join('')}</div><aside class="detail">${this.gearDetail({ item: show, plus: 0, grade: 0, ...ownMark(c.state, c.civ.id, show) }, c.hero.gear[s.slot])}${s.weapon ? weaponNote(useOf(show, c.civ.factionId)) : ''}
-      <h3>나올 등급</h3><div class="odds">${odds.map((o, g) => `<span style="--c:${GRADES[g as 0].color};flex-grow:${Math.max(0.12, o)}"><b>${Math.round(o * 100)}%</b><small>${GRADES[g as 0].name}</small></span>`).join('')}</div>
-      <p class="dim">${c.hero.job === 'crafter' ? `장인 ${masteryView(c.hero, 'crafter').level}단계` : '장인이 만들면 더 좋은 등급이 나옵니다.'}</p>${this.btn(`${goodIcon('gem')} 별돌 하나 더 넣기 <small>가진 것 ${Math.floor(c.civ.stock.gem)}</small>`, () => { this.gem = !this.gem; }, { on: this.gem })}${full ? '<p class="bad">가방이 가득 찼습니다.</p>' : ''}</aside></div>`;
-  }
-  private withGem(cost: Cost): Cost { return this.gem ? { ...cost, gem: (cost.gem ?? 0) + 1 } : cost; }
-  private supply(c: Ctx): string {
-    const u = c.hero, fire = knows(c.civ, 'fire'), gun = knows(c.civ, 'gunpowder');
-    const one = (item: 'potion' | 'ammo', name: string, have: string, desc: string, cost: Cost, lock: string | null, n: number) => this.btn(`${itemIcon(item)}<span><b>${name}</b> <small>${have}</small></span><small class="dim">${desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, cost)}`, () => this.hook.send({ type: 'craft', unitId: u.id, item }), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, cost), n });
-    return `<div class="grid two-c">${one('potion', '물약', `${u.potions}/${HERO.potionMax}`, `체력을 ${Math.round(HERO.potionHeal * 100)}% 채웁니다. 싸우는 중에도 마십니다.`, POTION, fire ? null : `'${TECHS.fire.name}' 기술 필요`, 1)}${one('ammo', `총알 ${AMMO.count}발`, `${u.ammo}/${AMMO.max}`, '화승총에 씁니다.', AMMO.cost, gun ? null : `'${TECHS.gunpowder.name}' 기술 필요`, 2)}</div>`;
-  }
-  private temper(c: Ctx): string {
-    const u = c.hero, list = SLOTS.filter(s => u.gear[s] && s !== 'charm' && s !== 'charm2');
-    return `<p class="dim">입은 장비를 벼리면 한 번에 ${Math.round(TEMPER.power * 100)}%씩, 모두 ${TEMPER.max}번 좋아집니다.</p><div class="grid two-c">${list.map((s, i) => {
-      const g = u.gear[s]!, end = g.plus >= TEMPER.max, cost = temperCost(g.item, g.plus);
-      return this.btn(`${itemIcon(g.item)}<span><b style="color:${gradeColor(g)}">${gearName(g)}</b> <small>${SLOT_NAMES[s]}</small></span><span class="plus" aria-label="${g.plus}번 벼림">${'◆'.repeat(g.plus)}${'◇'.repeat(TEMPER.max - g.plus)}</span>${end ? '<span class="why">다 벼렸습니다</span>' : this.cost(c, cost)}`, () => this.hook.send({ type: 'temper', unitId: u.id, slot: s }), { cls: 'tile', off: end || !canAfford(c.civ.stock, cost), n: i + 1 });
-    }).join('') || '<p>먼저 장비를 만들어 입으세요.</p>'}</div>`;
-  }
-
   // ---------- 화덕, 장터, 수련터, 마구간 ----------
 
   private cook(c: Ctx): string {
@@ -315,7 +281,7 @@ function winSteps(v: { need: string; steps?: { text: string; done: boolean }[]; 
 }
 /** 메뉴에서는 이유를 짧게 줄인다. */
 const shortLock = (text: string): string => text.replace(/ (기술을 먼저 배워야 합니다)$/, ' 기술 필요').replace('시대부터 지을 수 있습니다', '시대부터').replace(/^.*?은\(는\) 지금 /, '지금은 ').replace('까지 지을 수 있습니다', '까지');
-const weaponNote = (s: WeaponSpec): string => { return `<p class="dim">${s.range ? `사거리 ${s.range}m${s.reload ? `, 다시 재는 데 ${s.reload}초` : ''}` : `닿는 거리 ${s.reach}m, 연속 ${s.combo.length}번, 막으면 피해 ${Math.round(s.guard * 100)}% 감소`}</p>`; };
+
 export const meter = (name: string, part: number, text: string): string => `<div class="meter"><span>${name}</span><div><i style="width:${(Math.min(1, Math.max(0, part)) * 100).toFixed(1)}%"></i></div><b>${text}</b></div>`;
 
 /** 네 단계 공사 상태와 모자란 자재 */

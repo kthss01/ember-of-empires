@@ -8,21 +8,21 @@ import type { ItemId } from '../sim/types';
 
 const p = (cls: string, d: string) => `<path class="${cls}" d="${d}"/>`;
 const tilt = (body: string) => `<g transform="rotate(45 12 12)">${body}</g>`;
-const shaft = (from: number, to: number, r = 0.95) => p('w', `M${12 - r} ${from}h${r}v${to - from}h-${r}z`) + p('wd', `M12 ${from}h${r}v${to - from}h-${r}z`);
+const shaft = (from: number, to: number, r = 1.55) => p('w', `M${12 - r} ${from}h${r}v${to - from}h-${r}z`) + p('wd', `M12 ${from}h${r}v${to - from}h-${r}z`);
 /** 묶은 끈 */
-const tie = (y: number, h = 2.2, r = 1.5) => p('l', `M${12 - r} ${y}h${r * 2}v${h}h-${r * 2}z`);
-const grip = (from: number, to: number) => p('l', `M10.700 ${from}h2.600v${to - from}h-2.600z`) + p('line', `M10.700 ${from + 1.6}l2.600 1M10.700 ${from + 3.4}l2.600 1`);
+const tie = (y: number, h = 2.2, r = 2.1) => p('l', `M${12 - r} ${y}h${r * 2}v${h}h-${r * 2}z`);
+const grip = (from: number, to: number) => p('l', `M10.300 ${from}h3.400v${to - from}h-3.400z`) + p('line', `M10.300 ${from + 1.6}l3.400 1M10.300 ${from + 3.4}l3.400 1`);
 
 type Draw = (tier: number) => string;
 const DRAW: Record<string, Draw> = {
   blade: t => tilt(t === 1
-    ? p('h', 'M12-1 9 3.500l.7 4.500-1.200 4 1.700 4.500H12z') + p('s', 'M12-1l2.700 4-.9 4 1.400 4.500-1.500 5H12z') + tie(15.6, 2.4, 1.9) + shaft(18, 24.5, 1.1)
+    ? p('h', 'M12-1 9 3.500l.7 4.500-1.200 4 1.700 4.500H12z') + p('s', 'M12-1l2.700 4-.9 4 1.400 4.500-1.500 5H12z') + tie(15.6, 2.4, 2.3) + shaft(18, 24.5)
     : p('h', `M12-2 ${t === 2 ? '9.300 3l.8 6-1 7' : '9.500 1.500V16'}H12z`) + p('s', `M12-2 ${t === 2 ? '14.700 3l-.8 6 1 7' : '14.500 1.500V16'}H12z`) + p('m', t === 2 ? 'M7.800 15.800h8.400v2H7.800z' : 'M6.500 15.200q5.500 1.400 11 0v2.200q-5.500 1.200-11 0z') + grip(17.6, 23) + p('m', 'M10.200 23h3.600v2.200h-3.600z')),
   dagger: t => tilt(p('h', `M12 1.500 ${t === 1 ? '9.200 6l.8 3-.8 4.500' : '9.400 5v8.500'}H12z`) + p('s', `M12 1.500 ${t === 1 ? '14.600 6l-.7 3 .9 4.500' : '14.600 5v8.500'}H12z`) + p('m', 'M8 13.300h8v1.900H8z') + grip(15.2, 20.5) + p('m', 'M10.200 20.300h3.600v2.200h-3.600z')),
-  spear: t => tilt(shaft(6, 26, 0.85) + p('h', `M12-3 ${t === 3 ? '8.400 3.500 10.400 8' : '9.200 2.500l1.200 5'}H12z`) + p('s', `M12-3 ${t === 3 ? '15.600 3.500 13.600 8' : '14.800 2.500l-1.200 5'}H12z`) + tie(7.4, 2.6) + (t > 1 ? p('m', 'M8.500 11.500h7v1.500h-7z') : p('line', 'M10.500 8.300h3'))),
+  spear: t => tilt(shaft(6, 26) + p('h', `M12-3 ${t === 3 ? '8.400 3.500 10.400 8' : '9.200 2.500l1.200 5'}H12z`) + p('s', `M12-3 ${t === 3 ? '15.600 3.500 13.600 8' : '14.800 2.500l-1.200 5'}H12z`) + tie(7.4, 2.6) + (t > 1 ? p('m', 'M8.500 11.500h7v1.500h-7z') : p('line', 'M10.500 8.300h3'))),
   cleaver: t => tilt(shaft(-1, 26) + p('m', 'M11 2.500 6.500.6Q3.200 4 3.600 9.300l1.700 3.500Q7.500 10.300 11 9.800z') + p('h', 'M6.500.6Q3.200 4 3.600 9.300l1.700 3.500L6.400 11Q4.800 5.500 7.900 1.200z') + (t === 3 ? p('s', 'M13 2.500 17.500.6q3.300 3.400 2.900 8.700l-1.700 3.500q-2.200-2.500-5.700-3z') : p('s', 'M13 3.500 17.500 6 13 8.500z')) + tie(9.6, 2.4)),
-  maul: t => tilt(shaft(6, 26, 1.05) + (t === 1 ? p('h', 'M6.500-1 5 2.500l1 5 4 1V-1.500z') + p('m', 'M10-1.500h4v10h-4z') + p('s', 'M14-1.500 17.500-1 19 2.500l-1 5-4 1z') : p('h', 'M4.500-1H9v9H4.500z') + p('m', 'M9 0h6v7H9z') + p('s', 'M15-1h4.500v9H15z')) + tie(8.2, 2.4)),
-  flail: t => tilt(shaft(11, 26, 1.05) + p('line thick', 'M12 11V7') + p('m', 'M12-2.500 14.500-.3l3.200.6-.4 3.200.9 3-3 .9L12 9.200 9.200 7.400l-3-.9.900-3-.4-3.200 3.200-.6z') + p('h', 'M9.600 1.400q1.200-1.400 2.800-1.200-2 1.400-2.400 3.600-.9-1-.4-2.400z') + (t > 1 ? p('m', 'M10.300 10.700h3.400v2.200h-3.400z') : tie(10.7, 2.2))),
+  maul: t => tilt(shaft(6, 26) + (t === 1 ? p('h', 'M6.500-1 5 2.500l1 5 4 1V-1.500z') + p('m', 'M10-1.500h4v10h-4z') + p('s', 'M14-1.500 17.500-1 19 2.500l-1 5-4 1z') : p('h', 'M4.500-1H9v9H4.500z') + p('m', 'M9 0h6v7H9z') + p('s', 'M15-1h4.500v9H15z')) + tie(8.2, 2.4)),
+  flail: t => tilt(shaft(11, 26) + p('line thick', 'M12 11V7') + p('m', 'M12-2.500 14.500-.3l3.200.6-.4 3.200.9 3-3 .9L12 9.200 9.200 7.400l-3-.9.900-3-.4-3.200 3.200-.6z') + p('h', 'M9.600 1.400q1.200-1.400 2.800-1.200-2 1.400-2.400 3.600-.9-1-.4-2.400z') + (t > 1 ? p('m', 'M10.300 10.700h3.400v2.200h-3.400z') : tie(10.7, 2.2))),
   bow: t => tilt(p('line string', 'M1.800 10.800 12 19l10.200-8.200') + p('w', `M0 11Q3 2.500 12 ${t > 1 ? 2 : 3}V6Q5.500 5.500 2 11.600z`) + p('wd', `M24 11Q21 2.500 12 ${t > 1 ? 2 : 3}V6q6.500-.5 10 5.600z`) + p('l', 'M9.300 2.300h5.400v3.900H9.300z') + p('shaft', 'M12 21V-1') + p('h', 'M12-3.500 9.800.5H12z') + p('s', 'M12-3.500 14.200.5H12z') + p('m', 'M12 19l-2.200 2v3l2.200-2 2.200 2v-3z') + (t > 1 ? p('m', 'M-.6 9.800 2.300 9l.2 2.400-2 .8zM24.600 9.800 21.700 9l-.2 2.400 2 .8z') : '')),
   crossbow: () => tilt(p('line string', 'M3 9.500 12 13l9-3.500') + p('w', 'M10 3h2v22h-1.500L10 17z') + p('wd', 'M12 3h2v14l1.500 8H12z') + p('h', 'M2 10Q5 2.500 12 2.500V6Q6.500 6 3.800 10.500z') + p('s', 'M22 10Q19 2.500 12 2.500V6q5.500 0 8.200 4.500z') + p('shaft', 'M12 13V-1') + p('m', 'M12-3 10 .5h4z') + p('m', 'M14 14.500h2.500v1.500H14z')),
   gun: () => tilt(p('h', 'M10.600-3H12v18h-1.400z') + p('s', 'M12-3h1.400v18H12z') + p('w', 'M10 6h1v6h1v14l-3-1 .8-8z') + p('wd', 'M12 12h2.200l.4 5 1.400 8-4 1z') + p('m', 'M13.800 11h3v2h-1v2.200h-2z') + p('m', 'M10 2h4v1.300h-4zM10 7.500h4v1.300h-4z')),
@@ -34,8 +34,8 @@ const DRAW: Record<string, Draw> = {
   feet: t => { const boot = (x: number, a: string) => `<g transform="translate(${x} 0)">${p(a, 'M3 3.500h5V13l4 2.800q1.300 1.200 1 3.700H3z')}${p('ld', 'M2.700 18.800h10.600v2H2.700z')}${t === 1 ? p('line', 'M3 7h5M3 10h5') : p('m', 'M2.700 3h5.600v2.600H2.700z')}${t === 3 ? p('m', 'M3.400 8.500h4.200v4.600H3.400z') : ''}</g>`; return boot(7.5, 's') + boot(0.3, 'h'); },
   cloak: t => p('s', 'M8 5Q4 12 3 21q3-1 4.500 0 2-1.200 4.500 0 2.500-1.200 4.500 0 1.500-1 4.500 0Q20 12 16 5z') + p('h', 'M8 5Q4 12 3 21q3-1 4.500 0Q8 12 11 7z') + p('m', 'M12 9q-1 6 0 12 2.500-1.200 4.500 0Q16 13 12 9z') + p('l', t === 1 ? 'M7 5.500Q8.500 2.500 12 3q3.500-.5 5 2.500-1 3-5 3t-5-3z' : 'M7.500 5Q12 2 16.500 5l-1 3Q12 10 8.500 8z') + (t > 1 ? '<circle class="gold" cx="12" cy="8.600" r="1.500"/>' : p('line', 'M12 8.500l-1 3M12 8.500l1.300 2.600')),
   axe: () => tilt(shaft(0, 24) + p('m', 'M11 2.500 7 1.200Q4.500 5 6.200 10.500L11 8.200z') + p('h', 'M7 1.200Q4.500 5 6.200 10.500l1.400-.7Q6.300 5.300 8.300 1.600z') + p('s', 'M13 3h2.200v4.600H13z') + tie(7.8, 2)),
-  pick: () => tilt(shaft(2, 25) + p('h', 'M2.500 9.500Q5.500 1.800 12 1.800V6Q7.500 5.800 2.500 9.500z') + p('s', 'M21.500 9.500Q18.500 1.800 12 1.800V6q4.500-.2 9.500 3.500z') + tie(5.6, 2.2, 1.8)),
-  hammer: () => tilt(shaft(6, 24, 1.05) + p('h', 'M6.500 1.500H11v6H6.500z') + p('m', 'M11 2.200h3v4.600h-3z') + p('s', 'M14 2.200l4.800 1.500v1.600L14 6.800z') + tie(7.4, 2)),
+  pick: () => tilt(shaft(2, 25) + p('h', 'M2.500 9.500Q5.500 1.800 12 1.800V6Q7.500 5.800 2.500 9.500z') + p('s', 'M21.500 9.500Q18.500 1.800 12 1.800V6q4.500-.2 9.500 3.500z') + tie(5.6)),
+  hammer: () => tilt(shaft(6, 24) + p('h', 'M6.500 1.500H11v6H6.500z') + p('m', 'M11 2.200h3v4.600h-3z') + p('s', 'M14 2.200l4.800 1.500v1.600L14 6.800z') + tie(7.4, 2)),
   fang: () => p('line cord', 'M4 3q8 6 16 0') + p('m', 'M8.500 4.800h7v2.700h-7z') + p('bone', 'M9 7.500h6q.8 8-5.800 13.700Q11 14 9 7.500z') + p('boned', 'M12.500 7.500H15q.8 8-5.800 13.700Q13.500 14 12.500 7.500z'),
   shell: () => p('line cord', 'M5 3q7 4 14 0') + p('bone', 'M12 21 3.500 13Q4 6 12 5z') + p('boned', 'M12 21l8.500-8Q20 6 12 5z') + p('line', 'M12 20.500 6.700 8.500M12 20.500V5.500M12 20.500 17.300 8.500') + p('m', 'M10 19h4v2.200h-4z'),
   ember: () => p('line cord', 'M5 3q7 4 14 0') + p('m', 'M9.500 4h5v3h-5z') + p('glass', 'M9.800 7h4.400q4.800 2.500 4.800 7.200A7 6.500 0 0 1 5 14.200Q5 9.500 9.800 7z') + p('r', 'M12.300 9.500q-5.300 5 0 9.500 5.300-4 0-9.500z') + p('gleam', 'M7.200 13.500q.3-2.500 2.300-4'),
@@ -44,7 +44,9 @@ const DRAW: Record<string, Draw> = {
   ammo: () => '<circle class="s" cx="15.500" cy="9" r="4"/><circle class="m" cx="8" cy="9.500" r="4"/><circle class="m" cx="12" cy="16.300" r="4.200"/><path class="gleam" d="M6 8.600q.6-1.300 2-1.400M9.800 15.300q.7-1.400 2.200-1.500M13.700 7.900q.6-1.100 1.700-1.300"/>',
 };
 /** 단계가 없는 것의 재질 */
-const STUFF: Record<string, string> = { fang: 'm2', shell: 'm2', ember: 'm2', feather: 'm3', potion: 'm1', ammo: 'm3', gun: 'm3' };
+const STUFF: Record<string, string> = { fang: 'm2', shell: 'm2', ember: 'm2', feather: 'm3', potion: 'm1', ammo: 'm3', gun: 'm3', scatter: 'm2', crossbow: 'm3' };
+/** 옷은 단계마다 천과 가죽이 다르다. */
+const CLOTH: Record<string, string[]> = { head: ['mh', 'm2', 'm3'], body: ['mh', 'm2', 'm3'], feet: ['mh', 'mb2', 'mb3'], cloak: ['mh', 'mc', 'mr'] };
 /** 그리는 법의 이름. 쓰는 법(style)의 그림이 있으면 그것을, 없으면 무기의 그림을 쓴다. */
 function drawing(item: ItemId | 'potion' | 'ammo'): string {
   const kind = item.replace(/\d$/, ''), s = ITEMS[item as ItemId];
@@ -52,7 +54,7 @@ function drawing(item: ItemId | 'potion' | 'ammo'): string {
 }
 export function itemArt(item: ItemId | 'potion' | 'ammo'): string {
   const name = drawing(item), tier = ITEMS[item as ItemId]?.tier ?? 1;
-  return `<svg class="ico gi ${STUFF[name] ?? `m${tier}`}" viewBox="0 0 24 24" aria-hidden="true">${DRAW[name](tier)}</svg>`;
+  return `<svg class="ico gi ${CLOTH[name]?.[tier - 1] ?? STUFF[name] ?? `m${tier}`}" viewBox="0 0 24 24" aria-hidden="true">${DRAW[name](tier)}</svg>`;
 }
 /** 빈 자리에 옅게 보이는 본 */
 export const ghostArt = (slot: string): string => `<svg class="ico gi ghost m1" viewBox="0 0 24 24" aria-hidden="true">${DRAW[slot === 'weapon' || slot === 'spare' ? 'blade' : slot.startsWith('charm') ? 'ember' : slot](2)}</svg>`;
