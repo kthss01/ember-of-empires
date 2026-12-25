@@ -244,7 +244,7 @@ export class Windows {
   private tech(c: Ctx): string {
     const problem = eraProblem(c.state, c.civ), next = c.civ.era < LAST_ERA ? (c.civ.era + 1) as Era : null, spec = ERAS[c.civ.era], got = techsOf(c.civ, c.civ.era);
     // 지금 시대, 다음 시대, 지난 시대 순으로 놓아 배울 것이 먼저 보이게 한다.
-    const near = (e: Era) => (e === c.civ.era ? 0 : e === c.civ.era + 1 ? 1 : e < c.civ.era ? 10 - e : 20 + e), cols = [...ERA_IDS].sort((a, b) => near(a) - near(b)).map(e => `<section class="era${e === c.civ.era ? ' now' : ''}${e > c.civ.era ? ' later' : ''}"><h3>${ERA_NAMES[e]}<small>${techsOf(c.civ, e)}/${TECH_IDS.filter(t => TECHS[t].era === e).length}</small></h3>${TECH_IDS.filter(t => TECHS[t].era === e).map(t => this.techTile(c, t)).join('')}</section>`).join('');
+    const near = (e: Era) => (e === c.civ.era ? 0 : e === c.civ.era + 1 ? 1 : e < c.civ.era ? 10 - e : 20 + e), cols = [...ERA_IDS].sort((a, b) => near(a) - near(b)).map(e => `<section class="epoch${e === c.civ.era ? ' now' : ''}${e > c.civ.era ? ' later' : ''}"><h3>${ERA_NAMES[e]}<small>${techsOf(c.civ, e)}/${TECH_IDS.filter(t => TECHS[t].era === e).length}</small></h3>${TECH_IDS.filter(t => TECHS[t].era === e).map(t => this.techTile(c, t)).join('')}</section>`).join('');
     const gate = next === null ? '<p>마지막 시대입니다. 승리 하나를 골라 마무리하세요.</p>' : `<div><b>'${ERA_NAMES[next]}' 시대 열기</b><p class="dim">이 시대의 기술 ${Math.min(got, spec.techs)}/${spec.techs}개</p></div>${this.cost(c, eraCost(c.state, c.civ))}${this.btn(problem ?? `'${ERA_NAMES[next]}' 시대 열기`, () => this.hook.send({ type: 'advanceEra', civId: c.civ.id }), { cls: 'go', off: !!problem })}`;
     return `<div class="techs">${cols}</div><footer class="gate">${gate}</footer>`;
   }
