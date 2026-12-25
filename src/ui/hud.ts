@@ -1,9 +1,9 @@
 import './style.css';
-import { itemOf } from '../sim/arms';
+import { armsOf, itemOf, roundsOf } from '../sim/arms';
 import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
 import { eraProblem, studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
-import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, VEHICLES, WEAPONS } from '../sim/items';
+import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, VEHICLES } from '../sim/items';
 import { heroLevel } from '../sim/cards';
 import { skillAt } from '../sim/skills';
 import { carryMax, weaponOf } from '../sim/stats';
@@ -49,6 +49,7 @@ export interface HudActions {
   drink(): void;
   eat(): void;
   swap(): void;
+  throw(): void;
 }
 
 /** 화면 가운데가 가리키는 것 */
@@ -161,7 +162,7 @@ export class Hud {
     this.deck.append(this.slots);
     this.slots.addEventListener('click', e => {
       const what = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-do]')?.dataset.do : undefined;
-      if (what === 'drink') act.drink(); else if (what === 'eat') act.eat(); else if (what === 'swap') act.swap(); else if (what) act.skill(Number(what));
+      if (what === 'drink') act.drink(); else if (what === 'eat') act.eat(); else if (what === 'swap') act.swap(); else if (what === 'throw') act.throw(); else if (what) act.skill(Number(what));
     });
 
     for (const [key, icon, name, run] of TOOLS) { const b = button(`${uiIcon(icon)}<kbd>${key}</kbd><span>${name}</span>`, () => run(act)); b.dataset.key = key; this.toolRow.append(b); }
@@ -408,7 +409,7 @@ export class Hud {
     return out.length ? `<div class="effects">${out.join('')}</div>` : '';
   }
   private updateDeck(state: GameState, u: Unit, civ: Civ): void {
-    const part = Math.max(0, u.hp / u.maxHp), down = u.activity === 'down', kind = weaponOf(u), w = WEAPONS[kind], ride = state.vehicles.find(x => x.id === u.vehicleId);
+    const part = Math.max(0, u.hp / u.maxHp), down = u.activity === 'down', kind = weaponOf(u), arms = armsOf(u), ride = state.vehicles.find(x => x.id === u.vehicleId);
     this.hpFill.style.width = this.hpLag.style.width = `${(part * 100).toFixed(1)}%`;
     this.hpText.textContent = down ? `${Math.max(0, Math.ceil(u.reviveAt - state.time))}초 뒤 일어남` : `${Math.ceil(u.hp)} / ${u.maxHp}`;
     this.deck.classList.toggle('low', !down && part < 0.3);
@@ -418,11 +419,11 @@ export class Hud {
       const cd = o.cd ?? 0;
       return `<button type="button" class="slot${o.off || cd > 0 ? ' off' : ''}" data-do="${what}" title="${name}"${o.color ? ` style="--g:${o.color}"` : ''}>${body}<kbd>${key}</kbd>${o.count !== undefined ? `<b>${o.count}</b>` : ''}${cd > 0 ? `<i class="cool" style="--c:${((cd / (o.total || 1)) * 360).toFixed(0)}deg"></i><em>${cd >= 1 ? Math.ceil(cd) : cd.toFixed(1)}</em>` : ''}<span>${name}</span></button>`;
     };
-    const g = u.gear.weapon, reload = kind === 'gun' ? Math.max(0, u.reloadAt - state.time) : 0, dish = quickDish(u), swap = otherWeapon(u);
+    const g = u.gear.weapon, reload = kind === 'gun' && (!arms.mag || u.filling) ? Math.max(0, u.reloadAt - state.time) : 0, dish = quickDish(u), swap = otherWeapon(u);
     const weapon = ride ? slotHtml(vehicleIcon(ride.type), 'R', 'none', VEHICLES[ride.type].name, { count: `${Math.round((ride.hp / ride.maxHp) * 100)}%` })
-      : slotHtml(itemIcon(g?.item ?? 'blade1'), swap >= 0 ? 'Q' : '', 'swap', g ? itemOf(g).name : '맨손', { cd: reload, total: w.reload, color: g ? gradeColor(g) : GRADES[0].color, count: kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
+      : slotHtml(itemIcon(g?.item ?? 'blade1'), swap >= 0 ? 'Q' : '', 'swap', g ? itemOf(g).name : '맨손', { cd: reload, total: arms.each ?? arms.reload, color: g ? gradeColor(g) : GRADES[0].color, count: arms.mag && g ? `${roundsOf(u)}/${u.ammo}` : kind === 'gun' ? `${u.ammo}/${AMMO.max}` : g?.plus ? `+${g.plus}` : undefined });
     void civ;
-    patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < spec.stamina }); }).join('')}<i class="split"></i>${slotHtml(itemIcon('potion'), '4', 'drink', '물약', { count: String(u.potions), off: !u.potions })}${slotHtml(dishIcon(dish ?? 'stew'), '5', 'eat', dish ? DISHES[dish].name : '음식', { count: String(dish ? u.dishes[dish] : 0), off: !dish })}`);
+    patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < spec.stamina }); }).join('')}<i class="split"></i>${slotHtml(itemIcon('potion'), '4', 'drink', '물약', { count: String(u.potions), off: !u.potions })}${slotHtml(dishIcon(dish ?? 'stew'), '5', 'eat', dish ? DISHES[dish].name : '음식', { count: String(dish ? u.dishes[dish] : 0), off: !dish })}${u.bombs ? slotHtml(itemIcon('bomb'), '6', 'throw', '수류탄', { count: String(u.bombs) }) : ''}`);
   }
   private updateTools(state: GameState, civ: Civ, hero: Unit): void {
     const ready = nextEra(civ) !== null && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs));

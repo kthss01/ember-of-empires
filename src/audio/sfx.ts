@@ -17,7 +17,7 @@ type Plain =
   | 'dig.wood' | 'dig.stone' | 'dig.ore' | 'dig.gem' | 'dig.leaf' | 'dig.flesh'
   | 'build.earth' | 'build.frame' | 'build.wall' | 'build.roof' | 'build.plank' | 'build.brick' | 'build.finish' | 'stage.ground' | 'stage.wall' | 'stage' | 'complete' | 'collapse' | 'place'
   | 'parry' | 'break' | 'crit' | 'kill' | 'hurt' | 'dodge' | 'stagger' | 'fall'
-  | 'draw' | 'taut' | 'loose' | 'whiz' | 'gun' | 'powder' | 'rod' | 'cock' | 'empty' | 'throw' | 'land.arrow' | 'land.stone' | 'fire' | 'boom'
+  | 'draw' | 'taut' | 'loose' | 'whiz' | 'gun' | 'gun.rifle' | 'gun.pistol' | 'gun.shotgun' | 'gun.auto' | 'gun.machine' | 'gun.sniper' | 'mag.out' | 'mag.in' | 'shell' | 'bolt' | 'pump' | 'bullet.ground' | 'bullet.wood' | 'bullet.stone' | 'bullet.metal' | 'powder' | 'rod' | 'cock' | 'empty' | 'throw' | 'land.arrow' | 'land.stone' | 'fire' | 'boom'
   | 'rush' | 'spin' | 'slam' | 'shout' | 'gust' | 'whet'
   | 'wolf.growl' | 'wolf.bite' | 'wolf.yelp' | 'wolf.howl' | 'boar.grunt' | 'boar.charge' | 'boar.squeal' | 'deer.call' | 'deer.patter' | 'raider.cry' | 'raider.hurt' | 'chief.roar'
   | 'neigh' | 'snort' | 'motor.start' | 'motor.stop' | 'steam.vent' | 'crash' | 'skid' | 'haul' | 'heave' | 'ram' | 'crank' | 'latch' | 'mount' | 'unmount'
@@ -218,6 +218,26 @@ put('활과 총', 'gun', -7, 2.2, (out, r) => {
   for (const [d, k] of [[0.11, 0.34], [0.23, 0.22], [0.41, 0.14]]) hiss(out, r, { t: d, len: 0.6, f: 900, to: 160, kind: 'low', gain: k, attack: 0.02 }); // 돌아오는 울림
   hiss(out, r, { t: 0.1, len: 1.9, f: 420, to: 130, kind: 'low', gain: 0.2, attack: 0.15 });
 }, { rank: 7, takes: 2 });
+/** 굴뚝과 번갯불의 총성. crack은 날카로운 앞머리, body는 묵직한 몸통, tail은 멀리 돌아오는 울림이다. */
+const bang = (out: Wave, r: Rnd, o: { crack: number; f: number; body: number; low: number; tail: number; long: number }): void => {
+  hiss(out, r, { len: 0.018, f: 6400, q: 0.6, gain: 2.1 * o.crack }); hiss(out, r, { len: o.body, f: o.f, to: 240, kind: 'low', gain: 1.7, attack: 0.001 }); thump(out, 0, o.low, o.body * 0.9, 1.6);
+  for (const [d, k] of [[0.09, 0.3], [0.19, 0.18], [0.34, 0.1]]) hiss(out, r, { t: d * o.long, len: 0.45 * o.long, f: 1100, to: 170, kind: 'low', gain: k * o.tail, attack: 0.02 });
+};
+put('활과 총', 'gun.rifle', -8, 1.8, (out, r) => bang(out, r, { crack: 1.2, f: 4200, body: 0.24, low: 52, tail: 1.2, long: 1.4 }), { rank: 7, takes: 3 });
+put('활과 총', 'gun.pistol', -11, 0.9, (out, r) => bang(out, r, { crack: 1, f: 4800, body: 0.13, low: 78, tail: 0.6, long: 0.8 }), { rank: 7, takes: 4 });
+put('활과 총', 'gun.shotgun', -7, 1.6, (out, r) => bang(out, r, { crack: 0.7, f: 3000, body: 0.34, low: 41, tail: 1, long: 1.2 }), { rank: 7, takes: 3 });
+put('활과 총', 'gun.auto', -12, 0.6, (out, r) => bang(out, r, { crack: 1.1, f: 4400, body: 0.1, low: 66, tail: 0.5, long: 0.6 }), { rank: 7, takes: 6, gap: 0.05 });
+put('활과 총', 'gun.machine', -11, 0.6, (out, r) => { bang(out, r, { crack: 0.8, f: 3400, body: 0.12, low: 54, tail: 0.5, long: 0.6 }); ring(out, [[1240, 1, 0.03]], { t: 0.05, gain: 0.18 }); }, { rank: 7, takes: 6, gap: 0.05 });
+put('활과 총', 'gun.sniper', -6, 2.6, (out, r) => bang(out, r, { crack: 1.6, f: 5200, body: 0.3, low: 44, tail: 1.5, long: 2.2 }), { rank: 7, takes: 2 });
+put('활과 총', 'mag.out', -24, 0.35, (out, r) => { click(out, r, 0, 2100, 0.8, 0.02); hiss(out, r, { t: 0.03, len: 0.12, f: 1700, to: 1100, q: 3, gain: 0.5, attack: 0.04, shape: 'hump' }); }, { takes: 2, rank: 4 });
+put('활과 총', 'mag.in', -21, 0.35, (out, r) => { hiss(out, r, { len: 0.07, f: 1200, to: 2000, q: 3, gain: 0.5, attack: 0.03, shape: 'hump' }); click(out, r, 0.08, 1300, 1.1, 0.03); ring(out, [[920, 1, 0.05], [1830, 0.5, 0.04]], { t: 0.08, gain: 0.4 }); }, { takes: 2, rank: 5 });
+put('활과 총', 'shell', -23, 0.25, (out, r) => { click(out, r, 0, 1900, 0.7, 0.02); click(out, r, 0.06, 1250, 0.9, 0.025); ring(out, [[1480 * between(r, 0.95, 1.05), 1, 0.05]], { t: 0.06, gain: 0.3 }); }, { takes: 4, rank: 4 });
+put('활과 총', 'bolt', -21, 0.45, (out, r) => { for (const [d, f] of [[0, 2300], [0.13, 1500], [0.2, 2700]]) click(out, r, d, f, 0.8, 0.022); hiss(out, r, { t: 0.03, len: 0.1, f: 1900, to: 1300, q: 4, gain: 0.45, attack: 0.03, shape: 'hump' }); ring(out, [[1700, 1, 0.05]], { t: 0.2, gain: 0.3 }); }, { takes: 2, rank: 5 });
+put('활과 총', 'pump', -20, 0.45, (out, r) => { for (const d of [0, 0.16]) { hiss(out, r, { t: d, len: 0.09, f: 1000 + d * 2500, q: 2, gain: 0.7, attack: 0.03, shape: 'hump' }); click(out, r, d + 0.08, 1100 + d * 1800, 1, 0.03); } }, { takes: 2, rank: 5 });
+put('활과 총', 'bullet.ground', -25, 0.3, (out, r) => { thump(out, 0, 130, 0.06, 0.8); hiss(out, r, { len: 0.14, f: 1500, to: 500, q: 0.8, gain: 0.6 }); }, { gap: 0.05, rank: 1, takes: 4 });
+put('활과 총', 'bullet.wood', -23, 0.3, (out, r) => { click(out, r, 0, 900, 1, 0.03); tone(out, { len: 0.09, f: 260 * between(r, 0.9, 1.15), wave: 'tri', gain: 0.5 }); scatter(r, 6, 0.02, 0.14, (t, k) => click(out, r, t, between(r, 1400, 3200), 0.35 * (1 - k))); }, { gap: 0.05, rank: 1, takes: 4 });
+put('활과 총', 'bullet.stone', -23, 0.55, (out, r) => { click(out, r, 0, 3600, 1, 0.02); scatter(r, 7, 0.01, 0.16, (t, k) => click(out, r, t, between(r, 1800, 4600), 0.4 * (1 - k))); tone(out, { t: 0.01, len: 0.4, f: 2600 * between(r, 0.8, 1.2), to: 1300, gain: 0.12, attack: 0.01, shape: 'hump' }); }, { gap: 0.05, rank: 1, takes: 5 });
+put('활과 총', 'bullet.metal', -20, 0.5, (out, r) => { click(out, r, 0, 2800, 1, 0.02); ring(out, [[640, 1, 0.14], [1510, 0.7, 0.1], [2870, 0.5, 0.07]], { gain: 0.6, tune: between(r, 0.92, 1.08) }); }, { gap: 0.05, rank: 2, takes: 4 });
 put('활과 총', 'powder', -27, 0.5, (out, r) => scatter(r, 34, 0, 0.36, (t, k) => click(out, r, t, between(r, 3000, 7200), 0.4 * Math.sin(Math.PI * Math.min(0.95, k + 0.1)), 0.012)), { takes: 2 });
 put('활과 총', 'rod', -25, 0.45, (out, r) => { hiss(out, r, { len: 0.19, f: 1500, to: 3300, q: 4.5, gain: 0.7, attack: 0.1, shape: 'hump' }); ring(out, [[780, 1, 0.07], [1420, 0.7, 0.09], [2350, 0.4, 0.08]], { t: 0.18, tune: between(r, 0.96, 1.04), gain: 0.45 }); click(out, r, 0.18, 1100, 0.6); }, { gap: 0.1, takes: 4 });
 put('활과 총', 'cock', -22, 0.4, (out, r) => { for (const [d, f, k] of [[0, 2700, 0.6], [0.09, 1600, 1]]) { click(out, r, d, f, k, 0.02); ring(out, [[f * 0.8, 1, 0.05], [f * 1.37, 0.6, 0.07]], { t: d, gain: 0.3 * k }); } }, { takes: 2, rank: 5 });
