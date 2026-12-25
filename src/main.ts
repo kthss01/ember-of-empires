@@ -38,6 +38,7 @@ import { Demo } from './ui/demo';
 import { endScreen } from './ui/end-screen';
 import { rivalEra } from './ui/era-card';
 import { claimKey, claimView, type ClaimView } from './ui/flow';
+import { EraCoach } from './ui/era-coach';
 import { Guide } from './ui/guide';
 import { Hud, type Prompt, type RideJob, type Target } from './ui/hud';
 import { canTurn, Overlay, type Reticle } from './ui/overlay';
@@ -56,7 +57,7 @@ const uiRoot = document.querySelector<HTMLElement>('#ui')!;
 const view = new GameView(canvas), rig = view.rig;
 const overlay = new Overlay(view);
 const sound = new Sound();
-const guide = new Guide();
+const guide = new Guide(), coach = new EraCoach();
 let settings = loadSettings();
 /** 시작 화면 뒤에 서 있는 판. 놀이를 시작하면 새 판으로 바뀐다. */
 const demo = new Demo();
@@ -250,7 +251,7 @@ function begin(h: Unit, mode: Mode): void {
   sound.civ(state.civs[h.civId].factionId); ears = new Ears(); herald = new Herald(); garage = new Garage(); hearAt = rollAt = 0; closing = null;
   heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0; stallUntil = 0; planned = 0; goalsDoneUntil = 0;
   placing = null; map = paused = ended = tapped = autoWork = false; plans = []; look = null; chronicle = new Chronicle();
-  watcher = new Watcher(state); squadReader = new SquadReader(); guide.restart(state, h.civId); view.effects.reset(state); view.pageant.reset();
+  watcher = new Watcher(state); squadReader = new SquadReader(); guide.restart(state, h.civId); coach.reset(); view.effects.reset(state); view.pageant.reset();
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
   const at = mode === 'duel' ? state.units.find(u => u.civId !== h.civId)!.pos : state.buildings.find(b => b.civId === h.civId && b.type === 'hall')!.pos;
   rig.yaw = Math.atan2(h.pos.x - at.x, h.pos.z - at.z) + (mode === 'duel' ? 0 : 0.5); rig.pitch = 0.24;
@@ -759,6 +760,9 @@ function frame(now: number): void {
       if (guide.finished) goalsDoneUntil = now + 9000;
     }
     if (goalsDoneUntil && now > goalsDoneUntil) change({ guide: false });
+    // 다음 시대를 열 수 있거나 늦어질 때 한 번씩 알린다. 싸우거나 창을 연 동안에는 미룬다.
+    const nudge = state.mode === 'match' ? coach.update(state, state.civs[h.civId], !!windows.open || map || !!placing || rig.showing || h.activity === 'down' || heatOf(state, h) > 0.5) : null;
+    if (nudge?.kind === 'ready') { hud.announce(nudge); sound.cue('goal'); } else if (nudge) hud.eras.other(state.civs[h.civId].factionId, nudge.title, nudge.text);
     hear(h, now);
     chronicle.sample(state);
     arriving &&= rig.showing; hud.arriving(arriving);

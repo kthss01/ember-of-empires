@@ -2,14 +2,14 @@ import './style.css';
 import { armsOf, itemOf, roundsOf, spearsOf } from '../sim/arms';
 import { BELT, SWAP } from '../sim/bag';
 import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
-import { eraProblem, studyRate } from '../sim/era';
+import { studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
 import { AMMO, BOMBS, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, VEHICLES } from '../sim/items';
 import { breathOf } from '../sim/ride-move';
 import { heroLevel } from '../sim/cards';
 import { skillAt, skillStamina } from '../sim/skills';
 import { carryMax, weaponOf } from '../sim/stats';
-import { knows, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
+import { knows, TECH_IDS, techsOf } from '../sim/techs';
 import { landGains, tileShare } from '../sim/territory';
 import type { Building, BuildingType, Civ, Cost, Era, FactionId, GameState, Good, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
@@ -19,7 +19,8 @@ import type { SquadView } from './command';
 import { button, clock, el, patch, set } from './dom';
 import { drawMap, type MapView, type Ping } from './draw-map';
 import { EraCard } from './era-card';
-import { ERA_LIST, eraCost, flowOf, JUMP, lacks, nextEra, rateText, shortName, type ClaimView } from './flow';
+import { eraTodo, todoLine } from './era-coach';
+import { ERA_LIST, flowOf, JUMP, lacks, nextEra, rateText, shortName, type ClaimView } from './flow';
 import { FolkPanel } from './folk-panel';
 import type { FolkChoice } from './folk-read';
 import type { GoalView } from './guide';
@@ -29,6 +30,7 @@ import { canTurn } from './overlay';
 import { PauseSheet } from './pause-sheet';
 import { dayView, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
 import type { Settings } from './settings';
+import { techMood } from './tech-window';
 import type { WinId } from './windows';
 import { meter, stageHtml } from './windows';
 import { RIDES } from '../sim/rides';
@@ -288,7 +290,7 @@ export class Hud {
     this.changed = this.changed.filter(c => now - c.at < 25000);
     const key = `${state.tileVersion}:${civ.techs.length}:${civ.policy}:${state.buildings.length}`;
     if (now - this.flow.at > 2500 || key !== this.flow.key) this.flow = { at: now, key, rate: flowOf(state, civ.id) };
-    const pinned = v.pinned?.cost ?? {}, next = nextEra(civ), ripe = next !== null && techsOf(civ, civ.era) >= ERAS[civ.era].techs;
+    const pinned = v.pinned?.cost ?? {};
     const row = (g: Good) => {
       const need = pinned[g] ?? 0, have = Math.floor(civ.stock[g]), rate = this.flow.rate[g] ?? 0, jump = this.jumps.get(g);
       const side = jump ? `<u class="${jump.amount > 0 ? 'got' : 'paid'}">${rateText(jump.amount)}</u>` : Math.abs(rate) >= 0.05 ? `<small class="${rate > 0 ? 'up' : 'down'}">${rateText(rate)}</small>` : '<small></small>';
@@ -297,8 +299,8 @@ export class Hud {
     // 접었을 때는 여섯 가지만. 자리가 자꾸 바뀌지 않게 늘 같은 순서로 놓는다.
     const few = new Set(usefulGoods(civ, v.pinned?.cost ?? null, this.changed.map(c => c.good), 6));
     patch(this.stock, this.wide ? `<h3>원재료</h3><div>${RAW.map(row).join('')}</div><h3>만든 재료</h3><div>${MATERIALS.map(row).join('')}</div>${this.landHtml(state, civ)}` : `<div>${order.filter(g => few.has(g)).map(row).join('')}</div>`);
-    // 지으려는 것이 먼저, 없으면 기술을 다 배운 다음 시대에 모자란 것을 알린다.
-    const want = v.pinned ? { name: v.pinned.name, cost: v.pinned.cost } : ripe ? { name: `'${ERA_NAMES[next]}' 시대`, cost: eraCost(state, civ) } : null, short = want ? lacks(civ, want.cost) : [];
+    // 다음 시대에 모자란 것은 가운데 위의 시대 표시가 알린다.
+    const want = v.pinned, short = want ? lacks(civ, want.cost) : [];
     this.lack.hidden = !short.length;
     if (want && short.length) set(this.lack, `<span>${want.name}에 모자란 것</span>${short.map(x => `<b>${goodIcon(x.good)}${x.name} ${x.left}</b>`).join('')}`);
     set(this.more, `<span>${this.wide ? '작은 숫자는 1분에 늘고 주는 양' : ''}</span><b><kbd>Y</kbd> ${this.wide ? '접기' : '모두 보기'}</b>`);
@@ -326,10 +328,9 @@ export class Hud {
     const next = nextEra(civ), at = ERA_LIST.indexOf(civ.era), done = next === null ? 100 : Math.floor(Math.min(1, techsOf(civ, civ.era) / ERAS[civ.era].techs) * 100);
     // 시대가 많아져도 줄이 길어지지 않게 지금과 다음 시대만 이름을 적고 나머지는 불씨로만 둔다.
     const track = ERA_LIST.map((e, i) => `${i === at + 1 ? `<li class="way"><i style="width:${done}%"></i></li>` : ''}<li class="fire${i <= at ? ' lit' : ''}${i === at ? ' now' : ''}" title="${ERA_NAMES[e]}">${i === at || i === at + 1 ? ERA_NAMES[e] : ''}</li>`).join('');
-    const ready = TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs)), open = next !== null && !eraProblem(state, civ);
-    const left = next === null ? 0 : Math.max(0, ERAS[civ.era].techs - techsOf(civ, civ.era)), study = `<span>지식 <b>${Math.floor(civ.knowledge)}</b> <small class="up">${rateText(studyRate(state, civ) * 60)}</small></span>`;
-    const say = open ? `<kbd>T</kbd> '${ERA_NAMES[next]}' 시대를 열 수 있습니다` : ready ? '<kbd>T</kbd> 배울 수 있는 기술이 있습니다' : next === null ? '' : left ? `다음 시대까지 기술 ${left}개` : '자재를 모으면 새 시대를 엽니다';
-    set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready || open ? 'ready' : ''}">${say}</span></p></div><div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`);
+    const ready = learnable(state, civ), todo = eraTodo(state, civ), study = `<span>지식 <b>${Math.floor(civ.knowledge)}</b> <small class="up">${rateText(studyRate(state, civ) * 60)}</small></span>`;
+    const say = ready ? `<kbd>T</kbd> 배울 기술 ${ready}개` : todo?.learn ? `다음 기술까지 ${clock(todo.learn.wait)}` : '';
+    set(this.age, `<div class="time"><b>${clock(MATCH_SECONDS - state.time)}</b><span>남은 시간</span></div><div class="track"><ol aria-label="${ERA_NAMES[civ.era]} 시대">${track}</ol><p>${study}<span class="${ready ? 'ready' : ''}">${say}</span></p>${todo ? `<p class="toward">${todoLine(todo)}</p>` : ''}</div><div class="flow">${this.reel(state)}${this.nextWar(state)}</div>`);
   }
   /** 한 판의 흐름: 지난 시간과 공방전이 열리는 때 */
   private reel(state: GameState): string {
@@ -446,7 +447,7 @@ export class Hud {
     }).join('')}`);
   }
   private updateTools(state: GameState, civ: Civ, hero: Unit, news: number): void {
-    const ready = nextEra(civ) !== null && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs));
+    const ready = learnable(state, civ) > 0 || !!eraTodo(state, civ)?.ready;
     const hall = state.buildings.find(b => b.civId === civ.id && b.type === 'hall');
     const picks = hero.cards?.offers.length ?? 0;
     for (const [key, n] of [['K', picks], ['I', news]] as const) {
@@ -475,6 +476,9 @@ export class Hud {
   /** 시작 화면에도 놓는 '처음이에요' 칸 */
   guideCheck(): HTMLElement { return this.pause.check('guide', '처음이에요. 하나씩 알려 주세요'); }
 }
+
+/** 지금 가진 지식으로 배울 수 있는 기술의 수 */
+const learnable = (state: GameState, civ: Civ): number => TECH_IDS.filter(t => techMood(state, civ, t) === 'can').length;
 
 /** 봉화대를 놓으면 얻는 것. 아직 캘 줄 모르는 자원은 흐리게 적는다. */
 function claimHtml(c: ClaimView): string {

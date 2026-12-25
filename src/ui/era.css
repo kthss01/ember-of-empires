@@ -9,10 +9,15 @@
 .daybreak { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 42%, transparent 34%, rgb(255 158 62 / .5)); animation: daybreak 1.7s ease-out forwards; }
 .tidings { --cut: .5rem; padding: .35rem 1rem .4rem .4rem; border-left: 3px solid var(--c); overflow: hidden; } .tidings .line { display: flex; align-items: center; gap: .7rem; animation: slip .4s ease-out; } .tidings .mark { width: 2.3rem; height: 2.3rem; padding: .35rem; fill: #fff; background: var(--c); flex: none; }
 .tidings p { display: grid; } .tidings p b { font-size: var(--t3); white-space: nowrap; } .tidings p span { font-size: var(--t2); color: var(--dim); }
+/* 시대 표시 아래 한 줄: 다음 시대까지 남은 기술과 자재 */
+.toward { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .7rem; } .track .toward { flex-wrap: nowrap; justify-content: flex-start; gap: .1rem .7rem; } .toward b { display: inline-flex; align-items: center; gap: .2rem; } .toward .ico { width: 1.05rem; height: 1.05rem; }
+.track .toward .open { gap: .35rem; padding: .05rem .6rem; background: var(--ember); color: var(--on-ember); } .toward .open kbd { color: inherit; border: 1px solid; padding: 0 .3rem; line-height: 1.2; }
+.busy .track .toward { display: none; } /* 창이 바로 아래까지 올라온다. 기술 창에는 같은 것이 더 자세히 있다. */
 .age.turned { animation: warm 2.4s ease-out; }
 @keyframes unroll { from { opacity: 0; clip-path: inset(0 50% 0 50%); } to { clip-path: inset(0 -1rem 0 -1rem); } }
 @keyframes stamp { from { opacity: 0; scale: 1.7; } } @keyframes slip { from { opacity: 0; translate: -1.2rem 0; } }
 @keyframes kindle { from { opacity: 0; translate: 0 .5rem; color: #fff; text-shadow: 0 0 2.6rem #ffb347; } }
 @keyframes daybreak { 0% { opacity: 0; } 22% { opacity: 1; } 100% { opacity: 0; } } @keyframes warm { 0%, 40% { filter: brightness(1.35); } 100% { filter: none; } }
 @media (max-width: 1180px) { .dawn { padding-inline: 2.4rem; } .dawn li span { max-width: 10rem; } }
+@media (prefers-reduced-motion: no-preference) { .toward .open { animation: throb 1s infinite alternate; } }
 @media (prefers-reduced-motion: reduce) { .dawn, .dawn *, .tidings .line, .age.turned { animation: none !important; } .daybreak { display: none; } }
