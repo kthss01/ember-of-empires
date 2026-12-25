@@ -6,7 +6,7 @@ import { lookup } from '../src/sim/lookup';
 import { gap } from '../src/sim/shape';
 import { applyCommand, step } from '../src/sim/step';
 import type { GameState, HeroInput, Unit, Vec2, VehicleType } from '../src/sim/types';
-import { dist } from '../src/sim/util';
+import { dist, tileIndex } from '../src/sim/util';
 import { engineSpot, hurtVehicle, loadOf, makeVehicle, ramTarget } from '../src/sim/vehicle';
 import { makeUnit } from '../src/sim/world';
 import { dress, field } from './combat-duel';
@@ -105,7 +105,7 @@ describe('충차', () => {
     run(s, 18); expect(s.buildings.includes(wall)).toBe(false);
     const hp = a.hp; hurtUnit(s, a, { damage: 50, civId: 1, by: b, from: b.pos }); expect(a.hp).toBe(hp); expect(v.hp).toBeLessThan(v.maxHp);
   });
-  it('평화 때는 건물이 다치지 않는다', () => { const { s, a } = war('ram'); s.siege.phase = 'peace'; s.siege.until = 1e9; const wall = done(s, 1, 'wall', { x: 0, z: 4 }); act(s, a, { dir: { x: 0, z: 1 } }); run(s, 3); act(s, a, { attack: true }); run(s, 2); expect(wall.hp).toBe(wall.maxHp); });
+  it.each([[1, true], [-1, false]])('평화 때 주인의 땅에 선 성벽은 다치지 않고, 땅 밖에 선 성벽은 다친다 (땅 %i)', (owner, safe) => { const { s, a } = war('ram'); s.siege.phase = 'peace'; s.siege.until = 1e9; const wall = done(s, 1, 'wall', { x: 0, z: 4 }); s.tiles[tileIndex(wall.pos)] = owner; act(s, a, { dir: { x: 0, z: 1 } }); run(s, 3); act(s, a, { attack: true }); run(s, 2); expect(wall.hp === wall.maxHp).toBe(safe); });
 });
 describe('투석기', () => {
   const throwAt = (hold: number, prepare?: (s: GameState, at: Vec2) => void) => {

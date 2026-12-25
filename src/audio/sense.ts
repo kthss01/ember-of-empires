@@ -1,14 +1,16 @@
 import { dayPart } from '../sim/clock';
 import { BUILDINGS, DAY, MATCH_SECONDS, STAGES, WORLD } from '../sim/config';
-import { ITEMS, WEAPONS } from '../sim/items';
+import { ITEMS, VEHICLES, WEAPONS } from '../sim/items';
 import { atWar } from '../sim/law';
 import { gap } from '../sim/shape';
 import { weaponOf } from '../sim/stats';
+import { WONDER_IDS } from '../sim/techs';
 import { tileShare } from '../sim/territory';
 import type { Building, GameState, Hit, Unit, Vec2, WeaponKind } from '../sim/types';
 import { clamp, dist } from '../sim/util';
 import { victories } from '../sim/victory';
 import type { Heard, Surround } from './air';
+import type { Motion, MotorKind } from './motor';
 import type { Scene } from './score';
 import type { Arm, Floor, Matter, Sfx, Swing, Work } from './sfx';
 
@@ -78,13 +80,19 @@ export function buildSound(state: GameState, at: Vec2): Sfx {
   const p = near.progress < 1 ? near.progress : near.upgrade ?? 0.9;
   if (p >= 0.93) return 'build.finish';
   const step = STAGES.findIndex(s => p < s.upto);
-  return step === 0 ? 'build.earth' : step === 1 ? 'build.frame' : step === 2 ? (buildingMatter(state, near) === 'wood' ? 'build.plank' : BUILDINGS[near.type].cost.brick ? 'build.brick' : 'build.wall') : 'build.roof';
+  return step === 0 ? 'build.earth' : step === 1 ? 'build.frame' : step === 2 ? wallSound(state, near) : 'build.roof';
+}
+/** 벽은 자재로 가린다. 벽돌이 들면 벽돌, 돌이 나무만큼 들면 돌. 성벽은 단이 낮으면 나무 울타리다. */
+function wallSound(state: GameState, b: Building): Sfx {
+  const { brick = 0, stone = 0, wood = 0, plank = 0 } = BUILDINGS[b.type].cost;
+  if (b.type === 'wall') return buildingMatter(state, b) === 'stone' ? 'build.wall' : 'build.plank';
+  return brick ? 'build.brick' : stone >= wood + plank || buildingMatter(state, b) === 'stone' ? 'build.wall' : 'build.plank';
 }
 /** 단계 하나를 끝냈을 때 (1 터, 2 뼈대, 3 벽) */
 export const stageSound = (stage: number): Sfx => (stage <= 1 ? 'stage.ground' : stage === 2 ? 'stage' : 'stage.wall');
 
-/** 완공을 크게 알리는 건물. 새 불가사의가 생기면 여기에 더한다. */
-const GRAND = new Set<Building['type']>(['wonder']);
+/** 완공을 크게 알리는 건물 */
+const GRAND = new Set<Building['type']>(['wonder', ...WONDER_IDS]);
 export const isGrand = (b: Building): boolean => GRAND.has(b.type);
 /** 남의 시대와 모두의 불가사의처럼 온 세상에 알릴 일을 상태에서 찾는다. */
 export class Herald {
@@ -166,6 +174,37 @@ export function sceneOf(state: GameState, me: Unit, heat: number, last: 'final' 
 }
 
 // ---------- 둘레의 다른 이들 ----------
+
+// ---------- 바퀴와 엔진 ----------
+
+/** 탈것마다의 몸. 아직 없는 탈것도 `docs/14-vehicles.md`의 이름으로 미리 적었다. 말과 배는 바퀴가 없다. */
+const RIDE: Partial<Record<string, MotorKind>> = { cart: 'cart', chariot: 'chariot', ram: 'pushed', catapult: 'pushed', tortoise: 'pushed', puller: 'pushed', cannon: 'cannon', steamer: 'steam', truck: 'truck', armoured: 'armour', tank: 'tank' };
+/** 탈것 설계가 앞으로 더할 값. 없으면 없는 대로 센다. */
+interface Later { slip?: number; turret?: number; crashAt?: number }
+const REACH: Partial<Record<MotorKind, number>> = { tank: 90, truck: 60, armour: 60, steam: 60, pushed: 45, cannon: 45 };
+export interface Ride { id: number; kind: MotorKind; motion: Motion; at: Vec2; reach?: number }
+/** 둘레의 탈것이 지금 어떻게 움직이는지 읽고, 시동과 부딪힘처럼 한 번 나는 소리를 찾는다. */
+export class Garage {
+  private was = new Map<number, { rider: number | null; turret: number; crash: number; time: number }>();
+  look(state: GameState, me: Vec2, ground: GroundOf): { rides: Ride[]; noises: Noise[] } {
+    const rides: Ride[] = [], noises: Noise[] = [], live = new Set<number>();
+    for (const v of state.vehicles) {
+      const kind = RIDE[v.type], more = v as typeof v & Later;
+      live.add(v.id);
+      if (!kind) continue;
+      const old = this.was.get(v.id), dt = old ? state.time - old.time : 0, engine = kind === 'truck' || kind === 'armour' || kind === 'tank' || kind === 'steam', reach = REACH[kind];
+      const turned = old && more.turret !== undefined ? Math.abs(((more.turret - old.turret + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) : 0;
+      this.was.set(v.id, { rider: v.rider, turret: more.turret ?? 0, crash: more.crashAt ?? -1, time: state.time });
+      if (dist(v.pos, me) > (reach ?? 34)) continue;
+      if (old && engine && (old.rider === null) !== (v.rider === null)) noises.push({ name: kind === 'steam' ? 'steam.vent' : v.rider === null ? 'motor.stop' : 'motor.start', at: v.pos, gain: 0.9 });
+      if (old && (more.crashAt ?? -1) > old.crash) noises.push({ name: 'crash', at: v.pos, gain: 1 });
+      if ((more.slip ?? 0) > 1.5) noises.push({ name: 'skid', at: v.pos, gain: Math.min(1, (more.slip ?? 0) / 4) });
+      rides.push({ id: v.id, kind, at: { ...v.pos }, reach, motion: { speed: v.speed, top: VEHICLES[v.type].speed, on: v.rider !== null, slip: more.slip, turret: dt > 0 ? turned / dt : 0, floor: floorAt(state, v.pos, ground) } });
+    }
+    for (const id of this.was.keys()) if (!live.has(id)) this.was.delete(id);
+    return { rides, noises };
+  }
+}
 
 export interface Noise { name: Sfx; at: Vec2; gain: number; rate?: number }
 const STEPS = 5, NEAR = 15;

@@ -196,6 +196,12 @@ describe('막기, 튕겨내기, 피하기, 비틀거림', () => {
     hurtUnit(s, b, blow(a, { damage: 9999 }));
     expect(b.activity).toBe('down'); expect(kinds(s, a.id)).toContain('kill'); expect(a.hp).toBeGreaterThan(50); expect(a.kills).toBe(1);
   });
+  it('쓰러졌다는 소식에 누가 누구에게 쓰러졌는지 담긴다', () => {
+    const { s, a, b } = field(); b.bot = null; hurtUnit(s, b, blow(a, { damage: 999 }));
+    expect(s.events.find(e => e.fall)).toMatchObject({ civId: b.civId, fall: { who: b.id, civId: a.civId, by: a.id } });
+    const t = field(); t.b.bot = null; hurtUnit(t.s, t.b, { ...blow(t.a, { damage: 999 }), by: null });
+    expect(t.s.events.find(e => e.fall)!.fall).toEqual({ who: t.b.id, civId: t.a.civId }); // 건물이나 덫에 쓰러지면 사람은 없다.
+  });
   it('물약은 다 마셔야 듣고, 비틀거리면 남는다', () => {
     const { s, a } = pair(); a.potions = 2; a.hp = 20;
     expect(applyCommand(s, { type: 'drink', unitId: a.id })).toBeNull(); run(s, 0.3); stagger(s, a, 0.3); run(s, 1);

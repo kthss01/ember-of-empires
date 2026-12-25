@@ -108,14 +108,17 @@ function rocky(): THREE.MeshLambertMaterial {
         vec3 stone = mix(${rgb(DARK)}, ${rgb(ROCK)}, clamp(0.25 + 0.55 * cut + 0.16 * bed + (big.r - 0.5) * 0.7, 0.0, 1.0));
         stone = mix(stone, ${rgb(HIGH)}, smoothstep(20.0, 56.0, vSpot.y) * 0.65);
         vec3 turf = mix(${rgb(GRASS)}, ${rgb(WOODS)}, clamp(vWoods + (big.r - 0.5) * 0.8, 0.0, 1.0)) * (0.82 + 0.36 * fine.r);
+        turf = season(turf);
         float grassy = smoothstep(0.55, 0.74, slope) * (1.0 - smoothstep(24.0, 46.0, vSpot.y + big.r * 16.0)), snowy = smoothstep(46.0, 60.0, vSpot.y + big.r * 18.0 + face.y * 10.0) * smoothstep(0.4, 0.62, slope);
         vec3 land = mix(mix(stone, turf, grassy), ${rgb(SNOW)}, snowy);
         diffuseColor.rgb = mix(${rgb(SHORE)}, land, smoothstep(0.3, 2.4, vSpot.y + (fine.r - 0.5) * 1.6));
+        // 골은 어둡고 등성이는 밝다.
+        diffuseColor.rgb *= mix(1.0, 0.5 + 0.55 * smoothstep(0.3, 0.62, big.r) + 0.42 * smoothstep(0.34, 0.66, fine.r), 1.0 - 0.7 * max(grassy, snowy));
         float rough = (1.0 - grassy * 0.75) * (1.0 - snowy * 0.7);
         diffuseColor.rgb *= cloudShade(vSpot.xz * 0.6);`)
       .replace('#include <normal_fragment_maps>', `
         // 무늬의 높낮이로 면의 방향을 비틀어 바위가 울퉁불퉁해 보이게 한다.
-        float bump = (fine.r * 1.5 + big.r * 3.2) * rough;
+        float bump = (fine.r * 2.4 + big.r * 5.0) * rough;
         vec3 px = dFdx(vSpot), py = dFdy(vSpot), rx = cross(py, face), ry = cross(face, px);
         float det = dot(px, rx);
         vec3 bent = normalize(abs(det) * face - sign(det) * (dFdx(bump) * rx + dFdy(bump) * ry) * 1.25);

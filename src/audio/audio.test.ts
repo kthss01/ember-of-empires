@@ -3,8 +3,9 @@ import { game as fresh, hero } from '../../tests/helpers';
 import { loudness, peakOf, pitchOf, RATE } from './dsp';
 import { bakeDrum, bakeNote, DRUMS, hz, PITCHED, rangeOf } from './instruments';
 import { bakeCall, BEDS, CALLS, callLoud, LOOPS } from './nature';
+import { bakeTurn, drive, revs, TURNS, type MotorKind } from './motor';
 import { Composer, CUES, cue, type Mode, type Scene } from './score';
-import { FAIR, floorAt, fromSky, heatOf, sceneOf, surround, type Ground } from './sense';
+import { buildSound, FAIR, floorAt, fromSky, Garage, Herald, heatOf, sceneOf, surround, type Ground } from './sense';
 import { bakeSfx, recipe, sfxNames } from './sfx';
 import { STYLES, type Tribe } from './styles';
 
@@ -19,6 +20,12 @@ describe('구운 소리', () => {
     for (const b of BEDS) for (const w of LOOPS[b].make()) {
       let step = 0; for (let i = 1; i < w.length; i++) step = Math.max(step, Math.abs(w[i] - w[i - 1]));
       expect(whole(w), b).toBe(true); expect(peakOf(w), b).toBeLessThan(0.98); expect(Math.abs(w[0] - w[w.length - 1]), b).toBeLessThanOrEqual(step);
+    }
+  });
+  it('바퀴와 엔진의 돌림 소리도 이음매가 튀지 않는다', () => {
+    for (const t of TURNS) for (const w of bakeTurn(t)) {
+      let step = 0; for (let i = 1; i < w.length; i++) step = Math.max(step, Math.abs(w[i] - w[i - 1]));
+      expect(whole(w), t).toBe(true); expect(peakOf(w), t).toBeLessThan(0.98); expect(Math.abs(w[0] - w[w.length - 1]), t).toBeLessThanOrEqual(step);
     }
   });
   it('새와 벌레와 북도 찢어지지 않는다', () => {
@@ -52,6 +59,8 @@ describe('음악', () => {
     const thick = (t: Tribe, era: number): number => { const b = play(t, { mode: 'calm', heat: 0, era }, 200); return b.reduce((a, x) => a + x.notes.length, 0); };
     for (const t of tribes.filter(x => x !== 'ember')) {
       expect(thick(t, 4), t).toBeGreaterThan(thick(t, 0));
+      const fight = [0, 1, 2, 3, 4].map(e => { const b = play(t, { mode: 'fight', heat: 1, era: e }, 80); return b.reduce((n, x) => n + x.notes.length, 0) / b.reduce((n, x) => n + x.seconds, 0); });
+      for (let i = 1; i < 5; i++) expect(fight[i], `${t} ${i}`).toBeGreaterThan(fight[i - 1]);
       const n = [1, 2, 3, 4].map(e => cue(STYLES[t], 'era', e).length);
       for (let i = 1; i < 4; i++) expect(n[i], t).toBeGreaterThan(n[i - 1]);
       expect(cue(STYLES[t], 'wonder').length).toBeGreaterThan(cue(STYLES[t], 'wonderFar').length * 2);
@@ -86,5 +95,50 @@ describe('자리와 상황', () => {
     expect(sceneOf(s, h, 1, null).mode).toBe('fight');
     s.siege.phase = 'active'; expect(sceneOf(s, h, 1, null).mode).toBe('siege'); expect(sceneOf(s, h, 1, 'doom').mode).toBe('doom');
     s.winner = h.civId; expect(sceneOf(s, h, 1, 'doom').mode).toBe('win');
+  });
+});
+
+describe('바퀴와 엔진', () => {
+  const kinds: MotorKind[] = ['cart', 'chariot', 'pushed', 'cannon', 'steam', 'truck', 'armour', 'tank'];
+  it('빠를수록 바퀴가 높고 커지며, 갑자기 뛰지 않는다', () => {
+    for (const k of kinds) {
+      let last = drive(k, { speed: 0.2, top: 10, on: true })[0];
+      for (let v = 0.3; v <= 10; v += 0.1) { const now = drive(k, { speed: v, top: 10, on: true })[0]; expect(now.gain, k).toBeGreaterThanOrEqual(last.gain - 1e-9); expect(now.rate, k).toBeGreaterThanOrEqual(last.rate - 1e-9); expect(now.gain - last.gain, k).toBeLessThan(0.12); last = now; }
+    }
+  });
+  it('서 있으면 엔진만 낮게 돌고, 끄면 조용하다', () => {
+    expect(drive('tank', { speed: 0, top: 7, on: true }).map(l => l.turn)).toEqual(['diesel']);
+    expect(drive('cart', { speed: 0, top: 5, on: true })).toEqual([]);
+    for (const k of kinds) expect(drive(k, { speed: 0, top: 7, on: false }), k).toEqual([]);
+    expect(drive('tank', { speed: 0, top: 7, on: true, turret: 0.5 }).some(l => l.turn === 'turret')).toBe(true);
+  });
+  it('단이 바뀌면 회전이 내려갔다가 다시 오른다', () => { const g = [0.3, 1]; expect(revs(0.3, g)).toBeCloseTo(1); expect(revs(0.31, g)).toBeLessThan(0.5); expect(revs(1, g)).toBeCloseTo(1); });
+  it('둘레의 수레만 읽고, 말은 발굽에 맡긴다', () => {
+    const s = fresh(), h = hero(s), ride = (id: number, type: 'cart' | 'horse', x: number) => ({ ...s.vehicles[0], id, type, pos: { x: h.pos.x + x, z: h.pos.z }, speed: 3, rider: null });
+    s.vehicles = [ride(901, 'cart', 4), ride(902, 'horse', 4), ride(903, 'cart', 300)] as typeof s.vehicles;
+    expect(new Garage().look(s, h.pos, () => 'field').rides.map(r => r.id)).toEqual([901]);
+  });
+});
+
+describe('짓는 소리', () => {
+  it('단계와 자재마다 다르다', () => {
+    const s = fresh(), h = hero(s), base = s.buildings[0], at = { x: h.pos.x, z: h.pos.z };
+    const hear = (type: typeof base.type, progress: number): string => { s.buildings = [{ ...base, type, civId: h.civId, pos: at, progress, level: 1 }]; return buildSound(s, at); };
+    expect(new Set([0.1, 0.3, 0.6, 0.85, 0.95].map(p => hear('house', p))).size).toBe(5);
+    expect([hear('house', 0.6), hear('outpost', 0.6), hear('monument', 0.6)]).toEqual(['build.plank', 'build.wall', 'build.brick']);
+  });
+});
+
+describe('온 세상에 알리는 소리', () => {
+  it('남이 시대를 열면 종소리, 내가 열면 화면의 신호에 맡긴다', () => {
+    const s = fresh(), h = hero(s), her = new Herald(), rival = s.civs.find(c => c.id !== h.civId && !c.wild)!;
+    expect(her.news(s, h.civId)).toEqual([]); rival.era = 1; s.civs[h.civId].era = 1;
+    expect(her.news(s, h.civId)).toEqual(['eraFar']); expect(her.news(s, h.civId)).toEqual([]);
+  });
+  it('불가사의는 우리 것과 남의 것이 다르고 한 번만 울린다', () => {
+    const s = fresh(), h = hero(s), her = new Herald(), rival = s.civs.find(c => c.id !== h.civId && !c.wild)!, base = s.buildings[0];
+    her.news(s, h.civId);
+    s.buildings.push({ ...base, id: 9001, type: 'wonder', civId: h.civId, progress: 1 }, { ...base, id: 9002, type: 'wonder', civId: rival.id, progress: 1 });
+    expect(her.news(s, h.civId)).toEqual(['wonder', 'wonderFar']); expect(her.news(s, h.civId)).toEqual([]);
   });
 });

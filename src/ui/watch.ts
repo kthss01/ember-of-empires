@@ -1,4 +1,5 @@
 import { GRAND } from '../render/pageant';
+import { itemOf } from '../sim/arms';
 import { BUILDINGS, MASTERY, STAGES } from '../sim/config';
 import { isBeast, ITEMS, WEAPONS } from '../sim/items';
 import { weaponOf } from '../sim/stats';
@@ -38,6 +39,10 @@ export type Signal =
   | { kind: 'refined' | 'brew' | 'cook' | 'eat' | 'coin' | 'heroDown' | 'heroUp' | 'tech' | 'insight' | 'unmount' | 'taut' }
   | { kind: 'mount'; vehicle: VehicleType }
   | { kind: 'level'; job: Job; level: number }
+  /** 캐릭터 레벨이 올랐다. 누구의 것이든 */
+  | { kind: 'grow'; level: number; mine: boolean; at: Vec2 }
+  /** 레벨이 아닌 일로 고를 카드가 생겼다. */
+  | { kind: 'offer' }
   | { kind: 'day'; part: DayPart }
   /** 어느 문명이든 새 시대를 열었을 때. first는 세상에서 처음 */
   | { kind: 'era'; era: Era; from: Era; civId: number; mine: boolean; first: boolean; at: Vec2 | null }
@@ -62,6 +67,8 @@ export class Watcher {
   private beats = new Map<number, number>();
   private acts = new Map<number, number>();
   private shots = new Map<number, Shot>();
+  /** 사람마다 본 레벨과 고를 것의 수 */
+  private lives = new Map<number, { level: number; offers: number }>();
   private blows = new Map<number, number>();
   private slams = new Map<number, Danger>();
   private moods = new Map<number, string>();
@@ -196,6 +203,12 @@ export class Watcher {
   }
   private shotsIn(state: GameState, hero: Unit, out: Signal[], near: (p: Vec2) => boolean): void {
     const live = new Set<number>();
+    for (const u of state.units) if (u.cards) {
+      const was = this.lives.get(u.id), now = { level: u.cards.level, offers: u.cards.offers.length }, up = !!was && now.level > was.level, mine = u.id === hero.id;
+      if (up && (mine || near(u.pos))) out.push({ kind: 'grow', level: now.level, mine, at: { ...u.pos } });
+      else if (was && mine && now.offers > was.offers) out.push({ kind: 'offer' });
+      this.lives.set(u.id, now);
+    }
     for (const s of state.shots) {
       live.add(s.id);
       if (!this.shots.has(s.id) && near(s.pos)) out.push({ kind: 'shot', shot: s.kind, speed: s.speed, at: { ...s.pos }, mine: s.by === hero.id });
@@ -238,7 +251,7 @@ export class Watcher {
     if (total(now) > total(was)) {
       // 만들면 가방에 들어오거나, 빈자리면 바로 입는다.
       const slot = Object.keys(slots).find(k => slots[k] && !was.slots[k]) as Slot | undefined, g = now.bag > was.bag ? u.bag[u.bag.length - 1] : slot && u.gear[slot];
-      if (g) out.push({ kind: 'made', grade: g.grade, name: ITEMS[g.item].name });
+      if (g) out.push({ kind: 'made', grade: g.grade, name: itemOf(g).name });
     } else if (now.gear !== was.gear) out.push({ kind: 'equip', slot: Object.keys(slots).find(k => slots[k] !== was.slots[k]) as Slot });
     if (now.potions > was.potions || now.ammo > was.ammo + 1) out.push({ kind: 'brew' });
     if (now.dishes > was.dishes) out.push({ kind: 'cook' });

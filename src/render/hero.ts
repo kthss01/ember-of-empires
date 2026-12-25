@@ -1,3 +1,4 @@
+import { lookEra } from '../sim/era';
 import * as THREE from 'three';
 import { swingPose } from '../sim/combat';
 import { BEAT } from '../sim/config';
@@ -20,7 +21,7 @@ const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? ITEMS[u.gear[slo
 /** 유닛의 겉모습. 진영, 직업, 시대, 입은 장비가 모두 드러난다. */
 export function lookOf(state: GameState, u: Unit): Look {
   const civ = state.civs[u.civId];
-  return { faction: civ.factionId, job: u.job, era: civ.era, skin: pick(CIVS[civ.factionId].skins, u.id, 1), hair: pick(CIVS[civ.factionId].hairs, u.id, 2), head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
+  return { faction: civ.factionId, job: u.job, era: lookEra(civ.era), skin: pick(CIVS[civ.factionId].skins, u.id, 1), hair: pick(CIVS[civ.factionId].hairs, u.id, 2), head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
 }
 
 /** 쇠붙이에 비치는 하늘. 해가 있는 쪽이 밝다. */
@@ -64,7 +65,7 @@ const STOW = {
   arm: new THREE.Matrix4().makeRotationX((110 * Math.PI) / 180).setPosition(0.075, -0.12, 0),
 };
 const JOB_TOOL: Record<Job, ToolKind | null> = { gatherer: 'axe', builder: 'hammer', crafter: 'hammer', soldier: null };
-const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
+const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold', 'coal', 'oil'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
 const zAxis = new THREE.Vector3(0, 0, 1), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 
 interface Hero {
@@ -141,12 +142,14 @@ export class Heroes {
     h.ready += ((fight ? 1 : 0) - h.ready) * Math.min(1, dt * 7);
 
     // 동작의 진행. 휘두르기는 규칙이 맞았다고 세는 때와 같은 값을 읽는다.
+    let nth: number | undefined, back: number | undefined;
     let wind = 0, sweep = 0, follow = 0, after = 0, stroke: Drive['stroke'] = 'left', mode = 'move';
     if (act) {
       const part = (from: number, to: number) => clamp((now - from) / Math.max(1e-3, to - from), 0, 1), pose = swingPose(u, now);
       wind = act.hitAt > act.at ? part(act.at, act.hitAt) : 1; after = now < act.hitAt ? 0 : Math.max(0.001, part(act.hitAt, act.until));
       if (pose && !(shooter && !act.club)) {
         sweep = pose.phase === 'windup' ? 0 : pose.phase === 'active' ? Math.max(0.001, pose.p) : 1; follow = pose.phase === 'recover' ? pose.p : 0;
+        nth = pose.beat; if (nth && pose.phase === 'windup') back = pose.p; else if (nth !== undefined && pose.phase === 'recover' && now < act.until - 0.24) follow = 0;
         const spec = WEAPONS[weapon].strokes[act.step % WEAPONS[weapon].strokes.length];
         stroke = spec.shape === 'arc' ? (spec.to >= spec.from ? 'left' : 'right') : spec.shape;
       } else if (striking) { // 스킬은 맞는 때 바로 뒤의 짧은 동안 무기가 지나간다
@@ -189,7 +192,7 @@ export class Heroes {
 
     const d: Drive = {
       mode, fwd: h.vf, side: h.vs, turn: h.turn, wind, sweep, follow, after, stroke, club: !!act?.club, reload: reloading ? clamp(1 - (u.reloadAt - now) / WEAPONS.gun.reload!, 0, 1) : null,
-      beat: (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null,
+      beat: (u.beat + Math.max(0, now - state.time) / BEAT.every) % 1, weapon, step: act?.step ?? 0, skill: act?.kind === 'skill' ? act.skill : null, ...(nth !== undefined && { nth }), ...(back !== undefined && { back }),
       held, support, ready: h.ready * (inHand ? 0 : 1), load: full * (working ? 0.3 : 1), draw: u.draw, pitch: u.hero?.pitch ?? 0,
       dodge: act?.kind === 'dodge' ? [act.dir.x * sin + act.dir.z * cos, act.dir.x * cos - act.dir.z * sin] : [1, 0],
       seat: ride?.type === 'horse' ? 0.42 : 0, hurt: clamp(1 - (now - u.hurtAt) / 0.35, 0, 1), dt,

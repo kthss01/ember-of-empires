@@ -123,6 +123,8 @@ const LOADS: Record<ResourceKind, (k: SkinKit) => void> = {
   stone: k => chunks(k, ['#9ba0a2', '#84898c', '#b0b4b5']),
   copper: k => chunks(k, ['#8a7a70', '#c97b45', '#d99a62']),
   iron: k => chunks(k, ['#5f6670', '#737b86', '#8d6a55']),
+  coal: k => chunks(k, ['#24262b', '#35383f', '#1b1c20']),
+  oil: k => chunks(k, ['#2c2430', '#463a4c', '#1d1822']),
   gold: k => chunks(k, ['#9a8f7a', '#e8b54a', '#f3d27a']),
   gem: k => { for (let i = 0; i < 5; i++) k.add(facet(new THREE.OctahedronGeometry(0.045).scale(0.6, 1.5, 0.6).rotateZ((i - 2) * 0.3).translate((i - 2) * 0.05, 0.07, (i % 2) * 0.07 - 0.03)), i % 2 ? '#8fd6e8' : '#bfeaf3', 'root', GLOW); },
   food: k => { for (let i = 0; i < 9; i++) k.add(ball(0.042, ((i % 3) - 1) * 0.07, 0.04 + (i % 2) * 0.03, (Math.floor(i / 3) - 1) * 0.065, 1, 1, 1, 6), i % 3 ? '#d5476a' : '#a83a5c', 'root'); k.add(ball(0.05, 0.03, 0.09, 0, 1.4, 0.3, 1, 5), '#5f9a4c', 'root'); },

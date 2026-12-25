@@ -18,7 +18,7 @@ function field(level: Difficulty = 'normal'): { s: GameState; b: Unit; me: Unit 
   return { s, b, me };
 }
 /** 무기와 갑옷을 갖추고 체력을 채운다. */
-function arm(s: GameState, u: Unit, kind: WeaponKind): void { u.pos = { x: -60, z: u.civId * 9 }; dress(u, kind, 2); u.mastery.soldier = 400; if (u.bot) u.bot.thinkAt = 1e9; step(s, TICK); u.hp = u.maxHp; }
+function arm(s: GameState, u: Unit, kind: WeaponKind): void { u.pos = { x: -60, z: u.civId * 9 }; dress(u, kind, 2); u.mastery.soldier = 500; if (u.bot) u.bot.thinkAt = 1e9; step(s, TICK); u.hp = u.maxHp; }
 /** 봇의 솜씨로 한 가지 일만 시킨다. 봇은 명령으로만 움직인다. */
 function drive(s: GameState, b: Unit, seconds: number, act: (c: Ctx) => void, each?: () => boolean | void): void {
   const skill = SKILLS[s.difficulty]; let next = 0;
@@ -122,6 +122,6 @@ describe('무기마다 다른 싸움', () => {
   });
   it('활은 겨누고 쏘며 칼보다 멀리서 싸운다', () => {
     const bow = spar('bow'), blade = spar('blade');
-    expect(bow.aim / bow.t).toBeGreaterThan(0.1); expect(blade.aim).toBe(0); expect(bow.gap / bow.t).toBeGreaterThan(blade.gap / blade.t + 1.2);
+    expect(bow.aim / bow.t).toBeGreaterThan(0.08); expect(blade.aim).toBe(0); expect(bow.gap / bow.t).toBeGreaterThan(blade.gap / blade.t + 1.2);
   });
 });

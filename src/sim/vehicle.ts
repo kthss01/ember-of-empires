@@ -23,7 +23,7 @@ const PULL: Record<VehicleType, { go: number; stop: number }> = { horse: { go: 6
 /** 말: 걷는 빠르기의 비율, 들이받기 시작하는 빠르기 */
 export const HORSE = { trot: 0.5, trample: 6.2 };
 /** 충차가 들이받기까지, 투석기가 놓기까지의 초. 투석기는 끝까지 당기는 데 full초, 거리는 near~far */
-export const ENGINE = { ram: 0.55, reach: 1.1, loose: 0.35, full: 2.2, near: 10, far: 46, splash: 3.4, soft: 0.3 };
+export const ENGINE = { /** 공방전을 기다리는 자리에서 노리는 건물까지 */ camp: 120, ram: 0.55, reach: 1.1, loose: 0.35, full: 2.2, near: 10, far: 46, splash: 3.4, soft: 0.3 };
 const REACH = 2.4;
 
 export const vehicleOf = (state: GameState, u: Unit): Vehicle | null => (u.vehicleId === null ? null : state.vehicles.find(v => v.id === u.vehicleId) ?? null);
@@ -171,7 +171,7 @@ function trample(state: GameState, L: Lookup, v: Vehicle, rider: Unit): void {
     if (foe.activity === 'down' || foe.vehicleId !== null || away > spec.radius + BODY.radius + 0.35 || dx * d.x + dz * d.z < 0) continue;
     const braced = foe.blocking && weaponOf(foe) === 'spear' && -(Math.sin(foe.facing) * d.x + Math.cos(foe.facing) * d.z) > 0.5;
     if (braced) { hurtVehicle(state, v, 70 * k, foe.civId, foe); v.speed = 0; v.cooldown = spec.cooldown; stagger(state, rider, 0.9); return; }
-    const got = hurtUnit(state, foe, { damage: spec.damage * (1 + 0.6 * state.civs[v.civId].era) * k, civId: v.civId, by: rider, from: { x: foe.pos.x - d.x, z: foe.pos.z - d.z }, stagger: 4, push: 8 * k, breaks: 2 });
+    const got = hurtUnit(state, foe, { damage: spec.damage * (1.3 + 0.15 * state.civs[v.civId].era) * k, civId: v.civId, by: rider, from: { x: foe.pos.x - d.x, z: foe.pos.z - d.z }, stagger: 4, push: 8 * k, breaks: 2 });
     if (got !== 'none' && got !== 'dodge') hits++;
     if (rider.vehicleId === null) return; // 튕겨내기에 걸려 떨어졌다.
   }

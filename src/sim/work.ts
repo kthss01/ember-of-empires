@@ -1,5 +1,6 @@
 import { BEAT, HERO } from './config';
 import { GOOD_NAMES, NODES } from './goods';
+import { cardSum } from './cards';
 import { gatherProblem } from './law';
 import { lookup, type Lookup } from './lookup';
 import { face } from './move';
@@ -9,8 +10,9 @@ import { forge, forgeNear } from './craft';
 import { gap } from './shape';
 import { carryMax, gatherRate, toolTier, train } from './stats';
 import { knows, TECHS } from './techs';
-import type { GameState, ResourceNode, Unit } from './types';
+import type { Building, GameState, ResourceNode, Unit } from './types';
 import { dist, nearest, random } from './util';
+import { padNear, rocketProblem, tendRocket, tendYard, yardNear, yardProblem } from './finale';
 import { starNear, starProblem, tendStars } from './victory';
 
 /** 이 자원을 캘 수 없는 이유 */
@@ -40,6 +42,7 @@ export function takeFrom(state: GameState, u: Unit, node: ResourceNode, amount: 
   if (home) civ.stock[node.kind] += n; else u.carry = { kind: node.kind, amount: have + n };
   civ.deeds.mined += n;
   train(u, 'gatherer', n * 0.22);
+  civ.stock.gold += n * cardSum(u, 'gold');
   return n;
 }
 
@@ -57,10 +60,19 @@ export function heroWork(state: GameState, L: Lookup, u: Unit, dt: number): void
       return;
     }
   }
-  const star = starNear(L, u), bench = star ? null : forgeNear(L, u);
-  if (star ? !tendStars(state, u, star, dt) : !bench) return;
+  const at = tend(state, L, u, dt);
+  if (!at) return;
+  face(u, at.pos); u.activity = 'build'; u.workedAt = state.time; beat(u, dt);
+}
+/** 별 읽기, 우주선 만들기, 마당 잔치, 가공 돕기 가운데 지금 할 수 있는 가까운 일. 일한 건물을 돌려준다. */
+function tend(state: GameState, L: Lookup, u: Unit, dt: number): Building | null {
+  const star = starNear(L, u), pad = padNear(L, u), yard = yardNear(L, u);
+  if (star && tendStars(state, u, star, dt)) return star;
+  if (pad && tendRocket(state, u, pad, dt)) return pad;
+  if (yard && tendYard(state, u, yard, dt)) return yard;
+  const bench = forgeNear(L, u);
   if (bench) forge(state, u, bench, dt);
-  face(u, (star ?? bench)!.pos); u.activity = 'build'; u.workedAt = state.time; beat(u, dt);
+  return bench;
 }
 /** 자원마다 곁들여 나오는 것. 박자를 맞혔고 가락이 이어질수록 잘 나온다. */
 function bonus(state: GameState, u: Unit, node: ResourceNode, hit: boolean): void {
@@ -107,9 +119,10 @@ export function workProblem(state: GameState, L: Lookup, u: Unit): string | null
   if (site) return buildProblem(state, site, u);
   const node = nodeNear(state, u), blocked = node && takeProblem(state, u, node);
   if (node && !blocked) return null;
-  const star = starNear(L, u);
-  if (star) return starProblem(state, u.civId);
-  return forgeNear(L, u) ? null : blocked || '가까이에 할 일이 없습니다';
+  // 여러 일이 겹친 자리에서는 할 수 있는 것이 하나라도 있으면 된다.
+  const jobs = [starNear(L, u) && starProblem(state, u.civId), padNear(L, u) && rocketProblem(state, u.civId), yardNear(L, u) && yardProblem(state, u.civId)], here = [starNear(L, u), padNear(L, u), yardNear(L, u)];
+  if (forgeNear(L, u) || here.some((b, i) => b && jobs[i] === null)) return null;
+  return jobs.find(p => p) || blocked || '가까이에 할 일이 없습니다';
 }
 /** 바닥난 자원을 치우고, 때가 되면 같은 자리에 다시 자라게 한다. 사냥으로 생긴 고기는 다시 자라지 않는다. */
 export function stepNodes(state: GameState): void {

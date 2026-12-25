@@ -1,18 +1,24 @@
 import { campReach, canClear } from './bot-fight';
-import { OBSERVE, starNear, starProblem } from './victory';
+import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAST, YARD, yardNear, yardProblem } from './finale';
+import { cultureGoal, OBSERVE, starNear, starProblem, victories, type VictoryKind } from './victory';
+import { cardChores, swapTo } from './bot-cards';
+import { skillAt } from './skills';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
-import { BUILDINGS, ERAS, LAND, SIEGE, TILE, UPGRADE } from './config';
-import { stageNeeds } from './build';
+import { BUILDINGS, ERAS, LAND, LAST_ERA, SIEGE, SPACING, TILE, UPGRADE } from './config';
+import { stageNeeds, standBy, taskFor, tasksOf } from './build';
+import { eraCost } from './era';
 import { costEntries, LOT, NODES, PRICES, RECIPES, startCost } from './goods';
-import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
-import { mercCount, mercLimit, mercPrice, upkeepOf } from './merc';
-import { gap, isBarrier } from './shape';
+import { DISHES, gearWorth, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
+import { mercCount, mercLimit, mercPrice, upkeepPay } from './merc';
+import { needsHands } from './folk';
+import { between, gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
-import { knows, TECHS, techCost, techsOf } from './techs';
-import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem, tileShare } from './territory';
-import type { Building, BuildingType, Command, Cost, DishId, Gear, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind } from './types';
+import { knows, TECHS, techCost, techsOf, WONDER_IDS } from './techs';
+import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem, siteIssue } from './territory';
+import type { Bot, Building, BuildingType, Civ, Command, Cost, DishId, FolkWar, FolkWork, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId } from './types';
 import { dist, nearest, random } from './util';
+import { isBig, isWonder } from './wonders';
 import { nodeNear, nodeProblem } from './work';
 
 // 살림: 갖고 싶은 것을 순서대로 적고, 첫 번째로 이룰 수 있는 것에 필요한 일을 한다.
@@ -26,20 +32,25 @@ export function setGoal(c: Ctx, goal: string, kind = '', targetId: number | null
 
 // ---------- 재료 셈 ----------
 
+/** 가공한 재료로 다시 만드는 것은 1, 캔 것으로 바로 만드는 것은 0 */
+const depth = (g: Good): number => (Object.keys(RECIPES[g as Material]?.cost ?? {}).some(x => x in RECIPES) ? 1 : 0);
 interface Need { raw: [ResourceKind, number][]; make: [Material, number][]; ok: boolean }
 /** 이 비용을 치르려면 더 캐야 할 것과 가공해야 할 것 */
 function needOf(c: Ctx, cost: Cost): Need {
   const { civ, u } = c, raw = new Map<ResourceKind, number>(), make: [Material, number][] = [];
   let ok = true;
   const add = (g: ResourceKind, n: number) => raw.set(g, (raw.get(g) ?? 0) + n);
-  for (const [g, n] of costEntries(cost)) {
-    if (!(g in RECIPES)) { add(g as ResourceKind, n); continue; }
-    const r = RECIPES[g as Material], lack = Math.ceil(n - civ.stock[g]);
+  // 부품처럼 가공한 재료로 다시 만드는 것부터 풀고, 줄은 먼저 만들 것(강철)이 앞에 서게 한다.
+  const want = new Map<Good, number>(costEntries(cost));
+  for (const g of [...want.keys(), ...(Object.keys(RECIPES) as Good[])].filter(x => x in RECIPES).sort((a, b) => depth(b) - depth(a))) {
+    const n = want.get(g) ?? 0, r = RECIPES[g as Material], lack = Math.ceil(n - civ.stock[g]);
+    want.delete(g);
     if (lack <= 0) continue;
     if (civ.era < r.era || !knows(civ, r.tech) || !has(c, 'workshop') || !ready(c, '*refine')) ok = false;
-    make.push([g as Material, lack]);
-    for (const [x, k] of costEntries(r.cost)) add(x as ResourceKind, k * lack);
+    make.unshift([g as Material, lack]);
+    for (const [x, k] of costEntries(r.cost)) want.set(x, (want.get(x) ?? 0) + k * lack);
   }
+  for (const [g, n] of want) add(g as ResourceKind, n);
   const out: [ResourceKind, number][] = [];
   for (const [g, n] of raw) { const lack = n - civ.stock[g] - (u.carry?.kind === g ? u.carry.amount : 0); if (lack > 0) out.push([g, lack]); }
   return { raw: out, make, ok };
@@ -48,7 +59,17 @@ function needOf(c: Ctx, cost: Cost): Need {
 // ---------- 자원 찾기 ----------
 
 /** 잠들지 않은 야영지 곁은 혼자 일하러 가지 않는다. */
-const risky = (c: Ctx, at: Vec2): boolean => c.state.camps.some(x => !x.cleared && dist(x.pos, at) < campReach(x));
+const risky = (c: Ctx, at: Vec2): boolean => c.state.camps.some(x => !x.cleared && dist(x.pos, at) < campReach(x)) || shunned(c, at);
+/** 물러난 목적지에서 이만큼 안쪽은 같은 길로 가게 된다고 본다. */
+const SHUN = { near: 20, wait: 80, most: 3, keep: 6 };
+const shunned = (c: Ctx, at: Vec2): boolean => !!c.bot.shun?.some(x => c.state.time < x.until && dist(x.at, at) < SHUN.near);
+/** 가던 곳을 한동안 접는다. 기억하지 않으면 길을 막은 적에게 물러났다 다시 가기를 되풀이한다. 거푸 막히면 더 오래 접는다. */
+export function shun(c: Ctx): void {
+  const { bot, state } = c;
+  if (!bot.at || (bot.goal !== 'build' && bot.goal !== 'gather' && bot.goal !== 'relic') || dist(bot.at, c.hall.pos) < 30) return;
+  const at = bot.at, old = bot.shun?.find(x => dist(x.at, at) < SHUN.near), times = Math.min(SHUN.most, (old?.times ?? 0) + 1);
+  bot.shun = [...(bot.shun ?? []).filter(x => x !== old), { at: { ...at }, until: state.time + SHUN.wait * times, times }].slice(-SHUN.keep);
+}
 export function findNode(c: Ctx, kind: ResourceKind, from: Vec2 = c.u.pos): ResourceNode | null {
   let best: ResourceNode | null = null, bestScore = Infinity;
   const stores = c.L.stores[c.u.civId];
@@ -91,7 +112,7 @@ const item = (c: Ctx, id: ItemId): Want | null => {
 const building = (c: Ctx, type: BuildingType, n = 1, toward?: ResourceKind): Want | null => {
   const { state, u } = c;
   if (buildingCount(state, u.civId, type) >= n || buildingLock(state, u.civId, type) || !ready(c, `place:${type}`)) return null;
-  const big = type === 'wonder' || type === 'observatory';
+  const big = isBig(type);
   return {
     key: type, cost: BUILDINGS[type].cost, ...(big && { start: startCost(type) }), act: () => {
       const spot = findSpot(c, type, toward);
@@ -131,7 +152,9 @@ const hire = (c: Ctx, n: number): Want | null => {
   // 유지비를 감당할 수 있을 때만 늘린다.
   const land = state.tiles.reduce((k, t) => k + (t === u.civId ? 1 : 0), 0);
   if (c.bot.aim === 'science' && has(c, 'observatory') && civ.stock.gold < STARS[3].gold! + 60) return null;
-  if (civ.debt || upkeepOf(state, u.civId) > land * LAND.gold + civ.stock.gold / 8) return null;
+  // 다음 시대를 열 준비가 됐으면 그 금은 남겨 둔다.
+  if (civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && have >= 3 && civ.stock.gold < (eraCost(state, civ).gold ?? 0) + 60) return null;
+  if (civ.debt || upkeepPay(state, u.civId).gold > land * LAND.gold + civ.stock.gold / 8) return null;
   const mix = state.units.filter(x => x.civId === u.civId && x.squadId !== null && x.activity !== 'down').map(x => x.kind), of = (k: UnitKind) => mix.filter(x => x === k).length;
   const kind = civ.era >= 2 && knows(civ, 'gunpowder') && of('musketeer') < 2 ? 'musketeer' : civ.era >= 1 && of('bulwark') < 2 ? 'bulwark' : of('archer') < of('pikeman') ? 'archer' : 'pikeman';
   return may(c, { type: 'hire', unitId: u.id, kind }) ? { key: `hire:${kind}`, cost: { gold: mercPrice(civ, kind) + 12 }, act: () => setGoal(c, 'hire', kind) } : null;
@@ -152,10 +175,42 @@ const engines = (c: Ctx): (Want | null)[] => {
 const mount = (c: Ctx): (Want | null)[] => (c.civ.era < (c.state.difficulty === 'easy' ? 2 : 1) ? [] : [building(c, 'stable'), ready(c, 'remount') ? vehicle(c, 'horse') : null]);
 /** 별바라기터의 단계마다 드는 재료 */
 const STARS: Cost[] = OBSERVE.map(o => o.cost);
-const stars = (c: Ctx): Want | null => {
-  if (!has(c, 'observatory')) return null;
+const stars = (c: Ctx, idle = false): Want | null => {
+  if (!has(c, 'observatory') || c.civ.observation >= 1) return null;
   const stage = c.civ.starStage, waiting = stage < STARS.length && c.civ.observation >= stage / STARS.length - 1e-9;
+  // 별은 내버려 두어도 천천히 읽힌다. 손으로 거드는 것(idle)은 밤에, 급한 일이 없을 때만 한다.
+  if (!waiting && (!idle || !isNight(c.state.time))) return null;
   return { key: 'stars', cost: waiting ? STARS[stage] : {}, act: () => setGoal(c, 'observe', '', station(c, 'observatory')!.id) };
+};
+/** 발사대가 있으면 다음 부품을, 다 만들었으면 발사 준비를 */
+const rocket = (c: Ctx): Want | null => {
+  const pad = station(c, 'launchpad'), r = c.civ.rocket, parts = r?.parts ?? 0;
+  if (!pad || r?.go) return null;
+  if (parts >= ROCKET.length) return { key: 'launch', cost: {}, act: () => { if (!launchProblem(c.state, c.civ.id)) c.out.push({ type: 'launch', civId: c.civ.id }); } };
+  if (parts === ROCKET.length - 1 && c.civ.observation < 1) return null;
+  return { key: `rocket:${parts}`, cost: r?.paid ? {} : ROCKET[parts].cost, act: () => setGoal(c, 'observe', 'rocket', pad.id) };
+};
+/** 문화를 노리면 날마다 마당 잔치를, 가득 차면 온누리 잔치를 연다. */
+const yard = (c: Ctx): Want | null => {
+  const { state, civ } = c, at = station(c, 'stage'), why = yardProblem(state, civ.id);
+  return !at || (why && civ.yard && why.startsWith('오늘')) ? null : { key: 'yard', cost: why ? YARD.cost : {}, act: () => setGoal(c, 'observe', 'yard', at.id) };
+};
+const worldFeast = (c: Ctx): Want | null => {
+  const { state, civ } = c;
+  if (civ.feastHold !== undefined || !has(c, 'wonder') || !knows(civ, 'broadcast') || civ.culture < cultureGoal(state.time) * 0.85) return null;
+  return { key: 'feast', cost: WORLD_FEAST, act: () => { if (!feastProblem(state, civ.id, cultureGoal(state.time))) c.out.push({ type: 'worldFeast', civId: civ.id }); } };
+};
+/** 노리는 승리에 맞는 불가사의부터 */
+const LIKES: Record<string, WonderId[]> = {
+  culture: ['shellhouse', 'irontower', 'archive', 'garden', 'lighthouse', 'glasshall', 'greatgate', 'skyear'], science: ['skyear', 'archive', 'glasshall', 'lighthouse', 'garden', 'irontower'],
+  land: ['greatgate', 'lighthouse', 'garden'], conquest: ['glasshall', 'lighthouse', 'greatgate'],
+};
+/** 불가사의를 n개까지 갖는다. */
+const marvel = (c: Ctx, n: number): Want | null => {
+  const own = c.L.buildings[c.civ.id].filter(b => isWonder(b.type));
+  if (own.length >= n || own.some(b => b.progress < 1)) return null;
+  const pick = LIKES[c.bot.aim ?? 'land'].find(w => WONDER_IDS.includes(w) && !buildingLock(c.state, c.civ.id, w) && ready(c, `place:${w}`));
+  return pick ? building(c, pick) : null;
 };
 const potion = (c: Ctx, n: number): Want | null =>
   c.u.potions >= n || !knows(c.civ, 'fire') || !(has(c, 'workshop') || has(c, 'cookfire')) || !may(c, { type: 'craft', unitId: c.u.id, item: 'potion' }) ? null : { key: 'potion', cost: { herb: 5, food: 6 }, act: () => setGoal(c, 'craft', 'potion') };
@@ -183,8 +238,8 @@ function weapon(c: Ctx, tier: 1 | 2 | 3): Want | null {
 
 /** 갖고 싶은 것을 급한 순서로. 앞의 것이 막히면 뒤의 것을 한다. */
 function wants(c: Ctx): (Want | null)[] {
-  const { civ, state, bot, u } = c, era = civ.era, easy = state.difficulty === 'easy', aim = bot.aim ?? 'land', food = u.fed < 55 ? dish(c, 2) : null, /** 상대가 걸작이나 별바라기터를 세우면 충차를 마련해 막으러 간다. */ stop = !easy && era > 0 && state.buildings.some(b => b.civId !== civ.id && (b.type === 'wonder' || b.type === 'observatory')), n = (e: number, h: number) => (easy ? e : h);
-  const techsDone = era < 2 && techsOf(civ, era) >= ERAS[era].techs, dawn: Want | null = techsDone && may(c, { type: 'advanceEra', civId: civ.id }) ? { key: 'era', cost: ERAS[era].cost, act: () => c.out.push({ type: 'advanceEra', civId: civ.id }) } : null;
+  const { civ, state, bot, u } = c, era = civ.era, easy = state.difficulty === 'easy', aim = bot.aim ?? 'land', food = u.fed < 55 ? dish(c, 2) : null, /** 상대가 걸작이나 별바라기터를 세우면 충차를 마련해 막으러 간다. */ stop = !easy && era > 0 && state.buildings.some(b => b.civId !== civ.id && (b.type === 'wonder' || b.type === 'observatory' || b.type === 'launchpad')), n = (e: number, h: number) => (easy ? e : h);
+  const techsDone = era < LAST_ERA && techsOf(civ, era) >= ERAS[era].techs, dawn: Want | null = techsDone && may(c, { type: 'advanceEra', civId: civ.id }) ? { key: 'era', cost: eraCost(state, civ), act: () => c.out.push({ type: 'advanceEra', civId: civ.id }) } : null;
   if (era === 0) return [
     building(c, 'workshop'), item(c, 'axe1'), item(c, 'pick1'), food, building(c, 'storehouse'), weapon(c, 1), building(c, 'cookfire'), building(c, 'outpost'), building(c, 'house'), dawn,
     item(c, 'hammer1'), building(c, 'farm'), item(c, 'body1'), building(c, 'outpost', 2), item(c, 'feet1'), item(c, 'head1'), dish(c), item(c, 'cloak1'), building(c, 'barracks'), hire(c, n(1, 2)), potion(c, 1), building(c, 'outpost', 3),
@@ -196,41 +251,65 @@ function wants(c: Ctx): (Want | null)[] {
   ];
   if (era === 1) return [
     ...base, ...(aim === 'conquest' ? engines(c) : []), aim === 'culture' ? building(c, 'monument', 2) : aim === 'science' ? building(c, 'academy', 2) : aim === 'land' ? building(c, 'outpost', n(5, 6)) : null, aim === 'land' && !easy ? raise(c, 'outpost', 2) : null, building(c, 'tower', n(1, 2)), item(c, 'head2'), item(c, 'feet2'), item(c, 'hammer2'), potion(c, 2), building(c, 'farm', 2), building(c, 'market'),
-    building(c, 'house', 3), building(c, 'storehouse', 2), hire(c, n(3, 6)), building(c, 'outpost', n(6, 9)), temper(c, 'weapon', n(1, 2)), building(c, 'monument', 1), raise(c, 'workshop', 2), raise(c, 'house', 2),
+    building(c, 'house', 3), building(c, 'storehouse', 2), hire(c, n(3, 6)), building(c, 'outpost', n(6, 9)), temper(c, 'weapon', n(1, 2)), marvel(c, easy && aim !== 'culture' ? 0 : 1), building(c, 'monument', 1), raise(c, 'workshop', 2), raise(c, 'house', 2),
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 4)]), building(c, 'outpost', 20), raise(c, 'farm', 2), raise(c, 'tower', 2),
   ];
   const army = [weapon(c, 3), item(c, 'body3'), ammo(c), hire(c, n(4, 9)), item(c, 'head3'), item(c, 'feet3')], finish: (Want | null)[] =
-    aim === 'culture' ? [building(c, 'stage'), building(c, 'wonder'), building(c, 'monument', 3), building(c, 'stage', 2), building(c, 'monument', 4)]
-      : aim === 'science' ? [building(c, 'observatory'), stars(c), building(c, 'market'), building(c, 'academy', 3)]
+    aim === 'culture' ? [worldFeast(c), building(c, 'stage'), yard(c), building(c, 'wonder'), marvel(c, era - 1), building(c, 'monument', 3), building(c, 'stage', 2), marvel(c, era), building(c, 'monument', 6), building(c, 'stage', 3), building(c, 'academy', 3), marvel(c, 8)]
+      : aim === 'science' ? [rocket(c), building(c, 'launchpad'), building(c, 'observatory'), stars(c), marvel(c, 1), building(c, 'market'), building(c, 'academy', 4), raise(c, 'academy', 2), marvel(c, 1), stars(c, true)]
         : aim === 'conquest' ? [...engines(c), ...army, building(c, 'barracks', 3), building(c, 'house', 5)]
           : [building(c, 'outpost', 13), easy ? null : relocate(c), raise(c, 'outpost', 3), raise(c, 'outpost', 2)];
+  // 새 시대의 재료: 석탄과 석유가 나는 땅에 채굴장을 세운다.
+  const modern = [era >= 3 && knows(civ, 'steam') ? building(c, 'mine', 3, 'iron') : null, era >= 4 && knows(civ, 'drilling') ? building(c, 'mine', 4, 'oil') : null, era >= 3 ? building(c, 'academy', 3) : null];
   return [
     // 땅을 노리면 먹을 것과 최소한의 용병만 챙기고 봉화대부터 늘리고 올린다.
-    ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), ...finish] : []), ...base, item(c, 'pick3'), ...finish, ...army, ...engines(c), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
-    temper(c, 'weapon', 3), temper(c, 'body', 2), building(c, 'slingtower', n(0, 2)), building(c, 'market'), raise(c, 'house', 2), raise(c, 'barracks', 2), raise(c, 'tower', 2), building(c, 'monument', 2), building(c, 'stage'),
+    ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
+    // 문화와 과학은 큰 건축이 오래 걸리므로 갖출 것만 갖추면 곧바로 시작한다.
+    ...(aim === 'culture' || aim === 'science' ? [food, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, dawn, item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), hire(c, n(2, 4)), ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
+    temper(c, 'weapon', 3), temper(c, 'body', 2), building(c, 'slingtower', n(0, 2)), building(c, 'market'), marvel(c, easy ? 0 : 1), raise(c, 'house', 2), raise(c, 'barracks', 2), raise(c, 'tower', 2), building(c, 'monument', 2), building(c, 'stage'),
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 6)]),
   ];
 }
 
 // ---------- 자리 고르기 ----------
 
+/** 승리가 걸린 가장 큰 건축. 설 자리를 일찍 봐 두고 그때까지 비워 둔다. */
+const KEY: Partial<Record<NonNullable<Bot['aim']>, BuildingType>> = { science: 'launchpad', culture: 'wonder' };
+function plotOf(c: Ctx): Vec2 | null {
+  const { state, civ, bot, hall } = c, key = bot.aim && KEY[bot.aim], own = c.L.buildings[civ.id];
+  if (!key || !civ.era || own.some(b => b.type === key)) { delete bot.plot; return null; }
+  if (bot.plot && !siteIssue(state, civ.id, key, bot.plot)) return bot.plot;
+  delete bot.plot;
+  const claims = own.filter(b => BUILDINGS[b.type].claim > 0 && b.progress >= 1);
+  for (let i = 0; i < 80; i++) {
+    const b = claims[Math.floor(random(state) * claims.length)] ?? hall, a = random(state) * Math.PI * 2, r = BUILDINGS[b.type].radius + BUILDINGS[key].radius + SPACING.gap + random(state) * 20, at = { x: b.pos.x + Math.cos(a) * r, z: b.pos.z + Math.sin(a) * r };
+    if ((!bot.plot || dist(at, hall.pos) < dist(bot.plot, hall.pos)) && !siteIssue(state, civ.id, key, at)) bot.plot = at;
+  }
+  return bot.plot ?? null;
+}
 function findSpot(c: Ctx, type: BuildingType, toward?: ResourceKind): { at: Vec2; rot: number } | null {
   const { state, civ, hall } = c, own = c.L.buildings[civ.id], claims = own.filter(b => BUILDINGS[b.type].claim > 0 && b.progress >= 1), wide = type === 'outpost';
   if (isBarrier(type)) return wallSpot(c, type);
+  const plot = plotOf(c), key = plot && KEY[c.bot.aim!]!;
+  if (plot && type === key && !placementProblem(state, civ.id, type, plot)) return { at: { ...plot }, rot: 0 };
   if (wide) { const ruin = state.ruins.find(r => r.byCiv === civ.id && r.until > state.time); if (ruin && !placementProblem(state, civ.id, type, ruin.pos)) return { at: { ...ruin.pos }, rot: 0 }; }
   // 아직 우리 땅에 없는 광석 쪽으로 넓힌다.
-  const rich: Partial<Record<ResourceKind, number>> = { copper: civ.era >= 1 ? 3 : 1.5, iron: civ.era >= 1 ? 2.5 : 1, gem: 2, gold: 2, food: 0.4, wood: 0.25, stone: 0.4, herb: 0.4, fiber: 0.4 };
+  const rich: Partial<Record<ResourceKind, number>> = { copper: civ.era >= 1 ? 3 : 1.5, iron: civ.era >= 1 ? 2.5 : 1, gem: 2, gold: 2, food: 0.4, wood: 0.25, stone: 0.4, herb: 0.4, fiber: 0.4, coal: civ.era >= 3 ? 3 : 2, oil: civ.era >= 4 ? 3 : 2 };
   const goal = toward ? state.nodes.filter(n => n.kind === toward && mine(c, n.pos)) : [];
   // 땅을 노리면 다 올렸을 때 닿을 칸까지 보고 서로 띄워 세운다.
   const greedy = wide && c.bot.aim === 'land' && civ.era > 0;
   let best: Vec2 | null = null, bestScore = -Infinity;
-  for (let i = 0; i < (wide ? (greedy ? 90 : 44) : 30); i++) {
-    const base = goal.length ? goal[Math.floor(random(state) * goal.length)].pos : wide || type === 'tower' || type === 'storehouse' || type === 'farm' ? (claims[Math.floor(random(state) * claims.length)] ?? hall).pos : hall.pos;
-    const a = random(state) * Math.PI * 2, r = goal.length ? 3 + random(state) * 9 : wide ? TILE * (1.75 + random(state) * 3) : 8 + random(state) * (i < 15 ? 12 : 20), at = { x: base.x + Math.cos(a) * r, z: base.z + Math.sin(a) * r };
-    let score = -dist(at, hall.pos) * 0.1;
+  // 큰 건축은 처음 땅에 한둘밖에 못 서므로 봉화대로 넓힌 땅까지 더 오래 찾는다.
+  const huge = isBig(type), tries = wide ? (greedy ? 90 : 44) : huge ? 80 : 40;
+  for (let i = 0; i < tries; i++) {
+    const from = wide || huge || i >= 20 || type === 'tower' || type === 'storehouse' || type === 'farm' ? claims[Math.floor(random(state) * claims.length)] ?? hall : hall, base = goal.length ? goal[Math.floor(random(state) * goal.length)].pos : from.pos;
+    const a = random(state) * Math.PI * 2, r = goal.length ? 3 + random(state) * 9 : wide ? TILE * (1.75 + random(state) * 3) : BUILDINGS[from.type].radius + BUILDINGS[type].radius + SPACING.gap + random(state) * (i % 2 ? 12 : 22), at = { x: base.x + Math.cos(a) * r, z: base.z + Math.sin(a) * r };
+    if (plot && type !== key && between(key!, plot, 0, type, at, 0) < SPACING.gap) continue;
+    // 이웃에 붙여 지어 큰 건축이 설 자리를 남긴다.
+    let score = -dist(at, hall.pos) * 0.1 - (wide ? 0 : own.reduce((m, b) => Math.min(m, between(b.type, b.pos, b.rot, type, at, 0)), 20) * 0.5);
     if (wide) {
       const gain = claimedTiles(type, at).filter(t => state.tiles[t] === -1).length;
-      if (gain < 3 || state.camps.some(x => !x.cleared && dist(x.pos, at) < campReach(x) + 1)) continue;
+      if (gain < 3 || shunned(c, at) || state.camps.some(x => !x.cleared && dist(x.pos, at) < campReach(x) + 1)) continue;
       const later = greedy ? claimedTiles(type, at, UPGRADE.reach).filter(t => state.tiles[t] === -1).length : 0;
       score = gain + later - dist(at, hall.pos) * (greedy ? 0.03 : 0.09) + state.nodes.reduce((k, x) => k + (dist(x.pos, at) < 14 && !mine(c, x.pos) ? rich[x.kind] ?? 0 : 0), 0) * 0.35;
     } else if (type === 'storehouse') score = state.nodes.reduce((k, x) => k + (dist(x.pos, at) < 13 ? 1 : 0), 0) - (nearest(c.L.stores[civ.id], at, 20) ? 20 : 0);
@@ -255,6 +334,7 @@ function wallSpot(c: Ctx, type: BuildingType): { at: Vec2; rot: number } | null 
 /** 직업은 화톳마루 곁을 지날 때 일에 맞게 바꾼다. */
 const JOB: Record<string, Job> = { gather: 'gatherer', store: 'gatherer', build: 'builder', craft: 'crafter', refine: 'crafter', temper: 'crafter', camp: 'soldier', hunt: 'soldier' };
 export function changeJob(c: Ctx, job: Job | undefined): void {
+  if (job && c.u.job !== job && swapTo(c, job)) return;
   if (job && c.u.job !== job && dist(c.u.pos, c.hall.pos) < 14 && may(c, { type: 'setJob', unitId: c.u.id, job })) { c.out.push({ type: 'setJob', unitId: c.u.id, job }); putOff(c.state, c.bot, 'setJob', 8); }
 }
 /** 비용을 마련하는 다음 걸음. 다 갖췄으면 'ready', 방법이 없으면 'stuck' */
@@ -278,15 +358,17 @@ export function choose(c: Ctx): void {
   bot.goal = ''; bot.targetId = null;
   if (u.warmth < 28 && isNight(state.time)) return setGoal(c, 'warm');
   if (u.carry && u.carry.amount >= carryMax(state, u) * 0.6) return setGoal(c, 'store');
+  // 큰 건축은 공사가 길다. 그동안에도 이따금 모자란 자원을 채운다.
+  const filling = topUp(c);
   // 벌여 놓은 공사부터 끝낸다. 많이 다친 건물도 고친다.
   const own = c.L.buildings[civ.id], sites = own.filter(b => (b.progress < 1 || b.upgrade !== null || (b.hp < b.maxHp * 0.7 && state.time - b.hurtAt > 15)) && ready(c, `site:${b.id}`) && !risky(c, b.pos)).sort((a, b) => dist(a.pos, u.pos) - dist(b.pos, u.pos));
-  for (const b of sites) {
+  if (!filling) for (const b of sites) {
     const step = b.progress < 1 ? pursue(c, stageNeeds(b)) : 'ready';
     if (step === 'ready') { setGoal(c, 'build', b.type, b.id, b.pos); break; }
     if (step === 'going') break;
     putOff(state, bot, `site:${b.id}`, 40);
   }
-  if (!bot.goal && !outing(c) && !topUp(c)) {
+  if (!bot.goal && !filling && !outing(c)) {
     for (const w of wants(c)) {
       if (!w || !ready(c, `want:${w.key}`)) continue;
       const step = pursue(c, w.start ?? w.cost);
@@ -314,15 +396,15 @@ function outing(c: Ctx): boolean {
   return true;
 }
 /** 넉넉하다고 여기는 재고. 금은 공방전마다 용병 자리를 다시 채울 만큼 둔다. */
-const plenty = (era: number): Partial<Record<ResourceKind, number>> => ({ wood: 220, stone: 220, food: 120, fiber: 90, herb: 25, copper: 90, iron: 90, gem: 12, gold: [120, 200, 420][Math.min(era, 2)] });
+const plenty = (civ: Civ): Partial<Record<ResourceKind, number>> => ({ wood: 220, stone: 220, food: 120, fiber: 90, herb: 25, copper: 90, iron: 90, gem: 12, gold: [120, 200, 420][Math.min(civ.era, 2)], ...(knows(civ, 'steam') && { coal: 90 }), ...(knows(civ, 'drilling') && { oil: 60 }) });
 /** 재고가 가장 모자란 자원부터 */
-const scarce = (c: Ctx): ResourceKind[] => { const goal = plenty(c.civ.era); return (Object.keys(goal) as ResourceKind[]).filter(k => NODES[k]).sort((a, b) => c.civ.stock[a] / goal[a]! - c.civ.stock[b] / goal[b]!); };
+const scarce = (c: Ctx): ResourceKind[] => { const goal = plenty(c.civ); return (Object.keys(goal) as ResourceKind[]).filter(k => NODES[k]).sort((a, b) => c.civ.stock[a] / goal[a]! - c.civ.stock[b] / goal[b]!); };
 /** 땅이 흔한 자원을 대 주어도, 넓은 땅에서 잘 나지 않는 것은 틈틈이 직접 캔다. 그러지 않으면 나무만 쌓이고 금과 철이 모자라 늦어진다. */
 function topUp(c: Ctx): boolean {
   const { state, u, bot, civ, skill } = c;
   if (civ.era < 1 || state.siege.phase !== 'peace' || !ready(c, 'topup')) return false;
   putOff(state, bot, 'topup', skill.pause > 1 ? 150 : 110);
-  const goal = plenty(civ.era);
+  const goal = plenty(civ);
   for (const k of scarce(c)) {
     if (civ.stock[k] > goal[k]! * 0.6) return false;
     const node = findNode(c, k);
@@ -349,19 +431,22 @@ export function perform(c: Ctx): boolean {
       if (!n || n.amount <= 0 || nodeProblem(state, u, n)) return true;
       // 바로 곁까지 가야 다른 자원을 건드리지 않는다.
       if (!walk(c, n.pos, 1.05)) { if (dist(n.pos, u.pos) > 28) trick(c, 1); return false; }
-      if (trick(c, 0) || (state.nodes.filter(x => x.amount > 0 && dist(x.pos, u.pos) < 7).length >= 3 && trick(c, 2))) press(c); else work(c);
+      if (trick(c, 0) || (state.nodes.filter(x => x.amount > 0 && dist(x.pos, u.pos) < 7).length >= 3 && skillAt(u, 2) !== 'float' && trick(c, 2))) press(c); else work(c);
       return false;
     }
     case 'store': {
       if (!u.carry) return true;
       const s = c.L.stores[u.civId].reduce<Building | null>((m, x) => (!m || gap(x, u.pos) < gap(m, u.pos) ? x : m), null);
       if (!s) return true;
+      if (gap(s, u.pos) > 22 && skillAt(u, 2) === 'float' && trick(c, 2)) { press(c); return false; }
       if (walkTo(c, s, 3)) press(c);
       return false;
     }
     case 'build': {
       if (!b || (b.progress >= 1 && b.upgrade === null && b.hp >= b.maxHp - 0.5)) return true;
       if (b.progress < 1 && !canAfford(civ.stock, stageNeeds(b)) && costEntries(stageNeeds(b)).some(([g, n]) => n - civ.stock[g] > 1e-6 && civ.stock[g] < 0.01)) return true; // 자재가 떨어졌으니 다시 마련한다.
+      const tasks = tasksOf(b), next = taskFor(tasks, u.pos); // 일감이 끝나면 다음 자리로 옮겨 간다. 자리가 막혔으면 닿은 데서 한다.
+      if (next && !next.near && !u.nav?.stuck && !walk(c, tasks[next.index].at, 1.5)) return false;
       if (walkTo(c, b, 1.5)) { if (trick(c, 0)) press(c); else work(c); }
       return false;
     }
@@ -397,7 +482,7 @@ export function perform(c: Ctx): boolean {
       if (trick(c, 1)) press(c); else work(c);
       return false;
     }
-    case 'observe': if (!b || starProblem(state, u.civId)) return true; if (walkTo(c, b, 1.5) && besideOnly(c, b)) work(c); return state.time - (bot.markAt ?? 0) > 25;
+    case 'observe': if (!b || (bot.kind === 'rocket' ? rocketProblem(state, u.civId) : bot.kind === 'yard' ? yardProblem(state, u.civId) : starProblem(state, u.civId))) return true; if (walkTo(c, b, 1.5) && besideOnly(c, b)) work(c); return state.time - (bot.markAt ?? 0) > 25;
     case 'relic': {
       const r = state.relics.find(x => x.id === bot.targetId);
       if (!r || r.found !== null) return true;
@@ -417,12 +502,12 @@ export function perform(c: Ctx): boolean {
 function besideOnly(c: Ctx, b: Building): boolean {
   const { state, u } = c;
   const star = b.type === 'observatory' ? null : c.L.buildings[u.civId].find(x => x.type === 'observatory' && x.progress >= 1) ?? null;
-  if (!nodeNear(state, u) && !(star && starNear(c.L, u))) return true;
+  const busy = (b.type !== 'launchpad' && padNear(c.L, u) && !rocketProblem(state, u.civId)) || (b.type !== 'stage' && yardNear(c.L, u) && !yardProblem(state, u.civId));
+  if (!nodeNear(state, u) && !(star && starNear(c.L, u)) && !busy) return true;
   // 자리는 건물 둘레의 정해진 곳에서만 고른다. 내가 선 곳을 따라 바뀌면 두 자리를 오가게 된다.
-  const r = BUILDINGS[b.type].radius + 1.3;
   let best: Vec2 | null = null;
-  for (let i = 0; i < 16; i++) {
-    const a = (i * Math.PI) / 8, p = { x: b.pos.x + Math.sin(a) * r, z: b.pos.z + Math.cos(a) * r };
+  for (let i = 0; i < 8; i++) {
+    const p = standBy(b, i, 1.3);
     if (state.nodes.some(n => n.amount > 0 && dist(n.pos, p) < 3) || state.buildings.some(x => x !== b && gap(x, p) < (x === star ? 2.6 : 0.8))) continue;
     if (!best || dist(p, u.pos) < dist(best, u.pos)) best = p;
   }
@@ -444,31 +529,48 @@ const LATE: Record<string, TechId[]> = {
   culture: ['arts', 'ironwork', 'drill', 'gunpowder', 'siegecraft', 'calendar'], science: ['ironwork', 'calendar', 'gunpowder', 'drill', 'siegecraft', 'arts'],
   land: ['ironwork', 'drill', 'siegecraft', 'gunpowder', 'arts', 'calendar'], conquest: ['ironwork', 'siegecraft', 'drill', 'gunpowder', 'arts', 'calendar'],
 };
-const wearable = (g: Gear): number => ITEMS[g.item].tier * 10 + GRADES[g.grade].power * 3 + g.plus;
+const LATER: Record<string, TechId[]> = {
+  culture: ['steam', 'press', 'rail', 'assembly', 'rifling', 'ordnance', 'broadcast', 'electric', 'drilling', 'autofire', 'tracks', 'rocketry'], science: ['steam', 'press', 'assembly', 'rail', 'rifling', 'ordnance', 'rocketry', 'drilling', 'electric', 'autofire', 'tracks', 'broadcast'],
+  land: ['rail', 'steam', 'press', 'ordnance', 'rifling', 'assembly', 'electric', 'drilling', 'tracks', 'autofire', 'broadcast', 'rocketry'], conquest: ['ordnance', 'steam', 'rifling', 'press', 'assembly', 'rail', 'tracks', 'autofire', 'drilling', 'electric', 'rocketry', 'broadcast'],
+};
 /** 1초에 한 번: 배우기, 시대, 정책, 먹기, 갈아입기 */
 export function chores(c: Ctx): void {
   const { state, u, civ, bot } = c, send = (cmd: Command) => { if (may(c, cmd)) c.out.push(cmd); };
-  pickAim(c);
-  const list = [...EARLY, ...(civ.era >= 1 ? MIDDLE : []), ...(civ.era >= 2 ? LATE[bot.aim ?? 'land'] : [])].filter(t => !knows(civ, t));
+  pickAim(c); cardChores(c);
+  const list = [...EARLY, ...(civ.era >= 1 ? MIDDLE : []), ...(civ.era >= 2 ? LATE[bot.aim ?? 'land'] : []), ...(civ.era >= 3 ? LATER[bot.aim ?? 'land'].filter(t => TECHS[t].era <= civ.era) : [])].filter(t => !knows(civ, t));
   // 이 시대에 꼭 필요한 기술부터. 깨달음을 얻어 싸진 것이 있으면 먼저 배운다.
-  const now = list.filter(t => TECHS[t].era === civ.era), left = civ.era < 2 ? ERAS[civ.era].techs - techsOf(civ, civ.era) : 1, pool = left > 0 && now.length ? now : list;
-  const next = civ.era < 2 && left > 0 ? pool.slice(0, left + 1).find(t => civ.insights.includes(t)) ?? pool[0] : pool[0];
-  if (next && civ.knowledge >= techCost(civ, next)) send({ type: 'learn', civId: civ.id, tech: next });
+  const now = list.filter(t => TECHS[t].era === civ.era), left = civ.era < LAST_ERA ? ERAS[civ.era].techs - techsOf(civ, civ.era) : 1, pool = left > 0 && now.length ? now : list;
+  const next = civ.era < LAST_ERA && left > 0 ? pool.slice(0, left + 1).find(t => civ.insights.includes(t)) ?? pool[0] : pool[0];
+  if (next && civ.knowledge >= techCost(civ, next, state.civs)) send({ type: 'learn', civId: civ.id, tech: next });
   const { phase } = state.siege, policy: Policy = phase !== 'peace' && mercCount(state, civ.id) ? 'arms' : civ.debt ? 'trade' : civ.era >= 1 && bot.aim === 'science' ? 'study' : 'labour';
   if (policy !== civ.policy && state.time >= civ.policyAt) send({ type: 'setPolicy', civId: civ.id, policy });
+  villageOrders(c, send);
   if (u.fed < 55 && state.time - u.foughtAt > 7) { const d = (['feast', 'stew', 'bread', 'roast', 'tea'] as DishId[]).find(x => (u.dishes[x] ?? 0) > 0 && ready(c, `eat:${x}`)); if (d) send({ type: 'eat', unitId: u.id, dish: d }); }
   if (u.act || !u.bag.length || !ready(c, '*equip')) return;
-  const better = u.bag.findIndex(g => { const old = u.gear[ITEMS[g.item].slot]; return ITEMS[g.item].weapon !== 'gun' && (!old || wearable(g) > wearable(old)); });
+  const better = u.bag.findIndex(g => { const old = u.gear[ITEMS[g.item].slot]; return ITEMS[g.item].weapon !== 'gun' && (!old || gearWorth(g) > gearWorth(old)); });
   if (better >= 0) send({ type: 'equip', unitId: u.id, index: better });
   else if (u.bag.length > 8) send({ type: 'discard', unitId: u.id, index: 0 });
+}
+/** 주민에게 내리는 명령 둘. 정복을 노리면 무기를 든 주민을 데리고 나선다. */
+function villageOrders(c: Ctx, send: (cmd: Command) => void): void {
+  const { state, u, civ, bot } = c, folk = civ.folk;
+  if (!folk) return;
+  const war: FolkWar = bot.aim === 'conquest' && state.difficulty !== 'easy' && state.siege.round >= 2 ? 'follow' : 'guard';
+  if (war !== folk.war) send(war === 'follow' ? { type: 'folkWar', civId: civ.id, war, leadId: u.id } : { type: 'folkWar', civId: civ.id, war });
+  if (!ready(c, 'folk')) return;
+  const works = c.L.buildings[civ.id].filter(b => needsHands(state, b)).length, work: FolkWork = Math.min(civ.stock.wood, civ.stock.stone) < 60 ? 'gather' : works > 2 ? 'build' : 'even';
+  if (work !== folk.work) { putOff(state, bot, 'folk', 45); send({ type: 'folkWork', civId: civ.id, work }); }
 }
 /** 돌터부터 노릴 승리를 정하고, 형편이 바뀌면 고친다. */
 function pickAim(c: Ctx): void {
   const { state, civ, bot } = c;
   if (civ.era < 1 || !ready(c, 'aim')) return;
   putOff(state, bot, 'aim', 120);
-  if (!bot.aim) { const r = random(state), list = state.difficulty === 'easy' ? (['land', 'culture', 'land'] as const) : (['science', 'culture', 'land', 'conquest'] as const); bot.aim = list[Math.floor(r * list.length)]; }
-  if (tileShare(state, civ.id) > 0.42) bot.aim = 'land';
+  if (!bot.aim) { const r = random(state), list = state.difficulty === 'easy' ? (['land', 'culture', 'land'] as const) : (['science', 'culture', 'land', 'conquest'] as const).filter(a => !state.units.some(x => x.bot?.aim === a && x.civId !== civ.id)); // 저마다 다른 승리를 노린다.
+    bot.aim = list[Math.floor(r * list.length)]; }
+  // 땅이 거의 다 찼고 노리던 승리보다 앞서 있을 때만 터전으로 바꾼다.
+  const near = (k: VictoryKind): number => victories(state, civ.id).find(v => v.kind === k)?.share ?? 0;
+  if (near('land') >= 0.7 && near('land') > near(bot.aim)) bot.aim = 'land';
   // 이미 걸작이나 별바라기터를 세웠으면 바꾸지 않는다.
-  if (has(c, 'wonder')) bot.aim = 'culture'; else if (has(c, 'observatory')) bot.aim = 'science';
+  if (has(c, 'launchpad')) bot.aim = 'science'; else if (has(c, 'wonder')) bot.aim = 'culture'; else if (has(c, 'observatory')) bot.aim = 'science';
 }

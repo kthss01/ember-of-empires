@@ -1,14 +1,19 @@
-import { ALARM, BEACON, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
-import { FINISH, isBeast, NPCS, VEHICLES, WEAPONS, type Stroke } from './items';
+import { lateness } from './clock';
+import { ALARM, BEACON, BODY, BUILDINGS, COMBAT, ERAS, FACTIONS, HERO, LATE, NPC, RUIN, SIEGE, TOWER, WILD, WORLD } from './config';
+import { armsOf, reloading } from './arms';
+import { cardGuard, cardStrike, cardSum, onDodge, onFell, onParry } from './cards';
+import { feelMomentum, wallOfShields } from './civs';
+import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke } from './items';
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
 import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget } from './shots';
 import { gap, isBarrier, pushOut, pushPosts } from './shape';
 import { skillPose, stepSkill, useSkill } from './skills';
-import { charmPower, damageOf, guardOf, maxHpOf, train, weaponOf } from './stats';
+import { charmPower, damageOf, guardOf, maxHpOf, train, weaponOf, wreckPower } from './stats';
+import { bigFell } from './wonders';
 import { recomputeTerritory } from './territory';
-import type { Act, Building, Command, GameState, Hit, Unit, Vec2, WeaponKind } from './types';
+import type { Act, Building, Command, GameState, Hit, Unit, Vec2 } from './types';
 import { clamp, dist, length, pushEvent, random } from './util';
 import { COVER, dismount, hurtVehicle } from './vehicle';
 
@@ -42,6 +47,10 @@ export interface Blow {
   stagger?: number; push?: number;
   /** 막는 적의 기력을 깎는 배율 */
   breaks?: number;
+  /** 막은 방패를 넘어 들어가는 피해 비율, 뒤에서 맞혔을 때의 배율 */
+  over?: number; back?: number;
+  /** 이미 난 상처에서 흐르는 피. 피하거나 막을 수 없고 손을 흔들지도 않는다. */
+  wound?: boolean;
   /** 막거나 튕겨낼 수 없다 */
   sure?: boolean;
   head?: boolean;
@@ -50,9 +59,9 @@ export interface Blow {
 }
 export type BlowResult = 'none' | 'dodge' | 'parry' | 'block' | 'break' | 'hit';
 /** 막을 때 줄어드는 피해 비율. 맨손이면 조금만 막는다. */
-export const guardPower = (u: Unit): number => (u.kind === 'hero' && !u.gear.weapon ? 0.3 : WEAPONS[weaponOf(u)].guard);
+export const guardPower = (u: Unit): number => (u.kind === 'hero' && !u.gear.weapon ? 0.3 : armsOf(u).guard);
 /** 흔들림이 이만큼 쌓이면 비틀거린다. */
-export const poiseOf = (u: Unit): number => (u.kind === 'hero' ? COMBAT.poise.base + guardOf(u) * COMBAT.poise.guard : 40 + NPCS[u.kind].hp * 0.5);
+export const poiseOf = (u: Unit): number => (u.kind === 'hero' ? COMBAT.poise.base + guardOf(u) * COMBAT.poise.guard : 40 + npcOf(u).hp * 0.5);
 /** 하던 동작을 끊고 seconds초 동안 비틀거리게 한다. 말을 타고 있었으면 떨어진다. */
 export function stagger(state: GameState, u: Unit, seconds: number): void {
   if (u.activity === 'down') return;
@@ -65,11 +74,11 @@ export function stagger(state: GameState, u: Unit, seconds: number): void {
 export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   if (!mayHurt(state, blow.civId, foe)) return 'none';
   const act = foe.act, id = blow.by?.id ?? 0, by = blow.by, tell = (kind: Hit['kind'], amount = 0) => note(state, { at: foe.pos, kind, amount: Math.round(amount), by: id, to: foe.id });
-  if (act?.kind === 'dodge' && state.time - act.at >= HERO.dodge.from && state.time - act.at <= HERO.dodge.to) { tell('dodge'); return 'dodge'; }
+  if (act?.kind === 'dodge' && !blow.wound && state.time - act.at >= HERO.dodge.from && state.time - act.at <= HERO.dodge.to) { tell('dodge'); onDodge(state, foe); return 'dodge'; }
   let damage = blow.damage, power = blow.stagger ?? 0.6, push = blow.push ?? 1.5, kind: Hit['kind'] = 'hit', result: BlowResult = 'hit';
-  if (by) by.foughtAt = state.time;
+  if (by && !blow.wound) by.foughtAt = state.time;
   foe.foughtAt = state.time;
-  const ride = foe.vehicleId === null ? undefined : state.vehicles.find(v => v.id === foe.vehicleId);
+  const ride = foe.vehicleId === null || blow.wound ? undefined : state.vehicles.find(v => v.id === foe.vehicleId);
   if (ride) { // 타고 있는 것이 피해를 나누어 받는다. 충차의 지붕 아래는 안전하다.
     hurtVehicle(state, ride, damage * COVER[ride.type], blow.civId, by);
     if (COVER[ride.type] >= 1) return 'hit';
@@ -80,22 +89,25 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
     if (state.time - foe.blockAt <= HERO.parry) {
       foe.stamina = Math.min(HERO.stamina, foe.stamina + COMBAT.block.parryGain);
       if (by && !blow.shot && dist(by.pos, foe.pos) < 6) { stagger(state, by, COMBAT.stagger.parried); by.push.x += (dx / d) * 2.5; by.push.z += (dz / d) * 2.5; }
+      onParry(state, foe);
       tell('parry'); return 'parry';
     }
     const guard = guardPower(foe);
-    foe.stamina -= (power * COMBAT.block.power + (damage / foe.maxHp) * COMBAT.block.damage) * (1.4 - guard) * 1.6 * (blow.breaks ?? 1);
+    foe.stamina -= (power * COMBAT.block.power + (damage / foe.maxHp) * COMBAT.block.damage) * (1.4 - guard) * 1.6 * (blow.breaks ?? 1) * (1 - cardSum(foe, 'brace'));
     if (foe.stamina <= 0) { foe.stamina = 0; damage *= 0.6; result = kind = 'break'; }
-    else { damage *= 1 - guard; push *= 0.5; result = kind = 'block'; }
+    else { damage *= Math.max(1 - guard, blow.over ?? 0); push *= 0.5; result = kind = 'block'; }
   } else {
     let k = 1;
     if (blow.head) { k *= COMBAT.head; kind = 'crit'; }
-    if (front < -0.35 && !blow.sure) { k *= by?.gear.charm?.item === 'fang' ? COMBAT.fangBack : COMBAT.back; kind = 'crit'; }
-    if (act?.kind === 'stagger') k *= COMBAT.reel;
+    if (front < -0.35 && !blow.sure) { k *= Math.max(blow.back ?? COMBAT.back, by?.gear.charm?.item === 'fang' ? COMBAT.fangBack : 0); kind = 'crit'; }
+    if (act?.kind === 'stagger' && !blow.wound) k *= COMBAT.reel;
     if (kind === 'hit' && by?.hero && !blow.sure && random(state) < COMBAT.luck.chance) { k *= COMBAT.luck.power; kind = 'crit'; }
     damage *= k;
   }
-  damage *= (1 - guardOf(foe)) * (state.time < foe.tough.until ? 1 - foe.tough.power : 1);
-  if (foe.hero && !blow.shot && result !== 'block') flinch(state, foe);
+  if (by && !blow.wound) damage *= cardStrike(state, by, foe);
+  damage *= 1 - cardGuard(state, foe);
+  damage *= (1 - guardOf(foe)) * (state.time < foe.tough.until ? 1 - foe.tough.power : 1) * wallOfShields(state, foe);
+  if (foe.hero && !blow.shot && !blow.wound && result !== 'block') flinch(state, foe);
   if (d > 0.05) { foe.push.x -= (dx / d) * push; foe.push.z -= (dz / d) * push; }
   foe.hp -= damage; foe.hurtAt = state.time;
   if (by) {
@@ -118,34 +130,48 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
 /** 가까이서 맞으면 활시위가 풀리고 총을 재던 손이 늦어진다. 붙은 쪽이 멀리서 쏘는 쪽을 몰아붙일 수 있다. */
 function flinch(state: GameState, u: Unit): void {
   u.draw = Math.max(0, u.draw - COMBAT.flinch.draw);
-  if (weaponOf(u) === 'gun' && state.time < u.reloadAt) u.reloadAt = Math.min(state.time + WEAPONS.gun.reload!, u.reloadAt + COMBAT.flinch.reload);
+  if (reloading(u, state.time)) u.reloadAt = Math.min(state.time + armsOf(u).reload!, u.reloadAt + COMBAT.flinch.reload);
+}
+/** 날에 베인 자리에서 피가 이어 흐른다. 겹치지 않고 센 것 하나만 남는다. */
+function wound(state: GameState, foe: Unit, by: Unit, damage: number, seconds: number): void {
+  if (foe.activity === 'down') return;
+  const old = foe.bleed, each = damage / seconds;
+  foe.bleed = { by: by.id, civId: by.civId, damage: Math.max(each, old?.damage ?? 0), next: old?.next ?? state.time + 1, until: state.time + seconds };
+}
+/** 이어지는 상처를 1초마다 센다. */
+export function stepWounds(state: GameState, u: Unit): void {
+  const w = u.bleed;
+  if (!w) return;
+  if (state.time >= w.next - TINY) { w.next += 1; hurtUnit(state, u, { damage: w.damage, civId: w.civId, by: state.units.find(x => x.id === w.by) ?? null, from: u.pos, stagger: 0, push: 0, sure: true, wound: true }); }
+  if (state.time >= w.until - TINY) delete u.bleed;
 }
 function fell(state: GameState, foe: Unit, blow: Blow): void {
   foe.hp = 0; foe.activity = 'down'; foe.act = null; foe.blocking = false; foe.carry = null; foe.nav = null; foe.target = null; foe.deaths++;
-  foe.draw = 0; foe.poise = 0; foe.queued = null; foe.push = { x: 0, z: 0 };
+  delete foe.bleed; foe.draw = 0; foe.poise = 0; foe.queued = null; foe.push = { x: 0, z: 0 };
   if (foe.vehicleId !== null) dismount(state, foe);
-  foe.reviveAt = state.time + (foe.kind === 'hero' ? HERO.revive : state.civs[foe.civId].wild ? 4 : NPC.revive);
+  foe.reviveAt = state.time + (foe.kind === 'hero' ? HERO.revive : state.civs[foe.civId].wild || foe.kind === 'villager' ? 4 : NPC.revive);
   const killer = state.civs[blow.civId];
-  if (blow.by) blow.by.kills++;
+  if (blow.by) { blow.by.kills++; feelMomentum(state, blow.by, HERO.stamina); onFell(state, blow.by, foe); }
   if (!killer.wild) {
     killer.deeds.kills++;
     if (state.civs[foe.civId].wild && foe.kind !== 'hero') killer.stock.gold += NPCS[foe.kind].gold;
   }
   if (isBeast(foe.kind)) state.nodes.push({ id: state.nextId++, kind: 'meat', pos: { ...foe.pos }, amount: foe.kind === 'boar' ? 14 : 9, max: 14 });
-  if (foe.hero && !foe.bot) pushEvent(state, '쓰러졌습니다. 곧 화톳마루에서 일어납니다.', foe.civId, foe.pos);
+  if (foe.hero && !foe.bot) pushEvent(state, '쓰러졌습니다. 곧 화톳마루에서 일어납니다.', foe.civId, foe.pos, undefined, undefined, { fall: { who: foe.id, civId: blow.civId, ...(blow.by && { by: blow.by.id }) } });
 }
 /** 봉화대가 지금 몇 배로 단단한가. 화면도 이것으로 불이 오른 정도를 그린다. */
 export const rousedOf = (state: GameState, b: Building): number => (b.type === 'outpost' && b.progress >= 1 ? 1 + (state.siege.lost?.[b.civId] ?? 0) * BEACON.rouse : 1);
 /** 건물이 다치는 유일한 길 */
 export function hurtBuilding(state: GameState, b: Building, damage: number, civId: number, by: Unit | null = null, at: Vec2 = b.pos): void {
-  if (!mayBreak(state, civId, b.civId) || (state.civs[civId].wild && b.type === 'hall')) return;
+  if (!mayBreak(state, civId, b.civId, b) || (state.civs[civId].wild && b.type === 'hall')) return;
   alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
   damage /= rousedOf(state, b);
-  const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * (state.civs[civId].techs.includes('siegecraft') ? 1.5 : 1);
+  damage *= 1 + (by ? cardSum(by, 'siege') : 0);
+  const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * wreckPower(state.civs[civId]);
   b.hp -= dealt; b.hurtBy = civId; b.hurtAt = state.time;
   if (b.type === 'hall') {
     const full = b.maxHp / (1 - (b.scar ?? 0));
-    b.scar = Math.min(SIEGE.scar.max, (b.scar ?? 0) + (dealt / full) * SIEGE.scar.share);
+    b.scar = Math.min(SIEGE.scar.max + LATE.scar * lateness(state.time), (b.scar ?? 0) + (dealt / full) * SIEGE.scar.share);
     b.maxHp = full * (1 - b.scar); b.hp = Math.min(b.hp, b.maxHp);
   }
   if (by) by.foughtAt = state.time;
@@ -183,13 +209,12 @@ export function slide(L: Lookup, u: Unit, dt: number): void {
 
 // ---------- 휘두르기 ----------
 
-const ranged = (w: WeaponKind): boolean => !!WEAPONS[w].range;
-const strokeOf = (w: WeaponKind, step: number): Stroke => WEAPONS[w].strokes[step % WEAPONS[w].strokes.length];
+const strokeOf = (u: Unit, step: number): Stroke => { const all = armsOf(u).strokes; return all[step % all.length]; };
 /** 맨손은 짧다. 말 위에서는 발을 내딛지 못하는 대신 몸을 기울여 조금 더 멀리 닿는다. */
-const reachOf = (u: Unit, stroke: Stroke): number => (u.kind === 'hero' && !u.gear.weapon ? 1.5 : WEAPONS[weaponOf(u)].reach) * stroke.reach + (u.vehicleId === null ? 0 : 0.4);
+const reachOf = (u: Unit, stroke: Stroke): number => (u.kind === 'hero' && !u.gear.weapon ? 1.5 : armsOf(u).reach) * stroke.reach + (u.vehicleId === null ? 0 : 0.4);
 /** 무기가 길을 p(0~1)만큼 지났을 때의 각도(정면 0, +가 왼쪽)와 몸 가운데에서 잰 길이 */
 function bladeAt(u: Unit, stroke: Stroke, p: number): { angle: number; length: number } {
-  const w = WEAPONS[weaponOf(u)], reach = reachOf(u, stroke);
+  const w = armsOf(u), reach = reachOf(u, stroke);
   if (stroke.shape === 'arc') return { angle: (stroke.from + (stroke.to - stroke.from) * p) * w.arc, length: reach };
   return { angle: 0, length: stroke.shape === 'thrust' ? reach * (0.35 + 0.65 * p) : reach * p * p };
 }
@@ -213,7 +238,7 @@ export function swingPose(u: Unit, time: number): SwingPose | null {
   const a = u.act;
   if (a?.kind === 'skill') return skillPose(a, time);
   if (a?.kind !== 'swing') return null;
-  const w = weaponOf(u), stroke = strokeOf(w, a.step), end = a.hitAt + WEAPONS[w].active, part = (from: number, to: number) => clamp((time - from) / Math.max(1e-6, to - from), 0, 1);
+  const stroke = strokeOf(u, a.step), end = a.hitAt + armsOf(u).active, part = (from: number, to: number) => clamp((time - from) / Math.max(1e-6, to - from), 0, 1);
   const phase = time < a.hitAt ? 'windup' : time < end ? 'active' : 'recover', cut = Math.min(part(a.hitAt, end), a.done ? a.swept ?? 1 : 1);
   return { shape: stroke.shape, phase, p: phase === 'windup' ? part(a.at, a.hitAt) : phase === 'active' ? part(a.hitAt, end) : part(end, a.until), cut, ...bladeAt(u, stroke, cut) };
 }
@@ -231,19 +256,19 @@ export interface ShotPose {
 }
 /** 화면이 활과 총을 그릴 단계. 활이나 총을 쓰는 중이 아니면 null */
 export function shotPose(u: Unit, time: number): ShotPose | null {
-  const a = u.act, w = weaponOf(u), part = (from: number, to: number) => clamp((time - from) / Math.max(1e-6, to - from), 0, 1);
+  const a = u.act, w = weaponOf(u), spec = armsOf(u), part = (from: number, to: number) => clamp((time - from) / Math.max(1e-6, to - from), 0, 1);
   if ((w !== 'bow' && w !== 'gun') || u.vehicleId !== null || u.activity === 'down') return null;
   const load = (p: number, paused = false): ShotPose => ({ phase: 'load', p, power: 1, stage: p < LOAD[0] ? 'pour' : p < LOAD[1] ? 'ram' : 'prime', paused });
   // 반동이 끝난 때를 0으로 센다. 달리느라 늦어지면 그 자리에 머문다.
-  const reload = WEAPONS.gun.reload! - WEAPONS.gun.recoil!, loaded = (at: number) => clamp(1 - (u.reloadAt - at) / reload, 0, 1);
+  const reload = (spec.reload ?? 1) - (spec.recoil ?? 0), loaded = (at: number) => clamp(1 - (u.reloadAt - at) / reload, 0, 1);
   if (a) {
     if (a.club || (a.kind !== 'swing' && a.kind !== 'skill')) return null;
     if (w === 'gun') return a.skill === 'volley' && u.ammo > 0 ? (time < a.hitAt - TINY ? load(loaded(a.at) + (1 - loaded(a.at)) * part(a.at, a.hitAt)) : { phase: 'ready', p: 1, power: 1 }) : a.kind === 'swing' ? { phase: 'recoil', p: part(a.hitAt, a.until), power: 1 } : null;
-    if (a.skill && a.skill !== 'fan' && a.skill !== 'backstep' && a.skill !== 'longshot') return null;
+    if (a.skill && a.skill !== 'fan' && a.skill !== 'backstep' && a.skill !== 'longshot' && a.skill !== 'string' && a.skill !== 'emberfall') return null;
     return time < a.hitAt - TINY ? { phase: 'draw', p: part(a.at, a.hitAt), power: part(a.at, a.hitAt) } : { phase: 'loose', p: part(a.hitAt, a.until), power: a.draw ?? 1 };
   }
-  if (w === 'bow') return u.draw > 0 ? { phase: u.draw < 1 ? 'draw' : 'hold', p: u.draw, power: u.draw } : null;
-  if (!u.gear.weapon || u.ammo <= 0) return null;
+  if (!spec.reload) return u.draw > 0 ? { phase: u.draw < 1 ? 'draw' : 'hold', p: u.draw, power: u.draw } : null;
+  if (!u.gear.weapon || (w === 'gun' && u.ammo <= 0)) return null;
   return time < u.reloadAt ? load(loaded(time), !!u.hero && u.hero.sprint && length(u.hero.dir.x, u.hero.dir.z) > 0.01) : { phase: 'ready', p: 1, power: 1 };
 }
 /** 화약을 다 부은 때와 다 다진 때 */
@@ -251,12 +276,12 @@ const LOAD = [0.3, 0.8];
 /** 무기를 휘두르기 시작한다. 실제로 맞는 것은 stepAct가 무기가 지나가는 동안 가린다. */
 export function startSwing(state: GameState, u: Unit, dir: Vec2, club = false): boolean {
   if (u.act || u.cooldown > 0) return false;
-  const w = WEAPONS[weaponOf(u)], npc = u.kind === 'hero' ? null : NPCS[u.kind];
+  const w = armsOf(u), npc = u.kind === 'hero' ? null : npcOf(u);
   const step = npc || state.time >= u.comboUntil ? 0 : u.combo % w.combo.length, last = step > 0 && step === w.combo.length - 1;
   const windup = npc?.windup ?? w.windup, total = (npc?.total ?? w.total) * (last ? FINISH : 1), len = length(dir.x, dir.z);
   const to = len > 1e-4 ? { x: dir.x / len, z: dir.z / len } : { x: Math.sin(u.facing), z: Math.cos(u.facing) };
   u.facing = Math.atan2(to.x, to.z);
-  u.act = { kind: 'swing', skill: null, step, at: state.time, hitAt: state.time + windup, until: state.time + total, dir: to, done: false, hit: [], ...(club && { club }) };
+  u.act = { kind: 'swing', skill: null, step, at: state.time, hitAt: state.time + windup, until: state.time + total, dir: to, done: false, hit: [], ...(club && { club }), ...(w.dart && step === 0 && u.rolledAt !== undefined && state.time - u.rolledAt < HERO.dodge.time + 0.4 && { dart: w.dart }) };
   u.combo = step + 1; u.comboUntil = state.time + total + 0.45; u.blocking = false;
   return true;
 }
@@ -269,7 +294,7 @@ export function stepAct(state: GameState, L: Lookup, u: Unit): void {
   u.activity = 'fight';
   if (a.kind === 'skill') stepSkill(state, L, u, a);
   else {
-    const swinging = a.kind === 'swing' && (a.club || !ranged(weaponOf(u)));
+    const swinging = a.kind === 'swing' && (a.club || !armsOf(u).range);
     if (swinging && !a.done && u.vehicleId === null) stride(state, L, u, a);
     if (!a.done && state.time >= a.hitAt - TINY) {
       if (swinging) sweep(state, L, u, a);
@@ -287,7 +312,7 @@ function sip(state: GameState, u: Unit): void {
 }
 
 /** 한 번의 동작으로 때릴 것들. inside는 몸이, touches는 건물이 닿았는지를 본다. 같은 대상은 a.hit에 남아 한 번만 맞는다. */
-export interface Strike { inside(p: Vec2, r: number): boolean; touches?(b: Building): boolean; damage: number; siege: number; through?: number; blow?: Partial<Blow>; onHit?(foe: Unit, result: BlowResult): void }
+export interface Strike { inside(p: Vec2, r: number): boolean; /** 이 적에게만 곱하는 피해 */ each?(foe: Unit): number; touches?(b: Building): boolean; damage: number; siege: number; through?: number; blow?: Partial<Blow>; onHit?(foe: Unit, result: BlowResult): void }
 /** 돌려주는 값이 false면 튕겨나거나 쓰러져 동작이 끊긴 것이다. */
 export function strike(state: GameState, L: Lookup, u: Unit, a: Act, s: Strike): boolean {
   const from = { x: u.pos.x, z: u.pos.z }, near = nearBuildings(L, from).length > 0;
@@ -298,7 +323,7 @@ export function strike(state: GameState, L: Lookup, u: Unit, a: Act, s: Strike):
     if (foe.activity === 'down' || a.hit.includes(foe.id)) continue;
     const r = foe.vehicleId === null ? BODY.radius : bodyOf(state, foe).r;
     if (!s.inside(foe.pos, r) || !mayHurt(state, u.civId, foe) || !open(foe.pos, r)) continue;
-    const damage = amount();
+    const damage = amount() * (s.each?.(foe) ?? 1);
     a.hit.push(foe.id);
     const result = hurtUnit(state, foe, { damage, civId: u.civId, by: u, from, ...s.blow });
     s.onHit?.(foe, result);
@@ -325,7 +350,7 @@ export function inLine(from: Vec2, dir: Vec2, reach: number, half: number, p: Ve
 }
 /** 지난 틱부터 지금까지 무기가 지나간 자리를 훑는다. */
 function sweep(state: GameState, L: Lookup, u: Unit, a: Act): void {
-  const w = weaponOf(u), spec = WEAPONS[w], stroke = strokeOf(w, a.step), p0 = a.swept ?? 0, p1 = clamp((state.time - a.hitAt) / spec.active, 0, 1);
+  const spec = armsOf(u), stroke = strokeOf(u, a.step), p0 = a.swept ?? 0, p1 = clamp((state.time - a.hitAt) / spec.active, 0, 1);
   const now = bladeAt(u, stroke, p1), old = bladeAt(u, stroke, p0), last = a.step > 0 && a.step === spec.combo.length - 1, from = { x: u.pos.x, z: u.pos.z };
   let reach = now.length, end = now.angle, went = p1, stop = false;
   // 무기가 건물에 부딪히면 거기까지만 닿고, 깊이 박히면 멈춘다.
@@ -338,15 +363,26 @@ function sweep(state: GameState, L: Lookup, u: Unit, a: Act): void {
   const inside = (p: Vec2, r: number): boolean => stroke.shape === 'arc' ? inArc(from, a.dir, lo, hi, reach, p, r) : stroke.shape === 'thrust' ? inLine(from, a.dir, reach, 0.18, p, r) : p1 >= 1 && (dist(p, tip) < 1.05 + r || inLine(from, a.dir, reach, 0.2, p, r));
   const power = spec.stagger * (last ? 1.5 : 1), damage = damageOf(state, u) * spec.combo[a.step % spec.combo.length] * (a.club ? 0.3 : 1), close = spec.close;
   const far = !close || !L.units.some((list, c) => c !== u.civId && list.some(f => f.activity !== 'down' && dist(f.pos, from) < close.under && inside(f.pos, BODY.radius)));
-  const ok = strike(state, L, u, a, { inside, damage: damage * (far ? 1 : close!.power), siege: spec.siege, through: spec.through, blow: { stagger: power, push: 1.6 * power, breaks: w === 'cleaver' ? 1.35 : 1 } });
+  const ok = strike(state, L, u, a, { inside, damage: damage * (far ? 1 : close!.power), siege: spec.siege, through: spec.through, blow: { stagger: power, push: 1.6 * power, breaks: spec.breaks ?? 1, over: spec.over, back: spec.back }, onHit: spec.pull || spec.bleed ? (foe, got) => {
+    if (got !== 'hit') return;
+    if (spec.bleed) wound(state, foe, u, damage * spec.bleed.share, spec.bleed.seconds);
+    if (spec.pull && last && foe.vehicleId === null) drag(state, u, foe, spec.pull);
+  } : undefined });
   if (!ok) return;
   a.swept = went;
   if (p1 >= 1 || stop) a.done = true;
 }
+/** 옆날로 걸어 끌어온다. 몸이 겹치는 데까지는 당기지 않는다. */
+function drag(state: GameState, u: Unit, foe: Unit, p: { reach: number; slow: number; seconds: number }): void {
+  if (foe.activity === 'down') return;
+  const dx = u.pos.x - foe.pos.x, dz = u.pos.z - foe.pos.z, d = length(dx, dz), far = Math.min(p.reach, d - 1.2);
+  if (far > 0) foe.push = { x: (dx / d) * far * 7, z: (dz / d) * far * 7 }; // 미는 힘은 1초에 7배씩 줄어 모두 합치면 far만큼 간다(slide).
+  foe.slow = { until: state.time + p.seconds, power: p.slow };
+}
 /** 휘두르며 내딛는다. 옆으로 벨 때는 칼날이 지나가기 직전에 발을 디디고, 찌르고 내려찍을 때는 무기와 함께 나아간다. 바로 앞에 적이 있으면 멈춰 겹치지 않는다. */
 function stride(state: GameState, L: Lookup, u: Unit, a: Act): void {
-  const w = WEAPONS[weaponOf(u)], stroke = strokeOf(weaponOf(u), a.step), from = stroke.shape === 'arc' ? a.hitAt - STEP : a.hitAt, span = stroke.shape === 'arc' ? STEP : w.active;
-  const went = clamp((state.time - from) / span, 0, 1), d = stroke.lunge * (went - (a.went ?? 0));
+  const w = armsOf(u), stroke = strokeOf(u, a.step), dart = a.dart ?? 0, from = dart ? a.at : stroke.shape === 'arc' ? a.hitAt - STEP : a.hitAt, span = dart ? a.hitAt + w.active - a.at : stroke.shape === 'arc' ? STEP : w.active;
+  const went = clamp((state.time - from) / span, 0, 1), d = (stroke.lunge + dart) * (went - (a.went ?? 0));
   if (d <= 0) return;
   a.went = went;
   if (!pickTarget(state, L, u, a.dir, 1.2, 0.8)) glide(L, u, a.dir.x * d, a.dir.z * d);
@@ -369,9 +405,10 @@ export function aimOf(state: GameState, L: Lookup, u: Unit, range: number): Vec2
 }
 /** 뛰지 않을 때 걷는 빠르기의 비율. 막고, 겨누고, 당기고, 총을 재고, 휘두르는 동안 느려진다. */
 export function paceOf(state: GameState, u: Unit): number {
-  if (u.blocking || u.hero?.aiming || u.draw > 0) return 0.5;
+  if (u.blocking) return armsOf(u).guardPace ?? 0.5;
+  if (u.hero?.aiming || u.draw > 0) return 0.5;
   if (u.act) return 0.35;
-  return u.ammo > 0 && state.time < u.reloadAt && weaponOf(u) === 'gun' ? 0.68 : 1;
+  return reloading(u, state.time) ? 0.68 : 1;
 }
 /** 막기를 들고 내린다. 새로 들 때마다 기력이 조금 들어 마구 눌러서는 튕겨낼 수 없다. */
 export function stepGuard(state: GameState, u: Unit, wants: boolean): boolean {
@@ -381,18 +418,18 @@ export function stepGuard(state: GameState, u: Unit, wants: boolean): boolean {
 }
 /** 누르고 있는 공격과 미리 눌러 둔 동작을 처리한다. 손이 바쁘면 true */
 export function stepHands(state: GameState, L: Lookup, u: Unit, dt: number): boolean {
-  const h = u.hero!, w = weaponOf(u), spec = WEAPONS[w];
+  const h = u.hero!, w = weaponOf(u), spec = armsOf(u);
   if (u.queued && u.queued.until < state.time) u.queued = null;
-  if (w === 'gun' && h.sprint && state.time < u.reloadAt && length(h.dir.x, h.dir.z) > 0.01) u.reloadAt += dt; // 달리면서는 재지 못한다.
+  if (spec.reload && h.sprint && state.time < u.reloadAt && length(h.dir.x, h.dir.z) > 0.01) u.reloadAt += dt; // 달리면서는 재지 못한다.
   if (u.act) { if (u.act.kind === 'swing' && state.time < u.act.hitAt) track(state, L, u, u.act, dt); return true; }
   const next = u.queued;
   if (next && next.kind !== 'swing') { u.queued = null; u.draw = 0; return (next.kind === 'dodge' ? dodge(state, u, next.dir) : useSkill(state, L, u, next.slot)) === null; }
   const want = (h.attack || !!next) && !u.blocking;
-  if (w !== 'bow') u.draw = 0;
-  if (w === 'bow') {
+  if (!spec.draw) u.draw = 0;
+  else {
     if (want || (u.draw > 0 && u.draw < 0.25)) {
       u.queued = null;
-      u.draw = Math.min(1, u.draw + dt / spec.draw!);
+      u.draw = Math.min(1, u.draw + dt / spec.draw);
       if (u.draw >= 1) u.stamina = Math.max(0, u.stamina - 34 * dt); // 끝까지 당긴 채 버티면 숨이 찬다. 회복보다 조금 빠르게 준다.
       const at = aimShot(state, L, u);
       u.facing = Math.atan2(at.dir.x, at.dir.z); u.foughtAt = state.time; u.activity = 'fight';
@@ -404,9 +441,9 @@ export function stepHands(state: GameState, L: Lookup, u: Unit, dt: number): boo
     return true;
   }
   if (!want) return false;
-  if (w === 'gun' && u.ammo > 0) {
+  if (spec.reload && (w !== 'gun' || u.ammo > 0)) {
     if (state.time < u.reloadAt) return true;
-    u.queued = null; u.ammo--; u.reloadAt = state.time + spec.reload!;
+    u.queued = null; if (w === 'gun') u.ammo--; u.reloadAt = state.time + spec.reload;
     release(state, u, fire(state, L, u, 1).dir, spec.recoil!, 1);
     return true;
   }
@@ -415,7 +452,7 @@ export function stepHands(state: GameState, L: Lookup, u: Unit, dt: number): boo
 }
 /** 치켜드는 동안에는 상대를 따라 조금 돌 수 있다. 내려치기 시작하면 방향이 굳는다. */
 function track(state: GameState, L: Lookup, u: Unit, a: Act, dt: number): void {
-  const to = aimOf(state, L, u, WEAPONS[weaponOf(u)].reach + 2.5), off = Math.atan2(to.x * a.dir.z - to.z * a.dir.x, to.x * a.dir.x + to.z * a.dir.z), most = COMBAT.track * dt;
+  const to = aimOf(state, L, u, armsOf(u).reach + 2.5), off = Math.atan2(to.x * a.dir.z - to.z * a.dir.x, to.x * a.dir.x + to.z * a.dir.z), most = COMBAT.track * dt;
   a.dir = turned(a.dir, clamp(off, -most, most)); u.facing = Math.atan2(a.dir.x, a.dir.z);
 }
 function release(state: GameState, u: Unit, dir: Vec2, seconds: number, draw: number): void {
@@ -423,9 +460,10 @@ function release(state: GameState, u: Unit, dir: Vec2, seconds: number, draw: nu
   u.act = { kind: 'swing', skill: null, step: 0, at: state.time, hitAt: state.time, until: state.time + seconds, dir: { ...dir }, done: true, hit: [], draw };
 }
 function dodge(state: GameState, u: Unit, to: Vec2): string | null {
-  if (u.stamina < HERO.dodge.cost) return '기력이 모자랍니다';
+  const cost = HERO.dodge.cost * (armsOf(u).dodge ?? 1);
+  if (u.stamina < cost) return '기력이 모자랍니다';
   const len = length(to.x, to.z), dir = len > 1e-4 ? { x: to.x / len, z: to.z / len } : { x: -Math.sin(u.facing), z: -Math.cos(u.facing) };
-  u.stamina -= HERO.dodge.cost; u.blocking = false; u.draw = 0; u.queued = null;
+  u.stamina -= cost; u.rolledAt = state.time; u.blocking = false; u.draw = 0; u.queued = null;
   u.act = { kind: 'dodge', skill: null, step: 0, at: state.time, hitAt: state.time, until: state.time + HERO.dodge.time, dir, done: true, hit: [] };
   return null;
 }
@@ -480,12 +518,13 @@ function clump(state: GameState, L: Lookup, b: Building, range: number): Unit | 
 export function clearFallen(state: GameState): void {
   if (state.ruins.some(r => r.until <= state.time)) state.ruins = state.ruins.filter(r => r.until > state.time);
   if (state.hits.length && state.hits[0].time < state.time - 1.2) state.hits = state.hits.filter(h => h.time >= state.time - 1.2);
-  // 쓰러진 용병과 야만인은 잠시 뒤 사라진다. 용병은 다시 고용해야 한다.
+  // 쓰러진 용병과 야만인은 잠시 뒤 사라진다. 용병은 다시 고용해야 하고, 주민은 folk.ts가 하나씩 돌려보낸다.
   if (state.units.some(u => u.activity === 'down' && u.kind !== 'hero' && state.time > u.reviveAt)) state.units = state.units.filter(u => u.activity !== 'down' || u.kind === 'hero' || state.time <= u.reviveAt);
   if (!state.buildings.some(b => b.hp <= 0)) return;
   for (const b of state.buildings) if (b.hp <= 0) {
     pushEvent(state, `${civName(state, b.civId)}의 ${BUILDINGS[b.type].name} 무너짐`, b.progress >= 1 ? null : b.civId, b.pos);
     const by = b.hurtBy === null || b.hurtBy === b.civId ? null : state.civs[b.hurtBy];
+    bigFell(state, b, by && !by.wild ? by : null);
     if (by && !by.wild && !by.insights.includes('siegecraft')) by.insights.push('siegecraft');
     if (b.type === 'hall') { // 중심을 잃은 문명은 물러나고 땅이 빈다.
       for (const x of state.buildings) if (x.civId === b.civId) x.hp = 0;

@@ -1,11 +1,13 @@
-import { BUILDINGS, ERA_NAMES, ERAS, GRID, LAND, LINE_MAX, RUIN, SIZE, SPACING, TILE, UPGRADE, WORLD } from './config';
+import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FOLK, GRID, LAND, LINE_MAX, RUIN, SIZE, SPACING, TILE, UPGRADE, WORLD } from './config';
+import { extraLimit, mayCamp } from './civs';
 import { heightOf, landOf, sample, siteProblem, type Land } from './land';
 import { along, between, corners, gapTo, isBarrier, toLocal, toWorld } from './shape';
 import { costEntries, GOOD_NAMES, NODES, PRODUCE, startCost, TITHE } from './goods';
 import { powerOf } from './stats';
 import { knows, NEEDS, TECHS } from './techs';
+import { wonderLock } from './wonders';
 import type { Building, BuildingType, Cost, Era, GameState, ResourceKind, ResourceNode, Ruin, Stock, Vec2 } from './types';
-import { dist, length, nearest, tileCenter, tileIndex } from './util';
+import { clamp, dist, length, nearest, tileCenter, tileIndex } from './util';
 
 /** 영토는 건물에서 다시 계산한다. 건물이 선 칸은 그 건물의 것이고, 나머지는 먼저 지은 쪽이 차지한다. */
 export function recomputeTerritory(state: GameState): void {
@@ -41,7 +43,7 @@ export const tileShare = (state: GameState, civId: number): number => tileCount(
 export const MARKET_GOLD = 4;
 /** 1분에 들어오는 금: 땅에서 걷는 금과 장터 */
 export function goldRate(state: GameState, civId: number): number {
-  return tileCount(state, civId) * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1) + powerOf(state, civId, 'market') * MARKET_GOLD;
+  return (tileCount(state, civId) * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1) + powerOf(state, civId, 'market') * MARKET_GOLD) * (powerOf(state, civId, 'lighthouse') ? 1.4 : 1);
 }
 /** 땅 안의 자원에서 1분에 저절로 모이는 것. 캘 줄 아는 자원만 모이고, 바닥나 다시 자라는 자리도 그대로 준다. */
 export function landYield(state: GameState, civId: number): Cost {
@@ -54,8 +56,19 @@ export function landYield(state: GameState, civId: number): Cost {
   return out;
 }
 /** 고용할 수 있는 용병 수: 시대, 살림집, 넓힌 땅, 진법 */
-export const mercLimit = (state: GameState, civId: number): number =>
+const mercRoom = (state: GameState, civId: number): number =>
   ERAS[state.civs[civId].era].mercs + Math.floor(powerOf(state, civId, 'house') + 1e-9) + Math.floor(tileCount(state, civId) / LAND.step) + (knows(state.civs[civId], 'drill') ? 2 : 0);
+
+const crowd = (state: GameState): number => clamp(state.civs.filter(c => !c.wild).length, 2, 4);
+/** 주민의 수: 처음 몇 명에 다 지은 살림집마다 한 명, 시대마다 정한 한도까지 */
+export const folkLimit = (state: GameState, civId: number): number =>
+  !state.civs[civId].folk ? 0 : Math.min(FOLK.cap[crowd(state)][state.civs[civId].era], FOLK.first + state.buildings.filter(b => b.civId === civId && b.type === 'house' && b.progress >= 1).length);
+/** 한 문명의 주민과 용병을 더한 한도 */
+export const crowdLimit = (state: GameState): number => FOLK.total[crowd(state)];
+/** 붐비지 않게 주민과 용병을 더한 수에도 한도가 있다. 주민의 자리를 먼저 뺀 나머지가 용병의 몫이다. */
+export const mercLimit = (state: GameState, civId: number): number => Math.min(mercRoom(state, civId), crowdLimit(state) - folkLimit(state, civId));
+/** 땅과 살림집을 늘려도 용병 자리가 더 늘지 않는가 */
+export const mercFull = (state: GameState, civId: number): boolean => mercRoom(state, civId) >= crowdLimit(state) - folkLimit(state, civId);
 
 /** 땅이 지금 주는 이득. culture는 문화 배율에 더해지는 값, goods는 1분에 저절로 모이는 자원, next는 건물 한도와 용병 자리가 하나 더 늘 때까지 남은 칸 */
 export interface LandGains { tiles: number; share: number; gold: number; study: number; culture: number; goods: Cost; limit: number; mercs: number; next: number }
@@ -79,9 +92,11 @@ export function buildingLock(state: GameState, civId: number, type: BuildingType
   if (civ.era < spec.era) return `'${ERA_NAMES[spec.era]}' 시대부터 지을 수 있습니다`;
   const tech = NEEDS[type];
   if (tech && !knows(civ, tech)) return `'${TECHS[tech].name}' 기술을 먼저 배워야 합니다`;
-  const land = tileCount(state, civId), limit = buildingLimit(type, civ.era, land);
+  const taken = wonderLock(state, civId, type);
+  if (taken) return taken;
+  const land = tileCount(state, civId), more = extraLimit(civ, type), limit = buildingLimit(type, civ.era, land) + more;
   if (buildingCount(state, civId, type) < limit) return null;
-  const later = ([1, 2] as Era[]).find(e => e > civ.era && buildingLimit(type, e, land) > limit);
+  const later = ERA_IDS.find(e => e > civ.era && buildingLimit(type, e, land) + more > limit);
   return `${spec.name}은(는) 지금 ${limit}개까지 지을 수 있습니다` + (later ? `. '${ERA_NAMES[later]}' 시대에 늘어납니다` : '');
 }
 
@@ -103,22 +118,27 @@ export interface PlaceIssue {
 export const placementProblem = (state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0): string | null => placementIssue(state, civId, type, at, rot)?.text ?? null;
 /** 지을 수 없으면 까닭과 걸리는 곳을 함께, 지을 수 있으면 null을 돌려준다. */
 export function placementIssue(state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0): PlaceIssue | null {
-  const only = (text: string | null): PlaceIssue | null => (text ? { text } : null), lock = only(buildingLock(state, civId, type));
-  if (lock) return lock;
-  const spec = BUILDINGS[type];
+  const lock = buildingLock(state, civId, type), site = lock ? null : siteIssue(state, civId, type, at, rot);
+  if (lock || site) return site ?? { text: lock! };
+  // 자재는 짓는 동안 단계마다 들어간다. 놓을 때는 첫 단계만큼만 있으면 된다.
+  return canAfford(state.civs[civId].stock, startCost(type)) ? null : { text: '터를 닦을 자재가 부족합니다' };
+}
+/** 시대와 자재는 빼고 자리만 본다. */
+export function siteIssue(state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0): PlaceIssue | null {
+  const only = (text: string): PlaceIssue => ({ text }), spec = BUILDINGS[type];
   const i = tileIndex(at);
   if (!(i >= 0) || !Number.isFinite(rot)) return only('지도 밖입니다');
   const land = landOf(state), rough = siteProblem(land, at, isBarrier(type) ? 0.4 : spec.radius + 0.4), edge = edgeIssue(land, type, at, rot);
   if (rough || edge) return { ...edge, text: rough ?? edge!.text };
   if (!land.livable[i]) return only('살 만한 땅이 아닙니다');
   const owner = state.tiles[i];
-  if (owner !== civId && !(type === 'outpost' && ruinFor(state, civId, at))) {
+  if (owner !== civId && !(type === 'outpost' && ruinFor(state, civId, at)) && !mayCamp(state, civId, type, at)) {
     if (owner !== -1) return only('다른 문명의 영토입니다');
     if (type !== 'outpost') return only('우리 영토에만 지을 수 있습니다');
     const near = state.tiles.some((t, j) => t === civId && dist(tileCenter(j), tileCenter(i)) <= TILE * 2.15);
     if (!near) return only('우리 영토와 너무 멉니다');
   }
-  const out = type === 'outpost' || isBarrier(type) ? [] : corners(type, at, rot).filter(p => state.tiles[tileIndex(p)] !== civId);
+  const out = type === 'outpost' || isBarrier(type) ? [] : corners(type, at, rot).filter(p => state.tiles[tileIndex(p)] !== civId && !mayCamp(state, civId, type, p));
   if (out.length) return { text: '한쪽 귀퉁이가 우리 땅 밖입니다', corners: out };
   const posts = type !== 'outpost' || ruinFor(state, civId, at) ? [] : state.buildings.filter(b => b.type === type && b.civId === civId && dist(b.pos, at) < SPACING.outpost);
   if (posts.length) return { text: `봉화대끼리는 ${SPACING.outpost}m 넘게 띄워야 합니다`, buildings: posts.map(b => b.id) };
@@ -127,8 +147,6 @@ export function placementIssue(state: GameState, civId: number, type: BuildingTy
   const stuck = state.nodes.filter(n => n.amount > 0 && !CLEARED.includes(n.kind) && gapTo(type, at, rot, n.pos) < SPACING.node);
   if (stuck.length) return { text: `${GOOD_NAMES[stuck[0].kind]}이(가) 자리를 막고 있습니다. 캐면 지을 수 있습니다`, nodes: stuck.map(n => n.id) };
   if (type === 'mine' && ![...state.nodes, ...state.regrowth].some(n => PRODUCE.mine.kinds.includes(n.kind) && dist(n.pos, at) < PRODUCE.mine.range)) return only('가까이에 돌이나 광석이 있어야 합니다');
-  // 자재는 짓는 동안 단계마다 들어간다. 놓을 때는 첫 단계만큼만 있으면 된다.
-  if (!canAfford(state.civs[civId].stock, startCost(type))) return only('터를 닦을 자재가 부족합니다');
   return null;
 }
 

@@ -75,6 +75,7 @@ export function windy(look: { value: THREE.Vector3 }, fade: number, reach: numbe
         vec3 root = instanceMatrix[3].xyz;
         transformed *= 1.0 - smoothstep(uFade.x, uFade.y, distance(root.xz, uLook.xz));
         vShade = cloudShade(root.xz) * (1.0 - 0.18 * uWet);
+        vColor.rgb = season(vColor.rgb) * momentLight(root.xz);
         ${turf ? '// 땅의 얼룩과 같은 빛깔로 자란다.\nvTurf = 1.0 + vec3(0.45, 0.28, 0.12) * (textureLod(uNoise, root.xz * 0.023, 0.0).r - 0.5);' : ''}
         ${stiff ? '' : `float gust = sin(uTime * 1.5 + root.x * 0.32 + root.z * 0.22) + 0.45 * sin(uTime * 3.7 + root.x * 1.1 - root.z * 0.9);
         gust = gust * (0.55 + uWind * 0.75) + uWind * 0.5;

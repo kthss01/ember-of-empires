@@ -109,15 +109,25 @@ export function engineFor(c: Ctx, b: Building | null): Vehicle | null {
   return b && (b.type === 'hall' || towersBy(c, b) > 1) ? sling : ram;
 }
 export const towersBy = (c: Ctx, b: Building): number => c.state.buildings.reduce((n, x) => n + (x.civId === b.civId && x.progress >= 1 && (x.type === 'tower' || x.type === 'slingtower') && dist(x.pos, b.pos) < 24 ? 1 : 0), 0);
+/** 공방전이 열리기 전에 부술 탈것을 빈 땅까지 미리 끌고 간다. 느려서 열린 뒤에 떠나면 절반을 길에서 보낸다. 쓸 탈것이 없으면 false */
+export function march(c: Ctx, b: Building): boolean {
+  const { u } = c, v = engineFor(c, b);
+  if (!v) return false;
+  if (v.rider !== u.id) return board(c, v);
+  if (dist(v.pos, b.pos) < ENGINE.camp) press(c); else if (stalled(c, v, 14)) abandon(c, v); else walk(c, b.pos, ENGINE.camp - 5);
+  return true;
+}
+function board(c: Ctx, v: Vehicle): boolean {
+  const { u } = c;
+  if (!may(c, { type: 'ride', unitId: u.id })) return false;
+  if (dist(v.pos, u.pos) < VEHICLES[v.type].radius + 1.9) climb(c, v); else { const dir = to(u.pos, route(c.state, c.L, u, v.pos, VEHICLES[v.type].radius + 1)); press(c, { dir, sprint: u.stamina > 20 }); }
+  return true;
+}
 /** 탈것으로 건물을 친다. 쓸 탈것이 없으면 false */
 export function engage(c: Ctx, b: Building): boolean {
   const { u } = c, v = engineFor(c, b), way = v ? dist(v.pos, b.pos) - (v.type === 'catapult' ? c.skill.lob.range : 3) : 0;
   if (!v || (v.rider !== u.id && way / VEHICLES[v.type].speed > c.state.siege.until - c.state.time - 20)) return false;
-  if (v.rider !== u.id) {
-    if (!may(c, { type: 'ride', unitId: u.id })) return false;
-    if (dist(v.pos, u.pos) < VEHICLES[v.type].radius + 1.9) climb(c, v); else { const dir = to(u.pos, route(c.state, c.L, u, v.pos, VEHICLES[v.type].radius + 1)); press(c, { dir, sprint: u.stamina > 20 }); }
-    return true;
-  }
+  if (v.rider !== u.id) return board(c, v);
   if (v.type === 'catapult') hurl(c, v, b); else batter(c, v, b);
   return true;
 }
@@ -134,6 +144,10 @@ function batter(c: Ctx, v: Vehicle, b: Building): void {
 /** 사거리 안에 세우고, 돌려 맞추고, 거리만큼 당겼다가 놓는다. 빗나가면 다음 돌은 더 가깝게 던진다. */
 function hurl(c: Ctx, v: Vehicle, b: Building): void {
   const { u, bot, state, skill } = c, d = dist(v.pos, b.pos), { range, miss, yaw } = skill.lob;
+  if (bot.lob?.side) { // 앞이 트인 자리로 옮긴다. 못 가면 그 자리에서 다시 던진다.
+    if (dist(bot.lob.side, v.pos) < 4 || stalled(c, v, 8)) { delete bot.lob.side; bot.lob.from = bot.lob.shots; bot.lob.since = state.time; }
+    else { walk(c, bot.lob.side, 3); return; }
+  }
   if (d > range + 5 || (d > range && Math.abs(v.speed) > 0.3)) {
     if (stalled(c, v, 14)) return abandon(c, v);
     bot.lob = undefined; walk(c, b.pos, range); return;
@@ -141,8 +155,13 @@ function hurl(c: Ctx, v: Vehicle, b: Building): void {
   bot.ramAt = { ...v.pos, time: state.time };
   if (d < ENGINE.near + 1) return press(c, { dir: to(b.pos, v.pos) });
   const throwAgain = () => random(state) + random(state) - 1;
-  if (bot.lob?.id !== b.id) bot.lob = { id: b.id, yaw: throwAgain() * yaw, far: throwAgain() * miss, shots: 0 };
+  if (bot.lob?.id !== b.id) bot.lob = { id: b.id, yaw: throwAgain() * yaw, far: throwAgain() * miss, shots: 0, from: 0, since: state.time };
   const lob = bot.lob;
+  // 세 번을 던져도 멀쩡하면 앞의 큰 건물에 막힌 것이다. 건물을 가운데 두고 옆으로 돈다.
+  if (lob.shots >= (lob.from ?? 0) + 3 && b.hurtAt < (lob.since ?? 0) && v.strikeAt === undefined && u.draw < 0.02) {
+    const way = Math.atan2(v.pos.x - b.pos.x, v.pos.z - b.pos.z) + 0.8 * (bot.side ?? 1), r = Math.min(d, range - 2);
+    lob.side = { x: b.pos.x + Math.sin(way) * r, z: b.pos.z + Math.cos(way) * r }; count(bot, 'sidestep'); return press(c);
+  }
   if (v.strikeAt !== undefined || v.cooldown > 0) {
     // 놓은 뒤에 떨어진 자리를 보고 고친다.
     if (v.strikeAt !== undefined && ready(c, 'thrown')) { putOff(state, bot, 'thrown', 2); count(bot, 'hurled'); lob.shots++; const k = 1 / (1 + lob.shots * skill.lob.learn); lob.yaw = throwAgain() * yaw * k; lob.far = throwAgain() * miss * k; }

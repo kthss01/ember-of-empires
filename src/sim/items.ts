@@ -1,8 +1,10 @@
-import type { Cost, DishId, Era, Gear, Grade, ItemId, Job, SkillId, Slot, TechId, Tier, UnitKind, VehicleType, WeaponKind } from './types';
+import type { StyleId, Cost, DishId, Era, Gear, Grade, ItemId, Job, SkillId, Slot, TechId, Tier, UnitKind, VehicleType, WeaponKind } from './types';
 
 export interface ItemSpec {
   name: string; slot: Slot; tier: Tier; cost: Cost; tech?: TechId; desc: string;
   weapon?: WeaponKind; damage?: number;
+  /** 새 종류의 무기. weapon은 닮은 종류를 적고, 쓰는 법은 arms.ts의 STYLES에서 읽는다. */
+  style?: StyleId;
   /** 방어구: 늘어나는 체력과 줄여 주는 피해 비율 */
   hp?: number; guard?: number;
   /** 겉옷: 추위를 막는 비율 */
@@ -14,12 +16,13 @@ export interface ItemSpec {
 }
 const AGE = ['', '돌', '청동', '강철'], TECH: (TechId | undefined)[] = [undefined, undefined, 'bronze', 'ironwork'];
 const WEAPON_DESC: Record<WeaponKind, string> = { blade: '빠른 3연속 베기와 단단한 방패', spear: '긴 찌르기로 거리를 둠', cleaver: '넓게 휘둘러 여럿을 베고 방패를 밀어냄', maul: '느리지만 크게 비틀거리게 하고 건물에 강함', bow: '당겼다 놓아 쏨. 멀수록 떨어짐', gun: '한 발이 아주 세지만 다시 재는 데 오래 걸림' };
+// 한 단계에 피해는 1.12배, 옷까지 갖추면 1:1에서 앞선 쪽이 셋 중 둘을 이긴다(docs/07-combat.md '단계와 등급의 차이'). 새 단계의 기쁨은 수치보다 새 동작으로 준다.
 const table = {
-  blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 19, 29, 43], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
-  spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 27, 39, 57], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
-  cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 27, 41, 61], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
-  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 36, 55, 81], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
-  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 34, 46, 66], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
+  blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 27, 30, 33], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
+  spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 35, 39, 44], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
+  cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 37, 41, 46], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
+  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 49, 55, 62], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
+  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 40, 44, 49], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
 } as const;
 const wear = (slot: 'head' | 'body' | 'feet', names: string[], hp: number[], guard: number[], speed: number[], costs: Cost[]): Partial<Record<ItemId, ItemSpec>> =>
   Object.fromEntries(([1, 2, 3] as Tier[]).map(t => [`${slot}${t}`, { name: names[t], slot, tier: t, hp: hp[t], guard: guard[t], speed: speed[t], tech: TECH[t], cost: costs[t], desc: [`체력 +${hp[t]}`, guard[t] ? `피해 ${Math.round(guard[t] * 100)}% 감소` : '', speed[t] ? `이동 +${Math.round(speed[t] * 100)}%` : ''].filter(Boolean).join(', ') }]));
@@ -33,11 +36,11 @@ const cloaks: Partial<Record<ItemId, ItemSpec>> = {
 const arms = Object.fromEntries((Object.keys(table) as (keyof typeof table)[]).flatMap(w => ([1, 2, 3] as Tier[]).map(t => [`${w}${t}`, { name: table[w].name[t], slot: 'weapon', tier: t, weapon: w, damage: table[w].damage[t], tech: w === 'bow' && t === 1 ? 'cord' : TECH[t], cost: table[w].cost[t], desc: WEAPON_DESC[w] }])));
 export const ITEMS = {
   ...arms,
-  gun3: { name: '화승총', slot: 'weapon', tier: 3, weapon: 'gun', damage: 101, tech: 'gunpowder', cost: { steel: 10, plank: 8, bronze: 3 }, desc: WEAPON_DESC.gun },
+  gun3: { name: '화승총', slot: 'weapon', tier: 3, weapon: 'gun', damage: 76, tech: 'gunpowder', cost: { steel: 10, plank: 8, bronze: 3 }, desc: WEAPON_DESC.gun },
   ...cloaks,
-  ...wear('head', ['', '엮은 모자', '청동 투구', '강철 투구'], [0, 10, 24, 44], [0, 0.03, 0.06, 0.09], [0, 0, 0, 0], [{}, { fiber: 14 }, { bronze: 4, cloth: 2 }, { steel: 5, cloth: 3 }]),
-  ...wear('body', ['', '엮은 갑옷', '청동 비늘옷', '강철판옷'], [0, 20, 48, 88], [0, 0.08, 0.15, 0.22], [0, 0, 0, 0], [{}, { fiber: 26, wood: 8 }, { bronze: 8, cloth: 6 }, { steel: 11, cloth: 8 }]),
-  ...wear('feet', ['', '짚신', '가죽 덧신', '징 박은 신'], [0, 5, 12, 22], [0, 0, 0.02, 0.04], [0, 0.04, 0.07, 0.1], [{}, { fiber: 12 }, { leather: 3, cloth: 2, bronze: 1 }, { leather: 4, cloth: 3, steel: 2 }]),
+  ...wear('head', ['', '엮은 모자', '청동 투구', '강철 투구'], [0, 15, 22, 28], [0, 0.03, 0.04, 0.05], [0, 0, 0, 0], [{}, { fiber: 14 }, { bronze: 4, cloth: 2 }, { steel: 5, cloth: 3 }]),
+  ...wear('body', ['', '엮은 갑옷', '청동 비늘옷', '강철판옷'], [0, 29, 43, 55], [0, 0.09, 0.11, 0.12], [0, 0, 0, 0], [{}, { fiber: 26, wood: 8 }, { bronze: 8, cloth: 6 }, { steel: 11, cloth: 8 }]),
+  ...wear('feet', ['', '짚신', '가죽 덧신', '징 박은 신'], [0, 8, 10, 14], [0, 0.01, 0.01, 0.02], [0, 0.04, 0.07, 0.1], [{}, { fiber: 12 }, { leather: 3, cloth: 2, bronze: 1 }, { leather: 4, cloth: 3, steel: 2 }]),
   ...tool('axe', '도끼', '나무, 식량, 섬유 캐기'), ...tool('pick', '곡괭이', '돌과 광석 캐기'), ...tool('hammer', '망치', '짓고 고치기'),
   fang: { name: '이리 송곳니', slot: 'charm', tier: 1, cost: { gem: 2, fiber: 10 }, desc: '피해 +6%, 뒤에서 때리면 더 아픔' },
   shell: { name: '물결 조개', slot: 'charm', tier: 1, cost: { gem: 2, stone: 20 }, desc: '기력이 30% 빨리 참' },
@@ -48,9 +51,9 @@ export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 export const SLOT_NAMES: Record<Slot, string> = { weapon: '무기', head: '머리', body: '몸', feet: '발', cloak: '겉옷', axe: '도끼', pick: '곡괭이', hammer: '망치', charm: '장신구' };
 export const SLOTS = Object.keys(SLOT_NAMES) as Slot[];
 
-/** 만들 때 정해지는 등급. power는 모든 수치에 곱한다. */
-export const GRADES: Record<Grade, { name: string; power: number; color: string }> = {
-  0: { name: '일반', power: 1, color: '#d9d5c8' }, 1: { name: '고급', power: 1.12, color: '#8fd16a' }, 2: { name: '희귀', power: 1.26, color: '#6fb4ff' }, 3: { name: '최고급', power: 1.45, color: '#ffb347' },
+/** 만들 때 정해지는 등급. power는 싸움에 쓰는 수치(피해, 체력, 피해 감소)에, work는 도구의 일 빠르기, 장신구, 추위 막기에 곱한다. */
+export const GRADES: Record<Grade, { name: string; power: number; work: number; color: string }> = {
+  0: { name: '일반', power: 1, work: 1, color: '#d9d5c8' }, 1: { name: '고급', power: 1.06, work: 1.12, color: '#8fd16a' }, 2: { name: '희귀', power: 1.12, work: 1.26, color: '#6fb4ff' }, 3: { name: '최고급', power: 1.2, work: 1.45, color: '#ffb347' },
 };
 /** 숙련 1~5단계 장인이 고급, 희귀, 최고급을 만들 확률. 다른 직업은 1단계로 친다. */
 export const GRADE_ODDS: [number, number, number][] = [[0.18, 0.04, 0], [0.26, 0.07, 0.01], [0.34, 0.12, 0.02], [0.4, 0.18, 0.05], [0.42, 0.26, 0.1]];
@@ -74,8 +77,17 @@ export const temperCost = (item: ItemId, plus: number): Cost => {
   const t = ITEMS[item].tier, n = plus + 1;
   return t === 1 ? { stone: 12 * n, gold: 6 * n } : t === 2 ? { bronze: 2 * n, gold: 12 * n } : { steel: 2 * n, gold: 20 * n };
 };
-/** 등급과 벼린 횟수를 더한 배율 */
-export const gearPower = (g: Gear): number => GRADES[g.grade].power * (1 + g.plus * TEMPER.power);
+const FIGHTING: Slot[] = ['weapon', 'head', 'body', 'feet', 'cloak'];
+/** 등급과 벼린 횟수를 더한 배율. 도구와 장신구는 일하는 배율을 쓴다. */
+export const gearPower = (g: Gear, use: 'power' | 'work' = FIGHTING.includes(ITEMS[g.item].slot) ? 'power' : 'work'): number => GRADES[g.grade][use] * (1 + g.plus * TEMPER.power);
+/** 같은 칸의 두 장비 가운데 어느 것이 나은지 견주는 값. 단계가 낮아도 등급이 높으면 앞설 수 있다. 무기는 종류가 달라도 단계와 등급만 본다. */
+export function gearWorth(g: Gear): number {
+  const s = ITEMS[g.item], p = gearPower(g);
+  if (s.slot === 'weapon') return 1.12 ** s.tier * p;
+  if (s.work) return s.work * p;
+  if (s.slot === 'charm') return p;
+  return ((s.hp ?? 0) + (s.guard ?? 0) * 250) * p + (s.speed ?? 0) * 150 + (s.warm ?? 0) * 100;
+}
 
 export interface VehicleSpec { name: string; desc: string; cost: Cost; tech: TechId; at: 'stable' | 'siegeyard'; hp: number; speed: number; /** 초당 도는 각도 (라디안) */ turn: number; radius: number; damage: number; cooldown: number; load: number; limit: number }
 export const VEHICLES: Record<VehicleType, VehicleSpec> = {
@@ -87,8 +99,8 @@ export const VEHICLES: Record<VehicleType, VehicleSpec> = {
 
 /** 한 번 휘두를 때 무기가 지나는 길. arc는 옆으로 베고(각도는 arc에 곱하는 비율, +가 왼쪽), thrust는 앞으로 뻗고, slam은 머리 위에서 내려찍는다. */
 export interface Stroke { shape: 'arc' | 'thrust' | 'slam'; from: number; to: number; /** 길이 배율 */ reach: number; /** 휘두르며 내딛는 거리 */ lunge: number }
-const slash = (from: number, to: number, lunge: number, reach = 1): Stroke => ({ shape: 'arc', from, to, reach, lunge });
-const thrust = (reach: number, lunge: number): Stroke => ({ shape: 'thrust', from: 0, to: 0, reach, lunge });
+export const slash = (from: number, to: number, lunge: number, reach = 1): Stroke => ({ shape: 'arc', from, to, reach, lunge });
+export const thrust = (reach: number, lunge: number): Stroke => ({ shape: 'thrust', from: 0, to: 0, reach, lunge });
 export interface WeaponSpec {
   name: string; reach: number;
   /** 베는 각도 (라디안) */
@@ -110,11 +122,27 @@ export interface WeaponSpec {
   draw?: number; recoil?: number;
   /** 건물에 주는 피해 배율과 비틀거리게 하는 힘 */
   siege: number; stagger: number;
+  /** 막는 적의 기력을 깎는 배율, 막은 방패를 넘어 들어가는 피해 비율 */
+  breaks?: number; over?: number;
+  /** 뒤에서 맞혔을 때의 배율 */
+  back?: number;
+  /** 막은 채 걷는 빠르기의 비율 */
+  guardPace?: number;
+  /** 연속 공격의 마지막을 맞히면 끌어당기는 거리(m)와 느려지는 비율, 초 */
+  pull?: { reach: number; slow: number; seconds: number };
+  /** 맞은 적이 seconds초에 걸쳐 더 잃는 피해의 비율. 겹치지 않고 센 것 하나만 남는다. */
+  bleed?: { share: number; seconds: number };
+  /** 구르는 데 드는 기력의 배율과, 구른 바로 뒤 첫 공격이 더 파고드는 거리 */
+  dodge?: number; dart?: number;
+  /** 겨누지 않고 쏠 때의 흔들림. 없으면 총의 값 */
+  hip?: number;
+  /** 한 번에 나가는 알의 수, 퍼지는 각도, 겨눴을 때 퍼지는 각도 */
+  pellets?: { count: number; spread: number; aimed: number };
 }
 export const WEAPONS: Record<WeaponKind, WeaponSpec> = {
   blade: { name: '검과 방패', reach: 2.1, arc: 1.9, windup: 0.2, active: 0.15, total: 0.58, combo: [1, 1.1, 1.7], strokes: [slash(-0.5, 0.5, 0.8), slash(0.5, -0.5, 0.8), thrust(1.15, 1.4)], through: 0.75, guard: 0.85, siege: 1, stagger: 1 },
   spear: { name: '창', reach: 3.2, arc: 0.75, windup: 0.24, active: 0.15, total: 0.68, combo: [1, 1.05, 1.5], strokes: [thrust(1, 0.6), thrust(1, 0.6), thrust(1.12, 1.4)], through: 0.65, close: { under: 1.3, power: 0.7 }, guard: 0.55, siege: 0.9, stagger: 1 },
-  cleaver: { name: '싸움도끼', reach: 2.3, arc: 2.5, windup: 0.32, active: 0.2, total: 0.82, combo: [1, 1.15, 1.6], strokes: [slash(-0.5, 0.5, 0.8), slash(0.5, -0.5, 0.8), slash(-0.75, 0.75, 1.1)], through: 0.95, guard: 0.45, siege: 1.4, stagger: 1.4 },
+  cleaver: { name: '싸움도끼', reach: 2.3, arc: 2.5, windup: 0.32, active: 0.2, total: 0.82, combo: [1, 1.15, 1.6], strokes: [slash(-0.5, 0.5, 0.8), slash(0.5, -0.5, 0.8), slash(-0.75, 0.75, 1.1)], through: 0.95, guard: 0.45, siege: 1.4, stagger: 1.4, breaks: 1.35 },
   maul: { name: '큰메', reach: 2.5, arc: 1.7, windup: 0.42, active: 0.2, total: 1.02, combo: [1, 1.5], strokes: [slash(-0.5, 0.5, 0.9), { shape: 'slam', from: 0, to: 0, reach: 1, lunge: 1.3 }], through: 0.85, guard: 0.4, siege: 1.8, stagger: 2 },
   bow: { name: '활', reach: 1.5, arc: 1, windup: 0.34, active: 0.12, total: 0.72, combo: [1], strokes: [slash(-0.5, 0.5, 0)], through: 0.6, draw: 0.85, recoil: 0.35, guard: 0, range: 34, speed: 38, siege: 0.35, stagger: 0.5 },
   gun: { name: '화승총', reach: 1.6, arc: 1, windup: 0.24, active: 0.15, total: 0.65, combo: [1], strokes: [slash(-0.5, 0.5, 0.3)], through: 0.6, guard: 0, range: 60, speed: 120, reload: 3.6, recoil: 0.5, siege: 0.5, stagger: 2 },
@@ -151,6 +179,25 @@ export const SKILLS: Record<SkillId, SkillSpec> = {
   flask: { name: '불꽃병', desc: '떨어진 자리에 불길을 일으킵니다', cooldown: 8, stamina: 16, windup: 0.3, total: 0.6 },
   quick: { name: '빠른 손', desc: '가까운 벼림터의 가공을 20초 앞당깁니다', cooldown: 26, stamina: 16, windup: 0.4, total: 0.8 },
   whet: { name: '숫돌 갈기', desc: '20초 동안 나와 가까운 용병의 피해가 25% 커집니다', cooldown: 45, stamina: 20, windup: 0.5, total: 0.9 },
+  // 카드로 얻는 스킬. 무기와 자리는 card-list.ts에 있다.
+  reed: { name: '갈대 베기', desc: '파고들어 한 번 베고 뒤로 물러납니다. 비틀거리는 적에게 훨씬 아픕니다', cooldown: 6, stamina: 14, windup: 0.24, total: 0.66, move: 3.5 },
+  wave: { name: '잇단 물결', desc: '앞으로 나아가며 좌우로 세 번 벱니다', cooldown: 14, stamina: 28, windup: 0.26, total: 1.22, move: 3 },
+  thorns: { name: '가시 세우기', desc: '제자리에서 세 번 빠르게 찌릅니다', cooldown: 10, stamina: 20, windup: 0.26, total: 0.98 },
+  wheel: { name: '창 바퀴', desc: '창을 두 바퀴 돌려 둘레를 밀어냅니다. 도는 동안 피해를 30% 덜 받습니다', cooldown: 16, stamina: 28, windup: 0.34, total: 1.16 },
+  stump: { name: '그루터기 찍기', desc: '앞을 내려찍습니다. 느려진 적에게 훨씬 아픕니다', cooldown: 8, stamina: 20, windup: 0.42, total: 0.86, move: 1.2 },
+  grit: { name: '이 악물기', desc: '잃은 체력의 25%를 되찾고 4초 동안 피해를 20% 덜 받습니다', cooldown: 24, stamina: 24, windup: 0.4, total: 0.7 },
+  bell: { name: '종치기', desc: '옆으로 크게 휘둘러 멀리 날려 보냅니다', cooldown: 9, stamina: 22, windup: 0.42, total: 0.95, move: 1 },
+  crater: { name: '구덩이', desc: '발밑을 찍어 둘레의 적을 3초 동안 크게 느리게 합니다', cooldown: 13, stamina: 26, windup: 0.5, total: 1 },
+  string: { name: '이어 쏘기', desc: '한 곳으로 화살 세 대를 잇달아 쏩니다', cooldown: 8, stamina: 18, windup: 0.4, total: 0.95 },
+  emberfall: { name: '불씨 화살', desc: '높이 쏘아 떨어진 자리를 불태웁니다', cooldown: 16, stamina: 26, windup: 0.6, total: 0.95 },
+  nail: { name: '못박는 총알', desc: '맞은 적을 잠깐 30% 느리게 합니다. 총알을 하나 씁니다', cooldown: 12, stamina: 16, windup: 0.4, total: 0.75 },
+  scatter: { name: '흩어 쏘기', desc: '가까이에 총알 다섯 알을 흩뿌립니다. 총알을 하나 씁니다', cooldown: 11, stamina: 20, windup: 0.32, total: 0.75 },
+  seed: { name: '씨 남기기', desc: '한 번에 많이 캐는데 자원은 절반만 줄어듭니다', cooldown: 14, stamina: 20, windup: 0.4, total: 0.75 },
+  float: { name: '짐 띄우기', desc: '들고 있는 것을 그 자리에서 곳간으로 보냅니다', cooldown: 40, stamina: 24, windup: 0.5, total: 0.9 },
+  raise: { name: '한꺼번에 세우기', desc: '8m 안의 짓는 건물을 모두 한 번에 진행합니다', cooldown: 16, stamina: 24, windup: 0.45, total: 0.85 },
+  stakes: { name: '말뚝 박기', desc: '둘레의 적을 때리고 4초 동안 절반으로 느리게 합니다', cooldown: 18, stamina: 24, windup: 0.45, total: 0.85 },
+  smoke: { name: '매운 연기', desc: '둘레의 적을 3초 동안 느리게 하고 나는 빨라집니다', cooldown: 16, stamina: 18, windup: 0.3, total: 0.6 },
+  bellows: { name: '풀무질', desc: '14m 안의 모든 벼림터 가공을 14초씩 앞당기고 곁의 우리 편 기력을 40 채웁니다', cooldown: 30, stamina: 20, windup: 0.45, total: 0.85 },
 };
 /** 스킬 칸이 열리는 숙련 단계 */
 export const SKILL_LEVEL = [1, 2, 4];
@@ -163,14 +210,23 @@ export const NPCS: Record<Exclude<UnitKind, 'hero'>, NpcSpec> = {
   pikeman: { name: '창잡이', desc: '값싸고 무난한 근접 용병', hp: 95, damage: 9, weapon: 'spear', windup: 0.42, total: 1.15, speed: 4.7, gold: 35, upkeep: 3, era: 0, wild: false },
   archer: { name: '활잡이', desc: '멀리서 화살을 쏘지만 약함', hp: 65, damage: 10, weapon: 'bow', windup: 0.6, total: 1.6, speed: 4.5, gold: 45, upkeep: 4, era: 0, wild: false },
   bulwark: { name: '방패잡이', desc: '앞에서 버티는 단단한 용병', hp: 190, damage: 12, weapon: 'blade', windup: 0.5, total: 1.35, speed: 4.2, gold: 80, upkeep: 6, era: 1, wild: false },
-  musketeer: { name: '총잡이', desc: '한 발이 센 큰길 시대 용병', hp: 85, damage: 42, weapon: 'gun', windup: 0.9, total: 4.6, speed: 4.3, gold: 140, upkeep: 9, era: 2, wild: false },
-  raider: { name: '야만인', desc: '', hp: 60, damage: 9, weapon: 'blade', windup: 0.5, total: 1.4, speed: 4.6, gold: 5, upkeep: 0, era: 0, wild: true },
-  slinger: { name: '돌팔매꾼', desc: '', hp: 42, damage: 8, weapon: 'bow', windup: 0.75, total: 2, speed: 4.2, gold: 6, upkeep: 0, era: 0, wild: true },
-  chief: { name: '우두머리', desc: '', hp: 240, damage: 20, weapon: 'blade', windup: 0.75, total: 1.9, speed: 4.1, gold: 30, upkeep: 0, era: 0, wild: true },
-  deer: { name: '사슴', desc: '', hp: 30, damage: 0, weapon: 'blade', windup: 1, total: 2, speed: 7, gold: 0, upkeep: 0, era: 0, wild: true },
-  boar: { name: '멧돼지', desc: '', hp: 70, damage: 14, weapon: 'blade', windup: 0.6, total: 1.6, speed: 6, gold: 0, upkeep: 0, era: 0, wild: true },
-  wolf: { name: '이리', desc: '', hp: 50, damage: 11, weapon: 'blade', windup: 0.4, total: 1.3, speed: 6.6, gold: 0, upkeep: 0, era: 0, wild: true },
+  musketeer: { name: '총잡이', desc: '한 발이 센 큰길 시대 용병', hp: 85, damage: 33, weapon: 'gun', windup: 0.9, total: 4.6, speed: 4.3, gold: 140, upkeep: 9, era: 2, wild: false },
+  raider: { name: '야만인', desc: '', hp: 72, damage: 11, weapon: 'blade', windup: 0.5, total: 1.4, speed: 4.6, gold: 5, upkeep: 0, era: 0, wild: true },
+  slinger: { name: '돌팔매꾼', desc: '', hp: 50, damage: 10, weapon: 'bow', windup: 0.75, total: 2, speed: 4.2, gold: 6, upkeep: 0, era: 0, wild: true },
+  chief: { name: '우두머리', desc: '', hp: 290, damage: 24, weapon: 'blade', windup: 0.75, total: 1.9, speed: 4.1, gold: 30, upkeep: 0, era: 0, wild: true },
+  deer: { name: '사슴', desc: '', hp: 36, damage: 0, weapon: 'blade', windup: 1, total: 2, speed: 7, gold: 0, upkeep: 0, era: 0, wild: true },
+  boar: { name: '멧돼지', desc: '', hp: 84, damage: 17, weapon: 'blade', windup: 0.6, total: 1.6, speed: 6, gold: 0, upkeep: 0, era: 0, wild: true },
+  wolf: { name: '이리', desc: '', hp: 60, damage: 13, weapon: 'blade', windup: 0.4, total: 1.3, speed: 6.6, gold: 0, upkeep: 0, era: 0, wild: true },
+  villager: { name: '주민', desc: '', hp: 36, damage: 4, weapon: 'spear', windup: 0.55, total: 1.6, speed: 4.3, gold: 0, upkeep: 0, era: 0, wild: false },
 };
 export const HIRABLE: Exclude<UnitKind, 'hero'>[] = ['pikeman', 'archer', 'bulwark', 'musketeer'];
+/** 시대마다 주민이 드는 무기. 같은 시대 용병의 절반이 안 되게 둔다. */
+const MILITIA: Pick<NpcSpec, 'hp' | 'damage' | 'weapon' | 'windup' | 'total'>[] = [
+  { hp: 36, damage: 4, weapon: 'spear', windup: 0.55, total: 1.6 }, { hp: 40, damage: 5, weapon: 'spear', windup: 0.55, total: 1.6 }, { hp: 44, damage: 6, weapon: 'spear', windup: 0.5, total: 1.5 },
+  { hp: 46, damage: 11, weapon: 'gun', windup: 1.1, total: 5.4 }, { hp: 50, damage: 13, weapon: 'gun', windup: 1, total: 5 },
+];
+const VILLAGERS: NpcSpec[] = MILITIA.map(m => ({ ...NPCS.villager, ...m }));
+/** NPC 하나의 능력. 주민은 시대에 따라 달라지므로 NPCS를 바로 읽지 않고 이것으로 읽는다. */
+export const npcOf = (u: { kind: UnitKind; garb?: Era }): NpcSpec => (u.kind === 'villager' ? VILLAGERS[u.garb ?? 0] : NPCS[u.kind as Exclude<UnitKind, 'hero'>]);
 /** 짐승도 유닛으로 다룬다. 쓰러뜨리면 그 자리에 고기(meat) 자원이 남는다. */
 export const isBeast = (k: UnitKind): boolean => k === 'deer' || k === 'boar' || k === 'wolf';

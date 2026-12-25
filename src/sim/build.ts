@@ -1,8 +1,11 @@
 import { BEAT, BUILDINGS, ERA_NAMES, SIZE, SPACING, STAGES, TASK, TASKS, UPGRADE } from './config';
+import { jobShare } from './cards';
+import { traitOf } from './civs';
 import { addCost, costEntries, GOOD_NAMES, NODES, partBy, payCost, RECIPES, scaleCost } from './goods';
 import type { Lookup } from './lookup';
 import { atWar } from './law';
-import { hpFor } from './era';
+import { gated, hpFor } from './era';
+import { bigDone, bigFell, isBig } from './wonders';
 import { gap, isBarrier, toWorld } from './shape';
 import { buildRate, deliverRate, train } from './stats';
 import { canAfford, clearedBy, landGains, recomputeTerritory } from './territory';
@@ -40,15 +43,17 @@ function spotsFor(stage: number, n: number): number[] {
   if (stage < 2) return n >= 4 ? [0, 2, 4, 6] : n === 2 ? (stage ? [2, 6] : [0, 4]) : [0];
   return n >= 4 ? [1, 3, 5, 7] : n === 2 ? [3, 7] : [1];
 }
+/** 건물 둘레의 여덟 자리 가운데 k번째. 겉면에서 out m 밖이다. */
+export function standBy(b: Building, k: number, out = 0.8): Vec2 {
+  const { w, d, round } = SIZE[b.type], [x, z] = SPOTS[k % SPOTS.length], l = round ? length(x, z) : 1;
+  return toWorld(b.pos, b.rot, (x / l) * (w / 2 + out), (z / l) * (d / 2 + out));
+}
 export interface Task { at: Vec2; /** 0~1 */ done: number }
 /** 지금 단계의 일감과 그 자리. 다 지은 건물에는 없다. */
 export function tasksOf(b: Building): Task[] {
   if (b.progress >= 1) return [];
-  const stage = stageOf(b), done = shares(b, stage), { w, d, round } = SIZE[b.type];
-  return spotsFor(stage, done.length).map((k, i) => {
-    const [x, z] = SPOTS[k], l = round ? length(x, z) : 1;
-    return { at: toWorld(b.pos, b.rot, (x / l) * (w / 2 + 0.8), (z / l) * (d / 2 + 0.8)), done: done[i] };
-  });
+  const stage = stageOf(b), done = shares(b, stage);
+  return spotsFor(stage, done.length).map((k, i) => ({ at: standBy(b, k), done: done[i] }));
 }
 /** 일감마다의 몫. 다른 까닭으로 progress가 바뀌었으면 고르게 나눠 다시 맞춘다. */
 function shares(b: Building, stage: number): number[] {
@@ -61,11 +66,11 @@ export function taskFor(tasks: Task[], at: Vec2): { index: number; near: boolean
   tasks.forEach((t, i) => { const d = dist(t.at, at); if (t.done < 1 && d < best) { best = d; index = i; } });
   return index < 0 ? null : { index, near: tasks.length === 1 || best <= TASK.reach };
 }
-/** 자리와 함께 짓는 사람에 따라 일이 나아가는 비율 */
+/** 자리와 함께 짓는 사람에 따라 일이 나아가는 비율. 주민은 손발 맞음에 들지 않고, 사람의 일감에 붙어도 사람을 늦추지 않는다. */
 function teamwork(state: GameState, u: Unit, b: Building, tasks: Task[], mine: { index: number; near: boolean }): number {
   let same = false, apart = 0;
-  for (const o of state.units) if (o !== u && o.hero && o.civId === u.civId && o.activity === 'build' && state.time - o.workedAt < 0.3 && gap(b, o.pos) < NEAR) {
-    if (taskFor(tasks, o.pos)?.index !== mine.index) apart++; else if (o.id < u.id) same = true;
+  for (const o of state.units) if (o !== u && (o.hero || !u.hero) && o.civId === u.civId && o.activity === 'build' && state.time - o.workedAt < 0.3 && gap(b, o.pos) < NEAR) {
+    if (taskFor(tasks, o.pos)?.index !== mine.index) { if (o.hero && u.hero) apart++; } else if (o.id < u.id || (o.hero && !u.hero)) same = true;
   }
   return (mine.near ? 1 : TASK.off) * (same ? TASK.same : 1) * (1 + apart * TASK.crew);
 }
@@ -87,7 +92,7 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
       b.upgrade = Math.min(1, b.upgrade + (rate * dt) / upgradeWork(b.type, b.level + 1));
       train(u, 'builder', dt * 1.1);
       if (b.upgrade >= 1 - 1e-9) raise(state, b);
-    } else { b.hp = Math.min(b.maxHp, b.hp + rate * (atWar(state) ? 11 : 26) * dt); train(u, 'builder', dt * 0.5); }
+    } else { b.hp = Math.min(b.maxHp, b.hp + rate * (atWar(state) && !traitOf(state.civs[u.civId]).spade ? 11 : 26) * dt); train(u, 'builder', dt * 0.5); }
     return;
   }
   const at = stageOf(b), stage = STAGES[at], stock = state.civs[u.civId].stock;
@@ -114,7 +119,7 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
   const gain = b.progress - before;
   b.hp = Math.min(b.maxHp, b.hp + gain * b.maxHp * 0.9);
   // 지붕을 올릴 때 가락이 이어질수록 솜씨 좋게 끝난다.
-  if (stage === STAGES[STAGES.length - 1]) b.fine = Math.min(1, b.fine + (gain / (1 - STAGES[STAGES.length - 2].upto)) * Math.min(1, (u.rhythm + (u.job === 'builder' ? 1 : 0)) / BEAT.max));
+  if (stage === STAGES[STAGES.length - 1]) b.fine = Math.min(1, b.fine + (gain / (1 - STAGES[STAGES.length - 2].upto)) * Math.min(1, (u.rhythm + jobShare(u, 'builder')) / BEAT.max));
   train(u, 'builder', dt * 1.1);
   if (b.progress >= 1) finish(state, b);
 }
@@ -132,12 +137,14 @@ function clearSite(state: GameState, b: Building): void {
 }
 function finish(state: GameState, b: Building): void {
   const civ = state.civs[b.civId];
-  b.maxHp = b.hp = hpFor(b, civ.era); civ.deeds.built++;
+  if (!state.buildings.includes(b)) return; // 같은 순간 다른 문명이 먼저 지은 불가사의
+  b.maxHp = b.hp = hpFor(b, civ.era, gated(state, civ.id)); b.doneAt = state.time; civ.deeds.built++;
   const before = landGains(state, b.civId);
   if (BUILDINGS[b.type].claim) { recomputeTerritory(state); state.ruins = state.ruins.filter(r => dist(r.pos, b.pos) > BUILDINGS[b.type].radius * 2); }
-  const now = landGains(state, b.civId), more = costEntries(now.goods).map(([g, n]): [Good, number] => [g, n - (before.goods[g] ?? 0)]).filter(([g, n]) => g !== 'gem' && n > 0.25).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  const now = landGains(state, b.civId), more = costEntries(now.goods).map(([g, n]): [Good, number] => [g, n - (before.goods[g] ?? 0)]).filter(([g, n]) => g !== 'gem' && n > 0.1).sort((x, y) => y[1] - x[1]).slice(0, 3);
   if (now.tiles > before.tiles) pushEvent(state, `땅이 ${now.tiles - before.tiles}칸 넓어졌습니다${more.length ? `. 1분마다 ${more.map(([g, n]) => `${GOOD_NAMES[g]} ${Math.round(n * 10) / 10}`).join(', ')}씩 더 모입니다` : ''}`, b.civId, b.pos);
   pushEvent(state, `${BUILDINGS[b.type].name} 완성${b.fine >= 0.7 ? '. 솜씨가 좋아 더 튼튼합니다' : ''}`, b.civId, b.pos);
+  bigDone(state, b);
 }
 
 // ---------- 올려 짓기와 허물기 ----------
@@ -160,13 +167,14 @@ export function upgradeProblem(state: GameState, b: Building): string | null {
 }
 function raise(state: GameState, b: Building): void {
   const old = b.maxHp;
-  b.level++; b.upgrade = null; b.maxHp = hpFor(b, state.civs[b.civId].era); b.hp = Math.min(b.maxHp, b.hp + b.maxHp - old);
+  b.level++; b.upgrade = null; b.maxHp = hpFor(b, state.civs[b.civId].era, gated(state, b.civId)); b.hp = Math.min(b.maxHp, b.hp + b.maxHp - old);
   if (BUILDINGS[b.type].claim) recomputeTerritory(state);
   pushEvent(state, `${BUILDINGS[b.type].name} ${b.level}단계 완성`, b.civId, b.pos);
 }
-/** 허물면 돌려받는 자재. 터만 닦은 곳은 모두, 그 밖에는 들인 자재의 절반 */
+/** 허물면 돌려받는 자재. 터만 닦은 곳은 모두, 그 밖에는 들인 자재의 절반. 큰 건축은 돌려받지 못한다. */
 export function refundOf(b: Building): Cost {
   if (b.progress < STAGES[0].upto) return { ...b.delivered };
+  if (isBig(b.type)) return {};
   let spent: Cost = { ...b.delivered };
   for (let to = 2; to <= b.level + (b.upgrade === null ? 0 : 1); to++) spent = addCost(spent, upgradeCost(b.type, to));
   return scaleCost(spent, 0.5, Math.floor);
@@ -184,9 +192,11 @@ export function buildCommand(state: GameState, cmd: Command): string | null | un
   }
   if (b.type === 'hall') return '화톳마루는 허물 수 없습니다';
   if (atWar(state) && b.progress >= 1 && !isBarrier(b.type)) return '공방전 중에는 성벽과 성문만 허물 수 있습니다';
+  if (isBig(b.type) && state.siege.phase !== 'peace') return `공방전이 끝날 때까지 ${BUILDINGS[b.type].name}은(는) 허물 수 없습니다`;
   payCost(civ.stock, refundOf(b), -1);
   for (const q of b.queue) if (q.wait > 0) payCost(civ.stock, RECIPES[q.good].cost, -1);
   state.buildings = state.buildings.filter(x => x !== b);
+  bigFell(state, b, null, true);
   recomputeTerritory(state);
   pushEvent(state, `${BUILDINGS[b.type].name}을(를) 허물었습니다`, b.civId, b.pos);
   return null;

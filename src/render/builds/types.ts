@@ -1,4 +1,5 @@
-import type { BuildingType, Era, FactionId } from '../../sim/types';
+import type { LookEra } from '../../sim/era';
+import type { BuildingType, FactionId } from '../../sim/types';
 import type { Kit } from '../kit';
 
 /** 한 시대의 건물 색. 이름은 문명 설계 글의 건물 표와 같다. */
@@ -6,7 +7,7 @@ export interface Style { wall: string; frame: string; base: string; pave: string
 
 /** 건물 하나를 그리는 자리. 앞은 z+ */
 export interface Site {
-  k: Kit; f: FactionId; civ: CivBuild; s: Style; era: Era;
+  k: Kit; f: FactionId; civ: CivBuild; s: Style; era: LookEra;
   /** 건물 등급 1~3 */
   level: number;
   /** 문명 색 천 */

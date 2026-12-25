@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { BODY, BUILDINGS, HEIGHT, LINE_MAX, SIZE, SPACING, TICK } from '../src/sim/config';
 import { between, corners, gap, gapTo, pushOut } from '../src/sim/shape';
+import { standBy } from '../src/sim/build';
+import { padNear } from '../src/sim/finale';
+import { lookup } from '../src/sim/lookup';
 import { findPath } from '../src/sim/nav';
+import { WONDER_IDS } from '../src/sim/techs';
+import { starNear } from '../src/sim/victory';
 import { applyCommand, step } from '../src/sim/step';
-import { clearedBy, placementIssue, placementProblem, recomputeTerritory, snapBarrier, wallLine } from '../src/sim/territory';
+import { clearedBy, placementIssue, placementProblem, recomputeTerritory, siteIssue, snapBarrier, wallLine } from '../src/sim/territory';
 import { makeVehicle } from '../src/sim/vehicle';
 import { createGame, makeBuilding } from '../src/sim/world';
 import { dist } from '../src/sim/util';
@@ -150,4 +155,27 @@ describe('성벽 이어서 놓기', () => {
   it('두 배로 쌓은 성벽은 놓지 못한다', () => {
     const s = ready(); done(s, 0, 'wall', { x: -60, z: 30 }); expect(placementProblem(s, 0, 'wall', { x: -59, z: 30 })).toMatch('겹칩'); expect(placementProblem(s, 0, 'wall', { x: -60, z: 31 })).toMatch('겹칩');
   });
+});
+
+describe('새 시대의 큰 건축', () => {
+  const GREAT: BuildingType[] = ['observatory', 'launchpad', 'wonder', ...WONDER_IDS];
+  it('화톳마루의 처음 땅에 저마다 설 자리가 있다', () => {
+    for (const seed of [5, 7, 31]) {
+      const s = createGame({ seed, civs: [{ factionId: 'moru', heroes: 1 }, { factionId: 'irang', heroes: 0 }] }), h = hall(s).pos;
+      for (const t of GREAT) { let n = 0; for (let x = -44; x <= 44; x += 4) for (let z = -44; z <= 44; z += 4) if (!siteIssue(s, 0, t, { x: h.x + x, z: h.z + z })) n++; expect(n, `${seed} ${t}`).toBeGreaterThan(5); }
+    }
+  });
+  it('어느 면에 서도 손이 닿는다', () => {
+    const s = arena(), u = hero(s), pad = done(s, 0, 'launchpad', { x: -30, z: 50 }), star = done(s, 0, 'observatory', { x: -62, z: 50 });
+    for (let k = 0; k < 8; k++) { const L = lookup(s); u.pos = standBy(pad, k, 1); expect(padNear(L, u), `발사대 ${k}`).toBe(pad); u.pos = standBy(star, k, 1); expect(starNear(L, u), `별바라기터 ${k}`).toBe(star); }
+  });
+  it('과학과 문화를 노리는 AI는 큰 건축이 설 터를 비워 두었다가 세운다', () => {
+    for (const [seed, aim, key] of [[5, 'science', 'launchpad'], [7, 'culture', 'wonder']] as const) {
+      const s = createGame({ seed, difficulty: 'normal', civs: [{ factionId: 'moru', heroes: 0 }, { factionId: 'irang', heroes: 0 }] }), b = s.units.find(u => u.bot)!, c = s.civs[b.civId];
+      s.units = s.units.filter(u => u.civId === c.id); s.camps = []; c.era = 1; s.siege = { phase: 'peace', until: 1e9, round: 1 };
+      for (let i = 0; i < 300; i++) { b.bot!.aim = aim; b.bot!.later = { ...b.bot!.later, aim: 1e9 }; for (const k in c.stock) c.stock[k as Good] = 5000; run(s, 1); if (b.bot!.plot) break; }
+      const plot = b.bot!.plot!; expect(plot, aim).toBeTruthy(); expect(siteIssue(s, c.id, key, plot)).toBeNull();
+      run(s, 120); for (const x of s.buildings) expect(between(x.type, x.pos, x.rot, key, plot, 0), `${aim} ${x.type}`).toBeGreaterThanOrEqual(SPACING.gap - 1e-6);
+    }
+  }, 60000);
 });

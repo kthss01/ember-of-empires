@@ -22,8 +22,8 @@ function landChart(state: GameState, log: Chronicle): string {
 }
 
 /** 한 판이 끝난 뒤: 누가 어떻게 이겼는지, 두 문명이 어떻게 달랐는지 */
-export function endScreen(state: GameState, civId: number, log: Chronicle, act: { again(): void; home(): void }): HTMLElement {
-  const won = state.winner === civId, me = state.civs[civId], first = state.civs[state.winner ?? civId], foes = state.civs.filter(c => !c.wild && c.id !== civId), all = [me, ...foes], hero = state.units.find(u => u.civId === civId && u.hero);
+export function endScreen(state: GameState, civId: number, log: Chronicle, act: { again(): void; home(): void; /** 여럿이 한 문명일 때 나의 몸 */ heroId?: number; /** 다시 하기 단추의 글 */ label?: string }): HTMLElement {
+  const won = state.winner === civId, me = state.civs[civId], first = state.civs[state.winner ?? civId], foes = state.civs.filter(c => !c.wild && c.id !== civId), all = [me, ...foes], hero = state.units.find(u => (act.heroId === undefined ? u.civId === civId && u.hero : u.id === act.heroId));
   const pct = (v: number) => `${Math.round(v * 100)}%`, near = victories(state, civId).sort((a, b) => b.share - a.share)[0], built = (c: Civ) => state.buildings.filter(b => b.civId === c.id && b.progress >= 1).length;
   const rows: [string, (c: Civ) => string][] = [['시대', c => ERA_NAMES[c.era]], ['땅', c => pct(tileShare(state, c.id))], ['배운 기술', c => String(c.techs.length)], ['서 있는 건물', c => String(built(c))], ['쌓은 문화', c => String(Math.floor(c.culture))], ['쓰러뜨린 적', c => String(c.deeds.kills)], ['몰아낸 야영지', c => String(c.deeds.camps)]];
   const mine: [string, string][] = [['걸린 시간', clock(state.time)], ['캔 자원', String(Math.round(me.deeds.mined))], ['만든 장비', String(me.deeds.crafted)], ['쓰러진 횟수', String(hero?.deaths ?? 0)]];
@@ -34,7 +34,7 @@ export function endScreen(state: GameState, civId: number, log: Chronicle, act: 
     <div class="panel story"><div class="row"><h3>땅의 흐름</h3><span class="dim">붉은 띠는 공방전, 마름모는 새 시대</span></div>${landChart(state, log)}</div>
     <div class="panel versus"><table><thead><tr><th></th>${all.map(c => `<th scope="col"><i style="background:${FACTIONS[c.factionId].color}"></i>${FACTIONS[c.factionId].name}${c.id === civId ? ' (나)' : ''}</th>`).join('')}</tr></thead><tbody>${rows.map(([name, read]) => `<tr><th scope="row">${name}</th>${all.map(c => `<td>${read(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     <dl>${mine.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
-  const foot = el('footer', 'row'), again = button('같은 문명으로 다시', act.again, 'go');
+  const foot = el('footer', 'row'), again = button(act.label ?? '같은 문명으로 다시', act.again, 'go');
   foot.append(button('처음 화면으로', act.home), again); box.append(foot); root.append(box);
   queueMicrotask(() => again.focus({ preventScroll: true }));
   return root;

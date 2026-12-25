@@ -33,6 +33,9 @@ const LOOKS: Partial<Record<SkillId, SkillLook>> = {
   smash: { color: '#ffcf8f' }, quake: { color: '#d9b98a' }, roar: { plain: true, ring: 6, color: '#ffb347' },
   backstep: { plain: true, dust: 6, color: '#dff1ff' }, butt: { plain: true, dust: 4, color: '#e8e2d0' }, steady: { plain: true, ring: 1.4, color: '#bfe8f2' }, volley: { plain: true, ring: 1.2, color: '#ffe0a3' },
   heavy: { dust: 6, color: '#ffe0a3' }, wind: { plain: true, ring: 2, dust: 8, color: '#d5f2e4' }, harvest: { plain: true, ring: 7, color: '#c9ef9a' }, hammering: { dust: 6, color: '#ffe0a3' },
+  reed: { dust: 5, color: '#d5f2e4' }, wave: { dust: 6, color: '#ffc46e' }, thorns: { color: '#ffd9a8' }, wheel: { dust: 8, color: '#d9d2c4' }, stump: { color: '#cfe3a8' }, grit: { plain: true, ring: 1.6, dust: 4, color: '#d9d2c4' },
+  bell: { dust: 6, color: '#d5f2e4' }, crater: { color: '#c9d9a0' }, scatter: { plain: true, dust: 5, color: '#ffcf8f' }, seed: { plain: true, ring: 2, color: '#c9ef9a' }, float: { plain: true, ring: 2.2, dust: 8, color: '#d5f2e4' },
+  raise: { plain: true, ring: 8, dust: 6, color: '#e6d9c0' }, stakes: { plain: true, dust: 8, color: '#d9c8a4' }, smoke: { plain: true, ring: 5, dust: 26, color: '#cfd6cf' }, bellows: { plain: true, ring: 14, flame: 12, color: '#ffc46e' },
   mend: { plain: true, ring: 10, color: '#a9da78' }, brace: { plain: true, ring: 12, color: '#9fd3e0' }, quick: { plain: true, ring: 2.4, flame: 8, color: '#ffc46e' }, whet: { plain: true, ring: 10, flame: 10, color: '#ffe6b0' },
 };
 /** 스킬의 무기가 훑는 각도와 가장 멀리 닿는 거리. 규칙을 고치면 저절로 따라간다. */
@@ -480,6 +483,11 @@ export class Effects {
     this.burst(at.x, 0.6, at.z, 7, { color: '#dccdab', shape: SMOKE, speed: 1.6, size: 0.9, grow: 1.1, life: 0.9, alpha: 0.42, spread: radius });
     this.burst(at.x, radius * 0.8, at.z, 9, { color: '#ffd27a', shape: SPARK, speed: 2.2, size: 0.14, life: 1.1, fall: -1.4, spread: radius });
     this.burst(at.x, radius, at.z, 4, { color, shape: SPARK, speed: 1.6, size: 0.2, life: 1.2, fall: -1.2, spread: radius });
+  }
+  /** 레벨이 올랐다. 발밑에서 불씨 고리가 한 번 퍼진다. */
+  grow(at: Vec2): void {
+    for (const [inner, time] of [[0.5, 0.6], [1.2, 0.75]] as const) this.sweep({ x: at.x, z: at.z, up: 0.12, facing: 0, arc: 6.28, inner, outer: inner + 0.45, time, kind: 2, color: '#ffc46e', alpha: 0.65 });
+    this.burst(at.x, 0.3, at.z, 14, { color: '#ffc46e', shape: SPARK, speed: 1.4, size: 0.13, life: 1.2, fall: -1.6, spread: 0.7 });
   }
   /** 가림막과 비계가 떨어지고 먼지가 바깥으로 퍼진다. */
   unveil(at: Vec2, radius: number, top: number): void {

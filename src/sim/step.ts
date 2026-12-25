@@ -1,7 +1,8 @@
 import { HERO, POLICIES, POLICY_WAIT } from './config';
 import { botHeard, thinkBot } from './bot';
 import { buildCommand } from './build';
-import { clearFallen, combatCommand, paceOf, pressAttack, revive, slide, stepAct, stepDefence, stepGuard, stepHands } from './combat';
+import { cardCommand, changeJob, stepCards } from './cards';
+import { clearFallen, combatCommand, paceOf, pressAttack, revive, slide, stepAct, stepDefence, stepGuard, stepHands, stepWounds } from './combat';
 import { craftCommand, stepCraft } from './craft';
 import { eraCommand, stepKnowledge } from './era';
 import { lookup, type Lookup } from './lookup';
@@ -17,7 +18,9 @@ import { placementProblem, wallLine } from './territory';
 import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
-import { checkWinner } from './victory';
+import { finaleCommand } from './finale';
+import { folkCommand, stepFolk } from './folk';
+import { checkWinner, cultureGoal } from './victory';
 import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
 import { makeBuilding } from './world';
@@ -33,10 +36,10 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
     if (cmd.type === 'setJob') {
       const hall = state.buildings.find(b => b.civId === u.civId && b.type === 'hall');
       if (!hall || dist(hall.pos, u.pos) > 4.2 + HERO.near + 6) return '화톳마루 가까이에서 바꿀 수 있습니다';
-      u.job = cmd.job;
+      changeJob(u, cmd.job);
       return null;
     }
-    for (const run of [combatCommand, craftCommand, mercCommand, vehicleCommand]) { const r = run(state, u, cmd); if (r !== undefined) return r; }
+    for (const run of [combatCommand, craftCommand, mercCommand, vehicleCommand, cardCommand]) { const r = run(state, u, cmd); if (r !== undefined) return r; }
     return '알 수 없는 명령입니다';
   }
   const civ = state.civs[cmd.civId];
@@ -70,7 +73,8 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       return put ? null : why ?? '성벽을 이을 만큼 끌어 주세요';
     }
   }
-  return eraCommand(state, cmd) ?? buildCommand(state, cmd) ?? null;
+  for (const run of [eraCommand, buildCommand, folkCommand, (s: GameState, c: Command) => finaleCommand(s, c, cultureGoal(s.time))]) { const r = run(state, cmd); if (r !== undefined) return r; }
+  return null;
 }
 function setInput(state: GameState, u: Unit, input: import('./types').HeroInput): string | null {
   const unit = (v: { x: number; z: number }) => { const l = length(v.x, v.z), k = l > 1 ? 1 / l : 1; return { x: v.x * k, z: v.z * k }; };
@@ -92,7 +96,7 @@ export function step(state: GameState, dt: number, around?: Around): void {
   if (state.mode === 'match') stepSiege(state);
   for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
-  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepWild(state); }
+  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepCards(state); }
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
   const n = state.units.length, flip = Math.round(state.time / dt) % 2 === 1;
   for (let i = 0; i < n; i++) stepUnit(state, L, state.units[flip ? n - 1 - i : i], dt, around);
@@ -109,7 +113,8 @@ export function step(state: GameState, dt: number, around?: Around): void {
 export function stepUnit(state: GameState, L: Lookup, u: Unit, dt: number, around?: Around): void {
   if (u.activity === 'down') { revive(state, L, u); return; }
   u.cooldown = Math.max(0, u.cooldown - dt);
-  slide(L, u, dt);
+  slide(L, u, dt); stepWounds(state, u);
+  if (u.activity as string === 'down') return;
   if (u.hero) stepHero(state, L, u, dt); else stepNpc(state, L, u, dt);
   if (u.activity as string === 'down') return;
   if (around && u.hero) around.act(u, () => stepAct(state, L, u)); else stepAct(state, L, u);

@@ -1,9 +1,9 @@
 import { between, blank, finish, hashOf, hiss, pass, pluck, ring, scatter, seeded, tone, type Rnd, type Wave } from './dsp';
 
 // 악기. 실제 유물의 크기와 재료에서 짐작한 느낌을 흉내 낸 것이고, 옛 소리를 되살렸다는 뜻은 아니다.
-/** 음높이가 있는 악기: 줄(lyre harp silk bass), 부는 것(reeds flute clay horn shell trumpet), 두드리는 것(bell chime slit), 바탕(hum) */
-export const PITCHED = ['lyre', 'harp', 'silk', 'bass', 'reeds', 'flute', 'clay', 'horn', 'shell', 'trumpet', 'bell', 'chime', 'slit', 'hum'] as const;
-export const DRUMS = ['great', 'skin', 'frame', 'rim', 'rattle', 'sistrum', 'clap', 'wood', 'cymbal'] as const;
+/** 음높이가 있는 악기: 줄(lyre harp silk bass), 부는 것(reeds flute clay horn shell trumpet), 두드리는 것(bell chime slit), 바탕(hum). 뒤 시대의 것: 증기 풍금(bellows), 전자음(glass spark) */
+export const PITCHED = ['lyre', 'harp', 'silk', 'bass', 'reeds', 'flute', 'clay', 'horn', 'shell', 'trumpet', 'bell', 'chime', 'slit', 'hum', 'bellows', 'glass', 'spark'] as const;
+export const DRUMS = ['great', 'skin', 'frame', 'rim', 'rattle', 'sistrum', 'clap', 'wood', 'cymbal', 'piston', 'anvil', 'kick', 'tick'] as const;
 export type Pitched = (typeof PITCHED)[number];
 export type Drum = (typeof DRUMS)[number];
 export type Inst = Pitched | Drum;
@@ -33,6 +33,9 @@ const KIT: Record<Pitched, [seconds: number, loud: number, low: number, high: nu
   chime: [1.6, -21, 60, 96, (o, r, f) => { ring(o, [[f, 1, 1], [f * 1.52, 0.4, 0.5], [f * 2.31, 0.3, 0.34], [f * 3.88, 0.16, 0.12]], { gain: 0.7 }); hiss(o, r, { len: 0.01, f: 3600, q: 1, gain: 0.2 }); }],
   slit: [0.7, -18, 43, 79, (o, r, f) => { ring(o, [[f, 1, 0.42], [f * 2.73, 0.32, 0.12], [f * 5.2, 0.14, 0.05]], { gain: 0.9 }); hiss(o, r, { len: 0.012, f: 1700, q: 1.2, gain: 0.25 }); }],
   hum: [7, -24, 36, 72, (o, r, f) => { for (const [d, g] of [[0.997, 0.5], [1.0035, 0.45], [2.001, 0.16], [3.004, 0.05]]) tone(o, { len: 6.9, f: f * d, wave: d < 2 ? 'tri' : 'sine', gain: g, attack: 2.1, release: 3, shape: 'hold' }); hiss(o, r, { len: 6.8, f: f * 2, q: 6, gain: 0.05, attack: 2.4, shape: 'hold', release: 3 }); }],
+  bellows: [3.8, -23, 36, 72, (o, r, f) => { for (const [d, g] of [[1, 0.5], [2.003, 0.22], [2.997, 0.1]]) tone(o, { len: 3.7, f: f * d, wave: 'pulse', gain: g, attack: 0.22, release: 0.5, shape: 'hold', trem: [5.6, 0.12] }); o.set(pass(o, 'low', Math.min(2600, f * 7), 0.7)); hiss(o, r, { len: 3.6, f: 900, q: 0.7, gain: 0.02, attack: 0.3, shape: 'hold', release: 0.5 }); }],
+  glass: [4.2, -25, 48, 84, (o, _r, f) => { for (const [d, g] of [[0.996, 0.4], [1.004, 0.4], [2.002, 0.12]]) tone(o, { len: 4.1, f: f * d, wave: 'saw', gain: g, attack: 0.9, release: 1.3, shape: 'hold' }); o.set(pass(pass(o, 'low', f * 3.2, 0.8), 'low', f * 5, 0.7)); }],
+  spark: [0.6, -23, 55, 91, (o, _r, f) => { tone(o, { len: 0.5, f, wave: 'pulse', gain: 0.6, attack: 0.003 }); const x = pass(o, 'low', f * 4, 1.2); o.set(x); tone(o, { len: 0.3, f: f * 2, gain: 0.14, attack: 0.003 }); }],
 };
 const SKINS: Record<Drum, [seconds: number, loud: number, make: (o: Wave, r: Rnd) => void]> = {
   great: [1.4, -14, (o, r) => { tone(o, { len: 0.9, f: 96, to: 52, bend: 0.12, gain: 1.4, attack: 0.002 }); ring(o, [[88, 0.6, 0.45], [121, 0.4, 0.3], [167, 0.25, 0.2]], { gain: 0.7 }); hiss(o, r, { len: 0.05, f: 700, to: 250, kind: 'low', gain: 0.9 }); }],
@@ -44,18 +47,24 @@ const SKINS: Record<Drum, [seconds: number, loud: number, make: (o: Wave, r: Rnd
   clap: [0.3, -22, (o, r) => { for (const d of [0, 0.011, 0.019]) hiss(o, r, { t: d, len: 0.06, f: between(r, 1200, 1700), q: 1.3, gain: 0.9 }); }],
   wood: [0.25, -22, (o, r) => { ring(o, [[1130 * between(r, 0.98, 1.02), 1, 0.07], [2480, 0.5, 0.04]], { gain: 1 }); hiss(o, r, { len: 0.008, f: 3200, q: 1, gain: 0.4 }); }],
   cymbal: [2.2, -24, (o, r) => { ring(o, [421, 598, 887, 1311, 1897, 2714, 3820, 5290, 7100].map((f, i) => [f * between(r, 0.98, 1.02), 0.4 + i * 0.07, 1.8 - i * 0.13] as const), { gain: 0.25 }); hiss(o, r, { len: 1.1, f: 6200, q: 0.6, gain: 0.3, attack: 0.012 }); }],
+  piston: [0.4, -22, (o, r) => { hiss(o, r, { len: 0.16, f: 2200, to: 700, q: 0.6, gain: 0.9, attack: 0.01 }); hiss(o, r, { len: 0.1, f: 240, kind: 'low', gain: 0.6 }); ring(o, [[390, 1, 0.05], [905, 0.5, 0.04]], { t: 0.11, gain: 0.4 }); }],
+  anvil: [0.7, -24, (o, r) => { ring(o, [[1310, 1, 0.4], [2170, 0.7, 0.28], [3480, 0.5, 0.16], [5120, 0.25, 0.08]], { tune: between(r, 0.99, 1.01), gain: 0.6 }); hiss(o, r, { len: 0.01, f: 4200, q: 1, gain: 0.4 }); }],
+  kick: [0.4, -17, o => { tone(o, { len: 0.32, f: 128, to: 46, bend: 0.22, gain: 1.3, attack: 0.002 }); }],
+  tick: [0.12, -30, (o, r) => { hiss(o, r, { len: 0.045, f: 7600, q: 0.8, kind: 'high', gain: 0.8 }); }],
 };
 
 /** 반음 넷마다 하나씩 구워 두고 사이는 조금 늘리거나 줄여 튼다. */
 const EVERY = 4;
-export const slotOf = (inst: Pitched, midi: number): number => { const [, , lo, hi] = KIT[inst], m = Math.max(lo, Math.min(hi, midi)); return lo + Math.round((m - lo) / EVERY) * EVERY; };
+/** 길게 까는 바탕은 늘려도 티가 덜 나서 드물게 굽는다. */
+const gapOf = (inst: Pitched): number => (inst === 'bellows' || inst === 'glass' ? 8 : EVERY);
+export const slotOf = (inst: Pitched, midi: number): number => { const [, , lo, hi] = KIT[inst], m = Math.max(lo, Math.min(hi, midi)), e = gapOf(inst); return lo + Math.round((m - lo) / e) * e; };
 /** 이 음역에서 구울 음들 */
 export const slots = (inst: Pitched, low: number, high: number): number[] => [...new Set(Array.from({ length: Math.max(1, high - low + 1) }, (_, i) => slotOf(inst, low + i)))];
 export const rangeOf = (inst: Pitched): [number, number] => [KIT[inst][2], KIT[inst][3]];
 /** 이보다 길게 끌 수 없다 (초). 뜯거나 두드리는 악기는 저절로 사라진다. */
 export const reach = (inst: Inst): number => (isDrum(inst) ? SKINS[inst][0] : KIT[inst][0]);
 /** 음이 끝나면 스스로 멈춰야 하는 악기 (부는 것과 바탕) */
-export const blown = (inst: Inst): boolean => ['reeds', 'flute', 'clay', 'horn', 'shell', 'trumpet', 'hum'].includes(inst);
+export const blown = (inst: Inst): boolean => ['reeds', 'flute', 'clay', 'horn', 'shell', 'trumpet', 'hum', 'bellows', 'glass'].includes(inst);
 export const DRUM_TAKES = 3;
 export function bakeNote(inst: Pitched, midi: number): Wave { const [seconds, loud, , , make] = KIT[inst], o = blank(seconds); make(o, seeded(hashOf(inst) + midi), hz(midi)); return finish(o, loud); }
 export function bakeDrum(inst: Drum, take: number): Wave { const [seconds, loud, make] = SKINS[inst], o = blank(seconds); make(o, seeded(hashOf(inst) + take * 7919)); return finish(o, loud); }

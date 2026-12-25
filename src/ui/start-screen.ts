@@ -1,5 +1,6 @@
 import './start.css';
-import { DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, TRAITS } from '../sim/config';
+import { DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, MATCH_SECONDS, TRAITS } from '../sim/config';
+import { LOOK_ERA } from '../sim/era';
 import type { Difficulty, Era, FactionId, Mode } from '../sim/types';
 import { button, el, set } from './dom';
 import type { DemoStep } from './demo';
@@ -44,7 +45,7 @@ export class StartScreen {
     this.choice = { rival: null, mode: 'match', ...last() };
     // 제목
     const menu = el('nav', 'menu');
-    this.first = button(`${uiIcon('auto')}<b>문명 한 판</b><small>AI 문명과 겨루는 60분</small>`, () => this.open('match'), 'big-go');
+    this.first = button(`${uiIcon('auto')}<b>문명 한 판</b><small>AI 문명과 겨루는 ${Math.round(MATCH_SECONDS / 60)}분</small>`, () => this.open('match'), 'big-go');
     menu.append(this.first, button(`${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`, () => this.open('duel')), button(`${uiIcon('gear')}<b>설정과 조작</b><small>소리, 화면, 키 안내</small>`, () => hook.settings()));
     this.title.append(el('div', 'name', `${titleHtml()}<p>작은 불씨 하나로 시작해 문명을 키웁니다.<br>직접 캐고, 만들고, 짓고, 싸우세요.</p>`), menu);
     // 화면 아래에서 피어오르는 불티. 자리와 때는 번호로 흩어 놓는다.
@@ -64,7 +65,8 @@ export class StartScreen {
     head.append(back);
     const eras = el('div', 'seg eras');
     eras.setAttribute('role', 'group'); eras.setAttribute('aria-label', '시대별 모습');
-    for (const e of ERA_LIST) { const b = button(ERA_NAMES[e], () => { this.era = e; this.refresh(); }); this.paint.push(() => b.setAttribute('aria-pressed', String(this.era === e))); eras.append(b); }
+    // 모습이 마련된 시대만 보여 준다.
+    for (const e of ERA_LIST.filter(x => x <= LOOK_ERA)) { const b = button(ERA_NAMES[e], () => { this.era = e; this.refresh(); }); this.paint.push(() => b.setAttribute('aria-pressed', String(this.era === e))); eras.append(b); }
     const turn = el('div', 'turntable'), foot = el('footer', 'panel foot'), levels = el('div', 'seg');
     levels.setAttribute('role', 'group'); levels.setAttribute('aria-label', '상대의 세기'); this.rivals.setAttribute('role', 'group'); this.rivals.setAttribute('aria-label', '겨룰 문명');
     for (const [id, name] of Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]) { const b = button(name, () => { this.choice.difficulty = id; this.refresh(); }); this.paint.push(() => b.setAttribute('aria-pressed', String(this.choice.difficulty === id))); levels.append(b); }
