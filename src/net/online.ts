@@ -21,7 +21,7 @@ const URL_ = SERVER ?? (MEET ? null : serverFor(location, import.meta.env.DEV)),
 const STAMP = import.meta.env.VITE_STAMP as string | undefined;
 const STORE = 'ember-net', ROOM = 'ember-net-room', NAME = 'ember-net-name';
 /** 끊긴 뒤 다시 잇는 간격(ms). 첫 번은 바로 잇는다. 어떤 서버는 한 시간마다 길을 끊는다. */
-const RETRY = 1500, FIRST = 150;
+const RETRY = 1500, FIRST = 150, /** 만남 서버에는 하루 한도가 있어 점점 드물게 잇는다. */ SLOWEST = 15_000;
 /** 돌아올 자리. 창마다 따로 둔다. 열쇠가 있어야만 그 자리로 돌아갈 수 있다. */
 interface Ticket { code: string; key: string; /** 이 창이 판을 돌리던 방장이면 */ host?: HostTicket }
 
@@ -78,7 +78,6 @@ export class Online {
     this.line?.close(); this.hello = STAMP && (first.t === 'new' || first.t === 'join') ? { ...first, b: STAMP } : first; this.busy = true;
     const on = {
       open: () => {
-        this.say = '';
         // 거쳐 가던 길에서 바로 가는 길로 옮기면 자리 열쇠로 다시 들어간다.
         if (this.ticket && this.hello?.t === 'join') this.hello = { ...this.hello, code: this.ticket.code, key: this.ticket.key };
         this.send(this.hello!); clearInterval(this.pinger); this.pinger = window.setInterval(() => this.send({ t: 'ping', at: Math.round(performance.now()) }), 2000); },
@@ -102,8 +101,9 @@ export class Online {
   private back(): void { const t = this.ticket; if (t) this.connect({ t: 'join', v: PROTOCOL, name: this.name, code: t.code, key: t.key }); }
   private lost(): void {
     clearInterval(this.pinger); this.line = null; this.busy = false;
-    if (this.ticket) { this.say = '연결이 끊겼습니다. 다시 잇고 있습니다'; clearTimeout(this.retry); this.retry = window.setTimeout(() => this.back(), this.tries++ ? RETRY : FIRST); }
-    else this.say = MEET || URL_?.startsWith('wss:') ? '서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요' : '서버에 닿지 못했습니다. 멀티 서버가 켜져 있는지 확인해 주세요';
+    if (this.ticket) { this.say = '연결이 끊겼습니다. 다시 잇고 있습니다'; clearTimeout(this.retry); this.retry = window.setTimeout(() => this.back(), this.tries++ ? (MEET ? Math.min(SLOWEST, RETRY * 2 ** Math.min(this.tries - 2, 5)) : RETRY) : FIRST); }
+    else if (MEET) this.say = '만남 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요. 하루에 쓸 수 있는 만큼을 다 썼다면 아침 9시에 다시 열립니다';
+    else this.say = URL_?.startsWith('wss:') ? '서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요' : '서버에 닿지 못했습니다. 멀티 서버가 켜져 있는지 확인해 주세요';
     this.draw();
   }
   private forget(): void { this.ticket = this.hosted = null; sessionStorage.removeItem(STORE); sessionStorage.removeItem(ROOM); clearTimeout(this.retry); clearInterval(this.pinger); this.line?.close(); this.line = null; this.busy = false; }
@@ -162,7 +162,7 @@ export class Online {
   /** 멈춤 화면을 열면 누가 함께 있는지와 나가기를 보여 준다. */
   menu(open: boolean): void { this.menu_ = open && !!this.game; this.draw(); }
   private draw(): void {
-    const cut = !!this.game && !this.line, gone = !!this.game && !this.ticket;
+    const cut = !!this.game && (!this.line || (this.busy && !!this.say)), gone = !!this.game && !this.ticket;
     this.strip.hidden = !this.game || !(this.menu_ || cut || gone);
     if (!this.strip.hidden) patch(this.strip, cut || gone ? `<div class="row"><b>${safe(this.say)}</b><button type="button">처음 화면으로</button></div>`
       : `<div class="row"><b>함께 하는 판</b><small class="dim">${this.path()}</small><button type="button">나가기</button></div><ul>${this.room?.seats.map(s => `<li><span>${safe(s.name)}</span><span class="dim">${FACTIONS[s.faction].name}</span><small>${{ on: '함께 하는 중', off: '끊김', ai: 'AI가 맡음' }[s.state]}</small></li>`).join('') ?? ''}</ul><p class="dim">멈춤 화면을 열어도 판은 계속 흐릅니다.${this.line instanceof HostLine ? ' 이 창을 닫거나 나가면 모두의 판이 끝납니다.' : ''}</p>`);
@@ -180,7 +180,7 @@ export class Online {
     return `<div class="intro"><h2>함께 하기</h2><p>최대 네 명이 한 판을 함께 합니다. 같은 문명을 고르면 한편입니다.</p>${MEET ? '<p class="dim">방을 만든 사람의 창이 판을 돌리고 친구들은 그 창에 바로 이어집니다. 그래서 서로의 인터넷 주소가 상대에게 보일 수 있습니다. 아는 사람과 해 주세요.</p>' : ''}</div>
       <label class="field"><span>내 이름</span><input type="text" name="name" maxlength="12" autocomplete="off" value="${safe(localStorage.getItem(NAME) ?? '')}"></label>
       <label class="field"><span>방 이름</span><input type="text" name="code" maxlength="5" autocomplete="off" spellcheck="false" placeholder="받은 다섯 글자"><button type="button" data-do="join"${off}>들어가기</button></label>
-      <p class="say" role="status">${safe(this.busy ? '잇고 있습니다' : this.say)}</p>
+      <p class="say" role="status">${safe(this.say || (this.busy ? '잇고 있습니다' : ''))}</p>
       <div class="row"><button type="button" data-do="close">뒤로</button><button type="button" class="go" data-do="new"${off}>새 방 만들기</button></div>`;
   }
   private roomHtml(r: RoomView): string {

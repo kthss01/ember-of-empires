@@ -4,7 +4,8 @@ import { Peer } from './peer';
 import type { FromRoom, ToRoom } from './room-host';
 import { BUNDLE, LETTERS, type FromDesk } from './words';
 
-const RETRY = 3000, /** 이만큼 쌓이면 일꾼에게 알려 그 손님을 건너뛰게 한다. */ FULL = 64 * 1024, /** 손님이 한 번에 보낼 수 있는 글자 */ WORDS = 16_384;
+/** 만남 서버와 다시 잇는 간격(ms). 하루 한도를 아끼려고 두 배씩 늘린다. */
+const RETRY = 3000, SLOWEST = 60_000, /** 한꺼번에 맡는 손님. 자리는 셋이고, 끊겼다 돌아오는 사람이 겹칠 수 있다. */ CROWD = 8, /** 이만큼 쌓이면 일꾼에게 알려 그 손님을 건너뛰게 한다. */ FULL = 64 * 1024, /** 손님이 한 번에 보낼 수 있는 글자 */ WORDS = 16_384;
 const some = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
 export const newCode = (): string => [...some(5)].map(b => LETTERS[b % LETTERS.length]).join('');
 export const newPass = (): string => [...some(18)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -20,7 +21,7 @@ export class HostLine {
   private desk: DeskLine | null = null;
   private readonly guests = new Map<number, Guest>();
   private ice: string[] = [];
-  private over = false; private retry = 0;
+  private over = false; private retry = 0; private wait = RETRY;
   constructor(private readonly base: string, private ticket: HostTicket, private readonly saved: string | null, private readonly stamp: string,
     private readonly on: { open(): void; say(m: ToClient): void; lost(): void; ticket(t: HostTicket): void; save(text: string): void }) {
     // 새로 고친 뒤라면 만남 서버를 기다리지 않고 판부터 이어 간다.
@@ -33,7 +34,7 @@ export class HostLine {
   private meet(): void {
     this.desk = new DeskLine(this.base, this.ticket.code, { t: 'host', pass: this.ticket.pass }, {
       hear: m => this.hear(m),
-      lost: () => { if (this.over) return; if (!this.worker) { this.over = true; this.on.lost(); return; } for (const [id, g] of this.guests) if (g.relay || !g.peer?.open) this.drop(id); this.retry = window.setTimeout(() => this.meet(), RETRY); },
+      lost: () => { if (this.over) return; if (!this.worker) { this.over = true; this.on.lost(); return; } for (const [id, g] of this.guests) if (g.relay || !g.peer?.open) this.drop(id); this.retry = window.setTimeout(() => this.meet(), this.wait); this.wait = Math.min(SLOWEST, this.wait * 2); },
     });
   }
   private run(): void {
@@ -49,13 +50,15 @@ export class HostLine {
 
   private hear(m: FromDesk): void {
     switch (m.t) {
-      case 'open': this.ice = m.ice; if (!this.worker) this.run(); return;
+      case 'open': this.ice = m.ice; this.wait = RETRY; if (!this.worker) this.run(); return;
       case 'bye':
         this.desk?.close();
         // 이미 있는 이름이면 다른 이름으로 다시 연다.
         if (m.taken && !this.worker) { this.ticket = { ...this.ticket, code: newCode() }; this.meet(); return; }
         this.on.say({ t: 'bye', why: m.why }); this.close(false); return;
-      case 'come': if (!this.guests.has(m.id)) this.guests.set(m.id, { peer: null, in: false, relay: false, bundle: [], full: false }); return;
+      case 'come':
+        if (this.guests.size >= CROWD && !this.guests.has(m.id)) { this.desk?.send({ t: 'cut', id: m.id }); return; }
+        if (!this.guests.has(m.id)) this.guests.set(m.id, { peer: null, in: false, relay: false, bundle: [], full: false }); return;
       // 바로 이어진 손님은 만남 서버를 떠난다.
       case 'gone': if (!this.guests.get(m.id)?.peer?.open) this.drop(m.id); return;
       case 'sign': {

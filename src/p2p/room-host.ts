@@ -21,7 +21,7 @@ export interface Clock { now(): number; date(): number; pick(n: number): number;
 export class RoomHost {
   private lobby: Lobby | null = null;
   private readonly people = new Map<number, { who: ReturnType<Lobby['connect']>; full: number }>();
-  private next = 0; private second = 0; private kept = 0; private opened = false;
+  private next = 0; private second = 0; private kept = 0; private opened = false; private phase = '';
   /** 한 틱에 든 시간을 재는 곳 */
   readonly cost = { ticks: 0, busy: 0, longest: 0, skipped: 0 };
   constructor(private readonly out: (m: FromRoom) => void, private readonly clock: Clock) {}
@@ -46,7 +46,7 @@ export class RoomHost {
       case 'hear':
         // 손님이 새 방을 만들지는 못한다. 방은 방장의 것 하나뿐이다.
         try { p?.who.hear(m.m); } catch { this.out({ k: 'close', id: m.id }); }
-        if (!this.opened && this.lobby?.rooms.size) { this.opened = true; this.kept = -Infinity; }
+        if (!this.opened && this.lobby?.rooms.size) this.opened = true;
         return;
       case 'full': if (p) p.full = m.n; return;
       case 'gone': this.people.delete(m.id); p?.who.gone(); return;
@@ -59,6 +59,9 @@ export class RoomHost {
     if (now - this.next > STEP * 5) { c.skipped += Math.floor((now - this.next) / STEP) - 5; this.next = now - STEP * 5; }
     while (this.next <= now) { const a = this.clock.now(); this.lobby.tick(); const took = this.clock.now() - a; c.ticks++; c.busy += took; c.longest = Math.max(c.longest, took); this.next += STEP; }
     if (now - this.second >= 1000) { this.second = now; for (const p of this.people.values()) p.who.second(); }
+    // 방이 열리거나 판이 시작되고 끝나면 바로 적는다. 끝난 직후에 새로 고쳐도 끝나기 전으로 돌아가지 않는다.
+    const phase = [...this.lobby.rooms.values()][0]?.phase ?? '';
+    if (phase !== this.phase) { this.phase = phase; this.kept = -Infinity; }
     if (now - this.kept >= KEEP) { this.kept = now; if (this.lobby.rooms.size) this.out({ k: 'save', text: JSON.stringify(this.lobby.save(this.clock.date())) }); }
     if (this.opened && !this.lobby.rooms.size) { this.opened = false; this.out({ k: 'end' }); }
     return Math.max(0, this.next - this.clock.now());
