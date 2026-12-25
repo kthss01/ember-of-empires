@@ -10,6 +10,7 @@ import type { BuildingType, FactionId } from '../src/sim/types';
 const GREATS: BuildingType[] = [...WONDER_IDS, 'launchpad'];
 const boxOf = (g: THREE.BufferGeometry): THREE.Box3 => { g.computeBoundingBox(); return g.boundingBox!; };
 const tris = (g: THREE.BufferGeometry | null | undefined): number => (g ? g.getAttribute('position').count / 3 : 0);
+const CIVS = Object.keys(FACTIONS) as FactionId[];
 
 afterEach(() => forceSizes(null));
 
@@ -43,18 +44,28 @@ describe('불가사의와 발사대의 모델', () => {
     for (const type of GREATS) {
       const base = buildingModel(type, 'moru', 1);
       expect(buildingModel(type, 'moru', 4, 3), type).toBe(base);
-      for (const f of Object.keys(FACTIONS) as FactionId[]) expect(tris(buildingModel(type, f, 4).solid), `${type} ${f}`).toBe(tris(base.solid));
+      for (const f of CIVS) expect(tris(buildingModel(type, f, 4).solid), `${type} ${f}`).toBe(tris(base.solid));
     }
   });
 
-  it('우주선은 부품이 늘 때마다 자란다', () => {
+  it('우주선은 어느 문명 것이든 부품이 늘 때마다 자란다', () => {
     forceSizes(true);
-    expect(extraModel('launchpad', 'moru', 0)).toBeNull();
-    const tops = [1, 2, 3, 4, 5].map(parts => boxOf(extraModel('launchpad', 'moru', parts)!.solid).max.y), counts = [1, 2, 3, 4, 5].map(parts => tris(extraModel('launchpad', 'moru', parts)!.solid));
-    for (let i = 1; i < 5; i++) expect(counts[i]).toBeGreaterThan(counts[i - 1]);
-    for (let i = 2; i < 5; i++) expect(tops[i]).toBeGreaterThan(tops[i - 1] + 2); // 연료통, 사람 타는 방, 길잡이 장치는 위로 쌓인다
-    expect(tops[4]).toBeGreaterThan(40); // 다 만든 우주선은 높이 42쯤
-    expect(tops[4]).toBeLessThan(sizeOf('launchpad', 4).h); // 받침탑보다는 낮다
+    const pad = sizeOf('launchpad', 4);
+    for (const f of CIVS) {
+      expect(extraModel('launchpad', f, 0), f).toBeNull();
+      const ships = [1, 2, 3, 4, 5].map(parts => extraModel('launchpad', f, parts)!), tops = ships.map(m => boxOf(m.solid).max.y), counts = ships.map(m => tris(m.solid) + tris(m.glow));
+      for (let i = 1; i < 5; i++) expect(counts[i], `${f} ${i + 1}`).toBeGreaterThan(counts[i - 1]);
+      for (let i = 2; i < 5; i++) expect(tops[i], `${f} ${i + 1}`).toBeGreaterThan(tops[i - 1] + 2); // 연료통, 사람 타는 방, 길잡이 장치는 위로 쌓인다
+      expect(tops[4], f).toBeGreaterThan(40); // 다 만든 우주선은 높이 42쯤
+      expect(tops[4], f).toBeLessThan(pad.h); // 받침탑보다는 낮다
+      for (const m of ships) { const b = boxOf(m.solid); expect(Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z), f).toBeLessThan(pad.w / 2 - 4); expect(b.min.y, f).toBeGreaterThan(2); expect(tris(m.solid) + tris(m.glow), f).toBeLessThan(1200); }
+    }
+  });
+
+  it('우주선은 문명마다 꼴이 다르다', () => {
+    forceSizes(true);
+    const shape = (f: FactionId): string => { const m = extraModel('launchpad', f, 5)!, b = boxOf(m.solid); return `${tris(m.solid)} ${b.max.x.toFixed(2)} ${b.max.y.toFixed(2)}`; };
+    expect(new Set(CIVS.map(shape)).size).toBe(CIVS.length);
   });
 
   it('등대의 불과 하늘 귀의 접시만 따로 돈다', () => {

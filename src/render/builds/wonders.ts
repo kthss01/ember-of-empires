@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import type { BuildingType } from '../../sim/types';
+import type { BuildingType, FactionId } from '../../sim/types';
 import { Kit, type P3 } from '../kit';
 
 // 세상에 하나뿐인 불가사의 여덟과 발사대(docs/11-eras-and-victory.md 4절과 5절).
 // 문명에 따라 모습이 달라지지 않고, 깃발과 휘장의 색만 주인을 따른다. 실제 건축 하나를 그대로 본뜨지 않고 윤곽의 규칙만 빌렸다.
+// 발사대 위의 우주선만은 문명마다 꼴이 다르다(docs/11 '문명마다 다른 현대').
 // 모두 아래 표의 크기(m)로 그린 다음, 놓일 터에 맞춰 통째로 키우거나 줄인다. 앞은 +z, 땅은 y 0이다.
 
 const TAU = Math.PI * 2;
@@ -406,7 +407,7 @@ function shellhouse(k: Kit, cloth: string): void {
 
 /** 발사대의 쏘는 대 윗면 높이와 우주선 몸의 반지름 */
 const PAD_Y = 2.8, HULL = 2.2;
-/** 발사대: 받침탑과 쏘는 대. 우주선은 rocket이 따로 그린다 */
+/** 발사대: 받침탑과 쏘는 대. 우주선은 아래의 SHIPS가 따로 그린다 */
 function launchpad(k: Kit, cloth: string): void {
   const tz = -8.6, a = 2.4, top = 53.2, ys = [1.2, 9.9, 18.6, 27.3, 36, 44.7, top], RAIL = '#8d949c';
   k.stage(0).slab(24, 1.2, 24, 2.5, GREY).box(5.6, 0.1, 9.2, NIGHT, 0, 1.2, 7.3);
@@ -435,37 +436,177 @@ function launchpad(k: Kit, cloth: string): void {
   pennant(k, 10.9, 1.2, 9.6, 5, cloth, -1);
 }
 
-/** 발사대 위의 우주선. 부품(1~5: 몸통, 엔진, 연료통, 사람 타는 방, 길잡이 장치)이 하나 늘 때마다 한 칸씩 자란다. 다 만들면 높이 42쯤이다. */
-function rocket(k: Kit, parts: number, cloth: string): void {
-  const r = HULL, hull = PAD_Y + 4.4;
-  // 몸통: 흰 통에 어두운 띠와 문명 색 띠
-  k.drum(r, r, 19, 12, WHITE, 0, hull, 0).drum(r + 0.04, r + 0.04, 0.7, 12, STEEL, 0, hull + 0.6, 0, false).drum(r + 0.04, r + 0.04, 0.5, 12, STEEL, 0, hull + 18, 0, false).drum(r + 0.05, r + 0.05, 1.7, 12, cloth, 0, hull + 11, 0, false);
-  if (parts < 2) { // 엔진이 오기 전에는 받침 다리 넷이 몸통을 든다.
-    for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.78; k.beam([Math.sin(a) * 3, PAD_Y, Math.cos(a) * 3], [Math.sin(a) * (r - 0.2), hull + 0.4, Math.cos(a) * (r - 0.2)], 0.42, STEEL); }
-    return;
+// ---------- 우주선 ----------
+// 부품(1~5: 몸통, 엔진, 연료통, 사람 타는 방, 길잡이 장치)이 하나 늘 때마다 한 칸씩 자란다. 다 만들면 높이 42쯤이다.
+// 어느 꼴이든 칸의 높이는 같다. 받침탑의 팔과 사람이 건너는 방이 그 높이에 맞춰 있다.
+
+/** 우주선의 높이들: 엔진 밑, 몸통 밑, 연료통 밑, 사람 타는 방 밑, 코 밑. r은 몸통의 반지름 */
+const SHIP = { r: HULL, base: PAD_Y + 0.9, hull: PAD_Y + 4.4, up: PAD_Y + 23.4, cab: PAD_Y + 34.2, tip: PAD_Y + 37.4 };
+/** 축 둘레의 고리. rad가 함수면 점마다 반지름을 달리한다. */
+const ringOf = (n: number, y: number, rad: number | ((i: number) => number)): P3[] => Array.from({ length: n }, (_, i): P3 => { const a = (i / n) * TAU, d = typeof rad === 'number' ? rad : rad(i); return [Math.sin(a) * d, y, Math.cos(a) * d]; });
+/** 모서리를 깎은 네모 고리(여덟 점). a는 반 너비, c는 깎은 길이. 홀수 번째 면이 넓은 면이다. */
+const square = (y: number, a: number, c: number): P3[] => [[a - c, y, a], [a, y, a - c], [a, y, c - a], [a - c, y, -a], [c - a, y, -a], [-a, y, c - a], [-a, y, a - c], [c - a, y, a]];
+/** 고리(같은 수의 점)들을 차례로 이어 옆면을 두른다. 면은 축의 바깥을 본다. tint가 색을 돌려주는 세로 줄은 그 색으로 칠한다. */
+function loft(k: Kit, rings: P3[][], color: string, tint?: (i: number) => string | null): void {
+  for (let j = 1; j < rings.length; j++) {
+    const a = rings[j - 1], b = rings[j], n = a.length, by = new Map<string, Tri[]>();
+    for (let i = 0; i < n; i++) { const c = tint?.(i) ?? color; by.set(c, [...(by.get(c) ?? []), ...quad(a[i], a[(i + 1) % n], b[(i + 1) % n], b[i])]); }
+    for (const [c, tris] of by) skin(k, tris, c, [0, (a[0][1] + b[0][1]) / 2, 0], true);
   }
+}
+/** 고리의 윗면을 막는다. 위에 올 칸이 아직 없을 때 속이 들여다보이지 않게 한다. */
+const lid = (k: Kit, ring: P3[], color: string): void => { const c: P3 = [0, ring[0][1], 0]; skin(k, ring.map((q, i): Tri => [c, q, ring[(i + 1) % ring.length]]), color, [0, c[1] + 9, 0]); };
+/** 축에서 a 쪽으로 선 얇은 판(날개). 점은 [축에서의 거리, 높이] 넷이고 볼록하게 적는다. 두 면이 다 보인다. */
+function vane(k: Kit, a: number, pts: [number, number][], color: string): void {
+  const x = Math.sin(a), z = Math.cos(a), q = pts.map(([d, y]): P3 => [x * d, y, z * d]);
+  for (const away of [false, true]) skin(k, quad(q[0], q[1], q[2], q[3]), color, [x * 3 - z * 9, pts[0][1], z * 3 + x * 9], away);
+}
+/** 날개와 분사구가 서는 네 방향 */
+const QUARTERS = [0, 1, 2, 3].map(i => (i / 4) * TAU + 0.78);
+/** 엔진이 오기 전에 몸통을 드는 받침 다리 넷 */
+const cradle = (k: Kit, r: number): void => { for (const a of QUARTERS) k.beam([Math.sin(a) * 3, PAD_Y, Math.cos(a) * 3], [Math.sin(a) * (r - 0.2), SHIP.hull + 0.4, Math.cos(a) * (r - 0.2)], 0.42, STEEL); };
+/** 분사구 넷. d는 축에서의 거리 */
+const bells = (k: Kit, d = 1.2): void => { for (const a of QUARTERS) k.drum(0.46, 0.84, 1.3, 7, NIGHT, Math.sin(a) * d, PAD_Y - 0.1, Math.cos(a) * d, false); };
+/** 사람 타는 방의 불 켜진 창 n개. d는 축에서 창까지의 거리 */
+const ports = (k: Kit, y: number, d: number, n = 3): void => { for (let i = 0; i < n; i++) k.at(0, 0, 0, (i / n) * TAU, () => lit(k, 0, y, d, 0.5, 0.6, '#bfe9ff')); };
+/** 코끝의 살핌 대와 더듬이 넷 */
+function probe(k: Kit, y: number, h = 2.2): void {
+  k.drum(0.05, 0.13, h, 4, STEEL, 0, y).bead(0.2, GILT, 0, y + h + 0.1, 0);
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; k.beam([Math.sin(a) * 1, y - 2.6, Math.cos(a) * 1], [Math.sin(a) * 1.6, y - 3.4, Math.cos(a) * 1.6], 0.08, STEEL); }
+}
+
+/** 아직 제 꼴이 없는 문명의 우주선: 흰 통에 문명 색 띠 */
+function shipPlain(k: Kit, parts: number, cloth: string): void {
+  const { r, base, hull, up, cab, tip } = SHIP, r2 = r * 0.84;
+  k.drum(r, r, up - hull, 12, WHITE, 0, hull, 0).drum(r + 0.04, r + 0.04, 0.7, 12, STEEL, 0, hull + 0.6, 0, false).drum(r + 0.04, r + 0.04, 0.5, 12, STEEL, 0, hull + 18, 0, false).drum(r + 0.05, r + 0.05, 1.7, 12, cloth, 0, hull + 11, 0, false);
+  if (parts < 2) { cradle(k, r); return; }
   // 엔진: 치마와 분사구 넷, 날개 넷
-  k.drum(r, r * 1.14, 3.5, 12, COAT, 0, PAD_Y + 0.9, 0, false).drum(r * 1.15, r * 1.15, 0.3, 12, STEEL, 0, PAD_Y + 0.9, 0, false);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU + 0.78, x = Math.sin(a), z = Math.cos(a);
-    k.drum(0.46, 0.84, 1.3, 7, NIGHT, x * 1.2, PAD_Y - 0.1, z * 1.2, false);
-    const p: P3[] = [[x * r, hull + 2.6, z * r], [x * r, PAD_Y + 1, z * r], [x * (r + 2.2), PAD_Y + 0.4, z * (r + 2.2)], [x * (r + 2.2), PAD_Y + 2, z * (r + 2.2)]];
-    for (const away of [false, true]) skin(k, quad(p[0], p[1], p[2], p[3]), STEEL, [x * 3 - z * 9, PAD_Y + 2, z * 3 + x * 9], away);
-  }
+  k.drum(r, r * 1.14, hull - base, 12, COAT, 0, base, 0, false).drum(r * 1.15, r * 1.15, 0.3, 12, STEEL, 0, base, 0, false);
+  bells(k);
+  for (const a of QUARTERS) vane(k, a, [[r, hull + 2.6], [r, PAD_Y + 1], [r + 2.2, PAD_Y + 0.4], [r + 2.2, PAD_Y + 2]], STEEL);
   if (parts < 3) return;
   // 연료통: 위로 한 단 좁아진 윗몸
-  const up = hull + 19, r2 = r * 0.84;
   k.drum(r2, r, 1.6, 12, STEEL, 0, up, 0, false).drum(r2, r2, 9.2, 12, WHITE, 0, up + 1.6, 0).drum(r2 + 0.04, r2 + 0.04, 0.5, 12, STEEL, 0, up + 9.9, 0, false);
   if (parts < 4) return;
   // 사람 타는 방: 창이 난 머리
-  const cab = up + 10.8;
-  k.drum(1.05, r2, 3.2, 12, COAT, 0, cab, 0);
-  for (let i = 0; i < 3; i++) k.at(0, 0, 0, (i / 3) * TAU, () => lit(k, 0, cab + 1.2, (1.05 + r2) / 2 + 0.06, 0.5, 0.6, '#bfe9ff'));
+  k.drum(1.05, r2, tip - cab, 12, COAT, 0, cab, 0);
+  ports(k, cab + 1.2, (1.05 + r2) / 2 + 0.06);
   if (parts < 5) return;
   // 길잡이 장치: 뾰족한 코와 살핌 대
-  k.cone(1.05, 2.6, 10, cloth, 0, cab + 3.2).drum(0.05, 0.13, 2.2, 4, STEEL, 0, cab + 5.6).bead(0.2, GILT, 0, cab + 7.9, 0);
-  for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; k.beam([Math.sin(a) * 1, cab + 3, Math.cos(a) * 1], [Math.sin(a) * 1.6, cab + 2.2, Math.cos(a) * 1.6], 0.08, STEEL); }
+  k.cone(1.05, 2.6, 10, cloth, 0, tip);
+  probe(k, tip + 2.4);
 }
+
+/** 로마: 세로 홈이 팬 돌기둥 꼴. 밑에는 주춧돌 테, 칸마다 위에는 기둥머리가 있다. */
+function shipColumn(k: Kit, parts: number, cloth: string): void {
+  const { r, base, hull, up, cab, tip } = SHIP, SHADE = '#c9ced4', r2 = r * 0.8;
+  const flute = (rad: number) => (i: number): number => (i % 2 ? rad - 0.17 : rad), tint = (i: number): string | null => (i % 2 ? SHADE : null);
+  /** 홈이 팬 기둥 한 토막: 주춧돌 테, 위로 조금 가늘어지는 몸, 벌어지는 기둥머리와 그 위의 판 */
+  const shaft = (y: number, top: number, rad: number, head: string): void => {
+    const rt = rad * 0.94;
+    k.drum(rad + 0.12, rad + 0.3, 0.42, 12, COAT, 0, y, 0, false).drum(rad + 0.02, rad + 0.14, 0.4, 12, COAT, 0, y + 0.42, 0, false);
+    loft(k, [ringOf(24, y + 0.8, flute(rad)), ringOf(24, top - 1.25, flute(rt))], WHITE, tint);
+    k.drum(rt + 0.05, rt + 0.05, 0.25, 12, GILT, 0, top - 1.25, 0, false).drum(rad + 0.3, rt, 0.6, 12, WHITE, 0, top - 1, 0, false).drum(rad + 0.36, rad + 0.36, 0.4, 12, head, 0, top - 0.4, 0);
+  };
+  shaft(hull, up, r, cloth);
+  k.drum(r + 0.05, r + 0.05, 1.3, 12, cloth, 0, hull + 10.4, 0, false).drum(r + 0.1, r + 0.1, 0.16, 12, GILT, 0, hull + 10.3, 0, false).drum(r + 0.1, r + 0.1, 0.16, 12, GILT, 0, hull + 11.64, 0, false);
+  if (parts < 2) { cradle(k, r); return; }
+  // 엔진: 기둥을 받친 넓은 대와 분사구, 버팀벽 같은 날개
+  k.drum(r + 0.3, r * 1.24, hull - base, 12, COAT, 0, base, 0, false).drum(r * 1.26, r * 1.26, 0.3, 12, STEEL, 0, base, 0, false);
+  bells(k);
+  for (const a of QUARTERS) vane(k, a, [[r, hull + 3.2], [r + 0.4, PAD_Y + 1], [r + 2.4, PAD_Y + 0.4], [r + 2.4, PAD_Y + 1.7]], STEEL);
+  if (parts < 3) return;
+  shaft(up, cab, r2, GILT); // 연료통: 한 단 가는 윗기둥
+  if (parts < 4) return;
+  k.drum(1.05, r2 * 0.96, tip - cab, 12, COAT, 0, cab, 0);
+  ports(k, cab + 1.2, (1.05 + r2 * 0.96) / 2 + 0.06);
+  if (parts < 5) return;
+  k.cone(1.05, 2.6, 10, cloth, 0, tip).drum(1.09, 1.09, 0.16, 10, GILT, 0, tip, 0, false);
+  probe(k, tip + 2.4);
+}
+
+/** 이집트: 위로 고르게 가늘어지는 네모 바늘탑 꼴. 끝은 금빛 뿔이다. */
+function shipNeedle(k: Kit, parts: number, cloth: string): void {
+  const { base, hull, up, cab, tip } = SHIP, STONE = '#e9dfc4', EDGE = '#d0c3a0', LAPIS = '#2f5fa8', cut = 0.3;
+  const half = (y: number): number => 2.02 - ((y - hull) / (tip - hull)) * 0.84, sq = (y: number, grow = 0): P3[] => square(y, half(y) + grow, (half(y) + grow) * cut);
+  const tint = (i: number): string | null => (i % 2 ? null : EDGE), band = (y: number, h: number, color: string): void => loft(k, [sq(y, 0.05), sq(y + h, 0.05)], color);
+  loft(k, [sq(hull), sq(up)], STONE, tint);
+  band(hull + 0.3, 0.6, LAPIS); band(hull + 12, 0.5, LAPIS); band(hull + 12.5, 0.9, cloth); band(hull + 13.4, 0.5, LAPIS); // 구슬 깃 같은 세 겹 띠
+  if (parts < 3) lid(k, sq(up), EDGE);
+  if (parts < 2) { cradle(k, 2.3); return; }
+  // 엔진: 아래로 벌어지는 받침과 분사구, 가늘고 긴 날개
+  loft(k, [square(base, 2.46, 2.46 * cut), sq(hull)], COAT, tint);
+  loft(k, [square(base, 2.52, 2.52 * cut), square(base + 0.3, 2.52, 2.52 * cut)], STEEL);
+  bells(k, 1.3);
+  for (const a of QUARTERS) vane(k, a, [[2.25, hull + 5.2], [2.8, base + 0.3], [4.7, PAD_Y + 0.3], [4.2, PAD_Y + 1.8]], LAPIS);
+  if (parts < 3) return;
+  loft(k, [sq(up), sq(cab)], STONE, tint);
+  band(up, 0.35, cloth); band(cab - 1, 0.45, LAPIS);
+  if (parts < 4) { lid(k, sq(cab), EDGE); return; }
+  loft(k, [sq(cab), sq(tip)], '#f1e9d2', tint);
+  band(cab, 0.3, cloth);
+  ports(k, cab + 1.3, half(cab + 1.6) + 0.05, 4);
+  if (parts < 5) { lid(k, sq(tip), EDGE); return; }
+  // 길잡이 장치: 금빛 뿔과 그 끝의 불빛
+  const a = half(tip) + 0.07;
+  loft(k, [square(tip, a, a * cut), square(tip + 3.5, 0.03, 0.009)], GILT);
+  k.bead(0.17, LIGHT, 0, tip + 3.6, 0, 1, true);
+}
+
+/** 중국: 마디마다 테가 도는 대나무 꼴. 날개는 댓잎, 코는 죽순이다. */
+function shipBamboo(k: Kit, parts: number, cloth: string): void {
+  const { r, base, hull, up, cab, tip } = SHIP, CANE = '#e2e8de', NODE = '#5d8470', r2 = r * 0.82;
+  /** 마디 사이 한 칸과 그 위의 마디 테. 칸은 위로 조금 가늘어져 마디에서 다시 굵어진다. */
+  const cane = (y: number, h: number, rad: number, top = false): void => { k.drum(rad * 0.955, rad, h - 0.3, 12, CANE, 0, y, 0, false).drum(rad * 0.955 + 0.06, rad + 0.17, 0.3, 12, NODE, 0, y + h - 0.3, 0, top); };
+  for (let i = 0; i < 5; i++) cane(hull + i * 3.8, 3.8, r, i === 4 && parts < 3);
+  k.drum(r + 0.04, r + 0.04, 1.5, 12, cloth, 0, hull + 8.6, 0, false);
+  if (parts < 2) { cradle(k, r); return; }
+  // 엔진: 굵은 밑동과 분사구, 댓잎 날개
+  k.drum(r, r * 1.16, hull - base, 12, COAT, 0, base, 0, false).drum(r * 1.17, r * 1.17, 0.3, 12, NODE, 0, base, 0, false).drum(r + 0.17, r + 0.17, 0.3, 12, NODE, 0, hull - 0.3, 0, false);
+  bells(k);
+  for (const a of QUARTERS) vane(k, a, [[r, hull + 3.4], [r * 1.1, PAD_Y + 1.4], [r + 2.7, PAD_Y + 0.2], [r + 1.9, PAD_Y + 3.6]], cloth);
+  if (parts < 3) return;
+  // 연료통: 한 단 가는 윗대 세 칸
+  k.drum(r2, r * 0.955, 1.2, 12, NODE, 0, up, 0, false);
+  for (let i = 0; i < 3; i++) cane(up + 1.2 + i * 3.2, 3.2, r2, i === 2 && parts < 4);
+  if (parts < 4) return;
+  k.drum(1.05, r2 * 0.955, tip - cab, 12, COAT, 0, cab, 0).drum(r2 * 0.955 + 0.04, r2 * 0.955 + 0.04, 0.4, 12, cloth, 0, cab + 0.1, 0, false);
+  ports(k, cab + 1.3, (1.05 + r2 * 0.955) / 2 + 0.06);
+  if (parts < 5) return;
+  // 길잡이 장치: 껍질이 겹친 죽순 꼴 코
+  k.cone(1.14, 1.9, 10, cloth, 0, tip).cone(0.8, 2.7, 10, cloth, 0, tip + 0.9);
+  probe(k, tip + 3.4, 1.4);
+}
+
+/** 아즈텍: 세 단으로 넓어지는 계단 받침 위에 서고, 깃털 셋을 부채처럼 편 날개를 단다. */
+function shipFeather(k: Kit, parts: number, cloth: string): void {
+  const { r, base, hull, up, cab, tip } = SHIP, CLAY = '#c2553f', SUN = '#e0a93f', r2 = r * 0.84;
+  k.drum(r, r, up - hull, 12, WHITE, 0, hull, 0, parts < 3).drum(r + 0.05, r + 0.05, 1.1, 12, cloth, 0, hull + 10.4, 0, false);
+  // 계단 무늬: 띠 위로 높고 낮은 이가 번갈아 선다
+  for (let i = 0; i < 12; i++) k.at(0, 0, 0, ((i + 0.5) / 12) * TAU, () => k.box(0.66, i % 2 ? 0.45 : 0.95, 0.14, CLAY, 0, hull + 11.5, r * 0.966));
+  if (parts < 2) { cradle(k, r); return; }
+  // 엔진: 세 단의 계단 받침. 단마다 윗모서리에 문명 색 테가 돈다
+  const step = (hull - base) / 3;
+  for (let i = 0; i < 3; i++) { const rad = r + 0.28 * (i + 1), y = hull - step * (i + 1); k.drum(rad, rad, step, 8, i % 2 ? WHITE : COAT, 0, y, 0).drum(rad + 0.03, rad + 0.03, 0.16, 8, cloth, 0, y + step - 0.16, 0, false); }
+  bells(k, 1.3);
+  // 깃털 날개: 긴 깃이 아래, 짧은 깃이 위. 서로 조금씩 틀어 겹친다
+  for (const a of QUARTERS) {
+    vane(k, a - 0.05, [[2.4, hull - 0.2], [2.9, base + 0.7], [6, PAD_Y + 0.3], [4.6, PAD_Y + 2.8]], cloth);
+    vane(k, a, [[2.05, hull + 3.4], [2.05, hull + 0.7], [5.5, PAD_Y + 2.6], [4, PAD_Y + 5.4]], SUN);
+    vane(k, a + 0.05, [[2.05, hull + 6.4], [2.05, hull + 4], [4.7, PAD_Y + 5.8], [3.4, PAD_Y + 8.4]], CLAY);
+  }
+  if (parts < 3) return;
+  k.drum(r2, r, 1.6, 12, cloth, 0, up, 0, false).drum(r2, r2, 9.2, 12, WHITE, 0, up + 1.6, 0, parts < 4).drum(r2 + 0.04, r2 + 0.04, 0.5, 12, CLAY, 0, up + 9.6, 0, false).drum(r2 + 0.04, r2 + 0.04, 0.3, 12, SUN, 0, up + 9.3, 0, false);
+  if (parts < 4) return;
+  k.drum(1.05, r2, tip - cab, 12, COAT, 0, cab, 0);
+  ports(k, cab + 1.2, (1.05 + r2) / 2 + 0.06);
+  if (parts < 5) return;
+  k.cone(1.05, 2.6, 10, cloth, 0, tip).drum(1.09, 1.09, 0.18, 10, SUN, 0, tip, 0, false);
+  probe(k, tip + 2.4);
+}
+
+/** 문명마다의 우주선 꼴. 새 문명은 여기에 한 줄을 더한다. 없으면 흰 통으로 그린다. */
+const SHIPS: Partial<Record<FactionId, (k: Kit, parts: number, cloth: string) => void>> = { moru: shipColumn, irang: shipNeedle, seori: shipBamboo, neoul: shipFeather };
 
 interface Plan { w: number; d: number; h: number; draw: (k: Kit, cloth: string) => void; /** 다 지은 뒤 따로 도는 부분과 그 빠르기(초당 rad) */ turn?: { draw: (k: Kit) => void; spin: number } }
 /** 그린 크기(밑변 w × d, 꼭대기 h). docs/11의 '크기와 자리' 표와 같다. */
@@ -502,9 +643,9 @@ export function turningModel(type: BuildingType, to: Fit): (GreatModel & { spin:
   p.turn.draw(k);
   return { ...fit(k.build(), scaleOf(p, to)), spin: p.turn.spin };
 }
-/** 발사대 위의 우주선. parts는 다 만든 부품의 수(1~5), to는 발사대가 놓인 터의 크기다. */
-export function rocketModel(parts: number, cloth: string, to: Fit): GreatModel {
+/** 발사대 위의 우주선. f는 주인 문명, parts는 다 만든 부품의 수(1~5), to는 발사대가 놓인 터의 크기다. */
+export function rocketModel(parts: number, f: FactionId, cloth: string, to: Fit): GreatModel {
   const k = new Kit();
-  rocket(k, Math.max(1, Math.min(5, Math.round(parts))), cloth);
+  (SHIPS[f] ?? shipPlain)(k, Math.max(1, Math.min(5, Math.round(parts))), cloth);
   return fit(k.build(), scaleOf(GREAT.launchpad!, to));
 }

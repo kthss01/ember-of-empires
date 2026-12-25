@@ -239,7 +239,7 @@ export function extraModel(type: BuildingType, f: FactionId, parts = 0): ExtraMo
   if (!hasExtra(type) || (type === 'launchpad' && parts < 1)) return null;
   const pad = type === 'launchpad', key = `${type}|${pad ? `${f}|${parts}` : ''}${nextSizes() ? '|n' : ''}`;
   let hit = extras.get(key);
-  if (hit === undefined) extras.set(key, (hit = pad ? { ...rocketModel(parts, FACTIONS[f].color, sizeOf(type, 0)), spin: 0 } : turningModel(type, sizeOf(type, 0))));
+  if (hit === undefined) extras.set(key, (hit = pad ? { ...rocketModel(parts, f, FACTIONS[f].color, sizeOf(type, 0)), spin: 0 } : turningModel(type, sizeOf(type, 0))));
   return hit;
 }
 /**
