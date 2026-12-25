@@ -60,6 +60,7 @@ const BLADES: Partial<Record<WeaponKind, TrailStyle>> = {
   blade: { color: '#fff4dc', alpha: 0.6, life: 0.12, width: 0.035, film: 0.34 }, spear: { color: '#eaf6ff', alpha: 0.6, life: 0.13, width: 0.05, film: 0.2 },
   cleaver: { color: '#ffe9c8', alpha: 0.6, life: 0.14, width: 0.045, film: 0.3 }, maul: { color: '#ffdfb4', alpha: 0.55, life: 0.17, width: 0.07, film: 0.3 },
 };
+const PEBBLE: TrailStyle = { color: '#f1ece0', alpha: 0.5, life: 0.24, width: 0.06, film: 0 };
 const ARROW: TrailStyle = { color: '#fffaf0', alpha: 0.85, life: 0.3, width: 0.055, film: 0 }, PIERCER: TrailStyle = { color: '#bfe6ff', alpha: 0.7, life: 0.26, width: 0.06, film: 0 }, BALL: TrailStyle = { color: '#ffe9b8', alpha: 0.9, life: 0.13, width: 0.04, film: 0 };
 const skillTrails = new Map<string, TrailStyle>();
 const skillTrail = (color: string): TrailStyle => { let s = skillTrails.get(color); if (!s) skillTrails.set(color, (s = { color, alpha: 0.75, life: 0.19, width: 0.06, film: 0.42 })); return s; };
@@ -107,6 +108,8 @@ export class Effects {
   private size = new THREE.Vector2();
   private boredAt = -1;
   private stuck: Stuck[] = [];
+  /** 던져서 땅에 떨어진 돌 */
+  private pebbles: Stuck[] = [];
   private flying = new Map<number, { shot: Shot; x: number; y: number; z: number; x0: number; z0: number; puffAt: number; m: THREE.Matrix4 }>();
   private acts = new Map<number, number>();
   private landed = new Map<number, number>();
@@ -224,7 +227,7 @@ export class Effects {
 
   /** 새 판을 시작할 때 비운다. */
   reset(state: GameState): void {
-    this.puffs = []; this.sweeps = []; this.pops = []; this.stuck = []; this.bored = []; this.flying.clear(); this.marks.clear(); this.loads.clear(); this.acts.clear(); this.landed.clear(); this.trails.clear(); this.tips.clear(); this.later = [];
+    this.puffs = []; this.sweeps = []; this.pops = []; this.stuck = []; this.pebbles = []; this.bored = []; this.flying.clear(); this.marks.clear(); this.loads.clear(); this.acts.clear(); this.landed.clear(); this.trails.clear(); this.tips.clear(); this.later = [];
     this.lastHit = state.nextId - 1;
   }
 
@@ -410,7 +413,8 @@ export class Effects {
         if (gone > 1) this.trails.streak(`b${s.id}`, state.time + ahead, this.s.set(x - s.dir.x * tail, y - (s.vy / s.speed) * tail, z - s.dir.z * tail), this.v, BALL);
       }
       else if (nb < SHOTS) {
-        const r = s.kind === 'boulder' ? 0.55 : s.kind === 'shell' ? 0.13 : s.kind === 'flask' ? 0.16 : s.kind === 'bomb' ? 0.09 : 0.11;
+        if (s.thrown) this.trails.feed(`a${s.id}`, state.time + ahead, this.v, null, 1, PEBBLE);
+        const r = s.kind === 'boulder' ? 0.55 : s.kind === 'shell' ? 0.13 : s.kind === 'flask' ? 0.16 : s.kind === 'bomb' ? 0.09 : s.thrown ? 0.085 : 0.11;
         this.q.setFromAxisAngle(this.s.set(s.dir.z, 0, -s.dir.x), this.clock * 9);
         this.balls.setMatrixAt(nb, this.m.compose(this.v, this.q, this.s.set(r, r, r))); this.balls.setColorAt(nb++, this.c.set(s.kind === 'flask' ? '#e0702c' : s.kind === 'bomb' || s.kind === 'shell' ? '#3d443c' : '#8f8b83'));
       }
@@ -424,6 +428,8 @@ export class Effects {
     for (const [id, f] of this.flying) if (!live.has(id)) { this.flying.delete(id); this.impact(f.shot, f, state); }
     this.stuck = this.stuck.filter(s => s.until > this.clock);
     for (const s of this.stuck) this.arrows.setMatrixAt(na++, s.m);
+    this.pebbles = this.pebbles.filter(s => s.until > this.clock);
+    for (const s of this.pebbles) if (nb < SHOTS) { this.balls.setMatrixAt(nb, s.m); this.balls.setColorAt(nb++, this.c.set('#8f8b83')); }
     // 던진 투창은 주울 때까지 땅에 비스듬히 꽂혀 있다.
     for (const u of state.units) for (const x of u.loose ?? []) if (x.at && ns < SHOTS) {
       this.q.setFromUnitVectors(this.s.set(0, 0, 1), this.v.set(Math.sin(x.id) * 0.45, -1, Math.cos(x.id) * 0.45).normalize());
@@ -500,6 +506,13 @@ export class Effects {
       else this.blast({ x: f.x, z: f.z }, r, state);
       this.burst(f.x, 0.3, f.z, 10, { color: fire ? '#6b5a4c' : '#cdbb92', shape: SMOKE, speed: 1.8, size: 0.8, grow: 1.2, life: 1.1, fall: -0.6, alpha: 0.45, spread: r * 0.5 });
       this.sweep({ x: f.x, z: f.z, up: 0.16, facing: 0, arc: 6.28, inner: r * 0.6, outer: r, time: 0.4, kind: 2, color: fire ? '#ffb05c' : '#e2d2ae', alpha: 0.8 });
+      return;
+    }
+    if (s.thrown) { // 흙을 톡 튀기고 그 자리에 남는다. 몸에 맞았으면 돌가루만 튄다.
+      const soil = up < 0.5;
+      this.burst(f.x, Math.max(0.1, up), f.z, 5, { color: soil ? '#7a6248' : '#a9a49a', shape: CHIP, speed: 1.9, size: 0.055, life: 0.45, fall: 9 });
+      this.burst(f.x, Math.max(0.1, up), f.z, 3, { color: soil ? '#cdbb92' : '#d8d3c8', shape: SMOKE, speed: 0.7, size: 0.22, grow: 0.7, life: 0.4, alpha: 0.45 });
+      if (soil) { if (this.pebbles.length >= 12) this.pebbles.shift(); this.pebbles.push({ m: new THREE.Matrix4().makeScale(0.085, 0.075, 0.085).setPosition(f.x, heightAt(f.x, f.z) + 0.05, f.z), until: this.clock + 9 }); }
       return;
     }
     if (s.kind === 'arrow' && !s.spear && up < 0.6) { if (this.stuck.length >= STUCK) this.stuck.shift(); f.m.elements[13] = heightAt(f.x, f.z) + 0.22; this.stuck.push({ m: f.m.clone(), until: this.clock + 9 }); }

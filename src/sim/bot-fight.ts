@@ -268,6 +268,14 @@ export function duel(c: Ctx, foe: Unit): void {
     putOff(state, bot, 'bomb', 9);
     if (random(state) < 0.7) { press(c, { aim: to, dir: { x: 0, z: 0 } }); c.out.push({ type: 'throw', unitId: u.id }); return; }
   }
+  // 돌은 근접 무기나 맨손일 때, 달아나는 적을 붙잡거나 당기던 시위를 흐트러뜨리는 데만 쓴다.
+  if (!w.range && !w.toss && !u.act && u.vehicleId === null && state.time >= (u.stoneAt ?? 0) && d > 5 && d < 15 && ready(c, 'stone')) {
+    const v = velocityOf(state, foe), flees = v.x * to.x + v.z * to.z > 2.5;
+    if (flees || foe.draw > 0.3) {
+      putOff(state, bot, 'stone', 4);
+      if (random(state) < 0.6) { press(c, { aim: to, dir: to }); c.out.push({ type: 'stone', unitId: u.id }); return; }
+    }
+  }
   if (castSkill(c, foe, d)) { press(c, { aim: to, dir: to }); return; }
   if (w.range) return shootOut(c, foe, d, to, side);
   if (w.toss && hurl(c, foe, d, to, side)) return;

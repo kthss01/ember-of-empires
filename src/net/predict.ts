@@ -13,7 +13,7 @@ import type { View } from './view';
 /** 이 안의 건물과 자원은 베껴 두고 일한다. 받은 모습은 고치지 않는다. */
 const HANDS = 24;
 /** 바로 보여도 괜찮은 명령. 나머지(만들기, 사고팔기, 짓기)는 서버의 답을 기다린다. */
-const QUICK = new Set<Command['type']>(['dodge', 'skill', 'drink', 'beat', 'swapArms']);
+const QUICK = new Set<Command['type']>(['dodge', 'skill', 'drink', 'beat', 'swapArms', 'stone']);
 const close = (a: Vec2, b: Vec2): boolean => Math.abs(a.x - b.x) < HANDS && Math.abs(a.z - b.z) < HANDS;
 
 /** 내 몸과 손 닿는 곳만 베낀 작은 판. 나머지는 읽기만 한다. */

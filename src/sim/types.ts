@@ -75,7 +75,7 @@ export type PerkId = 'sharp' | 'heavy' | 'breaker' | 'light' | 'thick' | 'knot' 
 /** 장비를 걸치는 자리. spare는 쉬고 있는 둘째 무기 */
 export type WearSlot = Slot | 'spare';
 /** 빠른 칸에 넣는 것. meal은 그때 가장 알맞은 요리 */
-export type BeltId = 'potion' | 'meal' | 'bomb' | DishId;
+export type BeltId = 'potion' | 'meal' | 'bomb' | 'stone' | DishId;
 /** 의상을 입는 자리와 의상의 이름. 목록은 wardrobe.ts에 있다. */
 export type LookPart = 'body' | 'head' | 'back' | 'dye';
 export type LookId = string;
@@ -153,11 +153,11 @@ export type Order =
 /** NPC가 따라가는 길. pts가 비면 곧장 간다. */
 export interface Nav { to: Vec2; pts: Vec2[]; /** 길을 찾을 때의 건물 배치 번호 */ key: number; /** 다시 찾을 시각 */ until: number; /** 끼었는지 가리려고 적어 둔 자리와 시각, 잇달아 끼인 횟수 */ mark?: Vec2; markAt?: number; stuck?: number }
 
-export interface HeroInput { dir: Vec2; sprint: boolean; work: boolean; attack: boolean; /** 누르고 있는 동안 막는다 */ block: boolean; /** 어깨 너머로 겨누는 중 */ aiming: boolean; /** 노리는 방향. 0이면 가까운 적을 고른다 */ aim: Vec2; /** 위아래로 겨눈 각도 (라디안). 위가 + */ pitch: number }
+export interface HeroInput { dir: Vec2; sprint: boolean; work: boolean; attack: boolean; /** 누르고 있는 동안 막는다 */ block: boolean; /** 어깨 너머로 겨누는 중 */ aiming: boolean; /** 노리는 방향. 0이면 가까운 적을 고른다 */ aim: Vec2; /** 위아래로 겨눈 각도 (라디안). 위가 + */ pitch: number; /** 무기 대신 돌을 들고 겨누는 중 */ stone?: boolean }
 
 /** 지금 하고 있는 동작. 끝날 때까지 다른 동작을 시작할 수 없다. */
 export interface Act {
-  /** throw는 수류탄 던지기 */
+  /** throw는 수류탄이나 돌 던지기 */
   kind: 'swing' | 'skill' | 'dodge' | 'stagger' | 'drink' | 'throw';
   skill: SkillId | null;
   /** 연속 공격의 몇 번째인가 */
@@ -181,6 +181,8 @@ export interface Act {
   hold?: number; charge?: number;
   /** 휘두르지 않고 던지는 중 (투창) */
   toss?: boolean;
+  /** 수류탄이 아니라 돌을 던지는 중. aimed면 겨눈 대로 날아간다. */
+  stone?: { aimed: boolean };
 }
 
 /** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
@@ -265,6 +267,8 @@ export interface Unit {
   ammo: number;
   /** 가진 수류탄 */
   bombs?: number;
+  /** 돌을 다시 던질 수 있는 시각 */
+  stoneAt?: number;
   /** 탄창을 채우는 중. 끝나는 때는 reloadAt */
   filling?: boolean;
   /** 쌍칼이 잇달아 맞힌 수와, 이어지는 때 */
@@ -500,9 +504,9 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb' | 'shell'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 화톳마루와 큰 건축에 또 곱하는 값 */ hall?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number; /** 던진 투창. 떨어진 자리에 남고, 막은 방패에 박힌다. */ spear?: boolean }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb' | 'shell'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 화톳마루와 큰 건축에 또 곱하는 값 */ hall?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number; /** 던진 투창. 떨어진 자리에 남고, 막은 방패에 박힌다. */ spear?: boolean; /** 맨손으로 던진 돌. 맞으면 움찔한다. */ thrown?: boolean }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
-export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat' | 'mark'; amount: number; by: number; to: number; good?: Good; /** 총알이 박힌 자리(kind가 mark일 때): 높이, 날아온 쪽, 박힌 것 */ mark?: { y: number; dir: Vec2; on: 'ground' | 'wood' | 'stone' | 'metal'; /** 자국이 남는 반듯한 겉면 */ sticks?: true } }
+export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat' | 'mark'; amount: number; by: number; to: number; good?: Good; /** 총알이 박힌 자리(kind가 mark일 때): 높이, 날아온 쪽, 박힌 것 */ mark?: { y: number; dir: Vec2; on: 'ground' | 'wood' | 'stone' | 'metal'; /** 자국이 남는 반듯한 겉면 */ sticks?: true }; /** 맨손으로 던진 돌에 맞았다 */ stone?: true }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
 export interface Danger { id: number; by: number; civId: number; at: Vec2; radius: number; from: number; until: number; /** 그림을 고르는 종류. 없으면 그냥 때릴 자리 */ kind?: 'stone' | 'fire' | 'leap' | 'quake'; /** 타오르는 자리. until까지 0.5초마다 damage만큼 다친다. */ burn?: { damage: number; next: number } }
 
@@ -549,6 +553,8 @@ export type Command =
   | { type: 'reload'; unitId: number }
   /** 수류탄을 던진다. */
   | { type: 'throw'; unitId: number }
+  /** 돌을 던진다. 무기도 직업도 필요 없다. aimed면 겨눈 대로, 아니면 앞쪽의 적을 어림해 던진다. */
+  | { type: 'stone'; unitId: number; aimed?: boolean }
   /** 일하는 박자에 맞춰 한 번 누른다. */
   | { type: 'beat'; unitId: number }
   | { type: 'setJob'; unitId: number; job: Job }

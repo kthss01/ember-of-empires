@@ -67,6 +67,7 @@ export function guardMatter(state: GameState, hit: Hit): 'wood' | 'iron' {
 export function armOf(state: GameState, hit: Hit, weapon: WeaponKind | null, club: boolean): Arm {
   const by = state.units.find(x => x.id === hit.by);
   if (by && (by.kind === 'deer' || by.kind === 'boar' || by.kind === 'wolf')) return 'bite';
+  if (hit.stone) return 'sling';
   if (club) return 'butt';
   if (by?.kind === 'slinger') return 'sling';
   return weapon === 'bow' || weapon === null ? 'arrow' : weapon === 'gun' ? 'bullet' : weapon;

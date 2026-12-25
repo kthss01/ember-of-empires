@@ -1,5 +1,5 @@
 import { BODY, COMBAT, HEIGHT, HERO, SIZE, STAGES, WORLD } from './config';
-import { hurtBuilding, hurtUnit, nearestFoe, paceOf, note } from './combat';
+import { hurtBuilding, hurtUnit, nearestFoe, paceOf, note, stagger } from './combat';
 import { armsOf, spreadOf } from './arms';
 import { VEHICLES, WEAPONS } from './items';
 import { isCliff } from './land';
@@ -7,7 +7,7 @@ import { mayHurt, mayWreck } from './law';
 import { nearBuildings, type Lookup } from './lookup';
 import { gap, isBarrier, toLocal } from './shape';
 import { damageOf, speedOf, weaponOf } from './stats';
-import type { Building, BuildingType, GameState, ResourceKind, ResourceNode, Shot, Unit, Vec2, Vehicle } from './types';
+import type { Act, Building, BuildingType, GameState, ResourceKind, ResourceNode, Shot, Unit, Vec2, Vehicle } from './types';
 import { clamp, dist, length, random } from './util';
 import { RIDES } from './rides';
 import { aboard, seated, sheltered, vehicleOf } from './ride-crew';
@@ -206,7 +206,7 @@ export function previewShot(state: GameState, L: Lookup, u: Unit, draw = 1): { p
 
 // ---------- 쏘기 ----------
 
-type Load = Pick<Shot, 'civId' | 'by' | 'damage' | 'kind' | 'left'> & Partial<Pick<Shot, 'splash' | 'pierce' | 'slow' | 'siege' | 'stagger' | 'breaks' | 'fire' | 'power' | 'fade' | 'fuse' | 'hall'>>;
+type Load = Pick<Shot, 'civId' | 'by' | 'damage' | 'kind' | 'left'> & Partial<Pick<Shot, 'splash' | 'pierce' | 'slow' | 'siege' | 'stagger' | 'breaks' | 'fire' | 'power' | 'fade' | 'fuse' | 'hall' | 'thrown'>>;
 const shotFrom = (a: Aim, load: Load): Shot => ({
   id: 0, pos: { ...a.from }, y: a.y, vy: Math.sin(a.pitch) * a.speed, dir: { ...a.dir }, speed: Math.cos(a.pitch) * a.speed, splash: 0, pierce: false, slow: 0, hit: [], ...load,
 });
@@ -285,9 +285,10 @@ function land(state: GameState, L: Lookup, s: Shot, c: Contact): boolean {
   if ('unit' in c) {
     const u = hitAboard(state, c.unit), head = u.vehicleId === null && c.y > HEAD && (u.kind === 'hero' || !['deer', 'boar', 'wolf'].includes(u.kind));
     s.hit.push(u.id);
-    const got = hurtUnit(state, u, { damage: hurtOf(s), civId: s.civId, by, from, stagger: s.stagger ?? 0.5, push: s.kind === 'bullet' ? Math.min(1.5, 2 * (s.stagger ?? 1)) : 1.5, head, shot: true, bullet: s.kind === 'bullet', breaks: s.breaks });
+    const got = hurtUnit(state, u, { damage: hurtOf(s), civId: s.civId, by, from, stagger: s.stagger ?? 0.5, push: s.kind === 'bullet' ? Math.min(1.5, 2 * (s.stagger ?? 1)) : 1.5, head, shot: true, bullet: s.kind === 'bullet', breaks: s.breaks, ...(s.thrown && { stone: true }) });
     if (got === 'dodge') return false;
     if (s.spear) { if (got === 'block' && u.hero) u.pinned = { until: state.time + PIN.seconds, power: PIN.power }; drop(by, s, c.at); }
+    if (s.thrown) { if (got === 'hit') daze(state, u); return true; }
     if (got === 'hit' && s.slow && u.activity !== 'down') u.slow = { until: state.time + 2.5, power: s.slow };
     if (s.pierce && got === 'hit') { s.damage *= 0.85; return false; }
     return !(got === 'hit' && through(s, 1, u.id));
@@ -307,6 +308,23 @@ function drop(by: Unit | null, s: Shot, at: Vec2): void { const one = by?.loose?
 export function toss(state: GameState, L: Lookup, u: Unit): void {
   const t = armsOf(u).toss!, s = fire(state, L, u, 1, { damage: t.power, left: t.range * 1.5 });
   s.spear = true; (u.loose ??= []).push({ id: s.id, at: null, until: state.time + t.back });
+}
+/** 맨손 돌던지기. 누구나 처음부터 쓴다. 피해는 무기, 솜씨, 시대와 상관없이 같아서 뒤로 갈수록 견제에만 쓸모가 있다. */
+export const STONE = { damage: 7, wait: 2.4, windup: 0.26, rest: 0.26, speed: 18, range: 20, /** 겨눈 곳보다 들어 던지는 각도. 열 걸음쯤까지는 조준점대로 맞는다. */ lift: 0.15, /** 맞은 이의 발이 느려지는 몫과 초 */ slow: 0.4, slowFor: 1.3, /** 사람이 아닌 것이 움찔하는 초 */ flinch: 0.35 };
+/** 돌을 던진다. 겨눴으면 높이는 겨눈 대로이고, 옆으로만 한 걸음 안의 적에게 맞춰 준다(어깨 너머로 보는 눈과 손의 차이). 겨누지 않았으면 앞쪽의 적을 어림해 던진다. */
+export function throwStone(state: GameState, L: Lookup, u: Unit, a: Act): void {
+  const h = u.hero, len = h ? length(h.aim.x, h.aim.z) : 0, way = len > 0.01 ? { x: h!.aim.x / len, z: h!.aim.z / len } : a.dir;
+  const aimed = a.stone!.aimed && !!h, foe = pickTarget(state, L, u, way, STONE.range, aimed ? 0.2 : 0.4), to = foe ? lead(state, u.pos, EYE, foe, STONE.speed, 0.9) : { dir: way, pitch: 0.12 };
+  if (aimed) { if (foe && Math.abs(to.dir.x * way.z - to.dir.z * way.x) * dist(u.pos, foe.pos) > 1.1) to.dir = way; to.pitch = h!.pitch + STONE.lift; }
+  const yaw = Math.atan2(to.dir.x, to.dir.z) + jitter(state, 0.02);
+  a.dir = to.dir; u.facing = yaw;
+  launch(state, { from: { ...u.pos }, y: EYE, dir: { x: Math.sin(yaw), z: Math.cos(yaw) }, pitch: to.pitch, speed: STONE.speed }, { civId: u.civId, by: u.id, damage: STONE.damage, kind: 'stone', left: STONE.range * 2, stagger: 0.4, thrown: true });
+}
+/** 돌에 맞으면 발이 잠깐 늦어지고, 짐승과 졸개는 하던 짓을 멈칫한다. 큰 놈은 끄떡없다. */
+function daze(state: GameState, u: Unit): void {
+  if (u.activity === 'down' || u.vehicleId !== null) return;
+  if (u.slow.until < state.time + STONE.slowFor) u.slow = { until: state.time + STONE.slowFor, power: Math.max(STONE.slow, state.time < u.slow.until ? u.slow.power : 0) };
+  if (!u.hero && u.kind !== 'chief' && u.kind !== 'bulwark' && state.time - u.staggerAt > COMBAT.stagger.rest) stagger(state, u, STONE.flinch);
 }
 /** 떨어진 투창을 줍고, 오래된 것은 새것으로 채운다. */
 export function regain(state: GameState, u: Unit): void {

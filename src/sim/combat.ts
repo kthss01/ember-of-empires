@@ -8,7 +8,7 @@ import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke, type WeaponSpec } 
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
-import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, lowCover, regain, throwBomb, toss } from './shots';
+import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, lowCover, regain, STONE, throwBomb, throwStone, toss } from './shots';
 import { gap, isBarrier, pushOut, pushPosts } from './shape';
 import { perkOf, perkSum } from './perks';
 import { skillPose, stepSkill, useSkill } from './skills';
@@ -58,6 +58,8 @@ export interface Blow {
   /** 막거나 튕겨낼 수 없다 */
   sure?: boolean;
   head?: boolean;
+  /** 맨손으로 던진 돌. 아프지는 않지만 움찔하고 발이 늦어진다. */
+  stone?: boolean;
   /** 멀리서 날아온 것. 튕겨내도 쏜 사람은 비틀거리지 않는다. */
   shot?: boolean;
   /** 총알. 굴뚝과 번갯불의 방패가 잘 막는다. */
@@ -83,7 +85,7 @@ export function stagger(state: GameState, u: Unit, seconds: number): void {
 /** 유닛이 다치는 유일한 길. 막기, 튕겨내기, 피하기를 모두 여기서 가린다. */
 export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   if (!mayHurt(state, blow.civId, foe)) return 'none';
-  const act = foe.act, id = blow.by?.id ?? 0, by = blow.by, tell = (kind: Hit['kind'], amount = 0) => note(state, { at: foe.pos, kind, amount: Math.round(amount), by: id, to: foe.id });
+  const act = foe.act, id = blow.by?.id ?? 0, by = blow.by, tell = (kind: Hit['kind'], amount = 0) => note(state, { at: foe.pos, kind, amount: Math.round(amount), by: id, to: foe.id, ...(blow.stone && { stone: true as const }) });
   if (act?.kind === 'dodge' && !blow.wound && state.time - act.at >= HERO.dodge.from && state.time - act.at <= HERO.dodge.to) { tell('dodge'); onDodge(state, foe); return 'dodge'; }
   let damage = blow.damage, power = (blow.stagger ?? 0.6) * (1 + (blow.wound ? 0 : perkOf(by?.gear.weapon, 'heavy'))), push = blow.push ?? 1.5, kind: Hit['kind'] = 'hit', result: BlowResult = 'hit';
   if (by && !blow.wound) by.foughtAt = state.time;
@@ -118,7 +120,7 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   if (by && !blow.wound) damage *= cardStrike(state, by, foe);
   damage *= 1 - cardGuard(state, foe);
   damage *= (1 - guardOf(foe)) * (state.time < foe.tough.until ? 1 - foe.tough.power : 1) * wallOfShields(state, foe);
-  if (foe.hero && !blow.shot && !blow.wound && result !== 'block') flinch(state, foe);
+  if (foe.hero && (!blow.shot || blow.stone) && !blow.wound && result !== 'block') flinch(state, foe);
   if (d > 0.05) { foe.push.x -= (dx / d) * push; foe.push.z -= (dz / d) * push; }
   foe.hp -= damage; foe.hurtAt = state.time;
   if (by) {
@@ -324,7 +326,7 @@ export function stepAct(state: GameState, L: Lookup, u: Unit): void {
     if (swinging && !a.done && u.vehicleId === null) stride(state, L, u, a);
     if (!a.done && state.time >= a.hitAt - TINY) {
       if (swinging) sweep(state, L, u, a);
-      else { a.done = true; if (a.toss) toss(state, L, u); else if (a.kind === 'swing') fire(state, L, u, 1); else if (a.kind === 'drink') sip(state, u); else if (a.kind === 'throw') throwBomb(state, L, u, a.dir); }
+      else { a.done = true; if (a.toss) toss(state, L, u); else if (a.kind === 'swing') fire(state, L, u, 1); else if (a.kind === 'drink') sip(state, u); else if (a.kind === 'throw') { if (a.stone) throwStone(state, L, u, a); else throwBomb(state, L, u, a.dir); } }
     }
   }
   if (u.vehicleId === null) settle(L, u);
@@ -446,6 +448,7 @@ export function aimOf(state: GameState, L: Lookup, u: Unit, range: number): Vec2
 /** 뛰지 않을 때 걷는 빠르기의 비율. 막고, 겨누고, 당기고, 총을 재고, 휘두르는 동안 느려진다. */
 export function paceOf(state: GameState, u: Unit): number {
   if (u.blocking) return armsOf(u).guardPace ?? 0.5;
+  if (u.act?.stone) return 0.8; // 돌은 걸으며 던진다. 쫓으면서 쓰는 것이라 발을 묶지 않는다.
   if (u.hero?.aiming || u.draw > 0) return 0.5;
   if (u.act) return 0.35;
   if (armsOf(u).mag && u.firedAt !== undefined && state.time - u.firedAt < 0.25) return 0.5;
@@ -651,7 +654,7 @@ export const inWar = atWar;
 
 /** 전투 명령. 다루지 않는 명령이면 undefined. 스킬은 skills.ts, 활과 총의 투사체는 shots.ts에 있다. */
 export function combatCommand(state: GameState, u: Unit, cmd: Command): string | null | undefined {
-  if (cmd.type !== 'dodge' && cmd.type !== 'skill' && cmd.type !== 'drink' && cmd.type !== 'reload' && cmd.type !== 'throw') return undefined;
+  if (cmd.type !== 'dodge' && cmd.type !== 'skill' && cmd.type !== 'drink' && cmd.type !== 'reload' && cmd.type !== 'throw' && cmd.type !== 'stone') return undefined;
   if (u.vehicleId !== null && !(cmd.type === 'reload' && openSeat(state, u))) return '내려야 할 수 있습니다';
   if (cmd.type === 'reload') return startFill(state, u);
   /** 곧 끝나는 동작이면 기억해 두었다가 이어서 한다. */
@@ -678,6 +681,15 @@ export function combatCommand(state: GameState, u: Unit, cmd: Command): string |
     const dir = aimOf(state, lookup(state), u, 20);
     u.blocking = false; u.draw = 0; u.foughtAt = state.time; u.facing = Math.atan2(dir.x, dir.z);
     u.act = { kind: 'throw', skill: null, step: 0, at: state.time, hitAt: state.time + 0.4, until: state.time + 0.75, dir, done: false, hit: [] };
+    return null;
+  }
+  if (cmd.type === 'stone') {
+    // 휘두르기를 다 맞힌 뒤라면 남은 동작을 끊고 바로 던진다.
+    if (u.act && !(u.act.kind === 'swing' && u.act.done)) return '지금은 던질 수 없습니다';
+    if (state.time < (u.stoneAt ?? 0) - TINY) return '돌을 줍는 중입니다';
+    const dir = aimOf(state, lookup(state), u, STONE.range);
+    u.stoneAt = state.time + STONE.wait; u.blocking = false; u.draw = 0; u.queued = null; u.foughtAt = state.time; u.facing = Math.atan2(dir.x, dir.z);
+    u.act = { kind: 'throw', skill: null, step: 0, at: state.time, hitAt: state.time + STONE.windup, until: state.time + STONE.windup + STONE.rest, dir, done: false, hit: [], stone: { aimed: cmd.aimed ?? !!u.hero?.aiming } };
     return null;
   }
   if (u.potions <= 0) return '물약이 없습니다';
