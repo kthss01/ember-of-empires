@@ -5,7 +5,8 @@ import { costEntries } from '../sim/goods';
 import { isBarrier } from '../sim/shape';
 import type { Building, BuildingType, Civ, Cost, Era, GameState, Good, Vec2 } from '../sim/types';
 import { buildingModel, extraModel, type BuildingModel } from './architecture';
-import { merge, paint, type P3 } from './kit';
+import { merge, paint, type P3, type Spot } from './kit';
+import { glowing, Life, steady, swaying, swayingDepth } from './life';
 import { heightAt } from './terrain';
 
 // 건물을 그린다. 짓는 동안에는 네 단계(STAGES)가 눈에 보인다.
@@ -16,6 +17,7 @@ import { heightAt } from './terrain';
 // 짓는 차례(steps)를 가진 모델은 그 차례대로 조각을 세운다: 다 선 조각은 그대로 두고, 지금 서는 조각만 아래부터 차오른다.
 // 차례가 없는 옛 모델은 높이로 잘라 보여 주고(재질의 자르는 면), 뼈대는 모델의 크기를 재서 따로 세운다.
 // 비계와 자재 더미는 모델의 크기를 재서 만들고, 현장 하나의 소품은 도형 하나에 모아 한 번에 그린다.
+// 다 지은 건물은 살아 움직인다(life.ts): 굴뚝의 연기와 솥의 김, 일렁이는 불과 밤에 켜지는 창, 바람에 흔들리는 천. 짓는 동안에는 켜지 않는다.
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), EMPTY = new THREE.BufferGeometry();
 const [GROUND, FRAMED, WALLED] = STAGES.map(s => s.upto);
@@ -378,6 +380,8 @@ interface Seen {
   type: BuildingType; x: number; z: number; rot: number;
   /** 지금 입은 모델(진영, 시대, 등급)과 그 열쇠, 크기, 빛나는 부분이 있는지 */
   look: number; key: string; shape: Shape; lit: boolean;
+  /** 연기와 불빛이 나는 자리(없으면 null)와, 바람에 움직이는 천이 있는지 */
+  life: Spot[] | null; cloth: boolean;
   /** 온전한 몸의 도형과, 있으면 짓는 차례 */
   whole: THREE.BufferGeometry; order: Order | null;
   /** 짓는 중, 올려 짓는 중, 다 지음 */
@@ -400,7 +404,12 @@ export class Buildings {
   private live = new Set<number>();
   private plans = new Map<string, Plan>();
   private wears = new Map<string, THREE.BufferGeometry>();
-  private light = new THREE.MeshBasicMaterial({ vertexColors: true });
+  /** 빛나는 부분: 불꽃은 일렁이고 창과 등불은 해가 지면 켜진다. */
+  private light = glowing();
+  /** 천이 있는 건물의 몸과 그 그림자. 다 지은 건물에만 쓴다. */
+  private sway: THREE.Material;
+  private swayShade = swayingDepth();
+  private life = new Life();
   private back = new THREE.MeshBasicMaterial({ color: '#1d2526', depthTest: false, transparent: true });
   /** 짓는 중인 건물의 재질. 정해 준 높이 위는 그리지 않고, 잘린 속이 뚫려 보이지 않게 안쪽 면도 그린다. 현장마다 하나씩 베껴 쓴다. */
   private cut: THREE.Material;
@@ -415,18 +424,24 @@ export class Buildings {
   constructor(private solid: THREE.Material) {
     this.cut = solid.clone();
     this.cut.side = THREE.DoubleSide; this.cut.clipShadows = true; this.cut.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
-    // 첫 공사 때 화면이 멈칫하지 않도록, 이 재질과 막대의 셰이더를 미리 만들어 둔다.
+    this.sway = swaying(solid);
+    // 첫 공사 때와 천이 있는 첫 건물이 설 때 화면이 멈칫하지 않도록, 이 재질들과 막대의 셰이더를 미리 만들어 둔다.
     // 그림자 쪽 셰이더는 빛의 수에 따라 달라지는데 첫 프레임에는 아직 빛을 세기 전이라, 둘째 프레임부터 그린다.
     this.warm = new THREE.Group();
-    for (const material of [this.cut, this.back]) { const speck = new THREE.Mesh(SPECK, material); speck.frustumCulled = false; speck.castShadow = material === this.cut; this.warm.add(speck); }
+    for (const material of [this.cut, this.back, this.sway]) {
+      const speck = new THREE.Mesh(SPECK, material);
+      speck.frustumCulled = false; speck.castShadow = material !== this.back;
+      if (material === this.sway) speck.customDepthMaterial = this.swayShade;
+      this.warm.add(speck);
+    }
     this.warm.visible = false;
-    this.group.add(this.warm);
+    this.group.add(this.warm, this.life.mesh);
   }
 
   update(state: GameState, camera: THREE.Camera): void {
     if (this.warm) { this.warm.visible = ++this.frames > 1; if (this.frames > 4) { this.group.remove(this.warm); this.warm = null; } }
     const live = this.live;
-    live.clear();
+    live.clear(); this.life.begin();
     for (const b of state.buildings) {
       live.add(b.id);
       const civ = state.civs[b.civId], era = this.eraAt(civ, b.pos), look = FACTION_IDS.indexOf(civ.factionId) * 64 + era * 8 + b.level, old = this.seen.get(b.id);
@@ -436,7 +451,8 @@ export class Buildings {
       if (v.look !== look) { // 시대가 오르거나 올려 지으면 건물도 새 모습이 된다. 새 판에서 진영이 바뀌어도 그렇다.
         const model = buildingModel(b.type, civ.factionId, era, b.level);
         v.look = look; v.key = `${b.type}|${civ.factionId}|${era}|${b.level}`;
-        v.whole = model.solid; v.glow.geometry = model.glow ?? EMPTY; v.lit = !!model.glow;
+        v.whole = model.solid; v.glow.geometry = steady(model.glow) ?? EMPTY; v.lit = !!model.glow;
+        v.life = model.life?.length ? model.life : null; v.cloth = !!model.solid.getAttribute('sway');
         v.shape = shapeOf(v.key, b.type, model.solid); v.order = orderOf(v.key, model);
         v.bar.position.y = v.shape.top + 0.6; v.bar.scale.setScalar(clamp(Math.sqrt(Math.max(SIZE[b.type].w, SIZE[b.type].d) / 6), 1, 1.6)); // 큰 건물은 막대도 조금 크다
         this.clear(v);
@@ -445,6 +461,7 @@ export class Buildings {
       v.glow.visible = done && v.lit;
       if (!done) this.showSite(v, b); else if (b.upgrade !== null) this.showRaise(v, b, b.upgrade); else this.showWhole(v, b, state.time);
       this.showExtra(v, b, civ, done, state.time);
+      if (done && v.life) this.life.add(v.life, v.root.position.x, v.root.position.y, v.root.position.z, b.rot, b.id);
       v.bar.visible = !done || b.hp < b.maxHp * 0.98;
       if (v.bar.visible) {
         v.bar.quaternion.copy(camera.quaternion);
@@ -454,6 +471,7 @@ export class Buildings {
       }
     }
     for (const [id, v] of this.seen) if (!live.has(id)) this.drop(id, v, state);
+    this.life.end(camera);
   }
   /** gone을 주면 부서지거나 헌 건물이다. 다 지은 것만 몸을 넘겨 무너지게 한다. 짓던 것은 그대로 사라진다. */
   private drop(id: number, v: Seen, gone?: GameState): void {
@@ -475,7 +493,7 @@ export class Buildings {
     body.rotation.y = glow.rotation.y = props.rotation.y = b.rot;
     root.add(body, glow, props, bar);
     this.group.add(root);
-    const v: Seen = { root, body, glow, props, bar, fill, tint, type: b.type, x: b.pos.x, z: b.pos.z, rot: b.rot, look: -1, key: '', shape: null!, lit: false, whole: EMPTY, order: null, mode: NONE, cut: null, site: null, wear: 0, extra: null, extraKey: '', extraTop: 0, spin: 0 };
+    const v: Seen = { root, body, glow, props, bar, fill, tint, type: b.type, x: b.pos.x, z: b.pos.z, rot: b.rot, look: -1, key: '', shape: null!, lit: false, life: null, cloth: false, whole: EMPTY, order: null, mode: NONE, cut: null, site: null, wear: 0, extra: null, extraKey: '', extraTop: 0, spin: 0 };
     this.seen.set(b.id, v);
     return v;
   }
@@ -490,7 +508,7 @@ export class Buildings {
         const body = new THREE.Mesh(model.solid, this.solid);
         body.castShadow = body.receiveShadow = true;
         v.extra = new THREE.Group().add(body);
-        if (model.glow) v.extra.add(new THREE.Mesh(model.glow, this.light));
+        if (model.glow) v.extra.add(new THREE.Mesh(steady(model.glow), this.light));
         v.extraTop = topOf(model.solid);
         v.root.add(v.extra);
       }
@@ -506,12 +524,14 @@ export class Buildings {
     if (s) { s.geo.dispose(); if (s.rise) v.root.remove(s.rise); if (s.done) freePart(s.done); if (s.now) freePart(s.now); }
     v.cut?.dispose();
     v.site = v.cut = null; v.mode = NONE; v.wear = 0;
-    v.body.geometry = v.whole; v.body.material = this.solid; v.body.visible = v.body.castShadow = true;
+    v.body.geometry = v.whole; v.body.material = this.solid; v.body.customDepthMaterial = undefined; v.body.visible = v.body.castShadow = true;
     v.props.geometry = EMPTY; v.props.visible = false;
   }
   private enter(v: Seen, mode: number): boolean {
     if (v.mode === mode) return false;
     this.clear(v); v.mode = mode;
+    // 다 지은 건물의 천은 바람에 움직인다. 그림자도 함께 움직이게 한다.
+    if (mode !== SITE && v.cloth) { v.body.material = this.sway; v.body.customDepthMaterial = this.swayShade; }
     return true;
   }
   private open(v: Seen, b: Building, key: string, make: () => Plan): Site {

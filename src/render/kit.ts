@@ -16,6 +16,20 @@ export const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts)!;
 export type P2 = [number, number];
 export type P3 = [number, number, number];
 
+/**
+ * 건물에 붙는 움직임이 나는 자리(모델의 좌표). 그리는 쪽(life.ts)이 다 지은 건물에서만 켠다.
+ * smoke 굴뚝의 연기, thick 벼림터의 짙은 연기, thin 지붕 꼭대기에서 가늘게 오르는 연기, steam 솥의 흰 김,
+ * fire 불의 빛무리와 불티(불꽃을 만들면 저절로 생긴다), ember 화로 아가리의 붉은 빛무리. size는 줄기의 굵기나 불의 크기다(1이 보통).
+ */
+export type SpotKind = 'smoke' | 'thick' | 'thin' | 'steam' | 'fire' | 'ember';
+export interface Spot { kind: SpotKind; x: number; y: number; z: number; size: number }
+/** 빛나는 부품의 갈래: steady 늘 같은 빛, fire 일렁이는 불꽃, lamp 낮에는 어둡고 해가 지면 켜지는 창과 등불, ember 숨 쉬듯 밝아졌다 어두워지는 화로 */
+export const GLOW = { steady: 0, fire: 1, lamp: 2, ember: 3 } as const;
+/** 천이 움직이는 꼴: hang 매인 변에서 드리워 앞뒤로 흔들린다, wall 벽에 드리워 바깥으로만 들썩인다, fly 깃대에 매여 바람 부는 쪽으로 나부낀다, tent 양 끝이 매여 가운데가 부푼다 */
+export type ClothKind = 'hang' | 'wall' | 'fly' | 'tent';
+/** sway 속성에 적는 값의 눈금(정수 16비트를 -1~1로 읽는다): 움직이는 거리 2m, 깃대에서의 거리 16m, 물결의 늦음 64 */
+export const SWAY = { reach: 2, far: 16, late: 64 } as const;
+
 export class Kit {
   private solid: THREE.BufferGeometry[] = [];
   private light: THREE.BufferGeometry[] = [];
@@ -28,6 +42,12 @@ export class Kit {
   private sub = 0;
   private depth = 0;
   private lump = 0;
+  /** 움직임이 나는 자리와, 빛나는 부품에 갈래를 적는지(alive), 지금 적을 갈래와 물결의 늦음(-1이면 부품마다 다르게) */
+  private spots: Spot[] = [];
+  private tag = false;
+  private kind: number = GLOW.lamp;
+  private late = -1;
+  private waves = 0;
 
   /** smooth면 둥근 면을 매끈하게 남긴다. 사람처럼 가까이서 보는 모델에 쓴다. */
   constructor(private smooth = false) {}
@@ -36,9 +56,74 @@ export class Kit {
   add(geo: THREE.BufferGeometry, color: string, glow = false): this {
     const c = new THREE.Color(color);
     if (!glow) c.offsetHSL(0, 0, (((this.n++ * 7919) % 13) / 13 - 0.5) * 0.035);
-    (glow ? this.light : this.solid).push(paint(geo, c, this.smooth).applyMatrix4(this.stack[this.stack.length - 1]));
+    const g = paint(geo, c, this.smooth);
+    if (glow && this.tag) this.mark(g);
+    (glow ? this.light : this.solid).push(g.applyMatrix4(this.stack[this.stack.length - 1]));
     if (!glow) { this.marks.push(Math.max(0, this.cur) * 4 + this.sub); this.lumps.push(this.depth ? this.lump : ++this.lump); }
     return this;
+  }
+
+  // ---------- 살아 있는 건물: 연기와 불빛, 천 ----------
+
+  /**
+   * 이 뒤로 만드는 빛나는 부품에 갈래를 적는다(lit 속성). 불꽃(flame, brazier)은 일렁이고 빛무리가 생기며, 나머지 빛(창, 등불, 문틈)은 해가 지면 켜진다.
+   * 건물 모델이 맨 처음에 한 번 부른다. 부르지 않으면 지금까지와 똑같은 모델이 나온다.
+   */
+  alive(): this { this.tag = true; return this; }
+  /** 빛나는 부품의 꼭짓점마다 [갈래, 불꽃 밑에서의 높이(m), 물결의 늦음 0~1]을 적는다. */
+  private mark(g: THREE.BufferGeometry): void {
+    const p = g.getAttribute('position'), a = new Float32Array(p.count * 3), late = this.late >= 0 ? this.late : (this.light.length * 0.618) % 1, fire = this.kind === GLOW.fire;
+    let low = Infinity;
+    if (fire) for (let i = 0; i < p.count; i++) low = Math.min(low, p.getY(i));
+    for (let i = 0; i < p.count; i++) { a[i * 3] = this.kind; a[i * 3 + 1] = fire ? p.getY(i) - low : 0; a[i * 3 + 2] = late; }
+    g.setAttribute('lit', new THREE.BufferAttribute(a, 3));
+  }
+  /** 안에서 만든 빛나는 부품을 한 갈래(GLOW)로 적고, 함께 일렁이게 한다. alive()를 부른 모델에서만 뜻이 있다. */
+  glowAs(kind: number, make: () => void): this {
+    const kept = this.kind, late = this.late;
+    this.kind = kind; this.late = (++this.waves * 0.618) % 1;
+    make();
+    this.kind = kept; this.late = late;
+    return this;
+  }
+  /** 움직임이 나는 자리를 적는다(지금의 옮김과 돌림을 따른다). build()가 life로 돌려준다. */
+  spot(kind: SpotKind, x: number, y: number, z: number, size = 1): this {
+    const p = new THREE.Vector3(x, y, z).applyMatrix4(this.stack[this.stack.length - 1]);
+    this.spots.push({ kind, x: p.x, y: p.y, z: p.z, size });
+    return this;
+  }
+  /**
+   * 바람에 움직이는 천 한 장(앞뒤 두 면). a에서 u만큼이 매인 변이고, 거기서 v만큼 풀려 나간다. 앞면은 v × u 쪽을 본다.
+   * colors가 여럿이면 v를 따라 띠로 나눈다. cuts는 띠가 바뀌는 자리(0~1. 띠 수보다 하나 적다)이고, 없으면 같은 너비로 나눈다.
+   * kind는 움직이는 꼴(ClothKind), amp는 흔들림의 배율이다. 깃발(fly)은 v가 누워 있어야 한다.
+   * 움직임은 sway 속성에 적혀 있어, 그것을 읽는 재질(life.ts)로 그릴 때만 움직인다. 다른 재질로는 가만히 있는 천이다.
+   */
+  cloth(a: P3, u: P3, v: P3, colors: string | string[], kind: ClothKind = 'hang', amp = 1, cuts?: number[]): this {
+    const bands = Array.isArray(colors) ? colors : [colors], nb = bands.length, edge = (j: number) => (j <= 0 ? 0 : j >= nb ? 1 : cuts ? cuts[j - 1] : j / nb);
+    const A = new THREE.Vector3(...a), U = new THREE.Vector3(...u), V = new THREE.Vector3(...v), len = V.length(), wide = U.length(), turn = new THREE.Matrix4().extractRotation(this.stack[this.stack.length - 1]);
+    const N = new THREE.Vector3().crossVectors(V, U).normalize().applyMatrix4(turn), fly = new THREE.Vector3(V.x, 0, V.z).normalize().applyMatrix4(turn), rest = Math.atan2(fly.z, fly.x);
+    // 긴 천은 물결이 보이게 풀린 쪽으로 서너 칸, 넓은 천은 옆으로도 나눈다.
+    const rows = len < 0.6 ? 1 : kind === 'fly' || kind === 'tent' ? 4 : 3, cols = kind === 'fly' ? 1 : Math.max(1, Math.round(wide / 2.6));
+    const seed = (++this.waves * 0.618) % 1, q = (n: number) => Math.round(Math.max(-1, Math.min(1, n)) * 32767);
+    /** 천 위의 한 점(s는 매인 변을 따라, t는 풀린 쪽으로 0~1)과 그 점의 움직임 */
+    const point = (s: number, t: number, pos: number[], sway: number[]) => {
+      pos.push(A.x + U.x * s + V.x * t, A.y + U.y * s + V.y * t, A.z + U.z * s + V.z * t);
+      if (kind === 'fly') { sway.push(q(rest / Math.PI), q((len * t) / SWAY.far), q(s), -Math.max(1, q((seed * 6 + t * 4.4 + s * 1.1) / SWAY.late))); return; }
+      // 풀린 끝으로 갈수록 크게, 천막은 가운데가 가장 크게 움직인다.
+      const f = kind === 'tent' ? Math.sin(Math.PI * t) : t ** 1.3, reach = ((kind === 'tent' ? 0.07 : kind === 'wall' ? 0.1 : 0.13) * len * f * amp) / SWAY.reach;
+      // 물결의 늦음은 0~0.5에 담는다. 벽에 드리운 천은 0.5를 더해 바깥으로만 움직이게 한다.
+      sway.push(q(N.x * reach), q(N.y * reach), q(N.z * reach), q(Math.min(0.499, (seed * 6 + t * 2.2 + s * wide * 0.8) / SWAY.late) + (kind === 'wall' ? 0.5 : 0)));
+    };
+    return this.piece(() => bands.forEach((color, j) => {
+      const pos: number[] = [], sway: number[] = [], t0 = edge(j), t1 = edge(j + 1), n = Math.max(1, Math.round((t1 - t0) * rows));
+      for (let i = 0; i < n; i++) for (let m = 0; m < cols; m++) {
+        const ta = t0 + ((t1 - t0) * i) / n, tb = t0 + ((t1 - t0) * (i + 1)) / n, sa = m / cols, sb = (m + 1) / cols;
+        for (const [s, t] of [[sa, ta], [sb, tb], [sb, ta], [sa, ta], [sa, tb], [sb, tb], [sa, ta], [sb, ta], [sb, tb], [sa, ta], [sb, tb], [sa, tb]]) point(s, t, pos, sway);
+      }
+      const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.userData.sway = Int16Array.from(sway);
+      this.add(g, color);
+    }));
   }
 
   // ---------- 짓는 차례 ----------
@@ -119,8 +204,11 @@ export class Kit {
   }
   brazier(x: number, y: number, z: number, s: number, stone: string): this {
     this.cyl(0.16 * s, 0.3 * s, 0.6 * s, 7, stone, x, y, z).cyl(0.5 * s, 0.28 * s, 0.3 * s, 9, '#4d4540', x, y + 0.6 * s, z);
-    this.add(new THREE.ConeGeometry(0.36 * s, 1.05 * s, 7).translate(x, y + 1.32 * s, z), '#ff9a2e', true);
-    return this.add(new THREE.ConeGeometry(0.2 * s, 0.7 * s, 6).translate(x + 0.05 * s, y + 1.22 * s, z + 0.12 * s), '#ffe08a', true);
+    if (this.tag) this.spot('fire', x, y + 1.2 * s, z, s);
+    return this.glowAs(GLOW.fire, () => {
+      this.add(new THREE.ConeGeometry(0.36 * s, 1.05 * s, 7).translate(x, y + 1.32 * s, z), '#ff9a2e', true);
+      this.add(new THREE.ConeGeometry(0.2 * s, 0.7 * s, 6).translate(x + 0.05 * s, y + 1.22 * s, z + 0.12 * s), '#ffe08a', true);
+    });
   }
   jar(x: number, y: number, z: number, s: number, color: string, band: string): this {
     this.cyl(0.2 * s, 0.13 * s, 0.2 * s, 8, color, x, y, z).cyl(0.17 * s, 0.24 * s, 0.26 * s, 8, color, x, y + 0.2 * s, z);
@@ -197,7 +285,8 @@ export class Kit {
   }
   /** 불 한 무더기: 그릇 없이 불꽃만 */
   flame(x: number, y: number, z: number, s: number): this {
-    return this.cone(0.34 * s, 1 * s, 6, '#ff9a2e', x, y, z, true).cone(0.19 * s, 0.66 * s, 5, '#ffe08a', x + 0.05 * s, y, z + 0.1 * s, true);
+    if (this.tag) this.spot('fire', x, y + 0.4 * s, z, s);
+    return this.glowAs(GLOW.fire, () => { this.cone(0.34 * s, 1 * s, 6, '#ff9a2e', x, y, z, true).cone(0.19 * s, 0.66 * s, 5, '#ffe08a', x + 0.05 * s, y, z + 0.1 * s, true); });
   }
 
   /** 네모 한 장. 꼭짓점은 보는 쪽에서 시계 반대 방향으로 적는다. */
@@ -307,13 +396,23 @@ export class Kit {
     return { parts, ends: Uint32Array.from(ends), stage: Uint8Array.from(stage) };
   }
 
-  build(): { solid: THREE.BufferGeometry; glow: THREE.BufferGeometry | null; steps?: { ends: Uint32Array; stage: Uint8Array } } {
-    const plan = this.cur >= 0 && !this.smooth && this.solid.length ? this.order() : null;
-    const solid = merge((plan ? plan.parts : this.solid).map(g => { if (!g.getAttribute('normal')) g.computeVertexNormals(); return g; }));
+  /** life는 움직임이 나는 자리(spot으로 적은 것). 천(cloth)이 있으면 solid에 sway 속성이, alive()를 불렀으면 glow에 lit 속성이 붙는다. */
+  build(): { solid: THREE.BufferGeometry; glow: THREE.BufferGeometry | null; steps?: { ends: Uint32Array; stage: Uint8Array }; life?: Spot[] } {
+    const plan = this.cur >= 0 && !this.smooth && this.solid.length ? this.order() : null, parts = plan ? plan.parts : this.solid;
+    const solid = merge(parts.map(g => { if (!g.getAttribute('normal')) g.computeVertexNormals(); return g; }));
     if (this.smooth) return { solid, glow: null };
+    if (parts.some(g => g.userData.sway)) { // 천의 움직임을 꼭짓점마다 적는다. 천이 아닌 곳은 0이라 움직이지 않는다.
+      const sway = new Int16Array(solid.getAttribute('position').count * 4);
+      let at = 0;
+      for (const g of parts) { if (g.userData.sway) sway.set(g.userData.sway as Int16Array, at * 4); at += g.getAttribute('position').count; }
+      solid.setAttribute('sway', new THREE.BufferAttribute(sway, 4, true));
+    }
     // 땅에 가까울수록 살짝 어둡게 해 무게감을 준다.
     const p = solid.getAttribute('position'), c = solid.getAttribute('color');
     for (let i = 0; i < p.count; i++) { const k = 0.78 + 0.22 * Math.min(1, Math.max(0, p.getY(i) / 1.6)); c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k); }
-    return plan ? { solid, glow: this.light.length ? merge(this.light) : null, steps: { ends: plan.ends, stage: plan.stage } } : { solid, glow: this.light.length ? merge(this.light) : null };
+    const out: ReturnType<Kit['build']> = { solid, glow: this.light.length ? merge(this.light) : null };
+    if (plan) out.steps = { ends: plan.ends, stage: plan.stage };
+    if (this.spots.length) out.life = this.spots;
+    return out;
   }
 }
