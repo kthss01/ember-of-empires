@@ -1,4 +1,5 @@
 import { GRAND } from '../render/pageant';
+import { itemOf } from '../sim/arms';
 import { BUILDINGS, MASTERY, STAGES } from '../sim/config';
 import { isBeast, ITEMS, WEAPONS } from '../sim/items';
 import { weaponOf } from '../sim/stats';
@@ -238,7 +239,7 @@ export class Watcher {
     if (total(now) > total(was)) {
       // 만들면 가방에 들어오거나, 빈자리면 바로 입는다.
       const slot = Object.keys(slots).find(k => slots[k] && !was.slots[k]) as Slot | undefined, g = now.bag > was.bag ? u.bag[u.bag.length - 1] : slot && u.gear[slot];
-      if (g) out.push({ kind: 'made', grade: g.grade, name: ITEMS[g.item].name });
+      if (g) out.push({ kind: 'made', grade: g.grade, name: itemOf(g).name });
     } else if (now.gear !== was.gear) out.push({ kind: 'equip', slot: Object.keys(slots).find(k => slots[k] !== was.slots[k]) as Slot });
     if (now.potions > was.potions || now.ammo > was.ammo + 1) out.push({ kind: 'brew' });
     if (now.dishes > was.dishes) out.push({ kind: 'cook' });

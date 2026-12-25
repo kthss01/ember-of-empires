@@ -40,7 +40,9 @@ export type ItemId = 'gun3' | `${Exclude<WeaponKind, 'gun'> | 'head' | 'body' | 
 /** 0 일반, 1 고급, 2 희귀, 3 최고급 */
 export type Grade = 0 | 1 | 2 | 3;
 /** 가진 장비 하나. plus는 벼린 횟수 */
-export interface Gear { item: ItemId; plus: number; grade: Grade }
+/** 쓰는 법이 다른 새 무기 종류. 수치는 arms.ts의 STYLES */
+export type StyleId = 'dagger' | 'flail' | 'crossbow' | 'scatter';
+export interface Gear { item: ItemId; plus: number; grade: Grade; /** 문명 전용으로 만든 것이면 만든 문명. 이름과 쓰는 법이 달라진다(arms.ts) */ own?: FactionId }
 
 /** 타고 다니는 것. 말은 이동과 돌격, 짐수레는 운반, 충차와 투석기는 공성에 쓴다. */
 export type VehicleType = 'horse' | 'cart' | 'ram' | 'catapult';
@@ -88,6 +90,8 @@ export interface Act {
   club?: boolean;
   /** 활을 놓을 때 당기고 있던 정도 0~1. 그림은 combat.ts의 shotPose로 읽는다. */
   draw?: number;
+  /** 구르기에서 이어 파고드는 거리 (단검) */
+  dart?: number;
 }
 
 /** 다른 동작 중에 미리 누른 것. until 전에 손이 비면 바로 한다. */
@@ -199,6 +203,10 @@ export interface Unit {
   hurtAt: number;
   foughtAt: number;
   staggerAt: number;
+  /** 마지막으로 구르기 시작한 시각. 단검은 구른 바로 뒤에 파고든다. */
+  rolledAt?: number;
+  /** 이어지는 상처: 1초마다 damage만큼 다친다. */
+  bleed?: { by: number; civId: number; damage: number; next: number; until: number };
   /** 일할 때의 박자 0~1과 박자를 이어 맞힌 수 */
   beat: number;
   rhythm: number;
@@ -314,7 +322,7 @@ export interface GameEvent { id: number; time: number; civId: number | null; tex
 export interface Alarm { civId: number; at: Vec2; until: number }
 
 /** 날아가는 화살, 돌, 불꽃병 */
-export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number }
+export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
 export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat'; amount: number; by: number; to: number; good?: Good }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */

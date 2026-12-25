@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WeaponKind } from '../src/sim/types';
-import { series, TIER_WEAPONS } from './combat-duel';
+import { series, TIER_WEAPONS, type Kit } from './combat-duel';
 
 // 코드로 붙이는 1:1. 사람마다 다르므로 넉넉한 범위만 지킨다. 자세한 표는 docs/07-combat.md에 있다.
 describe('같은 등급 무기의 1:1', () => {
@@ -12,5 +12,14 @@ describe('같은 등급 무기의 1:1', () => {
       (won[ws[i]] ??= []).push(r.win); (won[ws[j]] ??= []).push(1 - r.win);
     }
     for (const w of ws) { const n = won[w]!, mean = n.reduce((x, y) => x + y, 0) / n.length; expect(mean, w).toBeGreaterThan(0.3); expect(mean, w).toBeLessThan(0.7); }
+  }, 60000);
+});
+
+// 약속은 65%와 80%(docs/11 3절). 판 수가 적어 흔들리는 몫을 더해 지킨다. 4, 5단계 물건이 생기면 그 물건으로 잰다.
+describe('앞선 시대', () => {
+  const ws: WeaponKind[] = ['blade', 'spear', 'cleaver', 'maul', 'bow'], kit = (tier: Kit['tier']): Kit => ({ tier, arm: 1, wear: 1, plus: 1 });
+  it.each([[4, 3, 0.75], [5, 3, 0.88]] as const)('%i단계가 %i단계를 이기는 일이 정한 만큼을 넘지 않는다', (ahead, behind, most) => {
+    let win = 0; for (const a of ws) for (const b of ws) win += series(a, b, [kit(ahead), kit(behind)], 6, true).win;
+    expect(win / 25).toBeGreaterThan(0.5); expect(win / 25).toBeLessThan(most);
   }, 60000);
 });

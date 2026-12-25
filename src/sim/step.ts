@@ -1,7 +1,7 @@
 import { HERO, POLICIES, POLICY_WAIT } from './config';
 import { botHeard, thinkBot } from './bot';
 import { buildCommand } from './build';
-import { clearFallen, combatCommand, paceOf, pressAttack, revive, slide, stepAct, stepDefence, stepGuard, stepHands } from './combat';
+import { clearFallen, combatCommand, paceOf, pressAttack, revive, slide, stepAct, stepDefence, stepGuard, stepHands, stepWounds } from './combat';
 import { craftCommand, stepCraft } from './craft';
 import { eraCommand, stepKnowledge } from './era';
 import { lookup, type Lookup } from './lookup';
@@ -101,7 +101,8 @@ export function step(state: GameState, dt: number, around?: Around): void {
 export function stepUnit(state: GameState, L: Lookup, u: Unit, dt: number, around?: Around): void {
   if (u.activity === 'down') { revive(state, L, u); return; }
   u.cooldown = Math.max(0, u.cooldown - dt);
-  slide(L, u, dt);
+  slide(L, u, dt); stepWounds(state, u);
+  if (u.activity as string === 'down') return;
   if (u.hero) stepHero(state, L, u, dt); else stepNpc(state, L, u, dt);
   if (u.activity as string === 'down') return;
   if (around && u.hero) around.act(u, () => stepAct(state, L, u)); else stepAct(state, L, u);
