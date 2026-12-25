@@ -25,8 +25,8 @@ export interface Frame { t: 'f'; n: number; i: Pressed; s: number; c?: Command[]
 
 export type ToServer =
   | Frame
-  | { t: 'new'; v: number; name: string }
-  | { t: 'join'; v: number; name: string; code: string; /** 끊겼던 자리로 돌아가는 열쇠 */ key?: string }
+  | { t: 'new'; v: number; name: string; /** 판 도장(server/stamp.mjs). 개발 때는 비어 있다. */ b?: string }
+  | { t: 'join'; v: number; name: string; code: string; /** 끊겼던 자리로 돌아가는 열쇠 */ key?: string; b?: string }
   | { t: 'set'; name?: string; faction?: FactionId; ready?: boolean }
   /** 방장만: 놀이, 빈자리를 AI로 채울지, AI의 세기 */
   | { t: 'rule'; mode?: ModeId; fill?: boolean; difficulty?: Difficulty }

@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "server": "node server/main.mjs",
+    "build:server": "node server/build.mjs",
+    "check:server": "node server/smoke.mjs",
+    "load:server": "node server/load.mjs",
     "check:net": "node server/check.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
