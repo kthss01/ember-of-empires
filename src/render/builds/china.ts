@@ -1,6 +1,7 @@
 import { GLOW } from '../kit';
-import { BRICK, eaves, jar, layers, parts, pent, porch } from './chinaParts';
-import { bays, clamp, door, faces, fire, frame, joints, lifts, logs, MAN, mesh, NIGHT, onFace, pad, place, rail, reach, shade, standard } from './common';
+import { BRICK, eaves, jar, layers, parts, pent, porch, thatchHip, WICKER } from './chinaParts';
+import { bays, BRONZE, clamp, door, drape, faces, fire, frame, guardH, joints, lifts, LOG, logs, MAN, mesh, NIGHT, onFace, pad, place, PLANK, rail, reach, shade, standard } from './common';
+import { sizeOf } from './sizes';
 import type { Civ, Site } from './types';
 
 // 중국의 건물. 벽, 지붕, 기둥 같은 부품은 chinaParts.ts에 있고, 여기에는 중국만의 모습으로 그리는 건물을 둔다.
@@ -206,6 +207,142 @@ function hall2(c: Site): void {
   if (W > 9) civ.clutter(c, wide[0] / 2 - 2, pz + deep[0] / 2 - 0.9, y, 3);
 }
 
-const special: Civ['special'] = { hall: c => [hall0, hall1, hall2][c.era](c) };
+// ---------- 성벽과 성문 ----------
+
+/** 나뭇가지를 엮은 울 한 줄: 길이 len(가운데가 x = 0), 바닥 y, 자리 z, 높이 h. 말뚝이 울보다 조금 높다. 울은 끝에서 끝까지 이어진다. */
+function hurdle(c: Site, len: number, y: number, z: number, h: number): void {
+  const { k, s } = c;
+  k.stage(1);
+  for (const u of bays(len, 1.2, 2)) k.frustum(0.15, 0.15, h + 0.3, 0.09, 0.09, s.frame, u, y - 0.3, z);
+  k.stage(2).piece(() => { k.box(len, h - 0.24, 0.07, WICKER, 0, y + 0.06, z); for (const v of [0.2, 0.5, 0.8]) k.box(len, 0.05, 0.1, shade(WICKER, -0.08), 0, y + 0.06 + (h - 0.24) * v, z); });
+}
+/** 울이 서는 자리: 성벽의 흙 둔덕 윗면의 바깥쪽. 성문의 울도 같은 줄에 세워 성벽과 이어지게 한다. */
+const hurdleZ = (c: Site): number => sizeOf('wall', c.era, c.level).d * 0.26 - 0.2;
+
+/**
+ * 성벽 한 칸. 바깥은 +z. 첫불은 켜를 다진 흙 둔덕 위에 나뭇가지를 엮은 울을 세우고 비탈에 말뚝을 비스듬히 박는다.
+ * 돌터부터는 가로 줄이 보이는 다진 흙벽에 기와를 얹은 가슴막이를 올린다. 큰길은 벽돌 굽을 두른다.
+ * 옆 칸과 틈 없이 이어지도록 몸과 줄은 칸의 끝에서 끝까지 간다.
+ */
+function wall(c: Site): void {
+  const { k, s, civ, era, level, w: L, d: T, h: H } = c;
+  if (era === 0) {
+    const bank = clamp(H * 0.5, 1.2, 1.9), tw = T * 0.52, lean = (T - tw) / 2, zf = T / 2 - lean * 0.7;
+    k.stage(0).frustum(L, T, bank, L, tw, shade(s.base, -0.05), 0, 0, 0);
+    layers(c, L, T, 0, bank, lean, [0, 2], 0.42);
+    hurdle(c, L, bank, hurdleZ(c), H - bank);
+    k.stage(3, 2).piece(() => { for (const u of bays(L, 1, 2)) k.beam([u, bank * 0.7 - 0.12, zf - 0.1], [u, bank * 0.7 + 0.5, zf + 0.28], 0.09, s.frame); }); // 비탈에 비스듬히 박은 말뚝
+    return;
+  }
+  const walk = H - guardH(c) - 0.12, y0 = 0.3, hb = walk - y0, tb = T - 0.2, lean = clamp(hb * 0.07, 0.12, 0.26), tt = tb - lean * 2;
+  const foot = era === 2 ? clamp(hb * 0.24, 0.7, 1.2) / hb : 0, cut = foot ? [0, foot, (1 + foot) / 2, 1] : [0, 0.34, 0.68, 1], col = [shade(s.base, -0.045), s.base, shade(s.base, 0.035)];
+  k.stage(0).box(L, y0, T, era === 2 ? shade(BRICK, -0.07) : shade(s.base, -0.09), 0, 0, 0);
+  k.stage(1);
+  for (const u of bays(L, 3, 2)) k.box(0.22, hb, 0.22, s.frame, u, y0, 0); // 흙을 다질 때 틀을 잡아 준 기둥(벽이 서면 묻힌다)
+  k.stage(2);
+  for (let i = 0; i < 3; i++) k.frustum(L, tb - lean * 2 * cut[i], hb * (cut[i + 1] - cut[i]), L, tb - lean * 2 * cut[i + 1], i || !foot ? col[i] : BRICK, 0, y0 + hb * cut[i], 0);
+  if (foot) joints(c, L, tb, y0, hb * foot, 2, 1.2, shade(BRICK, -0.09), lean * foot, [0, 2]); // 큰길: 벽돌 굽의 줄눈
+  layers(c, L, tb - lean * 2 * foot, y0 + hb * foot, hb * (1 - foot), lean * (1 - foot), [0, 2], 0.42, true);
+  k.stage(3, 1).box(L, 0.12, tt + 0.24, s.pave, 0, walk);
+  if (level > 1) { k.stage(3, 0); for (const u of bays(L, 1.5, 2)) k.box(0.2, 0.2, 0.5, s.frame, u, walk - 0.24, tt / 2 + 0.03); } // 2등급부터: 걷는 바닥을 받치는 들보 끝
+  civ.parapet(c, L, tt + 0.2, walk + 0.12);
+  k.stage(3, 2).piece(() => k.box(L, 0.42, 0.22, col[2], 0, walk + 0.12, -(tt / 2 - 0.01)).box(L, 0.07, 0.34, s.roof2, 0, walk + 0.54, -(tt / 2 - 0.01))); // 안쪽의 낮은 턱과 기와 덮개
+  if (level > 2) fire(c, L * 0.3, walk + 0.12, -tt * 0.1, 0.8); // 3등급: 벽 위의 불 그릇
+}
+
+/** 첫불의 성문: 통나무를 세워 막은 흙 둔덕 사이에 굵은 통나무 문틀을 세우고 이엉 지붕을 얹는다. 문짝은 나뭇가지를 엮어 만든다. */
+function gate0(c: Site): void {
+  const { k, s, w: L, d: T, h: H } = c, y0 = 0.1, tw = clamp(L * 0.25, 0.8, 3), pw = L - tw * 2, tx = L / 2 - tw / 2;
+  const ph = clamp(H - 1.75, MAN.door, 4.4), mh = clamp(H * 0.36, 1.2, 2.4), md = T - 0.1, mt = md * 0.56, pz = clamp(T * 0.25, 0.4, 0.8), top = y0 + ph + 0.4, log = shade(LOG, -0.02);
+  k.stage(0).box(L, y0, T, s.pave, 0, 0, 0);
+  for (const q of [-1, 1]) {
+    k.at(q * tx, 0, 0, 0, () => {
+      k.stage(0).frustum(tw, md, mh, tw, mt, shade(s.base, -0.05), 0, y0, 0); // 길 양옆의 흙 둔덕
+      layers(c, tw, md, y0, mh, (md - mt) / 2, [0, 2], 0.42);
+      k.stage(1).piece(() => { let i = 0; for (const u of bays(md - 0.3, 0.44, 2)) { const hh = mh + 0.35 + ((i++ * 7) % 3) * 0.12; k.frustum(0.4, 0.4, hh, 0.34, 0.34, i % 2 ? LOG : shade(LOG, 0.05), -q * (tw / 2 - 0.32), y0, u); } }); // 둔덕을 막아선 통나무
+    });
+    k.at(q * (tx + 0.3), 0, 0, 0, () => hurdle(c, tw - 0.6, y0 + mh, hurdleZ(c), 1.2));
+  }
+  // 문틀: 굵은 통나무 넷과 인방, 그 위의 널
+  k.stage(1);
+  for (const q of [-1, 1]) for (const v of [-1, 1]) k.drum(0.19, 0.26, ph + 0.1, 6, log, q * (pw / 2 + 0.02), y0, v * pz, false);
+  k.piece(() => { for (const v of [-1, 1]) k.box(pw + 0.9, 0.3, 0.3, s.frame, 0, y0 + ph, v * pz).box(0.26, 0.26, pz * 2 + 0.9, s.frame, v * (pw / 2 + 0.02), y0 + ph + 0.07, 0); });
+  k.stage(3, 0).box(pw + 0.9, 0.1, T - 0.3, PLANK, 0, top - 0.1);
+  thatchHip(c, pw + 1.1, T - 0.1, top, H - top, (pw + 1.2 - T) * 0.8);
+  // 안쪽으로 열어 둔 엮은 문짝 둘
+  const lw = Math.min(pw / 2, T) * 0.9, lh = ph * 0.86;
+  for (const q of [-1, 1]) k.stage(3, 0).piece(() => {
+    const x = q * (pw / 2 - 0.32);
+    k.box(0.07, lh, lw, WICKER, x, y0 + 0.08, 0);
+    for (const v of [0.12, 0.5, 0.88]) k.box(0.12, 0.09, lw + 0.04, s.frame, x, y0 + 0.08 + lh * v, 0);
+    for (const v of [-1, 1]) k.box(0.11, lh + 0.1, 0.11, s.frame, x, y0 + 0.03, v * (lw / 2));
+  });
+  drape(c, 0, y0 + ph - 1.05, pz + 0.16, Math.min(1.8, pw * 0.4), 1.05, 0, true);
+}
+
+/**
+ * 성문: 나무 문루. 길은 너비 6m, 높이 4.4m이고 안쪽으로 연 문짝 둘이 길 옆에 붙는다.
+ * 돌터는 다진 흙 대에 나무 기둥과 들보로 짠 길을 뚫고, 대 위에 붉은 기둥이 늘어선 맞배지붕의 문루를 올린다.
+ * 큰길은 벽돌을 두른 대 위에 흰 벽과 살창의 문루를 올린다. 2등급부터 처마가 두 겹이 된다.
+ */
+function gate(c: Site): void {
+  const { k, s, civ, era, level, w: L, d: T, h: H } = c;
+  if (era === 0) { gate0(c); return; }
+  const y0 = 0.1, tw = clamp(L * 0.25, 0.8, 3), pw = L - tw * 2, tx = L / 2 - tw / 2, brick = era === 2;
+  const ph = clamp(H - 3.4, MAN.door, 4.4), deck = y0 + ph + 0.54, hb = deck - 0.14 - y0, md = T - 0.1, lean = clamp(hb * 0.04, 0.1, 0.22), dt = md - lean * 2;
+  k.stage(0).box(L, y0, T, s.pave, 0, 0, 0);
+  // 길 양옆의 대: 돌터는 켜가 보이는 다진 흙, 큰길은 벽돌
+  for (const q of [-1, 1]) k.at(q * tx, 0, 0, 0, () => {
+    k.stage(1);
+    for (const v of [-1, 1]) k.box(0.3, hb - 0.2, 0.3, s.frame, 0, y0, v * (dt / 2 - 0.4)); // 속의 틀(벽이 서면 묻힌다)
+    k.stage(2).frustum(tw, md, hb * 0.5, tw, md - lean, brick ? BRICK : shade(s.base, -0.04), 0, y0, 0).frustum(tw, md - lean, hb * 0.5, tw, dt, brick ? shade(BRICK, 0.035) : s.base, 0, y0 + hb * 0.5, 0);
+    if (brick) joints(c, tw, md, y0, hb, Math.max(3, Math.round(hb / 0.7)), 1, shade(BRICK, -0.09), lean, [0, 2]); else layers(c, tw, md, y0, hb, lean, [0, 2], 0.45, true);
+  });
+  // 나무로 짠 길: 양옆의 기둥 줄과 그 위를 건너는 들보
+  k.stage(1);
+  for (const z of [-(dt / 2 - 0.2), 0, dt / 2 - 0.2]) k.piece(() => { for (const q of [-1, 1]) k.box(0.3, ph, 0.3, s.frame, q * (pw / 2 - 0.13), y0, z); k.box(pw + 0.6, 0.4, 0.32, s.frame, 0, y0 + ph, z); });
+  k.stage(3, 0).box(L - 0.16, 0.14, dt + 0.14, s.pave, 0, deck - 0.14);
+  // 안쪽으로 열어 둔 붉은 옻칠 문짝 둘
+  const lw = Math.min(pw / 2, T) * 0.94;
+  for (const q of [-1, 1]) k.stage(3, 0).piece(() => {
+    const x = q * (pw / 2 - 0.4);
+    k.box(0.14, ph * 0.95, lw, s.leaf, x, y0, 0);
+    for (const v of [0.2, 0.5, 0.8]) k.box(0.17, 0.1, lw + 0.02, brick ? s.trim : BRONZE, x, y0 + ph * 0.95 * v, 0);
+  });
+  drape(c, 0, y0 + ph - 1.1, dt / 2 - 0.03, Math.min(2.2, pw * 0.4), 1.1, 0, true);
+  const avail = H - deck;
+  if (!brick) { // 돌터: 붉은 기둥이 늘어선 트인 문루, 낮은 맞배지붕
+    const bw = L - 0.9, bd = dt - 0.3, room = (T - bd) / 2, rr = Math.min(civ.rise(c, bw, bd, { room }), Math.max(0.6, avail - 2)), ch = avail - rr, n = Math.max(2, Math.round(bw / 2.75)), cz = bd / 2 - 0.18;
+    k.stage(1);
+    for (let i = 0; i <= n; i++) for (const v of [-1, 1]) civ.column(c, (i / n - 0.5) * (bw - 0.36), v * cz, deck, ch - 0.2, 0.17);
+    k.piece(() => { for (const v of [-1, 1]) k.box(bw, 0.2, 0.26, s.frame, 0, deck + ch - 0.2, v * cz).box(0.26, 0.2, bd - 0.62, s.frame, v * (bw / 2 - 0.18), deck + ch - 0.2, 0); });
+    k.stage(2).piece(() => { // 기둥 사이를 막은 가슴막이 널
+      for (const v of [-1, 1]) k.box(bw - 0.3, 0.86, 0.08, s.leaf, 0, deck, v * cz).box(bw - 0.3, 0.09, 0.14, s.frame, 0, deck + 0.86, v * cz);
+      for (const q of [-1, 1]) k.box(0.08, 0.86, bd - 0.5, s.leaf, q * (bw / 2 - 0.18), deck, 0).box(0.14, 0.09, bd - 0.5, s.frame, q * (bw / 2 - 0.18), deck + 0.86, 0);
+    });
+    civ.roof(c, bw, bd, deck + ch, H, { room });
+    if (level > 1) for (const q of [-1, 1]) fire(c, q * tx, deck, 0, 0.8); // 2등급: 문루 안의 불 그릇
+    return;
+  }
+  // 큰길: 흰 벽과 살창의 문루
+  const bw = L - 0.9, bd = dt - 0.5, room = 0.45, yb = deck + 0.16;
+  k.stage(3, 0).box(bw + 0.5, 0.16, bd + 0.4, s.frame, 0, deck); // 문루의 밑틀
+  if (avail > 5.4) { // 2등급부터: 처마가 두 겹
+    const h1 = clamp(avail * 0.5, 3.3, 3.9), uw = bw - 2.2, ud = Math.max(1.1, bd - 0.8), yu = yb + h1 - 0.2, rr = Math.min(civ.rise(c, uw, ud, { room: 1.2 }), H - yu - 1), bh = H - yu - rr;
+    place(c, 0, 0, bw, bd, yb, yb + h1, { roof: 'under', inner: [uw, ud], floors: 1, windows: [0, 2], room });
+    frame(c, uw, ud, bh, yu, s.frame, { t: 0.24 });
+    k.stage(2).box(uw, bh, ud, s.wall, 0, yu);
+    k.stage(2, 1);
+    const vh = clamp(bh - 1.15, 0.5, 1.2);
+    for (const f of faces(uw, ud)) if (!(f.side % 2)) for (const u of bays(f.len - 0.6, 1.7)) onFace(k, f, u, yu + bh - vh - 0.3, 0.012, () => k.piece(() => { // 겹처마 사이의 살창
+      k.quad([-0.5, -0.06, 0], [0.5, -0.06, 0], [0.5, vh + 0.06, 0], [-0.5, vh + 0.06, 0], s.frame).quad([-0.44, 0, 0.006], [0.44, 0, 0.006], [0.44, vh, 0.006], [-0.44, vh, 0.006], NIGHT);
+      for (const b of [-0.22, 0, 0.22]) k.quad([b - 0.025, 0, 0.012], [b + 0.025, 0, 0.012], [b + 0.025, vh, 0.012], [b - 0.025, vh, 0.012], s.frame);
+    }));
+    civ.roof(c, uw, ud, yu + bh, H, { room: 1.2 });
+  } else place(c, 0, 0, bw, bd, yb, H, { floors: 1, windows: [0, 2], room });
+  if (level > 2) for (const q of [-1, 1]) drape(c, q * tx, y0 + hb * 0.42, md / 2 - lean * 0.42 + 0.02, 1.3, Math.min(2.4, hb * 0.48)); // 3등급: 대에 드리운 긴 천
+}
+
+const special: Civ['special'] = { hall: c => [hall0, hall1, hall2][c.era](c), wall, gate };
 
 export const china: Civ = { ...parts, special };
