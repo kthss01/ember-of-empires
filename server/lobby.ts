@@ -2,6 +2,8 @@ import { readMessage } from '../src/net/guard';
 import { PROTOCOL } from '../src/net/protocol';
 import { Room, tell, WAIT, type Wire } from './room';
 
+export { isHome, mayRead, welcome } from './door';
+
 /** 헷갈리는 글자(0과 O, 1과 I)를 뺀 방 이름의 글자 */
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const LIMIT = { rooms: 20, /** 초당 받는 말. 넘으면 끊는다. */ messages: 60, /** 말이 틀린 횟수. 넘으면 끊는다. */ wrong: 20 };

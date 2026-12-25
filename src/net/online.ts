@@ -6,11 +6,10 @@ import { uiIcon } from '../ui/icons';
 import { NetGame } from './client';
 import { MODES, SEATS, type ModeId } from './modes';
 import { PROTOCOL, type RoomView, type ToClient, type ToServer } from './protocol';
-import { badFrom, Line } from './socket';
+import { badFrom, Line, serverFor } from './socket';
 
-/** 서버의 주소. 멀티 서버는 아직 내 컴퓨터에서만 열리므로, 인터넷에 올린 공개판에서는 null이고 잇지 않고 안내만 한다. */
-const URL_ = (import.meta.env.VITE_PLAY_URL as string | undefined)
-  ?? (import.meta.env.DEV || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ? 'ws://127.0.0.1:5190/play' : null);
+/** 서버의 주소. 멀티 서버는 내 컴퓨터나 같은 공유기 안에서만 열리므로, 인터넷에 올린 공개판에서는 null이고 잇지 않고 안내만 한다. */
+const URL_ = (import.meta.env.VITE_PLAY_URL as string | undefined) ?? serverFor(location, import.meta.env.DEV);
 const STORE = 'ember-net', NAME = 'ember-net-name';
 /** 끊긴 뒤 다시 잇는 간격(ms) */
 const RETRY = 1500;

@@ -27,7 +27,7 @@ import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, uiIcon,
 import { MapSheet } from './map-sheet';
 import { canTurn } from './overlay';
 import { PauseSheet } from './pause-sheet';
-import { dayView, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
+import { dayView, fallText, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
 import type { Settings } from './settings';
 import type { WinId } from './windows';
 import { meter, stageHtml } from './windows';
@@ -236,7 +236,7 @@ export class Hud {
     this.updateWhere(state, hero);
     // 공방전과 우리 시대 소식은 가운데에 크게 띄우므로 목록에서는 뺀다.
     const news = state.events.filter(e => (e.civId === null || e.civId === civ.id) && state.time - e.time < 9 && e.kind !== 'siege' && e.kind !== 'era').slice(-3);
-    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.fall && e.fall.who !== hero.id ? '우리 편이 쓰러졌습니다' : e.text}</div>`).join(''));
+    set(this.log, news.map(e => `<div${e.kind === 'attacked' || e.kind === 'raid' ? ' class="bad"' : ''}>${e.fall ? fallText(state, e, hero) : e.text}</div>`).join(''));
     this.squads.hidden = !v.squads.length;
     this.squadButtons.forEach((b, i) => this.updateSquad(b, i, v));
     this.folk.update(state, hero);

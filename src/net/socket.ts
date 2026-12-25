@@ -1,6 +1,11 @@
 import { Slow, type Bad } from './link';
 import type { ToClient, ToServer } from './protocol';
 
+/** 이 화면이 이을 서버. 공유기 안의 주소로 열었으면 화면을 내준 그 컴퓨터(npm run server:lan)에, 내 컴퓨터에서 열었으면 내 컴퓨터에 잇는다. 그 밖에는 서버가 없다. */
+export function serverFor(page: Pick<Location, 'protocol' | 'hostname' | 'host'>, dev: boolean): string | null {
+  if (page.protocol === 'http:' && /^(10\.\d+|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(page.hostname)) return `ws://${page.host}/play`;
+  return dev || ['localhost', '127.0.0.1', '[::1]'].includes(page.hostname) ? 'ws://127.0.0.1:5190/play' : null;
+}
 /** 서버와 이어진 길 하나. 끊기면 lost를 한 번 부르고 끝난다. 다시 잇는 일은 쓰는 쪽이 새로 만들어 한다. */
 export class Line {
   private readonly socket: WebSocket;
