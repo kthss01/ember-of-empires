@@ -60,7 +60,7 @@ export function mountUp(c: Ctx, at: Vec2): boolean {
 }
 /** 말을 몰아 at으로 간다. 가까워지면 멈춰 내린다. 내린 뒤 남은 길은 걷는다. */
 export function canter(c: Ctx, v: Vehicle, at: Vec2, reach: number, hurry = false, stay = false): void {
-  const { state, u } = c, d = dist(u.pos, at), brake = (v.speed * v.speed) / (v.type === 'horse' ? 22 : 12) + 1;
+  const { state, u } = c, d = dist(u.pos, at), brake = (v.speed * v.speed) / (2 * RIDES[v.type].stop) + 1; // 탈것마다 다른 멈추는 힘을 그대로 읽는다.
   if (stalled(c, v, 5)) { putOff(state, c.bot, 'horse', 40); count(c.bot, 'horsestuck'); u.nav = null; c.bot.ramAt = undefined; getOff(c); return; }
   if (!stay && (d < Math.max(reach, 1.5) + brake || !ready(c, 'horse'))) { getOff(c); return; }
   const next = route(state, c.L, u, at, reach), dir = to(u.pos, next), bend = turnOf(v, dir);
