@@ -1,4 +1,5 @@
 import { archWall, barrel, bays, bench, BRONZE, clamp, clear, crate, door, faces, frame, gable, joints, LAMP, lifts, merlons, NIGHT, onFace, openings, reach, type RoofLook, roundel, shade, skirt, steps, stoneTower, TAU, thatch, timberTower } from './common';
+import { special } from './romeSpecial';
 import type { Block, BlockOpt, Civ, RoofKind, Site, Style } from './types';
 
 // 로마 (안쪽 아이디 `moru`). 모습의 기준은 문명 설계 글(docs/08-civilizations.md)의 "3. 로마"이다.
@@ -213,4 +214,4 @@ function portal(c: Site, pw: number, ph: number, t: number, y: number): number {
   return top;
 }
 
-export const rome: Civ = { name: '로마', styles, podium, block, rise, roof, column, shaft, parapet, course, clutter, drill, portal };
+export const rome: Civ = { name: '로마', styles, podium, block, rise, roof, column, shaft, parapet, course, clutter, drill, portal, special };
