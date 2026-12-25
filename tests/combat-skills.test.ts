@@ -56,7 +56,7 @@ describe('스킬을 쓸 수 있는 때', () => {
 });
 
 describe('검과 창', () => {
-  it('돌진베기는 6m를 파고들며 지나는 적을 벤다', () => { const { s, a, b } = ring('blade', 4); use(s, a, 0); run(s, 0.6); expect(a.pos.z).toBeGreaterThan(5); expect(lost(b)).toBeGreaterThan(5); });
+  it('내달려베기는 6m를 파고들며 지나는 적을 벤다', () => { const { s, a, b } = ring('blade', 4); use(s, a, 0); run(s, 0.6); expect(a.pos.z).toBeGreaterThan(5); expect(lost(b)).toBeGreaterThan(5); });
   it('방패치기는 밀치고 비틀거리게 한다', () => { const { s, a, b } = ring('blade', 2); use(s, a, 1); run(s, 0.3); expect(b.act?.kind).toBe('stagger'); run(s, 0.4); expect(b.pos.z).toBeGreaterThan(2.5); });
   it('회오리베기는 뒤의 적도 벤다', () => { const { s, a, b } = ring('blade', -2); const c = makeUnit(s, 1, 'bulwark', { x: 2, z: 0 }); use(s, a, 2); run(s, 0.8); expect(lost(b)).toBeGreaterThan(5); expect(c.hp).toBeLessThan(c.maxHp); });
   it('꿰뚫기는 줄지어 선 적을 모두 찌른다', () => { const { s, a, b } = ring('spear', 2); const c = makeUnit(s, 1, 'bulwark', { x: 0, z: 4.6 }); c.act = { kind: 'stagger', skill: null, step: 0, at: 0, hitAt: 0, until: 9, dir: { x: 0, z: 1 }, done: true, hit: [] }; use(s, a, 0); run(s, 0.5); expect(lost(b)).toBeGreaterThan(5); expect(c.hp).toBeLessThan(c.maxHp); });

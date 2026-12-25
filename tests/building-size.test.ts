@@ -9,7 +9,8 @@ import { WONDER_IDS } from '../src/sim/techs';
 import { starNear } from '../src/sim/victory';
 import { applyCommand, step } from '../src/sim/step';
 import { clearedBy, placementIssue, placementProblem, recomputeTerritory, siteIssue, snapBarrier, wallLine } from '../src/sim/territory';
-import { makeVehicle } from '../src/sim/vehicle';
+import { lowCover, tallOf } from '../src/sim/shots';
+import { loadOf, makeVehicle } from '../src/sim/vehicle';
 import { createGame, makeBuilding } from '../src/sim/world';
 import { dist } from '../src/sim/util';
 import type { BuildingType, Good } from '../src/sim/types';
@@ -178,4 +179,30 @@ describe('새 시대의 큰 건축', () => {
       run(s, 120); for (const x of s.buildings) expect(between(x.type, x.pos, x.rot, key, plot, 0), `${aim} ${x.type}`).toBeGreaterThanOrEqual(SPACING.gap - 1e-6);
     }
   }, 60000);
+});
+
+describe('새 크기와 탈것, 엄폐', () => {
+  const saddle = (type: 'horse' | 'cart' | 'ram', b: BuildingType, from: { x: number; z: number }) => {
+    const s = arena(); s.nodes = []; const u = hero(s), x = done(s, 0, b, { x: 0, z: 0 }), v = makeVehicle(s, 0, type, from); u.pos = { ...from };
+    expect(applyCommand(s, { type: 'ride', unitId: u.id })).toBeNull();
+    return { s, x, v, go: (dir: { x: number; z: number }, seconds: number) => { for (let k = 0; k < seconds / TICK; k++) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ dir }) }); step(s, TICK); } } };
+  };
+  it('비스듬히 다가간 말과 짐수레는 큰 벽을 따라 돌고, 똑바로 다가가면 선다', () => {
+    for (const type of ['horse', 'cart'] as const) {
+      const slant = saddle(type, 'barracks', { x: -5.4, z: -15 }); slant.go({ x: 0.6, z: 0.8 }, 9); expect(slant.v.pos.z, type).toBeGreaterThan(SIZE.barracks.d / 2); expect(slant.v.hp).toBe(slant.v.maxHp);
+      const front = saddle(type, 'barracks', { x: 0, z: -15 }); front.go({ x: 0, z: 1 }, 9); expect(front.v.pos.z, type).toBeLessThan(-SIZE.barracks.d / 2);
+    }
+  });
+  it('우리 성문은 가운데로 지나가고 문루에는 부딪힌다', () => {
+    const way = saddle('ram', 'gate', { x: 0.8, z: -9 }); way.go({ x: 0, z: 1 }, 14); expect(way.v.pos.z).toBeGreaterThan(5);
+    const post = saddle('cart', 'gate', { x: SIZE.gate.w / 2 - 0.6, z: -9 }); post.go({ x: 0, z: 1 }, 8); expect(post.v.pos.z).toBeGreaterThan(-5); expect(post.v.pos.z).toBeLessThan(0);
+  });
+  it('짐수레는 큰 공사터의 어느 면과 귀퉁이에서도 자재를 내린다', () => {
+    const f = SIZE.greatgate;
+    for (const [a, c] of [[0, 1], [1, 0], [1, 1]]) { const { s, x, v, go } = saddle('cart', 'greatgate', { x: a * (f.w / 2 + 1.8), z: c * (f.d / 2 + 1.8) }); x.progress = 0; x.delivered = {}; v.load = { stone: 40 }; go({ x: 0, z: 0 }, 6); expect(x.delivered.stone).toBeCloseTo(40); expect(loadOf(v)).toBeCloseTo(0); expect(s.buildings).toContain(x); }
+  });
+  it('터만 닦은 큰 건축은 화살을 막지 않고, 가슴 높이로 올라간 벽 뒤에는 숨을 수 있다', () => {
+    const s = arena(); s.nodes = []; const pad = done(s, 0, 'launchpad', { x: 0, z: 0 }); pad.progress = 0.1; expect(tallOf(pad)).toBeLessThanOrEqual(0.5);
+    s.buildings.pop(); const b = done(s, 0, 'barracks', { x: 0, z: 0 }), at = { x: 0, z: SIZE.barracks.d / 2 + 0.6 }; b.progress = 0.25; expect(lowCover(s, lookup(s), at)).toBe(true); b.progress = 1; expect(lowCover(s, lookup(s), at)).toBe(false);
+  });
 });

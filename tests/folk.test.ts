@@ -107,6 +107,11 @@ describe('주민에게 내리는 명령', () => {
     };
     expect(count('gather')).toBe(0); expect(count('even')).toBe(2); expect(count('build')).toBe(3);
   });
+  it('명령하면 쉬던 주민이 바로 일어나지만, 거듭 눌러 쉬는 시간을 없앨 수는 없다', () => {
+    const s = village(); for (let i = 0; i < 4; i++) node(s, 'wood', near(s, 14, i * 4 - 6)); hero(s).pos = { x: 0, z: 60 };
+    const idle = (work: FolkWork) => { for (const u of folkOf(s, 0)) { u.target = null; u.carry = null; u.mind!.until = s.time + 15; } applyCommand(s, { type: 'folkWork', civId: 0, work }); run(s, 1); return folkOf(s, 0).filter(u => u.target === null).length; };
+    run(s, 1); expect(idle('gather')).toBe(0); expect(idle('even')).toBe(3); run(s, 60); expect(idle('gather')).toBe(0);
+  });
   it('따라오기는 우리 편 캐릭터만 따른다', () => {
     const s = village(), u = hero(s), foe = s.units.find(x => x.bot)!;
     expect(applyCommand(s, { type: 'folkWar', civId: 0, war: 'follow', leadId: foe.id })).not.toBeNull(); expect(s.civs[0].folk!.war).toBe('guard');

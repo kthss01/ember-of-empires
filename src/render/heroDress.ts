@@ -13,10 +13,10 @@ import { ball, band, CELLS, ease, facet, lerp, lid, shell, sweep, TAU, type Cell
 // 시대가 오르면 가죽에서 베옷, 물들인 옷으로 바뀌고 직업과 입은 장비가 겉으로 드러난다.
 
 /** 옷과 장신구에 쓰는 색. 옷 색은 문명과 시대가 정하고, 쇠붙이는 시대에 따라 뼈와 돌에서 청동, 강철로 바뀐다. */
-export function palette(f: FactionId, era: LookEra): Pal {
-  const t = CIVS[f].tones[era];
+export function palette(f: FactionId, era: LookEra, dye?: string): Pal {
+  const t = CIVS[f].tones[era], main = dye ?? t.main;
   return {
-    main: t.main, deep: blend(t.main, '#1d1a22', 0.42), accent: t.accent, accent2: t.accent2,
+    main, deep: blend(main, '#1d1a22', 0.42), accent: t.accent, accent2: t.accent2,
     linen: t.linen, hide: t.hide, fur: '#cdb89a', leather: era === 2 ? '#5e3b29' : '#6f4a33', strap: '#8c6242', wood: '#80593a',
     metal: ['#e6dabd', '#c98a48', '#b9c3ca'][era], metal2: ['#8d9093', '#a36c35', '#e6b450'][era], shiny: era === 0 ? 0 : 1,
     scarf: t.scarf ?? '#a83a33', gold: '#e6b450',
@@ -29,7 +29,7 @@ export const cellOf = (l: Look): Cell => { const c = CIVS[l.faction].cell; retur
 
 /** 주인공 한 사람의 모델. shade는 그림자만 드리우는 단순한 모습이다. */
 export function heroModel(l: Look): { body: THREE.BufferGeometry; shade: THREE.BufferGeometry } {
-  const k = new SkinKit(), c = CIVS[l.faction], p = palette(l.faction, l.era);
+  const k = new SkinKit(), c = CIVS[l.faction], p = palette(l.faction, l.era, l.dye);
   /** 문명의 것이 있으면 그것을, 없거나 false를 돌려주면 공통 모습을 쓴다. */
   const use = (own: Part | undefined, base: Part) => { if (!own || own(k, l, p) === false) base(k, l, p); };
   face(k, l); use(c.hair, () => hair(k, l, p.scarf)); hands(k, l.skin);

@@ -4,7 +4,9 @@ import { holdCamp } from './civs';
 import { isNight } from './clock';
 import { hurtUnit, note, startSwing } from './combat';
 import { costEntries, GOOD_NAMES } from './goods';
-import { BAG, isBeast, ITEMS } from './items';
+import { giveGear } from './bag';
+import { isBeast, ITEMS } from './items';
+import { rollPerks } from './perks';
 import { ownerAt } from './law';
 import { landOf, sample } from './land';
 import type { Lookup } from './lookup';
@@ -55,9 +57,9 @@ function reward(state: GameState, camp: Camp, civId: number): void {
   let gear = '';
   if (near.length && random(state) < spec.gear) {
     const u = near[Math.floor(random(state) * near.length)], item = lootItem(state, u, civ.era);
-    if (item && u.bag.length < BAG) {
+    if (item) {
       const luck = random(state) * (0.7 + camp.level * 0.3), grade: Grade = luck > 1.25 ? 3 : luck > 0.8 ? 2 : 1;
-      u.bag.push({ item, plus: 0, grade }); gear = `, ${ITEMS[item].name}`;
+      giveGear(state, u, { item, plus: 0, grade, ...(grade >= 2 && { perks: rollPerks(state, item, grade) }) }); gear = `, ${ITEMS[item].name}`;
     }
   }
   for (const u of near) note(state, { at: u.pos, kind: 'gain', amount: got.gold, by: u.id, to: u.id, good: 'gold' });
@@ -66,7 +68,7 @@ function reward(state: GameState, camp: Camp, civId: number): void {
 /** 지금 시대에 쓸 만한 무기나 옷, 가끔 장신구 */
 function lootItem(state: GameState, u: Unit, era: number): ItemId | null {
   if (random(state) < 0.25) return (['fang', 'shell', 'ember', 'feather'] as ItemId[])[Math.floor(random(state) * 4)];
-  const tier = Math.min(3, era + 1), slots = ['weapon', 'head', 'body', 'feet', 'cloak'] as const, slot = slots[Math.floor(random(state) * slots.length)];
+  const tier = era + 1, slots = ['weapon', 'head', 'body', 'feet', 'cloak'] as const, slot = slots[Math.floor(random(state) * slots.length)];
   const all = (Object.keys(ITEMS) as ItemId[]).filter(i => ITEMS[i].slot === slot && ITEMS[i].tier === tier), mine = u.gear.weapon && ITEMS[u.gear.weapon.item].weapon;
   const pick = slot === 'weapon' && mine ? all.filter(i => ITEMS[i].weapon === mine) : all;
   return pick.length ? pick[Math.floor(random(state) * pick.length)] : null;

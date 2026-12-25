@@ -7,6 +7,7 @@ import { face } from './move';
 import { note } from './combat';
 import { buildNear, buildProblem, workOn } from './build';
 import { forge, forgeNear } from './craft';
+import { perkOf } from './perks';
 import { gap } from './shape';
 import { carryMax, gatherRate, toolTier, train } from './stats';
 import { knows, TECHS } from './techs';
@@ -77,7 +78,7 @@ function tend(state: GameState, L: Lookup, u: Unit, dt: number): Building | null
 /** 자원마다 곁들여 나오는 것. 박자를 맞혔고 가락이 이어질수록 잘 나온다. */
 function bonus(state: GameState, u: Unit, node: ResourceNode, hit: boolean): void {
   const extra = NODES[node.kind].extra;
-  if (!extra || random(state) >= extra.chance * (hit ? 1.3 + u.rhythm * 0.15 : 1)) return;
+  if (!extra || random(state) >= extra.chance * (1 + perkOf(u.gear[NODES[node.kind].by], 'thrifty')) * (hit ? 1.3 + u.rhythm * 0.15 : 1)) return;
   state.civs[u.civId].stock[extra.good] += extra.amount;
   note(state, { at: node.pos, kind: 'gain', amount: extra.amount, by: u.id, to: u.id, good: extra.good });
 }

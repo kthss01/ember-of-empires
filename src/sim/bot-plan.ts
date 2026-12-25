@@ -1,22 +1,24 @@
+import { roundsOf } from './arms';
 import { campReach, canClear } from './bot-fight';
 import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAST, YARD, yardNear, yardProblem } from './finale';
 import { cultureGoal, OBSERVE, starNear, starProblem, victories, type VictoryKind } from './victory';
 import { cardChores, swapTo } from './bot-cards';
 import { skillAt } from './skills';
+import { bagSize, changeWait, outdatedIn, spotFor, STALL, wornAt } from './bag';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
 import { BUILDINGS, ERAS, LAND, LAST_ERA, SIEGE, SPACING, TILE, UPGRADE } from './config';
 import { stageNeeds, standBy, taskFor, tasksOf } from './build';
 import { eraCost } from './era';
 import { costEntries, LOT, NODES, PRICES, RECIPES, startCost } from './goods';
-import { DISHES, gearWorth, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
+import { DISHES, gearWorth, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS, BOMBS } from './items';
 import { mercCount, mercLimit, mercPrice, upkeepPay } from './merc';
 import { needsHands } from './folk';
 import { between, gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf, WONDER_IDS } from './techs';
 import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem, siteIssue } from './territory';
-import type { Bot, Building, BuildingType, Civ, Command, Cost, DishId, FolkWar, FolkWork, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId } from './types';
+import type { Bot, Building, BuildingType, Civ, Command, Cost, DishId, FolkWar, FolkWork, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId, Tier, GunId, Gear, Unit, WearSlot } from './types';
 import { dist, nearest, random } from './util';
 import { isBig, isWonder } from './wonders';
 import { nodeNear, nodeProblem } from './work';
@@ -103,12 +105,23 @@ function buy(c: Ctx, good: Good): boolean {
 
 interface Want { key: string; cost: Cost; /** 이만큼만 있어도 시작한다 */ start?: Cost; act(): void }
 const item = (c: Ctx, id: ItemId): Want | null => {
-  const spec = ITEMS[id], now = c.u.gear[spec.slot];
-  if (now && ITEMS[now.item].tier >= spec.tier) return null;
-  if (c.u.bag.some(g => ITEMS[g.item].slot === spec.slot && ITEMS[g.item].tier >= spec.tier)) return null;
+  const spec = ITEMS[id];
+  if ([c.u.gear[spec.slot], spec.slot === 'weapon' ? wornAt(c.u, 'spare') : null, ...c.u.bag].some(g => g && ITEMS[g.item].slot === spec.slot && ITEMS[g.item].tier >= spec.tier)) return null;
   if (!has(c, 'workshop') || c.civ.era < spec.tier - 1 || (spec.tech && !knows(c.civ, spec.tech)) || !may(c, { type: 'craft', unitId: c.u.id, item: id })) return null;
   return { key: id, cost: spec.cost, act: () => setGoal(c, 'craft', id) };
 };
+/** 장터에서 헌 장비를 내놓고, 다른 문명이 내놓은 것 가운데 지금 것보다 뚜렷이 나은 것을 산다. */
+const wares = (c: Ctx): Gear[] => outdatedIn(c.u).filter(g => !g.lock).slice(0, Math.max(0, STALL.max - (c.civ.stall?.length ?? 0)));
+const bargain = (c: Ctx): { civ: number; id: number } | null => {
+  if (c.state.siege.phase === 'active' || c.u.bag.length >= bagSize(c.u)) return null;
+  let best: { civ: number; id: number } | null = null, gain = 1.12;
+  for (const o of c.state.civs) if (o !== c.civ && !o.wild) for (const { gear: g, price } of o.stall ?? []) {
+    const old = wornAt(c.u, botSpot(c.u, g)), more = old ? gearWorth(g) / Math.max(1, gearWorth(old)) : 1.5;
+    if (more > gain && price <= c.civ.stock.gold * 0.5 && ITEMS[g.item].weapon !== 'gun') { gain = more; best = { civ: o.id, id: g.id! }; }
+  }
+  return best;
+};
+const stallTrip = (c: Ctx): Want | null => (has(c, 'market') && ready(c, 'stall') && (wares(c).length > 0 || bargain(c)) ? { key: 'stall', cost: {}, act: () => { putOff(c.state, c.bot, 'stall', 150); setGoal(c, 'market', 'stall'); } } : null);
 const building = (c: Ctx, type: BuildingType, n = 1, toward?: ResourceKind): Want | null => {
   const { state, u } = c;
   if (buildingCount(state, u.civId, type) >= n || buildingLock(state, u.civId, type) || !ready(c, `place:${type}`)) return null;
@@ -146,6 +159,8 @@ const relocate = (c: Ctx): Want | null => {
   if (!worst || only(worst) > 9) return null;
   return { key: 'move:outpost', cost: BUILDINGS.outpost.cost, act: () => { putOff(state, c.bot, 'move', 100); c.out.push({ type: 'demolish', civId: u.civId, buildingId: worst.id }); c.bot.planAt = state.time + 0.3; } };
 };
+/** 이 시대에 배울 것이 없는데 지식만 쌓이고 있다. 지는 쪽이 용병과 봉화대에 다 써 버려 뒤처지지 않게, 이때는 시대부터 연다. */
+const overdue = (civ: Civ): boolean => civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && civ.knowledge >= 500;
 const hire = (c: Ctx, n: number): Want | null => {
   const { state, u, civ } = c, have = mercCount(state, u.civId);
   if (!has(c, 'barracks') || have >= Math.min(n, mercLimit(state, u.civId)) || !ready(c, '*hire')) return null;
@@ -153,7 +168,7 @@ const hire = (c: Ctx, n: number): Want | null => {
   const land = state.tiles.reduce((k, t) => k + (t === u.civId ? 1 : 0), 0);
   if (c.bot.aim === 'science' && has(c, 'observatory') && civ.stock.gold < STARS[3].gold! + 60) return null;
   // 다음 시대를 열 준비가 됐으면 그 금은 남겨 둔다.
-  if (civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && have >= 3 && civ.stock.gold < (eraCost(state, civ).gold ?? 0) + 60) return null;
+  if (civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && (have >= 3 || overdue(civ)) && civ.stock.gold < (eraCost(state, civ).gold ?? 0) + 60) return null;
   if (civ.debt || upkeepPay(state, u.civId).gold > land * LAND.gold + civ.stock.gold / 8) return null;
   const mix = state.units.filter(x => x.civId === u.civId && x.squadId !== null && x.activity !== 'down').map(x => x.kind), of = (k: UnitKind) => mix.filter(x => x === k).length;
   const kind = civ.era >= 2 && knows(civ, 'gunpowder') && of('musketeer') < 2 ? 'musketeer' : civ.era >= 1 && of('bulwark') < 2 ? 'bulwark' : of('archer') < of('pikeman') ? 'archer' : 'pikeman';
@@ -215,7 +230,8 @@ const marvel = (c: Ctx, n: number): Want | null => {
 const potion = (c: Ctx, n: number): Want | null =>
   c.u.potions >= n || !knows(c.civ, 'fire') || !(has(c, 'workshop') || has(c, 'cookfire')) || !may(c, { type: 'craft', unitId: c.u.id, item: 'potion' }) ? null : { key: 'potion', cost: { herb: 5, food: 6 }, act: () => setGoal(c, 'craft', 'potion') };
 const ammo = (c: Ctx): Want | null =>
-  c.u.gear.weapon?.item !== 'gun3' || c.u.ammo >= 12 || !may(c, { type: 'craft', unitId: c.u.id, item: 'ammo' }) ? null : { key: 'ammo', cost: { powder: 2, bronze: 1 }, act: () => setGoal(c, 'craft', 'ammo') };
+  ![c.u.gear.weapon, wornAt(c.u, 'spare'), ...c.u.bag].some(g => g && ITEMS[g.item].weapon === 'gun') || c.u.ammo >= 12 || !may(c, { type: 'craft', unitId: c.u.id, item: 'ammo' }) ? null : { key: 'ammo', cost: { powder: 2, bronze: 1 }, act: () => setGoal(c, 'craft', 'ammo') };
+const bombs = (c: Ctx): Want | null => ((c.u.bombs ?? 0) > 0 || !knows(c.civ, BOMBS.tech) || !may(c, { type: 'craft', unitId: c.u.id, item: 'bomb' }) ? null : { key: 'bomb', cost: BOMBS.cost, act: () => setGoal(c, 'craft', 'bomb') });
 const temper = (c: Ctx, slot: Slot, to: number): Want | null => {
   const g = c.u.gear[slot];
   return !g || g.plus >= Math.min(to, TEMPER.max) || !has(c, 'workshop') || !may(c, { type: 'temper', unitId: c.u.id, slot }) ? null : { key: `temper:${slot}`, cost: temperCost(g.item, g.plus), act: () => setGoal(c, 'temper', slot) };
@@ -229,11 +245,16 @@ function dish(c: Ctx, n = 1): Want | null {
 }
 /** 캐릭터마다 손에 익은 무기가 다르다. */
 const FAVORITE: Exclude<WeaponKind, 'gun'>[] = ['blade', 'spear', 'bow', 'cleaver', 'maul'];
-function weapon(c: Ctx, tier: 1 | 2 | 3): Want | null {
+/** 굴뚝과 번갯불에서는 활과 창, 싸움도끼를 들던 캐릭터가 총으로 바꾼다. 검과 방패, 큰메는 그대로 쓴다. */
+const GUNS: Partial<Record<WeaponKind, [GunId, GunId]>> = { bow: ['rifle4', 'auto5'], spear: ['rifle4', 'sniper5'], cleaver: ['pistol4', 'shotgun5'] };
+/** 둘 가운데 하나는 닮은 새 종류를 든다. AI가 여느 무기만큼 다루는 것만 넣는다. */
+const KIN: Partial<Record<string, ItemId>> = { blade2: 'twin2', blade3: 'twin3', cleaver1: 'flail1', cleaver2: 'flail2', cleaver3: 'flail3' };
+function weapon(c: Ctx, tier: Tier): Want | null {
   let kind = FAVORITE[(c.u.id + c.civ.id) % FAVORITE.length];
-  if (c.bot.aim === 'conquest' && tier === 3) kind = 'maul'; // 건물을 무너뜨리기 좋다.
+  if (c.bot.aim === 'conquest' && tier >= 3) kind = 'maul'; // 건물을 무너뜨리기 좋다.
   if (kind === 'bow' && tier === 1 && !knows(c.civ, 'cord')) kind = 'spear';
-  return item(c, `${kind}${tier}`);
+  const gun = tier >= 4 ? GUNS[kind]?.[tier - 4] : undefined;
+  return item(c, gun && knows(c.civ, 'gunpowder') && knows(c.civ, ITEMS[gun].tech!) ? gun : (Math.floor((c.u.id + c.civ.id) / FAVORITE.length) % 2 ? KIN[`${kind}${tier}`] : undefined) ?? `${kind}${tier}`);
 }
 
 /** 갖고 싶은 것을 급한 순서로. 앞의 것이 막히면 뒤의 것을 한다. */
@@ -246,7 +267,7 @@ function wants(c: Ctx): (Want | null)[] {
     building(c, 'house', 2), temper(c, 'axe', 1),
   ];
   const base = [
-    food, muster(c, 200), dawn, ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
+    food, muster(c, 200), dawn, stallTrip(c), ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
     building(c, 'house', 2), building(c, 'mine', 1, era ? 'copper' : undefined), item(c, 'axe2'), weapon(c, 2), item(c, 'body2'), building(c, 'outpost', 5), dish(c, 2), item(c, 'body1'), item(c, 'head1'), item(c, 'feet1'),
   ];
   if (era === 1) return [
@@ -254,7 +275,7 @@ function wants(c: Ctx): (Want | null)[] {
     building(c, 'house', 3), building(c, 'storehouse', 2), hire(c, n(3, 6)), building(c, 'outpost', n(6, 9)), temper(c, 'weapon', n(1, 2)), marvel(c, easy && aim !== 'culture' ? 0 : 1), building(c, 'monument', 1), raise(c, 'workshop', 2), raise(c, 'house', 2),
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 4)]), building(c, 'outpost', 20), raise(c, 'farm', 2), raise(c, 'tower', 2),
   ];
-  const army = [weapon(c, 3), item(c, 'body3'), ammo(c), hire(c, n(4, 9)), item(c, 'head3'), item(c, 'feet3')], finish: (Want | null)[] =
+  const army = [weapon(c, 3), item(c, 'body3'), ammo(c), hire(c, n(4, 9)), item(c, 'head3'), item(c, 'feet3'), ...(era >= 3 ? [weapon(c, 4), item(c, 'body4'), item(c, 'head4')] : []), ...(era >= 4 ? [weapon(c, 5), item(c, 'body5'), item(c, 'head5'), bombs(c)] : [])], finish: (Want | null)[] =
     aim === 'culture' ? [worldFeast(c), building(c, 'stage'), yard(c), building(c, 'wonder'), marvel(c, era - 1), building(c, 'monument', 3), building(c, 'stage', 2), marvel(c, era), building(c, 'monument', 6), building(c, 'stage', 3), building(c, 'academy', 3), marvel(c, 8)]
       : aim === 'science' ? [rocket(c), building(c, 'launchpad'), building(c, 'observatory'), stars(c), marvel(c, 1), building(c, 'market'), building(c, 'academy', 4), raise(c, 'academy', 2), marvel(c, 1), stars(c, true)]
         : aim === 'conquest' ? [...engines(c), ...army, building(c, 'barracks', 3), building(c, 'house', 5)]
@@ -262,10 +283,11 @@ function wants(c: Ctx): (Want | null)[] {
   // 새 시대의 재료: 석탄과 석유가 나는 땅에 채굴장을 세운다.
   const modern = [era >= 3 && knows(civ, 'steam') ? building(c, 'mine', 3, 'iron') : null, era >= 4 && knows(civ, 'drilling') ? building(c, 'mine', 4, 'oil') : null, era >= 3 ? building(c, 'academy', 3) : null];
   return [
+    ...(overdue(civ) ? [food, dawn] : []),
     // 땅을 노리면 먹을 것과 최소한의 용병만 챙기고 봉화대부터 늘리고 올린다.
-    ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
+    ...(aim === 'land' && !easy ? [food, muster(c, 200), weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), stallTrip(c), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
     // 문화와 과학은 큰 건축이 오래 걸리므로 갖출 것만 갖추면 곧바로 시작한다.
-    ...(aim === 'culture' || aim === 'science' ? [food, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, dawn, item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), hire(c, n(2, 4)), ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
+    ...(aim === 'culture' || aim === 'science' ? [food, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, dawn, stallTrip(c), item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), hire(c, n(2, 4)), ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
     temper(c, 'weapon', 3), temper(c, 'body', 2), building(c, 'slingtower', n(0, 2)), building(c, 'market'), marvel(c, easy ? 0 : 1), raise(c, 'house', 2), raise(c, 'barracks', 2), raise(c, 'tower', 2), building(c, 'monument', 2), building(c, 'stage'),
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 6)]),
   ];
@@ -462,6 +484,12 @@ export function perform(c: Ctx): boolean {
       if (!at) return true;
       if (!walkTo(c, at, 2.5)) return false;
       press(c);
+      if (bot.kind === 'stall') {
+        for (const g of wares(c)) c.out.push({ type: 'sell', unitId: u.id, id: g.id!, price: 0 });
+        const buy = bargain(c);
+        if (buy) c.out.push({ type: 'buyGear', unitId: u.id, ...buy });
+        return true;
+      }
       const id = u.id, kind = bot.kind!, cmd: Command = bot.goal === 'cook' ? { type: 'cook', unitId: id, dish: kind as DishId } : bot.goal === 'hire' ? { type: 'hire', unitId: id, kind: kind as UnitKind } : bot.goal === 'market' ? { type: 'trade', unitId: id, good: kind as Good, buy: true }
         : bot.goal === 'temper' ? { type: 'temper', unitId: id, slot: kind as Slot } : { type: 'craft', unitId: id, item: kind as ItemId, ...(civ.stock.gem > 9 && ITEMS[kind as ItemId]?.tier > 1 && { gem: true }) };
       if (may(c, cmd)) c.out.push(cmd);
@@ -546,11 +574,19 @@ export function chores(c: Ctx): void {
   if (policy !== civ.policy && state.time >= civ.policyAt) send({ type: 'setPolicy', civId: civ.id, policy });
   villageOrders(c, send);
   if (u.fed < 55 && state.time - u.foughtAt > 7) { const d = (['feast', 'stew', 'bread', 'roast', 'tea'] as DishId[]).find(x => (u.dishes[x] ?? 0) > 0 && ready(c, `eat:${x}`)); if (d) send({ type: 'eat', unitId: u.id, dish: d }); }
-  if (u.act || !u.bag.length || !ready(c, '*equip')) return;
-  const better = u.bag.findIndex(g => { const old = u.gear[ITEMS[g.item].slot]; return ITEMS[g.item].weapon !== 'gun' && (!old || gearWorth(g) > gearWorth(old)); });
-  if (better >= 0) send({ type: 'equip', unitId: u.id, index: better });
-  else if (u.bag.length > 8) send({ type: 'discard', unitId: u.id, index: 0 });
+  // 장터가 생기면 헌것을 녹이지 않고 모아 두었다가 내놓는다.
+  if (has(c, 'market') !== !!u.keepOld) send({ type: 'keepOld', unitId: u.id, on: has(c, 'market') });
+  if (u.act || !ready(c, '*equip')) return;
+  // 총은 총알이 넉넉할 때 들고, 다 떨어지면 다른 무기로 바꾼다.
+  const spare = wornAt(u, 'spare'), hand = u.gear.weapon, fit = (g: Gear) => ITEMS[g.item].weapon !== 'gun' || u.ammo >= 10, dry = !!hand && ITEMS[hand.item].weapon === 'gun' && u.ammo <= 0 && roundsOf(u) <= 0;
+  if (spare && fit(spare) && (dry || gearWorth(spare) > (hand ? gearWorth(hand) : 0))) { send({ type: 'swapArms', unitId: u.id }); return; }
+  if (!u.bag.length || changeWait(state, u) > 0) return;
+  const better = u.bag.findIndex(g => { const old = wornAt(u, botSpot(u, g)); return fit(g) && (!old || (dry && old === hand) || gearWorth(g) > gearWorth(old)); });
+  if (better >= 0) send({ type: 'equip', unitId: u.id, index: better, slot: botSpot(u, u.bag[better]) });
+  else if (u.bag.length > 8) { const old = outdatedIn(u)[0]; send(old ? { type: 'melt', unitId: u.id, ids: [old.id!] } : { type: 'discard', unitId: u.id, index: 0 }); }
 }
+/** 상대 AI는 좋은 무기를 곧바로 손에 든다. */
+const botSpot = (u: Unit, g: Gear): WearSlot => (ITEMS[g.item].slot === 'weapon' ? 'weapon' : spotFor(u, g));
 /** 주민에게 내리는 명령 둘. 정복을 노리면 무기를 든 주민을 데리고 나선다. */
 function villageOrders(c: Ctx, send: (cmd: Command) => void): void {
   const { state, u, civ, bot } = c, folk = civ.folk;

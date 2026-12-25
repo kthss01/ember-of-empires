@@ -280,6 +280,8 @@ export const FOLK = {
   first: 3, gather: 0.25, build: 0.25, carry: 5, use: 0.4, crew: 2, rest: 13, pace: 0.8, shy: 5, fear: 12, patience: 40,
   /** 빈자리에 다음 사람이 오기까지의 초. 공방전 중에는 아무도 오지 않는다. */
   back: 12,
+  /** 명령으로 쉬는 주민을 깨울 수 있는 사이. 단추를 거듭 눌러 쉬는 시간을 없애지 못하게 한다. */
+  wake: 60,
   want: { wood: 200, stone: 180, food: 110, fiber: 60 } as Partial<Record<ResourceKind, number>>,
   /** 문명 수마다, 시대별 주민의 한도와 용병까지 더한 한도 */
   cap: { 2: [5, 6, 7, 8, 8], 3: [5, 5, 6, 7, 7], 4: [4, 4, 5, 5, 5] } as Record<number, number[]>,

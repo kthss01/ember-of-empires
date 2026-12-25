@@ -68,6 +68,12 @@ export interface Drive {
   club: boolean;
   /** 총을 재는 진행 0~1. 재지 않으면 null */
   reload: number | null;
+  /** 다시 재는 법. ball은 화약을 붓고 다지고, mag는 탄창을 갈고, each는 총알을 하나씩 넣는다. */
+  way?: 'ball' | 'mag' | 'each';
+  /** 방금 쏜 총의 반동이 몸에 남은 정도 0~1.2 */
+  kick?: number;
+  /** 낮은 것 뒤에 숙이거나(1) 받침을 세우고 무릎을 꿇은(0.7) 정도 */
+  low?: number;
   /** 일하는 박자 0~1. 1이 되는 순간 내려친다. */
   beat: number;
   weapon: WeaponKind; step: number; skill: SkillId | null;
@@ -94,8 +100,14 @@ class Spring {
 const LID_OPEN = -0.92;
 /** 손아귀가 쥔 것을 앞으로 기울인 정도 */
 const GRIP = 0.35;
+/** 탄창을 갈 때 총을 세우고, 오른쪽으로 틀고, 눕히는 각도. 뒤에서 보아도 총의 옆이 보인다. */
+const TILT = [-0.55, -0.6, -0.5];
+/** 꽂을대로 다지는 총은 더 세우되, 몸에 가리지 않게 오른쪽으로 기울인다. */
+const TILT_BALL = [-0.95, -0.95, -0.2];
+/** 탄창이 들어가는 자리와, 탄창을 빼며 왼손이 총에서 멀어지는 길이(m). 총의 아래쪽으로 곧게 빼야 몸에 가리지 않는다. */
+export const WELL = 0.16, FETCH = 0.17;
 const wrap = (a: number) => a - Math.floor(a / TAU) * TAU;
-const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), e1 = new THREE.Euler();
+const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), e1 = new THREE.Euler(), e2 = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export class Motion {
   /** 개발 중에 자세를 손으로 맞춰 보는 값 */
@@ -118,6 +130,11 @@ export class Motion {
   private cape = [new Spring(), new Spring()];
   private tail = [new Spring(), new Spring()];
   private hang = new Spring();
+  private tilt = [0, 0, 0];
+  /** 왼손이 탄창 자리로 간 정도와 허리춤으로 내려간 정도 0~1 */
+  private reachIn = 0;
+  private well = WELL;
+  reachDown = 0;
 
   constructor(id: number) { this.seed = id * 7.13; this.clock = id; }
   private random(): number { this.seed = (this.seed * 9301 + 49297) % 233280; return this.seed / 233280; }
@@ -129,6 +146,8 @@ export class Motion {
     this.effort = 0;
     this.base(T, d);
     this.act(T, d, kind);
+    if (d.low) this.crouch(T, d.low, kind === 'aim');
+    if (d.kick) this.jolt(T, d.kick);
     if (d.hurt > 0) T.add('chest', -0.16 * d.hurt, 0.1 * d.hurt).add('head', -0.2 * d.hurt, 0, 0.12 * d.hurt);
     if (Motion.debug?.pose) T.to(Motion.debug.pose);
     if (d.mode !== this.mode) {
@@ -148,8 +167,11 @@ export class Motion {
     this.sway(rig, d, kind);
     this.face(rig, d, kind);
     rig.root.parent?.updateMatrixWorld(true);
+    const fill = kind === 'reload', tilt = d.way === 'ball' ? TILT_BALL : TILT, ease14 = Math.min(1, d.dt * 14);
+    this.tilt.forEach((x, i) => { this.tilt[i] += ((fill ? tilt[i] : 0) - x) * ease14; });
+    if (!fill) this.reachDown = this.reachIn = 0;
     if (s[AIM] > 0.01) this.aim(rig, d, s[AIM]);
-    if (s[HOLD] > 0.01 && d.support !== null) this.grasp(rig, d.support, s[HOLD]);
+    if (s[HOLD] > 0.01 && d.support !== null) this.grasp(rig, lerp(d.support, this.well, this.reachIn), s[HOLD], fill && d.way === 'ball' ? 0 : this.reachIn * 0.12 + this.reachDown * FETCH);
   }
 
   /** 서기, 걷기, 달리기. 빠르기에 따라 저절로 넘어간다. */
@@ -244,8 +266,16 @@ export class Motion {
     } else if (kind === 'aim') {
       if (d.weapon === 'gun') this.fire(P, d, 1); else this.shoot(P, d, d.draw, 0);
     } else if (kind === 'reload') { // 총을 세워 들고 꽂을대로 다진다
+      if (d.way === 'mag' || d.way === 'each') { this.refill(P, d); return; }
       const r = d.reload ?? 0, ram = Math.sin(r * TAU * 5) * ease(r, 0.25, 0.4) * (1 - ease(r, 0.8, 0.9));
-      P.to(K.FIST).to(K.RELOAD).add('upperArmL', 0.22 * ram).add('foreArmL', 0.5 * ram).add('head', 0.06 * ram);
+      // 화약 접시(처음)에서 총열 위쪽으로 손을 옮겨 다지고, 다시 자루로 돌아온다.
+      P.to(K.FIST).to(K.GUARD_LONG).to({ upperArmR: [0.05, 0.6, -0.15], foreArmR: [-1.35, -0.45, 0], fingersL: [0, 0, -1.3] }).add('spine', 0.06 + 0.05 * ram, -0.25).add('chest', 0.05 + 0.07 * ram, -0.35).add('neck', 0.08, 0.35).add('head', 0.12 + 0.05 * ram, 0.05).add('upperArmR', 0.08 * ram);
+      this.well = lerp(WELL, 0.5 + 0.13 * ram, ease(r, 0.18, 0.28) * (1 - ease(r, 0.82, 0.92))); this.reachIn = ease(r, 0, 0.1) * (1 - ease(r, 0.92, 1));
+      P.v[HOLD] = 1; P.v[AIM] = 1; P.v[Y] -= 0.015 * ram;
+    } else if (kind === 'throw') { // 뒤로 젖혔다가 온몸으로 던진다
+      const g = d.after, up = ease(w, 0, 0.6), on = up * (1 - ease(g, 0.5, 1)), out = g > 0 ? 1 : ease(w, 0.75, 1) ** 2;
+      P.to(K.FIST).to(K.BRACE, still).between(K.THROW_UP, K.THROW_OUT, out, on).add('spine', (0.22 * out - 0.12) * on).add('pelvis', 0, 0.2 * out * on);
+      P.v[Z] += (0.12 * out - 0.05) * on; this.effort = on;
     } else if (kind === 'dodge') {
       const [df, ds] = d.dodge, t = w, air = Math.sin(Math.PI * t);
       if (Math.abs(df) > 0.6) { // 앞이나 뒤로 몸을 말아 구른다
@@ -286,6 +316,28 @@ export class Motion {
     const kick = after < 0.25 ? Math.sin((after / 0.25) * Math.PI) : 0;
     P.to(K.GUN_AIM, 1).add('chest', -0.1 * kick).add('upperArmR', 0.12 * kick).add('head', -0.05 * kick).add('spine', -d.pitch * 0.4).add('chest', -d.pitch * 0.4);
     P.v[AIM] = 1; P.v[HOLD] = 1; P.v[Z] -= 0.04 * kick;
+  }
+
+  /** 탄창을 갈거나 총알을 하나씩 넣는다. 왼손이 총에서 떨어져 허리춤에 다녀오고, 끼우는 순간 온몸이 받는다. */
+  private refill(P: Pose, d: Drive): void {
+    const r = d.reload ?? 0, one = d.way === 'each', away = one ? ease(r, 0, 0.18) * (1 - ease(r, 0.42, 0.62)) : ease(r, 0.12, 0.24) * (1 - ease(r, 0.48, 0.62));
+    const push = one ? Math.sin(Math.PI * ease(r, 0.55, 0.85)) : Math.sin(Math.PI * ease(r, 0.58, 0.74)), rack = one ? 0 : Math.sin(Math.PI * ease(r, 0.78, 0.96)), dip = one ? 0.6 : ease(r, 0, 0.14) * (1 - ease(r, 0.86, 1));
+    P.to(K.FIST).to(K.GUARD_LONG).add('neck', 0.12 * dip).add('head', 0.24 * dip, 0.1 * dip).add('chest', 0.08 * dip);
+    P.to({ upperArmR: [-0.75, 0.75, -0.1], foreArmR: [-1.75, -0.45, 0], fingersL: [0, 0, -1.3] }).add('spine', 0, -0.25).add('chest', 0, -0.35).add('neck', 0, 0.35);
+    this.reachIn = one ? 1 : ease(r, 0.02, 0.12) * (1 - ease(r, 0.78, 0.9)); this.reachDown = away; this.well = WELL;
+    P.add('chest', 0.07 * push, -0.1 * push).add('spine', 0.05 * push).add('upperArmR', -0.14 * push + 0.3 * rack, 0, -0.12 * rack).add('foreArmR', -0.3 * rack).add('chest', -0.05 * rack, -0.16 * rack).add('pelvis', 0, 0.06 * rack);
+    P.v[Y] -= 0.02 * push; P.v[HOLD] = 1; P.v[AIM] = 1;
+  }
+  /** 총의 반동. 어깨에서 받아 가슴, 허리, 무릎까지 차례로 밀린다. */
+  private jolt(P: Pose, k: number): void {
+    P.add('shoulderR', 0, 0.12 * k).add('upperArmR', 0.16 * k, 0, -0.05 * k).add('foreArmR', -0.12 * k).add('chest', -0.14 * k, -0.12 * k).add('spine', -0.07 * k, -0.04 * k).add('pelvis', -0.04 * k, -0.05 * k);
+    P.add('neck', 0.08 * k).add('head', 0.05 * k, 0.05 * k, 0.04 * k).add('thighR', 0.1 * k).add('shinR', 0.12 * k).add('shinL', 0.09 * k);
+    P.v[Z] -= 0.075 * k; P.v[Y] -= 0.012 * k;
+  }
+  /** 오른 무릎을 꿇고 앉는다. 숨을 때는 고개까지 낮춘다. */
+  private crouch(P: Pose, k: number, aiming: boolean): void {
+    P.to({ thighL: [-1.45, 0.15, 0.08], shinL: [1.5, 0, 0], footL: [-0.05, 0, 0], thighR: [-0.12, -0.2, -0.08], shinR: [1.75, 0, 0], footR: [0.5, 0, 0] }, k);
+    if (!aiming) P.add('spine', 0.3 * k).add('chest', 0.18 * k).add('neck', -0.14 * k).add('head', -0.16 * k);
   }
 
   /** 디딘 발이 땅에 닿도록 골반을 내리거나 올린다. */
@@ -338,7 +390,8 @@ export class Motion {
   private aim(rig: Rig, d: Drive, w: number): void {
     const bow = d.weapon === 'bow', grip = rig.by[bow ? 'gripL' : 'gripR'], holder = rig.root.parent!;
     // 활은 y-가 과녁을 보고 z+가 위를 본다. 나머지는 z+가 과녁을 본다.
-    q1.setFromEuler(e1.set(bow ? -Math.PI / 2 - d.pitch : -d.pitch, 0, 0));
+    const [x, y, z] = this.tilt;
+    q1.setFromEuler(bow ? e1.set(-Math.PI / 2 - d.pitch, 0, 0) : e2.set(-d.pitch - 0.11 * (d.kick ?? 0) + x, y, z));
     holder.getWorldQuaternion(q2).multiply(q1);
     grip.parent!.getWorldQuaternion(q1).invert().multiply(q2);
     grip.quaternion.slerp(q1, w);
@@ -346,9 +399,10 @@ export class Motion {
   }
 
   /** 왼손이 오른손에 든 자루를 잡도록 왼팔을 편다. 어깨와 팔꿈치 두 마디로 푼다. */
-  private grasp(rig: Rig, support: number, w: number): void {
+  private grasp(rig: Rig, support: number, w: number, under = 0): void {
     const by = rig.by, upper = by.upperArmL, fore = by.foreArmL, parent = upper.parent!, a = 0.25, b = 0.29;
-    const p = parent.worldToLocal(by.gripR.localToWorld(v1.set(0, 0, support))).sub(upper.position), len = p.length(), dist = clamp(len, 0.1, a + b - 0.004);
+    const at = by.gripR.localToWorld(v1.set(0, -under, support));
+    const p = parent.worldToLocal(at).sub(upper.position), len = p.length(), dist = clamp(len, 0.1, a + b - 0.004);
     const bend = Math.PI - Math.acos(clamp((a * a + b * b - dist * dist) / (2 * a * b), -1, 1));
     // 팔을 뻗지 않았을 때 손이 놓이는 방향과 팔꿈치가 향하는 방향을 목표에 맞춘다
     const e = v2.set(0, -a - b * Math.cos(bend), b * Math.sin(bend)).normalize(), n = v3.set(0, -1, 0).addScaledVector(e, e.y).normalize();

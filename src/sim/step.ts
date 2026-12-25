@@ -1,7 +1,8 @@
 import { HERO, POLICIES, POLICY_WAIT } from './config';
+import { bagCommand, changeJob, pickUp, stepBag, stepSwap, swapping } from './bag';
 import { botHeard, thinkBot } from './bot';
 import { buildCommand } from './build';
-import { cardCommand, changeJob, stepCards } from './cards';
+import { cardCommand, stepCards } from './cards';
 import { clearFallen, combatCommand, paceOf, pressAttack, revive, slide, stepAct, stepDefence, stepGuard, stepHands, stepWounds } from './combat';
 import { craftCommand, stepCraft } from './craft';
 import { eraCommand, stepKnowledge } from './era';
@@ -36,10 +37,10 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
     if (cmd.type === 'setJob') {
       const hall = state.buildings.find(b => b.civId === u.civId && b.type === 'hall');
       if (!hall || dist(hall.pos, u.pos) > 4.2 + HERO.near + 6) return '화톳마루 가까이에서 바꿀 수 있습니다';
-      changeJob(u, cmd.job);
+      changeJob(state, u, cmd.job);
       return null;
     }
-    for (const run of [combatCommand, craftCommand, mercCommand, vehicleCommand, cardCommand]) { const r = run(state, u, cmd); if (r !== undefined) return r; }
+    for (const run of [combatCommand, bagCommand, craftCommand, mercCommand, vehicleCommand, cardCommand]) { const r = run(state, u, cmd); if (r !== undefined) return r; }
     return '알 수 없는 명령입니다';
   }
   const civ = state.civs[cmd.civId];
@@ -96,7 +97,7 @@ export function step(state: GameState, dt: number, around?: Around): void {
   if (state.mode === 'match') stepSiege(state);
   for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
-  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepCards(state); }
+  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepCards(state); stepBag(state); }
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
   const n = state.units.length, flip = Math.round(state.time / dt) % 2 === 1;
   for (let i = 0; i < n; i++) stepUnit(state, L, state.units[flip ? n - 1 - i : i], dt, around);
@@ -121,17 +122,19 @@ export function stepUnit(state: GameState, L: Lookup, u: Unit, dt: number, aroun
 }
 
 function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
-  const h = u.hero!, max = maxHpOf(state, u), moving = length(h.dir.x, h.dir.z) > 0.01, sprint = h.sprint && moving && u.stamina > 1 && !u.act && !h.block;
+  const h = u.hero!, max = maxHpOf(state, u), moving = length(h.dir.x, h.dir.z) > 0.01, sprint = h.sprint && moving && u.stamina > 1 && !u.act && !h.block && u.vehicleId === null; // 말은 제 숨으로 달린다(ride-move.ts).
   if (max !== u.maxHp) { u.hp = Math.min(max, u.hp + Math.max(0, max - u.maxHp)); u.maxHp = max; }
   u.stamina = clamp(u.stamina + (sprint ? -HERO.sprintDrain : u.act || u.blocking ? 0 : staminaRegen(u)) * dt, 0, HERO.stamina);
   if (state.time - u.foughtAt > HERO.calm) u.hp = Math.min(u.maxHp, u.hp + regenOf(state, u) * dt);
   u.activity = 'idle';
   if (u.vehicleId !== null) { drive(state, L, u, dt); return; }
-  const guard = stepGuard(state, u, h.block);
+  stepSwap(state, u);
+  const swap = swapping(state, u), guard = stepGuard(state, u, h.block && !swap);
   if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink') steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);
   if ((h.aiming || guard) && length(h.aim.x, h.aim.z) > 0.01) u.facing = Math.atan2(h.aim.x, h.aim.z);
   if (u.act) u.facing = u.act.kind === 'dodge' ? u.facing : Math.atan2(u.act.dir.x, u.act.dir.z);
   deposit(state, L, u);
-  if (!stepHands(state, L, u, dt) && h.work && !u.act && !guard && !moving && !searchRelic(state, u, dt)) heroWork(state, L, u, dt);
+  if (h.work && !u.act && !guard) pickUp(state, u);
+  if (!swap && !stepHands(state, L, u, dt) && h.work && !u.act && !guard && !moving && !searchRelic(state, u, dt)) heroWork(state, L, u, dt);
   if (state.time - u.workedAt > 1.2) u.rhythm = 0;
 }

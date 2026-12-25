@@ -66,7 +66,7 @@ describe('기본 규칙', () => {
     expect(c.era).toBe(1);
   });
   it('모든 건물과 장비의 비용은 그 시대에 구할 수 있다', () => {
-    const late: Record<string, number> = { brick: 1, copper: 1, bronze: 1, iron: 2, steel: 2, powder: 2 };
+    const late: Record<string, number> = { brick: 1, copper: 1, bronze: 1, iron: 2, steel: 2, powder: 2, coal: 3, parts: 3, oil: 4, fuel: 4, circuit: 4 };
     for (const b of Object.values(BUILDINGS)) for (const g of Object.keys(b.cost)) expect(late[g] ?? 0, b.name + g).toBeLessThanOrEqual(b.era);
     for (const i of Object.values(ITEMS)) for (const g of Object.keys(i.cost)) expect(late[g] ?? 0, i.name + g).toBeLessThanOrEqual(i.tier - 1);
     for (const [e, spec] of Object.entries(ERAS)) for (const g of Object.keys(spec.cost)) expect(late[g] ?? 0).toBeLessThanOrEqual(Number(e));

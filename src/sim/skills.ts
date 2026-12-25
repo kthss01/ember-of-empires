@@ -1,13 +1,15 @@
 import { BODY, ERAS, HERO } from './config';
 import { buildNear, workOn } from './build';
 import { cardSkill, cardSum, skillPower } from './cards';
-import { aimOf, glide, inArc, inLine, note, strike, TINY, type Strike, type SwingPose } from './combat';
+import { aimOf, fillUp, glide, inArc, inLine, note, startFill, strike, TINY, type Strike, type SwingPose } from './combat';
 import { hastenRefine } from './craft';
+import { armsOf } from './arms';
 import { SKILL_LEVEL, SKILLS, skillsFor, WEAPONS, type Stroke } from './items';
 import { mayHurt } from './law';
 import type { Lookup } from './lookup';
 import { EYE, fire, launchLob, pickTarget } from './shots';
 import { gap } from './shape';
+import { perkOf } from './perks';
 import { charmPower, damageOf, gatherRate, level, train, weaponOf } from './stats';
 import type { Act, Building, Danger, GameState, SkillId, Unit, Vec2, WeaponKind } from './types';
 import { clamp, dist, nearest } from './util';
@@ -46,7 +48,7 @@ interface Ctx { state: GameState; L: Lookup; u: Unit; a: Act }
 
 const ahead = (u: Unit, a: Act, d: number, angle = 0): Vec2 => { const s = Math.sin(angle), k = Math.cos(angle); return { x: u.pos.x + (a.dir.x * k + a.dir.z * s) * d, z: u.pos.z + (a.dir.z * k - a.dir.x * s) * d }; };
 const siegeOf = (u: Unit): number => WEAPONS[weaponOf(u)].siege;
-const hit = (c: Ctx, power: number, s: Omit<Strike, 'damage' | 'siege'> & { siege?: number }): boolean => strike(c.state, c.L, c.u, c.a, { siege: siegeOf(c.u), ...s, damage: damageOf(c.state, c.u) * power * skillPower(c.u, c.a.skill!) });
+const hit = (c: Ctx, power: number, s: Omit<Strike, 'damage' | 'siege'> & { siege?: number }): boolean => strike(c.state, c.L, c.u, c.a, { siege: siegeOf(c.u), ...s, damage: damageOf(c.state, c.u) * (armsOf(c.u).heft ?? 1) * power * skillPower(c.u, c.a.skill!) });
 /** 중심에서 반지름 radius 안 */
 const round = (at: Vec2, radius: number): Pick<Strike, 'inside' | 'touches'> => ({ inside: (p, r) => dist(p, at) < radius + r, touches: b => gap(b, at) < radius });
 /** 길을 p0에서 p1까지 지나는 동안 무기에 닿는 것 */
@@ -97,7 +99,7 @@ const PLAYS: Record<SkillId, Play> = {
   bash: { path: shove(1.6, 0.9), run: c => { hit(c, 0.6, { ...sweep(c), blow: { stagger: 4, push: 7, breaks: 2 } }); } },
   whirl: { path: arc(0, TURN, REACH.blade + 0.3, 0.32), run: c => { hit(c, 1.55, { ...sweep(c), blow: { stagger: 1.8, push: 3.5 } }); } },
   // 파고들어 베고 물러난다. 미는 힘은 1초에 7배씩 줄어 모두 합치면 1.8m다.
-  reed: { move: [0.06, 0.24], path: arc(1.1, -1.1, REACH.blade, 0.16), run: c => { hit(c, 1.6, { ...sweep(c), each: foe => (foe.act?.kind === 'stagger' ? 1.4 : 1), blow: { stagger: 2, push: 1.5 } }); if (c.p1 >= 1) c.u.push = { x: 0 - c.a.dir.x * 1.8 * 7, z: 0 - c.a.dir.z * 1.8 * 7 }; } },
+  reed: { move: [0.06, 0.24], path: arc(1.1, -1.1, REACH.blade, 0.16), run: c => { hit(c, 1.8, { ...sweep(c), each: foe => (foe.act?.kind === 'stagger' ? 1.4 : 1), blow: { stagger: 2, push: 1.5 } }); if (c.p1 >= 1) c.u.push = { x: 0 - c.a.dir.x * 1.8 * 7, z: 0 - c.a.dir.z * 1.8 * 7 }; } },
   wave: { move: [0.15, 0.95], path: arc(-1.2, 1.2, REACH.blade, 0.17, { start: 0.08, beats: { count: 3, every: 0.32 } }), run: c => flurry(c, [0.7, 0.7, 1.05], n => ({ stagger: n === 2 ? 2 : 0.8, push: 1.2 })) },
   // 창
   pierce: { move: [0.14, 0.38], path: thrust(REACH.spear + 0.6, 0.2, 0.14), run: c => { hit(c, 1.65, { ...sweep(c), blow: { stagger: 1.5, push: 2.5 } }); } },
@@ -143,8 +145,8 @@ const PLAYS: Record<SkillId, Play> = {
   // 총
   steady: { run: c => { c.u.focus = { until: c.state.time + 8, power: 0.4 }; } },
   butt: { path: shove(1.6, 0.9), run: c => { hit(c, 0.3, { ...sweep(c), siege: 0, blow: { stagger: 3.6, push: 10, breaks: 2 } }); } },
-  volley: { run: c => { c.u.reloadAt = c.state.time; } },
-  nail: { run: c => { c.u.ammo--; fire(c.state, c.L, c.u, 1, { damage: 0.5 * skillPower(c.u, 'nail'), slow: 0.3, stagger: 1 }); } },
+  volley: { run: c => { const { u, state } = c, mag = armsOf(u).mag; u.reloadAt = state.time; if (mag && startFill(state, u) === null) for (let i = 0; i < 20 && u.filling; i++) fillUp(state, u); } },
+  nail: { run: c => { c.u.ammo--; fire(c.state, c.L, c.u, 1, { damage: 0.62 * skillPower(c.u, 'nail'), slow: 0.3, stagger: 1 }); } },
   scatter: { run: c => { c.u.ammo--; for (const turn of [-0.16, -0.08, 0, 0.08, 0.16]) fire(c.state, c.L, c.u, 1, { damage: 0.21 * skillPower(c.u, 'scatter'), turn, left: 9, stagger: 0.5 }); } },
   // 채집가
   seed: { run: c => {
@@ -252,7 +254,7 @@ export function skillProblem(state: GameState, u: Unit, slot: number): string | 
   if (level(u) < SKILL_LEVEL[slot]) return `숙련 ${SKILL_LEVEL[slot]}단계부터 쓸 수 있습니다`;
   const wait = (u.ready[id] ?? 0) - state.time;
   if (wait > 0) return `${Math.ceil(wait)}초 뒤에 쓸 수 있습니다`;
-  if (u.stamina < SKILLS[id].stamina) return '기력이 모자랍니다';
+  if (u.stamina < skillStamina(u, id)) return '기력이 모자랍니다';
   if ((id === 'volley' || id === 'nail' || id === 'scatter') && u.ammo <= 0) return '총알이 없습니다';
   if (id === 'float' && !u.carry) return '들고 있는 것이 없습니다';
   if (id === 'raise' && !sitesNear(state, u).length) return '짓고 있는 건물 가까이에서 쓸 수 있습니다';
@@ -262,6 +264,8 @@ export function skillProblem(state: GameState, u: Unit, slot: number): string | 
   if (id === 'hammering' && !state.buildings.some(b => b.civId === u.civId && (b.progress < 1 || b.upgrade !== null || b.hp < b.maxHp) && gap(b, u.pos) < 2.4)) return '짓거나 고칠 건물 가까이에서 쓸 수 있습니다';
   return null;
 }
+/** 드는 기력. 무기에 가뿐함이 붙으면 덜 든다. */
+export const skillStamina = (u: Unit, id: SkillId): number => SKILLS[id].stamina * (1 - perkOf(u.gear.weapon, 'light'));
 /** 다시 쓰는 데 걸리는 초. 별새 깃과 카드가 줄인다. */
 export const skillWait = (u: Unit, id: SkillId): number => SKILLS[id].cooldown * (1 - 0.12 * charmPower(u, 'feather')) * (1 - cardSum(u, 'wait'));
 
@@ -271,7 +275,7 @@ export function useSkill(state: GameState, L: Lookup, u: Unit, slot: number): st
   const problem = skillProblem(state, u, slot);
   if (problem) return problem;
   const id = skillAt(u, slot)!, spec = SKILLS[id], dir = aimOf(state, L, u, FAR.has(id) ? 24 : 8);
-  u.stamina -= spec.stamina; u.ready[id] = state.time + skillWait(u, id);
+  u.stamina -= skillStamina(u, id); u.ready[id] = state.time + skillWait(u, id);
   u.blocking = false; u.draw = 0; u.queued = null; u.combo = 0; u.facing = Math.atan2(dir.x, dir.z);
   const a: Act = { kind: 'skill', skill: id, step: 0, at: state.time, hitAt: state.time + spec.windup, until: state.time + spec.total, dir, done: false, hit: [], swept: 0, went: 0 };
   u.act = a;
@@ -285,7 +289,7 @@ export function stepSkill(state: GameState, L: Lookup, u: Unit, a: Act): void {
   const id = a.skill!, play = PLAYS[id], spec = SKILLS[id], from = { x: u.pos.x, z: u.pos.z };
   if (spec.move) {
     const [m0, m1] = play.move ?? [0, spec.windup], went = clamp((state.time - a.at - m0) / (m1 - m0), 0, 1), d = spec.move * (went - (a.went ?? 0));
-    // 앞에 적이 있으면 그 앞에서 멈춘다. 돌진베기는 지나가며 벤다.
+    // 앞에 적이 있으면 그 앞에서 멈춘다. 내달려베기는 지나가며 벤다.
     if (d && (d < 0 || id === 'dash' || id === 'leap' || !pickTarget(state, L, u, a.dir, 1.2, 0.8))) glide(L, u, a.dir.x * d, a.dir.z * d);
     a.went = went;
   }

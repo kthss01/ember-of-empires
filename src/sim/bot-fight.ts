@@ -1,6 +1,6 @@
 import { count, mine, press, putOff, ready, walk, walkTo, type Ctx } from './bot-body';
 import { charger, engage, engineFor, horseOf, joust } from './bot-ride';
-import { armsOf } from './arms';
+import { armsOf, heatOf, loaded as canFire, rateOf, waitOf, spearsOf } from './arms';
 import { BODY, CAMPS, HERO, SIEGE } from './config';
 import { isBeast, npcOf, SKILL_LEVEL, SKILLS as SPECS } from './items';
 import { atWar, mayHurt } from './law';
@@ -8,7 +8,7 @@ import { isMilitia } from './merc';
 import { hostile, unitById } from './npc';
 import { gap, isBarrier } from './shape';
 import { skillAt } from './skills';
-import { bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
+import { coverFrom, bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
 import { damageOf, guardOf, level, weaponOf } from './stats';
 import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2 } from './types';
 import { isBig, isWonder } from './wonders';
@@ -23,7 +23,7 @@ const fights = (u: Unit): boolean => u.kind !== 'villager' || isMilitia(u);
 function dps(state: GameState, u: Unit): number {
   if (u.kind !== 'hero') return damageOf(state, u) / npcOf(u).total;
   const w = armsOf(u);
-  return (damageOf(state, u) * w.combo.reduce((a, b) => a + b, 0)) / w.combo.length / (w.total + (w.reload ?? 0));
+  return damageOf(state, u) * rateOf(w);
 }
 const tough = (u: Unit): number => u.hp / (1 - guardOf(u));
 /** 무리의 힘. 한꺼번에 때리는 피해와 버티는 체력을 함께 본다. */
@@ -79,7 +79,7 @@ function escapeDanger(c: Ctx): boolean {
 const heavy = (c: Ctx): boolean => { const w = armsOf(c.u); return c.skill.charge > 0 && !w.range && w.windup > 0.3; };
 /** 휘두르거나 시위를 당기거나 말을 달려오는 것을 보고, 반응 시간이 지난 뒤에 한 번만 피할지 막을지 정한다. */
 function react(c: Ctx, foe: Unit): void {
-  const { state, u, bot, skill } = c, canBlock = armsOf(u).guard > 0 && u.stamina > 25, slow = heavy(c), free = !u.act || u.act.kind === 'swing';
+  const { state, u, bot, skill } = c, canBlock = (armsOf(u).guard > 0 || !!armsOf(u).slip) && u.stamina > 25, slow = heavy(c), free = !u.act || u.act.kind === 'swing';
   const roll = (from: Unit, d: number): void => {
     const to = { x: (from.pos.x - u.pos.x) / (d || 1), z: (from.pos.z - u.pos.z) / (d || 1) }, side = bot.side ?? 1, shy = !!armsOf(u).range || !armsOf(from).range || !skill.charge, r = shy ? random(state) : 1;
     // 옆으로 돌거나, 뒤로 빠지거나, 휘두르는 틈으로 파고든다.
@@ -94,7 +94,7 @@ function react(c: Ctx, foe: Unit): void {
     return;
   }
   // 시위를 거의 다 당긴 상대나 장전을 마치고 겨누는 상대 앞에서는 몸을 튼다.
-  if (foe.hero && (foe.draw > 0.7 || (weaponOf(foe) === 'gun' && foe.hero.aiming && foe.ammo > 0 && foe.reloadAt <= state.time)) && ready(c, 'arrow')) {
+  if (foe.hero && (foe.draw > 0.7 || (weaponOf(foe) === 'gun' && foe.hero.aiming && canFire(foe, state.time))) && ready(c, 'arrow')) {
     putOff(state, bot, 'arrow', 0.9 + random(state) * 0.6);
     const r = random(state), d = dist(foe.pos, u.pos);
     if (r < skill.block && canBlock) { bot.dodgeAt = state.time + 0.55; return; }
@@ -137,9 +137,9 @@ function worth(c: Ctx, id: SkillId, foe: Unit, d: number): number {
     case 'fan': return d < 9 || many > 1 ? 1.6 : 0.4;
     case 'backstep': return d < 4.5 ? 2.6 : d < 6 ? 1 : -1;
     case 'longshot': return d > 10 && !weak ? 1.8 : -1;
-    case 'steady': return u.reloadAt - state.time < 1 && d > 7 ? 1.4 : -1;
+    case 'steady': return waitOf(u, state.time) < 1 && d > 7 ? 1.4 : -1;
     case 'butt': return d < 2 ? 2.6 : -1;
-    case 'volley': return u.reloadAt - state.time > 2.2 ? 1.8 : -1;
+    case 'volley': return u.ammo > 0 && waitOf(u, state.time) > 1.6 ? 1.8 : -1;
     case 'reed': return reeling ? 2.6 : open ? 1.5 : weak ? 0.2 : 0.8;
     case 'wave': return reeling ? 2.8 : open || many > 1 ? 1.8 : foe.blocking || weak ? -1 : 0.6;
     case 'thorns': return reeling ? 2.4 : open ? 1.8 : foe.blocking || weak ? -1 : 0.7;
@@ -174,7 +174,7 @@ function castSkill(c: Ctx, foe: Unit, d: number): boolean {
 /** 무기마다 싸우는 가락이 다르다: 몰아치기, 막고 기다리기, 물러나 거리 재기의 비중과 한 번 이어지는 초 */
 const TEMPO: Record<string, { press: number; guard: number; back: number; hold: number }> = {
   blade: { press: 0.5, guard: 0.42, back: 0.15, hold: 1.4 }, spear: { press: 0.5, guard: 0.15, back: 0.35, hold: 1.4 },
-  cleaver: { press: 0.62, guard: 0.13, back: 0.25, hold: 1.7 }, maul: { press: 0.5, guard: 0.15, back: 0.35, hold: 1.8 },
+  cleaver: { press: 0.62, guard: 0.13, back: 0.25, hold: 1.7 }, maul: { press: 0.5, guard: 0.1, back: 0.6, hold: 1.1 },
 };
 /** 이어서 때리기만 하지 않고, 몇 번 때린 뒤에는 막거나 물러나 틈을 본다. */
 function mood(c: Ctx, foe: Unit): 'press' | 'guard' | 'back' {
@@ -192,14 +192,14 @@ function mood(c: Ctx, foe: Unit): 'press' | 'guard' | 'back' {
 }
 /** 활과 총을 손수 겨눈다. 겨누는 솜씨만큼 어긋나고, 오래 겨눌수록 가까워진다. */
 function sight(c: Ctx, foe: Unit, draw: number): { aim: Vec2; pitch: number } {
-  const { state, u, bot, skill } = c, arms = armsOf(u), speed = arms.draw ? bowSpeed(Math.max(0.3, draw)) : arms.speed!, best = lead(state, u.pos, EYE, foe, speed, skill.lead);
+  const { state, u, bot, skill } = c, arms = armsOf(u), speed = arms.draw ? bowSpeed(Math.max(0.3, draw), arms.speed) : arms.toss?.speed ?? arms.speed!, best = lead(state, u.pos, EYE, foe, speed, skill.lead);
   if (!bot.sight || state.time > bot.sight.until) bot.sight = { yaw: (random(state) + random(state) - 1) * skill.sway, pitch: (random(state) + random(state) - 1) * skill.sway * 0.35, until: state.time + 0.7 };
   const yaw = Math.atan2(best.dir.x, best.dir.z) + bot.sight.yaw;
   return { aim: { x: Math.sin(yaw), z: Math.cos(yaw) }, pitch: best.pitch + bot.sight.pitch };
 }
 /** 거리를 벌리며 쏜다. 멀면 멈춰 겨누고, 가까우면 덜 당겨 빨리 쏜다. */
 function shootOut(c: Ctx, foe: Unit, d: number, to: Vec2, side: Vec2): void {
-  const { state, u, bot } = c, gun = weaponOf(u) === 'gun', far = gun ? 20 : 14, wait = u.reloadAt - state.time, loaded = !gun || (u.ammo > 0 && wait <= 0);
+  const { state, u, bot } = c, arms = armsOf(u), gun = weaponOf(u) === 'gun', far = !gun ? 14 : arms.pellets ? 6 : arms.fade ? Math.min(30, arms.fade.from * 0.75) : 20, wait = waitOf(u, state.time), loaded = !gun || canFire(u, state.time);
   if (d > far + 9) { walk(c, foe.pos, far + 4); return; }
   // 앞이 막혀 있으면 옆으로 비켜서 길을 연다.
   if (ready(c, 'line') && loaded && d > 4 && u.draw <= 0.02) {
@@ -207,13 +207,36 @@ function shootOut(c: Ctx, foe: Unit, d: number, to: Vec2, side: Vec2): void {
     const end = previewShot(state, c.L, u, gun ? 1 : 0.9).end;
     if (end && ('node' in end || 'building' in end) && dist(end.at, u.pos) < d - 1.5) putOff(state, bot, 'blocked', 0.9);
   }
-  const blocked = !ready(c, 'blocked'), hot = d < 6.5, calm = d > 8 && !hot && !blocked, back = d < (gun ? 9 : 7.5) ? -1 : d > far ? 0.8 : 0;
+  // 가까운 바위 뒤로 가서 재는 동안 숙이고, 다 재면 서서 쏜다.
+  const spot = gun && !arms.pellets && d > 8 && (d < far + 4) && ready(c, 'blocked') ? coverFrom(state, u.pos, foe.pos) : null;
+  if (spot) {
+    const off = dist(spot, u.pos), s = sight(c, foe, 1), shoot = loaded && (!arms.heat || heatOf(u, state.time) < arms.heat.most * 0.6), dir = off > 0.35 ? { x: (spot.x - u.pos.x) / off, z: (spot.z - u.pos.z) / off } : { x: 0, z: 0 };
+    if (off <= 0.35 || wait > 0.6) { press(c, { attack: shoot && off <= 0.35, aiming: shoot && off <= 0.35, aim: s.aim, pitch: s.pitch, dir, sprint: off > 3 && !u.filling && u.stamina > 40 }); return; }
+  }
+  // 기관총은 거리를 잡고 멈춰서 쏜다.
+  if (arms.brace && ready(c, 'blocked')) { const s = sight(c, foe, 1); press(c, { attack: d < far + 6, aiming: true, aim: s.aim, pitch: s.pitch, dir: d > far + 6 ? to : { x: 0, z: 0 } }); return; }
+  const blocked = !ready(c, 'blocked'), hot = d < 6.5, calm = d > 8 && !hot && !blocked, back = d < (gun ? Math.min(9, far * 0.7) : 7.5) ? -1 : d > far ? 0.8 : 0;
   // 가까울수록 덜 당기고 놓는다. 가끔은 당긴 채 한 박자 늦춘다.
   if (!gun && u.draw <= 0.02) bot.pull = hot ? 0.45 + random(state) * 0.25 : 0.82 + random(state) * 0.18;
-  const full = bot.pull ?? 0.9, attack = !blocked && (gun ? loaded && (!calm || (bot.sight !== undefined && state.time > bot.sight.until - 0.45)) : u.draw < full - 0.02);
+  const full = bot.pull ?? 0.9, attack = !blocked && (gun ? loaded && (!arms.heat || d < 8 || heatOf(u, state.time) < arms.heat.most * 0.6) && (!calm || (bot.sight !== undefined && state.time > bot.sight.until - 0.45)) : u.draw < full - 0.02);
   const s = sight(c, foe, gun ? 1 : full), pace = calm && !(gun && wait > 0.5) ? 0.35 : 0.9;
   // 총은 달리면 재지 못하므로 재는 동안에는 걸어서 물러난다.
   press(c, { attack, aiming: calm && (gun ? wait < 0.8 : true), aim: s.aim, pitch: calm ? s.pitch : 0, dir: { x: to.x * back + side.x * pace, z: to.z * back + side.z * pace }, sprint: d < 4.5 && u.stamina > 35 && !attack && !gun });
+}
+/** 투창을 던진다. 손에 남은 것이 없으면 가까이 떨어진 것부터 줍는다. 던지거나 주우러 가면 true */
+function hurl(c: Ctx, foe: Unit, d: number, to: Vec2, side: Vec2): boolean {
+  const { state, u, bot } = c;
+  if (d < 4.8 || u.act) return !!u.act?.toss;
+  if (spearsOf(u) <= 0) {
+    const one = u.loose?.find(x => x.at && dist(x.at, u.pos) < 7);
+    if (!one || d < 7) return false;
+    walk(c, one.at!, 0.6, true, { aim: to }); return true;
+  }
+  if (d > 18 || !ready(c, 'blocked')) return false;
+  if (ready(c, 'line')) { putOff(state, bot, 'line', 0.5); const end = previewShot(state, c.L, u).end; if (end && ('node' in end || 'building' in end) && dist(end.at, u.pos) < d - 1.5) { putOff(state, bot, 'blocked', 0.9); return false; } }
+  const go = armsOf(foe).range || d > 14 ? 0.8 : 0, s = sight(c, foe, 1), set = bot.sight !== undefined && state.time > bot.sight.until - 0.45;
+  press(c, { attack: set, aiming: true, aim: s.aim, pitch: s.pitch, dir: { x: side.x * 0.5 + to.x * go, z: side.z * 0.5 + to.z * go } });
+  return true;
 }
 /** 한 상대와 싸운다. 거리를 재고, 막고, 피하고, 빈틈에 때린다. */
 export function duel(c: Ctx, foe: Unit): void {
@@ -232,8 +255,14 @@ export function duel(c: Ctx, foe: Unit): void {
     return;
   }
   bot.guardId = null;
+  // 수류탄은 뭉친 적이나 멀리서 쏘는 적에게 아껴 던진다.
+  if (u.bombs && !u.act && d > 6 && d < 17 && ready(c, 'bomb') && (!!armsOf(foe).range || near(c, foe.pos, 4, x => x.civId === foe.civId).length > 1)) {
+    putOff(state, bot, 'bomb', 9);
+    if (random(state) < 0.7) { press(c, { aim: to, dir: { x: 0, z: 0 } }); c.out.push({ type: 'throw', unitId: u.id }); return; }
+  }
   if (castSkill(c, foe, d)) { press(c, { aim: to, dir: to }); return; }
   if (w.range) return shootOut(c, foe, d, to, side);
+  if (w.toss && hurl(c, foe, d, to, side)) return;
   const reach = w.reach * 0.88;
   const slow = heavy(c), shooter = !!foe.hero && !!armsOf(foe).range;
   // 느린 무기는 달아나며 쏘는 상대를 걸어서는 못 잡는다. 굴러서 파고든다.
@@ -246,12 +275,14 @@ export function duel(c: Ctx, foe: Unit): void {
   }
   // 기력이 바닥나거나 여럿에게 몰리면 한 걸음 물러나 숨을 고른다.
   const pressed = u.stamina < 18 || (near(c, u.pos, 3.2, x => x.civId !== u.civId && !!x.act && !x.act.done && hostile(x)).length > 1 && u.hp < u.maxHp * 0.7), now = pressed ? 'back' : mood(c, foe);
-  if (now === 'guard') { press(c, { block: true, aim: to, dir: { x: side.x * 0.6 + to.x * (d > reach ? 0.5 : 0), z: side.z * 0.6 + to.z * (d > reach ? 0.5 : 0) } }); return; }
+  if (now === 'guard' && w.guard > 0) { press(c, { block: true, aim: to, dir: { x: side.x * 0.6 + to.x * (d > reach ? 0.5 : 0), z: side.z * 0.6 + to.z * (d > reach ? 0.5 : 0) } }); return; }
   // 창은 상대가 파고들지 못하게 창끝 거리를 지킨다.
-  const least = kind === 'spear' ? 2.3 : Math.min(1.3, reach * 0.5), go = now === 'back' ? (d < reach + 1.4 ? -1 : 0) : d > (slow ? 1.7 : reach) ? 1 : d < least ? -0.6 : 0, around = now === 'back' ? 0.6 : 0.35;
-  // 느린 무기는 더 바짝 붙고, 내려칠 때쯤 상대가 있을 자리를 보고 내딛는 만큼 먼저 치켜든다.
+  const least = kind === 'spear' ? Math.min(2.3, reach - 0.5) : slow ? reach * 0.75 : Math.min(1.3, reach * 0.5), go = now !== 'press' ? (d < reach + 1.4 ? -1 : 0) : d > (slow ? reach * 0.9 : reach) ? 1 : d < least ? -0.6 : 0, around = now !== 'press' ? 0.6 : 0.35;
+  // 느린 무기는 내려칠 때쯤 상대가 있을 자리를 보고 내딛는 만큼 먼저 치켜든다. 너무 붙으면 상대가 옆으로 돌아 헛치므로 끝이 닿는 거리를 지킨다.
   const v = velocityOf(state, foe), hits = slow ? Math.min(d - 0.5, length(dx + v.x * w.windup, dz + v.z * w.windup) - w.through * 0.6 - 0.1) <= reach + 0.3 : d <= reach + 0.3;
-  press(c, { attack: now === 'press' && hits, aim: to, sprint: now === 'press' && d > reach + 1 && u.stamina > 40, dir: { x: to.x * go + side.x * around, z: to.z * go + side.z * around } });
+  // 큰칼은 상대가 막거나 비틀거릴 때, 그리고 가끔 끝까지 힘을 모은다. 아니면 바로 내려친다.
+  const swing = u.act?.kind === 'swing' && !u.act.done, hold = !w.charge || !swing || foe.blocking || foe.act?.kind === 'stagger' || Math.floor(u.act!.at * 20) % 5 === 0;
+  press(c, { attack: now === 'press' && hits && hold, aim: slow ? { x: dx + v.x * 0.15, z: dz + v.z * 0.15 } : to, sprint: now === 'press' && d > reach + 1 && u.stamina > 40, dir: { x: to.x * go + side.x * around, z: to.z * go + side.z * around } });
 }
 /** 불리하면 화톳마루로 물러난다. */
 export function shouldFlee(c: Ctx, foe: Unit): boolean {

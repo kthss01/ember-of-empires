@@ -1,9 +1,9 @@
 import { GRAND } from '../render/pageant';
-import { itemOf } from '../sim/arms';
+import { armsOf, itemOf } from '../sim/arms';
 import { BUILDINGS, MASTERY, STAGES } from '../sim/config';
-import { isBeast, ITEMS, WEAPONS } from '../sim/items';
+import { isBeast, ITEMS, WEAPONS, type WeaponSpec } from '../sim/items';
 import { weaponOf } from '../sim/stats';
-import type { Act, BuildingType, Danger, Era, GameState, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
+import type { Act, BuildingType, Danger, Era, GameState, Gear, Good, Grade, Hit, Job, ResourceKind, Shot, Siege, SkillId, Slot, StyleId, Unit, UnitKind, Vec2, Vehicle, VehicleType, WeaponKind } from '../sim/types';
 import { dist } from '../sim/util';
 import { dayView, type DayPart } from './read';
 
@@ -12,6 +12,8 @@ export type Signal =
   | { kind: 'strike'; good: ResourceKind; at: Vec2; mine: boolean }
   | { kind: 'hammer'; at: Vec2; facing: number; mine: boolean }
   | { kind: 'act'; act: Act['kind']; skill: SkillId | null; weapon: WeaponKind; step: number; at: Vec2; mine: boolean }
+  /** 큰칼이 힘을 한 단계 더 모았다. */
+  | { kind: 'charge'; level: number; at: Vec2; mine: boolean }
   /** 무기가 실제로 지나가기 바로 앞. act는 동작을 시작할 때 온다. */
   | { kind: 'blow'; skill: SkillId | null; weapon: WeaponKind; club: boolean; at: Vec2; mine: boolean }
   /** 큰 공격이 땅에 떨어진 순간 */
@@ -22,10 +24,13 @@ export type Signal =
   /** 충차와 투석기의 장치: haul 뒤로 당김, crank 시위 감기, latch 걸쇠, ready 다시 쓸 수 있음 */
   | { kind: 'engine'; part: 'haul' | 'crank' | 'latch' | 'ready'; at: Vec2; mine: boolean }
   | { kind: 'wreck'; vehicle: VehicleType; at: Vec2 }
-  /** 총을 재는 단계: powder 화약 붓기, rod 꽂을대로 다지기, cock 다 잼 */
-  | { kind: 'load'; part: 'powder' | 'rod' | 'cock'; at: Vec2; mine: boolean }
+  /** 총을 재는 단계: powder 화약 붓기, rod 꽂을대로 다지기, cock 다 잼, out과 in 탄창 빼고 끼우기, shell 총알 하나 넣기 */
+  | { kind: 'load'; part: 'powder' | 'rod' | 'cock' | 'out' | 'in' | 'shell'; at: Vec2; mine: boolean }
   | { kind: 'hit'; hit: Hit; /** 충차가 들이받았거나 탈것으로 친 것 */ engine: VehicleType | null; beast: BeastKind | null; club: boolean; at: Vec2; weapon: WeaponKind | null; /** 갑옷이나 건물처럼 단단한 것 */ hard: boolean; dealt: boolean; taken: boolean; from: Vec2 | null }
-  | { kind: 'shot'; shot: Shot['kind']; speed: number; at: Vec2; mine: boolean }
+  /** by는 총을 쏜 사람의 총. 산탄처럼 한 번에 여러 알이 나가도 한 번만 온다. */
+  | { kind: 'shot'; shot: Shot['kind']; speed: number; at: Vec2; mine: boolean; by?: WeaponSpec; style?: StyleId }
+  /** 총알이 땅이나 벽에 박혔다. */
+  | { kind: 'mark'; on: NonNullable<Hit['mark']>['on']; at: Vec2 }
   | { kind: 'land'; shot: Shot['kind']; splash: number; at: Vec2 }
   | { kind: 'draw'; at: Vec2 }
   | { kind: 'gain'; good: Good; amount: number; stored: boolean }
@@ -57,8 +62,9 @@ const FAR = 80;
 export const HORSE_RUN = 6.5;
 /** 총을 재는 동안 소리가 나는 때 (진행 비율). 꽂을대는 화면의 손동작과 맞춘다. */
 const LOADING: [number, 'powder' | 'rod'][] = [[0.1, 'powder'], [0.27, 'rod'], [0.45, 'rod'], [0.65, 'rod'], [0.82, 'rod']];
+const MAG: [number, 'out' | 'in'][] = [[0.14, 'out'], [0.62, 'in']], EACH: [number, 'shell'][] = [[0.6, 'shell']];
 const beastOf = (u: Unit | undefined): BeastKind | null => (u && isBeast(u.kind) ? (u.kind as BeastKind) : null);
-interface Seen { gear: string; slots: Record<string, string>; bag: number; potions: number; ammo: number; dishes: number; meal: number; techs: number; ideas: number; refined: number; coin: number; levels: Record<string, number>; vehicle: number | null }
+interface Seen { gear: string; slots: Record<string, string>; ids: (number | undefined)[]; crafted: number; potions: number; ammo: number; dishes: number; meal: number; techs: number; ideas: number; refined: number; coin: number; levels: Record<string, number>; vehicle: number | null }
 
 export class Watcher {
   private lastEvent = 0;
@@ -73,6 +79,7 @@ export class Watcher {
   private slams = new Map<number, Danger>();
   private moods = new Map<number, string>();
   private loads = new Map<number, number>();
+  private fired = new Map<number, number>();
   private rides = new Map<number, { type: VehicleType; at: Vec2; gone: number; strike: boolean; busy: boolean; crank: number; far: boolean }>();
   private walked = 0;
   private from: Vec2 | null = null;
@@ -82,6 +89,7 @@ export class Watcher {
   private down = false;
   private drawing = false;
   private taut = false;
+  private charges = new Map<number, number>();
   private seen: Seen | null = null;
 
   constructor(state: GameState) {
@@ -103,6 +111,7 @@ export class Watcher {
       if (h.kind === 'gain') { if (h.to === hero.id && h.good) out.push({ kind: 'gain', good: h.good, amount: h.amount, stored: dist(h.at, hero.pos) < 0.5 }); continue; }
       if (h.kind === 'beat') { if (h.to === hero.id) out.push({ kind: 'beat', rhythm: h.amount }); continue; }
       if (!near(h.at)) continue;
+      if (h.kind === 'mark') { out.push({ kind: 'mark', on: h.mark!.on, at: h.at }); continue; }
       const by = state.units.find(u => u.id === h.by), to = h.kind === 'building' ? undefined : state.units.find(u => u.id === h.to);
       const beast = beastOf(by), engine = by && by.vehicleId !== null ? state.vehicles.find(v => v.id === by.vehicleId)?.type ?? null : null;
       const prey = beastOf(to);
@@ -143,7 +152,8 @@ export class Watcher {
       if (beast) this.beast(u, beast, out, near);
       if (u.hero && weaponOf(u) === 'gun' && u.activity !== 'down') this.loading(state, u, out, near, mine);
       if (!u.act) { this.acts.delete(u.id); this.blows.delete(u.id); continue; }
-      const a = u.act, shot = !!WEAPONS[weaponOf(u)].range && !a.club;
+      const a = u.act, shot = a.toss || (!!WEAPONS[weaponOf(u)].range && !a.club), step = a.hold !== undefined && a.charge === undefined ? armsOf(u).charge : undefined;
+      if (step) { const level = Math.min(step.levels.length - 1, Math.floor((state.time - a.hold! + 1e-6) / step.step)); if (level > (this.charges.get(u.id) ?? 0) && near(u.pos)) out.push({ kind: 'charge', level, at: u.pos, mine }); this.charges.set(u.id, level); } else this.charges.delete(u.id);
       if ((a.kind === 'swing' ? !shot : a.kind === 'skill') && this.blows.get(u.id) !== a.at && state.time >= a.hitAt - 0.06) {
         this.blows.set(u.id, a.at);
         if (near(u.pos)) out.push(beast ? { kind: 'beast', beast, mood: 'bite', at: u.pos } : { kind: 'blow', skill: a.skill, weapon: weaponOf(u), club: !!a.club, at: u.pos, mine });
@@ -161,10 +171,10 @@ export class Watcher {
     if (mode === 'alert' || mode === 'charge' || mode === 'flee') out.push({ kind: 'beast', beast, mood: mode, at: u.pos });
   }
   private loading(state: GameState, u: Unit, out: Signal[], near: (p: Vec2) => boolean, mine: boolean): void {
-    const p = Math.min(1, 1 - (u.reloadAt - state.time) / WEAPONS.gun.reload!), was = this.loads.get(u.id) ?? 1;
+    const w = armsOf(u), p = w.mag && !u.filling ? 1 : Math.min(1, 1 - (u.reloadAt - state.time) / (w.each ?? w.reload ?? 1)), was = this.loads.get(u.id) ?? 1;
     this.loads.set(u.id, p);
     if (p <= was || !near(u.pos)) return;
-    if (p - was < 0.3) for (const [at, part] of LOADING) if (was < at && p >= at) out.push({ kind: 'load', part, at: u.pos, mine });
+    if (p - was < 0.3) for (const [at, part] of w.each ? EACH : w.mag ? MAG : LOADING) if (was < at && p >= at) out.push({ kind: 'load', part, at: u.pos, mine });
     if (was < 1 && p >= 1) out.push({ kind: 'load', part: 'cock', at: u.pos, mine });
   }
   private vehicles(state: GameState, hero: Unit, out: Signal[], near: (p: Vec2) => boolean): void {
@@ -209,12 +219,17 @@ export class Watcher {
       else if (was && mine && now.offers > was.offers) out.push({ kind: 'offer' });
       this.lives.set(u.id, now);
     }
+    // 사람이 쏜 총은 총알이 한 틱 안에 맞고 사라지기도 해서 쏜 때를 본다.
+    for (const u of state.units) if (u.firedAt !== undefined) {
+      if (u.firedAt !== (this.fired.get(u.id) ?? u.firedAt) || (!this.fired.has(u.id) && state.time - u.firedAt < 0.1)) if (near(u.pos)) out.push({ kind: 'shot', shot: 'bullet', speed: armsOf(u).speed ?? 60, at: { ...u.pos }, mine: u.id === hero.id, by: armsOf(u), style: (u.gear.weapon && ITEMS[u.gear.weapon.item].style) ?? undefined });
+      this.fired.set(u.id, u.firedAt);
+    }
     for (const s of state.shots) {
       live.add(s.id);
-      if (!this.shots.has(s.id) && near(s.pos)) out.push({ kind: 'shot', shot: s.kind, speed: s.speed, at: { ...s.pos }, mine: s.by === hero.id });
+      if (!this.shots.has(s.id) && !(s.kind === 'bullet' && this.fired.has(s.by!)) && near(s.pos)) out.push({ kind: 'shot', shot: s.kind, speed: s.speed, at: { ...s.pos }, mine: s.by === hero.id });
       this.shots.set(s.id, s);
     }
-    for (const [id, s] of this.shots) if (!live.has(id)) { this.shots.delete(id); if (near(s.pos) || (s.kind === 'boulder' && dist(s.pos, hero.pos) < FAR)) out.push({ kind: 'land', shot: s.kind, splash: s.splash, at: { ...s.pos } }); }
+    for (const [id, s] of this.shots) if (!live.has(id)) { this.shots.delete(id); if ((near(s.pos) && s.kind !== 'bullet') || (s.kind === 'boulder' && dist(s.pos, hero.pos) < FAR)) out.push({ kind: 'land', shot: s.kind, splash: s.splash, at: { ...s.pos } }); }
   }
   private buildings(state: GameState, hero: Unit, out: Signal[]): void {
     const live = new Set<number>();
@@ -241,18 +256,17 @@ export class Watcher {
     if (u.vehicleId === null && u.draw >= 1 && !this.taut) out.push({ kind: 'taut' });
     this.taut = u.draw >= 1;
     const slots = Object.fromEntries(Object.entries(u.gear).map(([k, g]) => [k, g ? `${g.item}${g.grade}${g.plus}` : '']));
+    const mine = [...u.bag, ...Object.values(u.gear), u.spare?.weapon].filter((g): g is Gear => !!g);
     const now: Seen = {
-      gear: JSON.stringify(slots), slots, bag: u.bag.length, potions: u.potions, ammo: u.ammo, dishes: count(u.dishes), meal: u.meal?.until ?? 0, techs: c.techs.length, ideas: c.insights.length, refined: c.deeds.refined, coin: c.deeds.traded + c.deeds.hired,
+      gear: JSON.stringify(slots), slots, ids: mine.map(g => g.id), crafted: c.deeds.crafted, potions: u.potions, ammo: u.ammo, dishes: count(u.dishes), meal: u.meal?.until ?? 0, techs: c.techs.length, ideas: c.insights.length, refined: c.deeds.refined, coin: c.deeds.traded + c.deeds.hired,
       levels: Object.fromEntries((Object.keys(u.mastery) as Job[]).map(j => [j, MASTERY.filter(m => u.mastery[j] >= m).length])), vehicle: u.vehicleId,
     }, was = this.seen;
     this.seen = now;
     if (!was) return;
-    const total = (s: Seen) => s.bag + Object.values(s.slots).filter(Boolean).length;
-    if (total(now) > total(was)) {
-      // 만들면 가방에 들어오거나, 빈자리면 바로 입는다.
-      const slot = Object.keys(slots).find(k => slots[k] && !was.slots[k]) as Slot | undefined, g = now.bag > was.bag ? u.bag[u.bag.length - 1] : slot && u.gear[slot];
-      if (g) out.push({ kind: 'made', grade: g.grade, name: itemOf(g).name });
-    } else if (now.gear !== was.gear) out.push({ kind: 'equip', slot: Object.keys(slots).find(k => slots[k] !== was.slots[k]) as Slot });
+    // 만들면 가방에 들어오거나 바로 걸친다. 보관함에서 꺼낸 것은 만든 수가 늘지 않는다.
+    const made = now.crafted > was.crafted ? mine.find(g => !was.ids.includes(g.id)) : undefined;
+    if (made) out.push({ kind: 'made', grade: made.grade, name: itemOf(made).name });
+    else if (now.gear !== was.gear) out.push({ kind: 'equip', slot: Object.keys(slots).find(k => slots[k] !== was.slots[k]) as Slot });
     if (now.potions > was.potions || now.ammo > was.ammo + 1) out.push({ kind: 'brew' });
     if (now.dishes > was.dishes) out.push({ kind: 'cook' });
     if (now.meal > was.meal) out.push({ kind: 'eat' });
@@ -266,7 +280,7 @@ export class Watcher {
 }
 
 export const siegeNews: Record<Siege['phase'], { title: string; text: string }> = {
-  peace: { title: '공방전이 끝났습니다', text: '무너진 곳을 고치고 터전을 넓히세요' },
+  peace: { title: '공방전이 끝났습니다', text: '무너진 곳을 고치고 터전을 넓히세요. 주민은 일터로 돌아갑니다' },
   warning: { title: '곧 공방전이 시작됩니다', text: '장비와 물약을 챙기고 성벽을 살피세요' },
   active: { title: '공방전이 시작됐습니다', text: '우리 땅도 안전하지 않습니다' },
 };
