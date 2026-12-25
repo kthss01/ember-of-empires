@@ -176,13 +176,15 @@ const hire = (c: Ctx, n: number): Want | null => {
 /** 다음 공방전이 곧 시작되거나 한창인가 */
 const warNear = (c: Ctx, seconds: number): boolean => { const { phase, until, round } = c.state.siege; return phase === 'peace' ? round < SIEGE.starts.length && until + SIEGE.warning - c.state.time < seconds : phase === 'warning' || until - c.state.time > 120; };
 /** 공방전을 앞두고 금이 닿는 만큼 용병을 채운다. */
-const muster = (c: Ctx, seconds: number): Want | null => { const w = warNear(c, seconds) ? hire(c, c.state.difficulty === 'easy' ? 3 + c.civ.era : 99) : null; return w && canAfford(c.civ.stock, w.cost) ? w : null; };
+const muster = (c: Ctx, seconds: number): Want | null => { if (arming(c).some(Boolean) && mercCount(c.state, c.civ.id) >= 4) return null; const w = warNear(c, seconds) ? hire(c, c.state.difficulty === 'easy' ? 3 + c.civ.era : 99) : null; return w && canAfford(c.civ.stock, w.cost) ? w : null; };
 const vehicle = (c: Ctx, type: VehicleType, keep = 1): Want | null =>
   !has(c, VEHICLES[type].at) || !knows(c.civ, VEHICLES[type].tech) || !may(c, { type: 'makeVehicle', unitId: c.u.id, vehicle: type }) || c.state.vehicles.filter(v => v.civId === c.civ.id && v.type === type).length >= keep ? null : { key: `ride:${type}`, cost: VEHICLES[type].cost, act: () => setGoal(c, 'engine', type) };
 /** 지금 만들 수 있는 가장 나은 포. 탱크는 연료가 나야 굴린다. */
 const gunFor = (c: Ctx): VehicleType => (knows(c.civ, 'tracks') && knows(c.civ, 'drilling') ? 'tank' : knows(c.civ, 'ordnance') ? 'cannon' : 'catapult');
 /** 적이 쇠 몸을 굴리는가. 그러면 수류탄부터 챙긴다. */
 const ironNear = (c: Ctx): boolean => c.state.vehicles.some(v => v.civId !== c.civ.id && (v.type === 'tank' || v.type === 'armoured'));
+/** 정복을 노리면 굴뚝 시대부터는 공방전을 기다리지 않고 포부터 갖춘다. 그동안 금을 용병에 다 쓰지 않는다. */
+const arming = (c: Ctx): (Want | null)[] => (c.bot.aim !== 'conquest' || c.civ.era < 3 || c.state.difficulty === 'easy' || gunFor(c) === 'catapult' ? [] : [building(c, 'siegeyard'), vehicle(c, gunFor(c))]);
 /** 화톳마루를 무너뜨리는 데 쓸 충차와 투석기. 공방전이 가까울 때 만든다. 쉬움은 마지막 공방전에만 투석기를 꺼낸다. */
 const engines = (c: Ctx): (Want | null)[] => {
   if (!warNear(c, 300)) return [];
@@ -271,7 +273,7 @@ function wants(c: Ctx): (Want | null)[] {
     building(c, 'house', 2), temper(c, 'axe', 1),
   ];
   const base = [
-    food, muster(c, 200), ironNear(c) ? bombs(c) : null, dawn, stallTrip(c), ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
+    food, muster(c, 200), ironNear(c) ? bombs(c) : null, dawn, ...arming(c), stallTrip(c), ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
     building(c, 'house', 2), building(c, 'mine', 1, era ? 'copper' : undefined), item(c, 'axe2'), weapon(c, 2), item(c, 'body2'), building(c, 'outpost', 5), dish(c, 2), item(c, 'body1'), item(c, 'head1'), item(c, 'feet1'),
   ];
   if (era === 1) return [
@@ -555,7 +557,8 @@ export function chores(c: Ctx): void {
   const list = [...EARLY, ...(civ.era >= 1 ? MIDDLE : []), ...(civ.era >= 2 ? LATE[bot.aim ?? 'land'] : []), ...(civ.era >= 3 ? LATER[bot.aim ?? 'land'].filter(t => TECHS[t].era <= civ.era) : [])].filter(t => !knows(civ, t));
   // 이 시대에 꼭 필요한 기술부터. 깨달음을 얻어 싸진 것이 있으면 먼저 배운다.
   const now = list.filter(t => TECHS[t].era === civ.era), left = civ.era < LAST_ERA ? ERAS[civ.era].techs - techsOf(civ, civ.era) : 1, pool = left > 0 && now.length ? now : list;
-  const next = civ.era < LAST_ERA && left > 0 ? pool.slice(0, left + 1).find(t => civ.insights.includes(t)) ?? pool[0] : pool[0];
+  // 정복을 노리면 대포와 탱크로 가는 기술은 미루지 않는다.
+  const next = bot.aim === 'conquest' && civ.era >= 3 ? pool[0] : civ.era < LAST_ERA && left > 0 ? pool.slice(0, left + 1).find(t => civ.insights.includes(t)) ?? pool[0] : pool[0];
   if (next && civ.knowledge >= techCost(civ, next, state.civs)) send({ type: 'learn', civId: civ.id, tech: next });
   const { phase } = state.siege, policy: Policy = phase !== 'peace' && mercCount(state, civ.id) ? 'arms' : civ.debt ? 'trade' : civ.era >= 1 && bot.aim === 'science' ? 'study' : 'labour';
   if (policy !== civ.policy && state.time >= civ.policyAt) send({ type: 'setPolicy', civId: civ.id, policy });

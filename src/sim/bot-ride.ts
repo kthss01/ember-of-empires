@@ -108,7 +108,7 @@ export function engineFor(c: Ctx, b: Building | null): Vehicle | null {
   const mine = vehicleOf(c.state, c.u);
   if (mine && mine.rider === c.u.id && mine.type !== 'horse' && mine.type !== 'truck' && mine.type !== 'armoured' && ready(c, mine.type)) return mine;
   // 포가 있으면 포로 친다. 탱크가 가장 낫고, 그다음이 끄는 대포다.
-  const gun = usable(c, 'tank', 90) ?? usable(c, 'cannon');
+  const gun = usable(c, 'tank', 110) ?? usable(c, 'cannon', 110);
   if (gun) return gun;
   const ram = usable(c, 'ram'), sling = usable(c, 'catapult');
   if (!ram || !sling) return ram ?? sling;
@@ -117,11 +117,27 @@ export function engineFor(c: Ctx, b: Building | null): Vehicle | null {
   return b && (b.type === 'hall' || towersBy(c, b) > 1) ? sling : ram;
 }
 export const towersBy = (c: Ctx, b: Building): number => c.state.buildings.reduce((n, x) => n + (x.civId === b.civId && x.progress >= 1 && (x.type === 'tower' || x.type === 'slingtower') && dist(x.pos, b.pos) < 24 ? 1 : 0), 0);
+const pullers = (c: Ctx, gun: Vehicle): Vehicle | null => nearest(c.state.vehicles, c.u.pos, 100, x => (x.type === 'horse' || (x.type === 'truck' && fuelled(c, x) && readyOf(c.state, x))) && x.civId === c.u.civId && x.rider === null && x.hp > x.maxHp * 0.3 && dist(x.pos, gun.pos) < 70);
+/** 먼 길은 대포를 말이나 트럭에 걸어 끈다. at에서 range 안에 들면 떼고 내린다. 끌 것이 없거나 가까우면 false */
+function tug(c: Ctx, gun: Vehicle, at: Vec2, range: number): boolean {
+  if (gun.type !== 'cannon') return false;
+  const { state, u, bot } = c, own = horseOf(c), far = dist(gun.pos, at), link = () => { press(c); if (own && Math.abs(own.speed) < 1.5) c.out.push({ type: 'hitch', unitId: u.id }); };
+  if (!own) {
+    const v = far > range + 45 && ready(c, 'tug') && !u.carry ? pullers(c, gun) : null;
+    return !!v && board(c, v);
+  }
+  if (own.tow === gun.id) {
+    if (far <= range) { link(); count(bot, 'towed'); } else if (stalled(c, own, 9)) { putOff(state, bot, 'tug', 90); count(bot, 'towstuck'); link(); } else canter(c, own, at, range * 0.8, true, true);
+  } else if (far <= range + 10 || !ready(c, 'tug')) getOff(c);
+  else if (dist(own.pos, gun.pos) < 4.6) link();
+  else canter(c, own, gun.pos, 3.4, true, true);
+  return true;
+}
 /** 공방전이 열리기 전에 부술 탈것을 빈 땅까지 미리 끌고 간다. 느려서 열린 뒤에 떠나면 절반을 길에서 보낸다. 쓸 탈것이 없으면 false */
 export function march(c: Ctx, b: Building): boolean {
   const { u } = c, v = engineFor(c, b);
   if (!v) return false;
-  if (v.rider !== u.id) return board(c, v);
+  if (v.rider !== u.id) return tug(c, v, b.pos, ENGINE.camp) || board(c, v);
   if (dist(v.pos, b.pos) < ENGINE.camp) press(c); else if (stalled(c, v, 14)) abandon(c, v); else walk(c, b.pos, ENGINE.camp - 5);
   return true;
 }
@@ -134,8 +150,8 @@ export function board(c: Ctx, v: Vehicle): boolean {
 /** 탈것으로 건물을 친다. 쓸 탈것이 없으면 false */
 export function engage(c: Ctx, b: Building): boolean {
   const { u } = c, v = engineFor(c, b), way = v ? dist(v.pos, b.pos) - (GUNS[v.type] ? GUNS[v.type]!.range * 0.6 : v.type === 'catapult' ? c.skill.lob.range : 3) : 0;
-  if (!v || (v.rider !== u.id && way / VEHICLES[v.type].speed > c.state.siege.until - c.state.time - 20)) return false;
-  if (v.rider !== u.id) return board(c, v);
+  if (!v || (v.rider !== u.id && way / (v.type === 'cannon' && (horseOf(c) || pullers(c, v)) ? 5 : VEHICLES[v.type].speed) > c.state.siege.until - c.state.time - 20)) return false;
+  if (v.rider !== u.id) return tug(c, v, b.pos, GUNS[v.type] ? GUNS[v.type]!.range * 0.8 : 0) || board(c, v);
   if (GUNS[v.type]) gunner(c, v, b, null); else if (v.type === 'catapult') hurl(c, v, b); else batter(c, v, b);
   return true;
 }

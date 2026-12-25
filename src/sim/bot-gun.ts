@@ -51,11 +51,11 @@ export function gunner(c: Ctx, v: Vehicle, b: Building | null, at: Vec2 | null):
   if (b && bot.gun?.id !== b.id) bot.gun = { id: b.id, range: g.range * (sharp ? 0.72 : 0.55), since: state.time };
   let range = b ? bot.gun!.range! : 18;
   // 쏘아도 닿지 않으면 앞이 막힌 것이다. 더 다가간다.
-  if (b && d <= range && !foe && state.time - Math.max(bot.gun!.since!, b.hurtAt) > 14) { range = bot.gun!.range = Math.max(9, range - 9); bot.gun!.since = state.time; count(bot, 'closer'); }
+  if (b && d <= range && !foe && state.time - Math.max(bot.gun!.since!, b.hurtAt) > 11) { range = bot.gun!.range = Math.max(9, range - 9); bot.gun!.since = state.time; count(bot, 'closer'); }
   if (b && d > range) bot.gun!.since = state.time;
   const aim = foe ? sightOn(c, v, foe) : b && d <= range + 4 ? to(v.pos, b.pos) : NONE, fire = { aim, attack: cool && (!!foe || (!!b && d <= range + 2)) };
   // 끄는 대포는 서야 쏜다.
-  if (!g.turret) { if (b && d > range) { if (stalled(c, v, 14)) return abandon(c, v); walk(c, b.pos, range); } else press(c, fire); return; }
+  if (!g.turret) { if (b && d > range) { if (stalled(c, v, 14)) return abandon(c, v); walk(c, b.pos, range); } else { bot.ramAt = { ...v.pos, time: state.time }; press(c, fire); } return; }
   const close = sharp && foe && foe.vehicleId === null ? dist(foe.pos, v.pos) : 99;
   if (close < 9 && foe) {
     // 앞에 있으면 밀고 나가고, 뒤로 돌아온 사람에게서는 벗어난다.

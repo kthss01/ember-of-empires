@@ -43,6 +43,12 @@ describe('포로 건물 허물기', () => {
   });
 });
 
+it('먼 길은 대포를 말에 걸어 끌고 가서 떼고 쏜다', () => {
+  const { s, b } = field('normal'), post = done(s, 0, 'outpost', { x: 80, z: 0 }), v = makeVehicle(s, b.civId, 'cannon', { x: -80, z: 0 }), h = makeVehicle(s, b.civId, 'horse', { x: -84, z: 8 }); b.pos = { x: -80, z: 5 }; let towed = 0;
+  const took = drive(s, [b], 90, c => storm(c, post), () => { if (h.tow === v.id) towed += TICK; return !s.buildings.includes(post); });
+  expect(towed).toBeGreaterThan(5); expect(s.buildings.includes(post)).toBe(false); expect(took).toBeLessThan(75);
+});
+
 describe('탱크 막기', () => {
   /** 보병 셋이 혼자 온 탱크 하나와 싸운다. 탱크도 AI가 몬다. */
   const hunt = (kind: WeaponKind, bombs: number, tier: 1 | 2 | 3 | 4 | 5, n = 3) => {

@@ -12,8 +12,8 @@ export const VEHICLES: Record<VehicleType, VehicleSpec> = {
   cannon: { name: '끄는 대포', desc: '쇠공으로 멀리 있는 성벽을 허뭅니다. 밀면 느리니 말이나 차에 걸어 끄세요', cost: { steel: 24, parts: 10, powder: 8 }, tech: 'ordnance', at: 'siegeyard', hp: 420, speed: 1.8, turn: 0.6, radius: 1.5, damage: 190, cooldown: 6, load: 0, limit: 2 },
   steamer: { name: '증기차', desc: '석탄을 때며 짐 300과 사람 넷을 더 싣고, 대포를 끕니다', cost: { steel: 20, parts: 14, plank: 16 }, tech: 'rail', at: 'stable', hp: 700, speed: 6.5, turn: 1, radius: 1.8, damage: 0, cooldown: 1, load: 300, limit: 2 },
   truck: { name: '트럭', desc: '사람 넷과 짐 250을 싣고 빠르게 달립니다. 짐칸에서 활과 총을 쏠 수 있습니다', cost: { steel: 24, parts: 20, cloth: 8 }, tech: 'drilling', at: 'stable', hp: 600, speed: 13, turn: 1, radius: 1.7, damage: 0, cooldown: 1, load: 250, limit: 2 },
-  armoured: { name: '장갑차', desc: '잇달아 쏘는 총탑을 얹었습니다. 사람에게 강하고 건물에는 약합니다', cost: { steel: 40, parts: 28, circuit: 4, gold: 120 }, tech: 'autofire', at: 'siegeyard', hp: 900, speed: 10, turn: 1, radius: 1.8, damage: 9, cooldown: 1 / 6, load: 0, limit: 1 },
-  tank: { name: '탱크', desc: '두꺼운 쇠와 도는 포탑으로 앞장섭니다. 뒤가 얇고 불과 수류탄에 궤도가 걸립니다', cost: { steel: 60, parts: 40, fuel: 20, gold: 200 }, tech: 'tracks', at: 'siegeyard', hp: 1800, speed: 7, turn: 0.8, radius: 2, damage: 160, cooldown: 5, load: 0, limit: 1 },
+  armoured: { name: '장갑차', desc: '잇달아 쏘는 총탑을 얹었습니다. 사람에게 강하고 건물에는 약합니다', cost: { steel: 36, parts: 24, circuit: 4, gold: 80 }, tech: 'autofire', at: 'siegeyard', hp: 900, speed: 10, turn: 1, radius: 1.8, damage: 9, cooldown: 1 / 6, load: 0, limit: 1 },
+  tank: { name: '탱크', desc: '두꺼운 쇠와 도는 포탑으로 앞장섭니다. 뒤가 얇고 불과 수류탄에 궤도가 걸립니다', cost: { steel: 50, parts: 30, fuel: 20, gold: 120 }, tech: 'tracks', at: 'siegeyard', hp: 1800, speed: 7, turn: 0.8, radius: 2, damage: 160, cooldown: 5, load: 0, limit: 1 },
 };
 
 /** 몸의 종류. 짐승은 거의 제자리에서 돌고, 바퀴는 나아가며 돌고, 미는 것은 느리게 돌고, 궤도는 제자리에서도 돈다. */
