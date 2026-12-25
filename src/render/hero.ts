@@ -142,8 +142,9 @@ export class Heroes {
     h.holder.rotation.y = s.f;
 
     const kindOf = u.gear.weapon && ITEMS[u.gear.weapon.item].style, act = u.act, down = u.activity === 'down', weapon = weaponOf(u), shooter = weapon === 'bow' || weapon === 'gun', armed = !!u.gear.weapon;
+    const stony = !!act?.stone || (!act && !down && !ride && !!u.hero?.aiming && !!u.hero.stone); // 돌을 들고 겨누거나 던지는 중
     const working = !act && !down && !ride && (u.activity === 'gather' || u.activity === 'build'), striking = !!act && (act.kind === 'swing' || act.kind === 'skill'), craft = striking && act!.kind === 'skill' && u.job !== 'soldier';
-    const aiming = shooter && armed && !act && !down && (!!u.hero?.aiming || u.draw > 0.02), arms = armsOf(u), poised = !!arms.toss && !act && !down && !!u.hero?.aiming && spearsOf(u) > 0, reloading = weapon === 'gun' && armed && !act && !down && reloadingOf(u, now);
+    const aiming = !stony && shooter && armed && !act && !down && (!!u.hero?.aiming || u.draw > 0.02), arms = armsOf(u), poised = !stony && !!arms.toss && !act && !down && !!u.hero?.aiming && spearsOf(u) > 0, reloading = weapon === 'gun' && armed && !act && !down && reloadingOf(u, now);
     const fight = !down && !craft && !ride && (striking || u.blocking || aiming || poised || reloading || (now - u.foughtAt < 4 && !working));
     const shotAgo = u.firedAt === undefined ? 9 : now - u.firedAt, blow = weapon === 'gun' && shotAgo >= 0 && shotAgo < 0.6 ? clamp((arms.kick?.up ?? 0.05) / 0.045, 0.3, 1.2) * Math.min(1, shotAgo / 0.025) * Math.exp(-shotAgo * 9) : 0;
     h.ready += ((fight ? 1 : 0) - h.ready) * Math.min(1, dt * (shotAgo < 0.3 ? 22 : 7));
@@ -170,11 +171,12 @@ export class Heroes {
     const good = u.carry?.kind, kindOfWork = u.activity === 'build' ? 'build' : good && DIG.includes(good) ? 'mine' : good === 'wood' || !good ? 'chop' : 'reap';
     if (down) mode = 'down';
     else if (ride) mode = `ride:${ride.type}`;
+    else if (stony && !act) { mode = 'throw:0'; wind = 0.6; }
     else if (poised) { mode = 'throw:0'; wind = 0.7; } // 투창을 어깨 위로 들고 겨눈다
     else if (!act) mode = u.blocking ? 'block' : reloading && shotAgo >= 0.45 ? 'reload' : aiming || (weapon === 'gun' && armed && shotAgo < 0.45) ? 'aim' : working ? `work:${kindOfWork}` : 'move';
 
     // 손에 든 것과 메거나 찬 것
-    const by = h.rig.by, faction = look.faction, gear = u.gear, drinking = act?.kind === 'drink' || act?.kind === 'throw';
+    const by = h.rig.by, faction = look.faction, gear = u.gear, drinking = act?.kind === 'drink' || act?.kind === 'throw' || stony;
     const workTool: ToolKind | null = working ? (kindOfWork === 'build' ? 'hammer' : kindOfWork === 'mine' ? 'pick' : kindOfWork === 'chop' || CUT.includes(good!) ? 'axe' : null) : craft ? JOB_TOOL[u.job] : null, own = JOB_TOOL[u.job];
     const toolKind = workTool ?? (own && gear[own as Slot] ? own : null), inHand = !!workTool && !drinking;
     let support: number | null = null, held = false;
@@ -203,6 +205,7 @@ export class Heroes {
     const loading = drawn && reloading && !!(arms.mag || arms.each) ? clamp(1 - (u.reloadAt - now) / (arms.each ?? arms.reload ?? 1), 0, 1) : -1;
     h.mag.visible = loading >= 0 && (arms.each ? loading > 0.18 && loading < 0.72 : loading < 0.27 || loading > 0.4); // 멀리 뺀 사이에 새것으로 바꿔 쥔다.
     if (h.mag.visible) { h.mag.geometry = magModel(!!arms.each); place(h.mag, by.gripR, magAt.makeTranslation(0, arms.each ? -0.05 - h.motion.reachDown * 0.12 : -0.1 - h.motion.reachDown * FETCH, WELL)); }
+    if (stony && !(act && now >= act.hitAt)) { h.mag.visible = true; h.mag.geometry = pebble(); place(h.mag, by.gripR, null); } // 손에 쥔 돌
     const carried = u.carry && u.carry.amount >= 1 && !down ? u.carry : null, basket = u.job === 'gatherer', full = carried ? clamp(carried.amount / carryMax(state, u), 0, 1) : 0;
     h.load.visible = !!carried; h.sack.visible = !!carried && !basket;
     if (carried) { h.load.geometry = loadModel(carried.kind); h.load.matrix.makeScale(1, 0.55 + 0.45 * full, 1).setPosition(0, basket ? 0.085 : -0.13, basket ? -0.14 : -0.13); }
@@ -256,6 +259,9 @@ const magGeo: (THREE.BufferGeometry | null)[] = [null, null];
 function magModel(one: boolean): THREE.BufferGeometry {
   return (magGeo[+one] ??= one ? paint(new THREE.CylinderGeometry(0.014, 0.014, 0.075, 6), '#c0532f') : merge([paint(new THREE.BoxGeometry(0.042, 0.2, 0.085), '#6f787d'), paint(new THREE.BoxGeometry(0.03, 0.02, 0.06).translate(0, 0.105, 0), '#d2a544')]));
 }
+
+let stoneGeo: THREE.BufferGeometry | null = null;
+const pebble = (): THREE.BufferGeometry => (stoneGeo ??= paint(new THREE.IcosahedronGeometry(0.06, 0).scale(1, 0.85, 1.1), '#8f8b83'));
 
 let arrowGeo: THREE.BufferGeometry | null = null;
 /** 시위에 메긴 화살. 창 모양을 줄여 쓴다. */

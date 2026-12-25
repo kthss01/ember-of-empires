@@ -264,9 +264,9 @@ describe('총에 남은 알', () => {
 });
 
 describe('빠른 칸의 수류탄', () => {
-  it('처음에는 4 물약, 5 음식, 6 수류탄이고, 옮기거나 비울 수 있다', () => {
-    const { u, send } = bench(); expect(BELT).toEqual(['potion', 'meal', 'bomb', null]);
-    expect(send({ type: 'belt', key: 0, what: 'bomb' })).toBeNull(); expect(u.belt).toEqual(['bomb', 'meal', 'potion', null]);
+  it('처음에는 4 물약, 5 음식, 6 수류탄, 7 돌던지기이고, 옮기거나 비울 수 있다', () => {
+    const { u, send } = bench(); expect(BELT).toEqual(['potion', 'meal', 'bomb', 'stone']);
+    expect(send({ type: 'belt', key: 0, what: 'bomb' })).toBeNull(); expect(u.belt).toEqual(['bomb', 'meal', 'potion', 'stone']);
     expect(send({ type: 'throw' })).toMatch('없습니다'); u.bombs = 1; expect(send({ type: 'throw' })).toBeNull();
     expect(readCommand({ type: 'belt', key: 2, what: 'bomb' }, { unitId: u.id, civId: 0, allies: [] })).toMatchObject({ what: 'bomb' }); expect(readCommand({ type: 'belt', key: 2, what: 'nope' }, { unitId: u.id, civId: 0, allies: [] })).toBeNull();
   });

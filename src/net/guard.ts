@@ -28,7 +28,7 @@ type Act = Of<'card'>['act'];
 /** 한 번에 고를 수 있는 장비의 수. 가방과 보관함보다 넉넉하다. */
 const idsOf = (v: unknown): number[] | null => (Array.isArray(v) && v.length > 0 && v.length <= 64 && v.every(x => count(x, ID)) ? [...new Set(v as number[])] : null);
 const wearAt = (v: unknown): v is WearSlot => WEAR_SLOTS.includes(v as WearSlot);
-const belted = (v: unknown): v is BeltId | null => v === null || v === 'potion' || v === 'meal' || v === 'bomb' || named(DISHES, v);
+const belted = (v: unknown): v is BeltId | null => v === null || v === 'potion' || v === 'meal' || v === 'bomb' || v === 'stone' || named(DISHES, v);
 const ACTS: readonly Act[] = ['pick', 'gold', 'reroll', 'slot', 'clear', 'auto'];
 
 function order(v: unknown, who: Owner): Order | null {
@@ -57,6 +57,7 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   sideJob: (r, w) => (r.job === null || named(JOBS, r.job) ? { type: 'sideJob', unitId: w.unitId, job: r.job } : null),
   reload: (_, w) => ({ type: 'reload', unitId: w.unitId }),
   throw: (_, w) => ({ type: 'throw', unitId: w.unitId }),
+  stone: (r, w) => ({ type: 'stone', unitId: w.unitId, aimed: r.aimed === true }),
   swapJob: (_, w) => ({ type: 'swapJob', unitId: w.unitId }),
   equip: (r, w) => (count(r.index, 99) && (r.id === undefined || count(r.id, ID)) && (r.slot === undefined || wearAt(r.slot)) ? { type: 'equip', unitId: w.unitId, index: r.index, ...(r.id !== undefined && { id: r.id }), ...(r.slot !== undefined && { slot: r.slot }) } : null),
   unequip: (r, w) => (wearAt(r.slot) && (r.cell === undefined || count(r.cell, 99)) ? { type: 'unequip', unitId: w.unitId, slot: r.slot, ...(r.cell !== undefined && { cell: r.cell }) } : null),
@@ -107,7 +108,7 @@ export function readCommand(v: unknown, who: Owner): Command | null {
 function readPressed(v: unknown): Pressed | null {
   if (!Array.isArray(v) || v.length !== 6) return null;
   const [x, z, keys, ax, az, pitch] = v as unknown[];
-  return num(x, 2) && num(z, 2) && count(keys, 31) && num(ax, 2) && num(az, 2) && num(pitch, 4) ? [x, z, keys, ax, az, pitch] : null;
+  return num(x, 2) && num(z, 2) && count(keys, 63) && num(ax, 2) && num(az, 2) && num(pitch, 4) ? [x, z, keys, ax, az, pitch] : null;
 }
 /** 화면에 그대로 나가는 이름이라 글자와 숫자만 남긴다. */
 export const cleanName = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 60).replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 12) : '') || '이름 없는 불씨';

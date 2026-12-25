@@ -143,7 +143,7 @@ function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
   }
   stepSwap(state, u);
   const swap = swapping(state, u), guard = stepGuard(state, u, h.block && !swap);
-  if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink') steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);
+  if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink' || u.act.stone) steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);
   if ((h.aiming || guard) && length(h.aim.x, h.aim.z) > 0.01) u.facing = Math.atan2(h.aim.x, h.aim.z);
   if (u.act) u.facing = u.act.kind === 'dodge' ? u.facing : Math.atan2(u.act.dir.x, u.act.dir.z);
   deposit(state, L, u);

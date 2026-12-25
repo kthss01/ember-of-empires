@@ -163,7 +163,9 @@ function worth(c: Ctx, id: SkillId, foe: Unit, d: number): number {
 /** 형편에 맞는 스킬을 고른다. 쉬움은 드물게, 아무거나 쓴다. */
 function castSkill(c: Ctx, foe: Unit, d: number): boolean {
   const { state, u, skill } = c, list = [0, 1, 2].map(i => skillAt(u, i)!);
-  if (u.act || random(state) > skill.cast || (u.job === 'soldier' && !u.gear.weapon) || !ready(c, '*skill')) return false;
+  // 느린 무기의 스킬은 달아나며 쏘는 상대에게 거의 헛친다. 아껴 두고 쫓아가 때린다.
+  const cast = skill.cast * (heavy(c) && foe.hero && armsOf(foe).range ? 0.3 : 1);
+  if (u.act || random(state) > cast || (u.job === 'soldier' && !u.gear.weapon) || !ready(c, '*skill')) return false;
   let best = -1, bestScore = skill.charge ? 0.35 : -9;
   for (let slot = 0; slot < 3; slot++) {
     const id = list[slot], at = NEAR[id];
@@ -177,8 +179,8 @@ function castSkill(c: Ctx, foe: Unit, d: number): boolean {
 }
 /** 무기마다 싸우는 가락이 다르다: 몰아치기, 막고 기다리기, 물러나 거리 재기의 비중과 한 번 이어지는 초 */
 const TEMPO: Record<string, { press: number; guard: number; back: number; hold: number }> = {
-  blade: { press: 0.5, guard: 0.42, back: 0.15, hold: 1.4 }, spear: { press: 0.5, guard: 0.15, back: 0.35, hold: 1.4 },
-  cleaver: { press: 0.62, guard: 0.13, back: 0.25, hold: 1.7 }, maul: { press: 0.5, guard: 0.1, back: 0.6, hold: 1.1 },
+  blade: { press: 0.5, guard: 0.42, back: 0.3, hold: 1 }, spear: { press: 0.5, guard: 0.15, back: 0.35, hold: 1.4 },
+  cleaver: { press: 0.62, guard: 0.13, back: 0.25, hold: 1.7 }, maul: { press: 0.5, guard: 0, back: 0.8, hold: 1.1 },
 };
 /** 이어서 때리기만 하지 않고, 몇 번 때린 뒤에는 막거나 물러나 틈을 본다. */
 function mood(c: Ctx, foe: Unit): 'press' | 'guard' | 'back' {
@@ -265,6 +267,14 @@ export function duel(c: Ctx, foe: Unit): void {
   if (u.bombs && !u.act && d > 6 && d < 17 && ready(c, 'bomb') && (!!armsOf(foe).range || near(c, foe.pos, 4, x => x.civId === foe.civId).length > 1)) {
     putOff(state, bot, 'bomb', 9);
     if (random(state) < 0.7) { press(c, { aim: to, dir: { x: 0, z: 0 } }); c.out.push({ type: 'throw', unitId: u.id }); return; }
+  }
+  // 돌은 근접 무기나 맨손일 때, 달아나는 적을 붙잡거나 당기던 시위를 흐트러뜨리는 데만 쓴다.
+  if (!w.range && !w.toss && !u.act && u.vehicleId === null && state.time >= (u.stoneAt ?? 0) && d > 5 && d < 15 && ready(c, 'stone')) {
+    const v = velocityOf(state, foe), flees = v.x * to.x + v.z * to.z > 2.5;
+    if (flees || foe.draw > 0.3) {
+      putOff(state, bot, 'stone', 4);
+      if (random(state) < 0.6) { press(c, { aim: to, dir: to }); c.out.push({ type: 'stone', unitId: u.id }); return; }
+    }
   }
   if (castSkill(c, foe, d)) { press(c, { aim: to, dir: to }); return; }
   if (w.range) return shootOut(c, foe, d, to, side);

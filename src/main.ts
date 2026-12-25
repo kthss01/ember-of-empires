@@ -22,6 +22,7 @@ import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
 import { gap, isBarrier, reachOf } from './sim/shape';
+import { STONE } from './sim/shots';
 import { linksAt } from './sim/links';
 import { nookNear } from './sim/nook';
 import { canAfford, clearedBy, nudge, placementIssue, planIssue, siteIssue, snapBarrier, wallLine } from './sim/territory';
@@ -94,6 +95,9 @@ let look: Look | null = null;
 let tapped = false, steady = 0, autoWork = false, stallUntil = 0;
 /** 휘두르는 중에 R을 누르면 이때(판의 시각)까지 기다렸다가 동작이 끝나는 대로 타거나 내린다. 0이면 기다리지 않는다. */
 let boarding = 0;
+/** 돌을 쥐고 있는 키와 누른 때. 길게 누르면 겨누고, 놓으면 던진다. */
+let grip: { code: string; at: number; key: string } | null = null, stoneAim = false, stoneEye = false, eyeUntil = 0, spent = false, pitched = 0;
+const GRIP = 180;
 
 const hero = (): Unit => state.units.find(u => u.id === heroId)!;
 const mySquads = () => state.squads.filter(s => s.civId === hero().civId);
@@ -318,10 +322,12 @@ function eat(dish: DishId | null, key: string): void {
   if (!dish || !(hero().dishes[dish] ?? 0)) { hud.refuse(key); return refuse('먹을 요리가 없습니다. 화덕에서 만드세요'); }
   send({ type: 'eat', unitId: heroId, dish });
 }
-/** 4~7 키의 빠른 칸 */
-function useBelt(i: number): void {
+function throwStone(key: string, aimed = false): void { if (send({ type: 'stone', unitId: heroId, aimed })) pitched++; else hud.refuse(key); }
+/** 4~7 키의 빠른 칸. code는 누르고 있는 키이고, 화면의 칸을 눌렀으면 없다. */
+function useBelt(i: number, code?: string): void {
   const what = (hero().belt ?? BELT)[i], key = `belt${i}`;
   if (!what) { hud.refuse(key); return refuse('빈 칸입니다. 가방(I)에서 물약, 음식, 수류탄을 놓으세요'); }
+  if (what === 'stone') { if (code && hero().vehicleId === null) grip = { code, at: performance.now(), key }; else throwStone(key); return; }
   if (what === 'potion') drink(key); else if (what === 'bomb') throwBomb(key); else eat(what === 'meal' ? quickDish(hero()) : what, key);
 }
 function swap(): void {
@@ -417,18 +423,27 @@ function control(h: Unit): void {
   const w = weaponOf(h), arms = armsOf(h), guards = arms.guard > 0 || !!arms.slip, shoots = ranged(w) || !!arms.toss, hands = handsOn() && !placing, car = steed(h), riding = !!car && !openSeat(state, h), gunner = !!car && !!GUNS[car.type] && gunnerOf(car) === h.id;
   const steps = map || (boarding && riding) ? { x: 0, z: 0 } : walk(), moving = steps.x !== 0 || steps.z !== 0, on = follow(h, moving), dir = on ?? steps, busy = working(h) || !!on;
   if (moving || h.activity === 'fight' || h.activity === 'down') autoWork = false;
-  const attack = hands && !busy && !boarding && (pointer.left || tapped), right = hands && pointer.right && (pointer.steering || !!riding || shoots || guards);
-  const aiming = shoots && !riding && (right || (!!arms.draw && attack));
-  rig.mode = !hands || riding ? 'none' : aiming ? (arms.toss ? 'bow' : (w as AimMode)) : right && guards ? 'guard' : 'none';
+  // 돌: 길게 누르면 겨누고, 놓거나 왼쪽을 누르면 던진다. 오른쪽을 누르면 그만둔다.
+  if (grip && (!hands || busy || car || h.activity === 'down' || pointer.right)) grip = null;
+  const flying = !!h.act?.stone?.aimed && !h.act.done, let_go = !!grip && (!keys.has(grip.code) || pointer.left || tapped), cocked = !!grip && performance.now() - grip.at > GRIP;
+  stoneAim = !!grip && cocked || flying;
+  if (stoneAim) eyeUntil = state.time + 0.75; // 던진 돌이 닿는 것을 볼 때까지 눈을 거두지 않는다.
+  if (grip && let_go && (pointer.left || tapped)) spent = true; // 던지느라 누른 왼쪽은 휘두르기로 치지 않는다.
+  if (grip) tapped = false; else if (!pointer.left && !tapped) spent = false;
+  stoneEye = stoneAim || (hands && !car && !busy && !pointer.left && !pointer.right && !keys.has('ShiftLeft', 'ShiftRight') && (!h.act || !!h.act.stone) && h.activity !== 'down' && state.time < eyeUntil && eyeUntil - state.time < 1);
+  const attack = !grip && !flying && !spent && hands && !busy && !boarding && (pointer.left || tapped), right = hands && pointer.right && (pointer.steering || !!riding || shoots || guards);
+  const aiming = stoneAim || shoots && !riding && (right || (!!arms.draw && attack));
+  rig.mode = !hands || riding ? 'none' : aiming || stoneEye ? (stoneEye || arms.toss ? 'bow' : (w as AimMode)) : right && guards ? 'guard' : 'none';
   rig.scope = h.gear.weapon ? ITEMS[h.gear.weapon.item].style ?? null : null;
   const sprint = keys.has('ShiftLeft', 'ShiftRight') && moving;
   rig.tall = car && riding ? Math.max(0, RIDES[car.type].height - 1.1) * (GUNS[car.type] ? 1 : 0.4) : 0;
   rig.sprint = sprint && h.stamina > 1 && !h.act;
   const ahead = rig.toWorld(0, 1), aim = !look || look.distance < 1.2 ? ahead : look.dir;
   apply({ type: 'heroInput', unitId: h.id, input: {
-    dir, sprint, work: autoWork || (handsOn() && keys.has('KeyE')), attack, block: right && !shoots, aiming: aiming || (gunner && hands),
-    aim: shoots || riding ? aim : meleeAim(h, aim), pitch: look?.pitch ?? 0,
+    dir, sprint, work: autoWork || (handsOn() && keys.has('KeyE')), attack, block: right && !shoots && !stoneAim, ...(stoneAim && { stone: true }), aiming: aiming || (gunner && hands),
+    aim: shoots || riding || grip || flying ? aim : meleeAim(h, aim), pitch: look?.pitch ?? 0,
   } });
+  if (grip && let_go) { const key = grip.key; grip = null; throwStone(key, cocked); }
 }
 
 // ---------- 입력 ----------
@@ -490,7 +505,7 @@ const keys: Keys = new Keys((code, e) => {
   if (code === 'Enter' && placing) return confirmPlace();
   if (h.activity === 'down') return;
   if (code === 'Space') return dodge();
-  if (digit) { if (Number(digit) > 3) useBelt(Number(digit) - 4); else useSkill(Number(digit) - 1); return; }
+  if (digit) { if (Number(digit) > 3) useBelt(Number(digit) - 4, code); else useSkill(Number(digit) - 1); return; }
   if (code === 'KeyQ') { if (h.vehicleId !== null && !openSeat(state, h)) { const v = steed(h); if (v && RIDES[v.type].seats) send({ type: 'seat', unitId: heroId }); return; } return swap(); }
   if (code === 'KeyH') { if (send({ type: 'swapJob', unitId: heroId })) { hud.notify(`${JOBS[h.job].name}${h.job === 'crafter' ? '으로' : '로'} 맞바꿨습니다`, false); sound.play('equip'); } return; }
   if (code === 'KeyR') { if (h.vehicleId === null && !mountNear(state, h) && !seizable(state, h) && armsOf(h).mag) return reload(); return board(h); }
@@ -676,7 +691,7 @@ function feelHit(s: Extract<Signal, { kind: 'hit' }>, h: Unit, play: (n: Sfx, at
     if (k !== 'block' && k !== 'parry') overlay.confirm(k === 'kill' || k === 'crit' ? k : 'hit');
     const heavy = k === 'crit' || k === 'kill';
     rig.shake(heavy ? 0.3 : 0.14);
-    if (settings.stall && s.weapon && !ranged(s.weapon)) stallUntil = performance.now() + (heavy ? 105 : s.weapon === 'maul' ? 85 : 50);
+    if (settings.stall && s.weapon && !s.hit.stone && !ranged(s.weapon)) stallUntil = performance.now() + (heavy ? 105 : s.weapon === 'maul' ? 85 : 50);
   }
   if (s.taken) {
     const power = clamp(s.hit.amount / h.maxHp, 0, 1);
@@ -723,6 +738,7 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
     out.push({ html: `${k('R')} 내리기` });
     return out;
   }
+  if (grip && stoneAim) return [{ html: `${k(grip.code.replace(/\D+/, ''))} 놓으면 던지기 · ${k('오른쪽')} 그만두기` }];
   const busy = working(h), max = carryMax(state, h), full = !!h.carry && h.carry.amount >= max - 0.01, node = site ? null : nodeNear(state, h), lost = dropNear(state, h);
   if (lost) out.push({ html: `${k('E')} 떨어진 ${GOOD_NAMES[lost.kind as Good]} ${Math.floor(lost.amount)}개 줍기` });
   else if (busy && h.activity === 'gather' && !full) out.push({ html: `${k('클릭')} 막대 끝에서 박자 맞추기` });
@@ -745,6 +761,10 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
     if (prey) out.push({ html: prey.seize?.by === heroId ? '맞지 않고 곁을 지키세요' : `${k('R')} ${VEHICLES[prey.type].name} 빼앗기` });
     else if (mend?.readyAt !== undefined) out.push({ html: `${busy ? '함께 짜 맞추는 중' : `${k('E')} ${press}빨리 짜 맞추기`}` });
     else if (mend) out.push({ html: busy ? '고치는 중' : `${k('E')} ${press}${VEHICLES[mend.type].name} 고치기` });
+  }
+  if (!out.length && pitched < 3 && !ranged(weaponOf(h)) && !armsOf(h).toss) { // 멀리서 쓸 것이 없는 사람에게만, 몇 번 던져 볼 때까지 알려 준다.
+    const at = (h.belt ?? BELT).indexOf('stone');
+    if (at >= 0 && state.units.some(u => u.civId !== h.civId && u.activity !== 'down' && dist(u.pos, h.pos) > 4 && dist(u.pos, h.pos) < 17 && mayHurt(state, h.civId, u))) out.push({ html: `${k(String(at + 4))} 돌던지기. 누르고 있으면 겨눕니다` });
   }
   return out;
 }
@@ -773,6 +793,7 @@ function reticleFor(h: Unit, target: Target | null, sx: number, sy: number): Ret
   const w = weaponOf(h), arms = armsOf(h), pulls = w === 'bow' && !!arms.draw, shoots = ranged(w) || (!!arms.toss && rig.mode === 'bow'), car = steed(h), gun = car && GUNS[car.type] && gunnerOf(car) === h.id ? GUNS[car.type] : undefined, aiming = rig.mode === 'bow' || rig.mode === 'gun', show = handsOn() && !placing && h.activity !== 'down' && (pointer.steering || aiming);
   const perRad = innerHeight / 2 / Math.tan((view.camera.fov * Math.PI) / 360), moving = !!h.hero && (h.hero.dir.x !== 0 || h.hero.dir.z !== 0), foe = steed(h)?.type === 'ram' || (target?.kind === 'unit' && target.unit.civId === h.civId) ? null : target; // 충차는 아래 안내가 대신 알린다
   if (gun && show) return { kind: 'gun', x: (sx + 1) * 0.5 * innerWidth, y: (1 - sy) * 0.5 * innerHeight, ready: clamp(1 - car!.cooldown / Math.max(everyOf(car!, gun), car!.cooldown), 0, 1), spread: 14, drops: [], target: target ? (target.safe ? 'safe' : 'foe') : null };
+  if (stoneEye && show) return { kind: 'bow', x: (sx + 1) * 0.5 * innerWidth, y: (1 - sy) * 0.5 * innerHeight, ready: clamp(1 - ((h.stoneAt ?? 0) - state.time) / STONE.wait, 0, 1), spread: 0, drops: [14, 20].map(d => [(dropAngle(d, STONE.speed) - STONE.lift) * perRad, d]), target: foe ? (foe.safe ? 'safe' : 'foe') : null };
   return {
     kind: !show ? 'none' : shoots && (h.vehicleId === null || openSeat(state, h)) && (aiming || w === 'gun') ? (pulls ? 'bow' : 'gun') : 'dot',
     x: (sx + 1) * 0.5 * innerWidth, y: (1 - sy) * 0.5 * innerHeight,

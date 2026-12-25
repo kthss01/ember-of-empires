@@ -1,6 +1,7 @@
 import './style.css';
 import { armsOf, itemOf, roundsOf, spearsOf } from '../sim/arms';
 import { BELT, SWAP } from '../sim/bag';
+import { STONE } from '../sim/shots';
 import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
 import { studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
@@ -445,6 +446,7 @@ export class Hud {
     patch(this.slots, `${weapon}<i class="split"></i>${skills.map((s, i) => { const lock = rank < SKILL_LEVEL[i], spec = SKILLS[s]; return slotHtml(lock ? uiIcon('lock') : skillIcon(s), String(i + 1), String(i), lock ? `${SKILL_LEVEL[i]}단계` : spec.name, { cd: lock ? 0 : Math.max(0, (u.ready[s] ?? 0) - state.time), total: spec.cooldown, off: lock || u.stamina < skillStamina(u, s) }); }).join('')}<i class="split"></i>${(u.belt ?? BELT).map((b, i) => {
       if (!b || (b === 'bomb' && !u.bombs && !knows(civ, BOMBS.tech))) return '';
       if (b === 'bomb') return slotHtml(itemIcon('bomb'), String(i + 4), `belt${i}`, '수류탄', { count: String(u.bombs ?? 0), off: !u.bombs });
+      if (b === 'stone') return slotHtml(itemIcon('pebble'), String(i + 4), `belt${i}`, '돌던지기', { cd: Math.max(0, (u.stoneAt ?? 0) - state.time), total: STONE.wait, off: u.vehicleId !== null });
       const dish = b === 'meal' ? quickDish(u) : b === 'potion' ? null : b, n = b === 'potion' ? u.potions : dish ? u.dishes[dish] ?? 0 : 0;
       return slotHtml(b === 'potion' ? itemIcon('potion') : dishIcon(dish ?? 'stew'), String(i + 4), `belt${i}`, b === 'potion' ? '물약' : dish ? DISHES[dish].name : '음식', { count: String(n), off: !n });
     }).join('')}`);

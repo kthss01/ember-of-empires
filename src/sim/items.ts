@@ -45,8 +45,8 @@ const kinds = Object.fromEntries(([
   ['twin2', '청동 쌍칼', 2, 'blade', 25, { bronze: 10, plank: 5 }], ['twin3', '강철 쌍칼', 3, 'blade', 28, { steel: 13, plank: 6, cloth: 4 }],
   ['longblade2', '청동 큰칼', 2, 'cleaver', 43, { bronze: 11, plank: 5 }], ['longblade3', '강철 큰칼', 3, 'cleaver', 49, { steel: 14, plank: 6, leather: 3 }],
   ['flail1', '나무 도리깨', 1, 'cleaver', 36, { wood: 16, fiber: 10 }], ['flail2', '청동 도리깨', 2, 'cleaver', 40, { bronze: 7, plank: 5 }], ['flail3', '강철 도리깨', 3, 'cleaver', 45, { steel: 9, plank: 6, leather: 1 }],
-  ['javelin1', '돌촉 투창', 1, 'spear', 28, { wood: 16, stone: 6 }, 'cord'], ['javelin2', '청동 투창', 2, 'spear', 33, { bronze: 5, plank: 5 }], ['javelin3', '강철 투창', 3, 'spear', 38, { steel: 6, plank: 7, cloth: 2 }],
-  ['sling1', '돌팔매', 1, 'bow', 34, { fiber: 14, hide: 2 }, 'cord'],
+  ['javelin1', '돌촉 투창', 1, 'spear', 28, { wood: 16, stone: 6 }], ['javelin2', '청동 투창', 2, 'spear', 33, { bronze: 5, plank: 5 }], ['javelin3', '강철 투창', 3, 'spear', 38, { steel: 6, plank: 7, cloth: 2 }],
+  ['sling1', '돌팔매', 1, 'bow', 34, { fiber: 14, hide: 2 }],
   ['crossbow2', '나무 쇠뇌', 2, 'bow', 34, { bronze: 5, plank: 10, fiber: 10 }], ['crossbow3', '강철 쇠뇌', 3, 'bow', 38, { steel: 8, plank: 10, cloth: 4 }],
   ['handgun3', '손총', 3, 'gun', 44, { steel: 7, plank: 5, bronze: 2 }, 'gunpowder'], ['scatter3', '나팔총', 3, 'gun', 128, { steel: 11, plank: 8, bronze: 4 }, 'gunpowder'],
 ] as [ItemId, string, Tier, WeaponKind, number, Cost, TechId?][]).map(([id, name, tier, weapon, damage, cost, tech]) => { const style = id.slice(0, -1) as StyleId; return [id, { name, slot: 'weapon', tier, weapon, style, damage, tech: tech ?? TECH[tier], cost, desc: STYLE_DESC[style] }]; }));

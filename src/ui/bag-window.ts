@@ -209,7 +209,7 @@ export class BagView {
   }
   private beltCell(t: Tools, u: Unit, b: BeltId | null, i: number): string {
     const dish = dishAt(u, b), n = beltCount(u, b);
-    return t.btn(`${b === 'potion' || b === 'bomb' ? itemArt(b) : b ? dishIcon(dish ?? 'stew') : ''}<kbd>${i + 4}</kbd>${b ? `<b>${n}</b>` : ''}`, () => { this.beltSel = i; this.sel = null; this.slotSel = null; }, { cls: `cell${b ? '' : ' none'}${b && !n ? ' out' : ''}`, on: this.beltSel === i, label: `빠른 칸 ${i + 4}: ${beltName(b)}` });
+    return t.btn(`${b === 'stone' ? itemArt('pebble') : b === 'potion' || b === 'bomb' ? itemArt(b) : b ? dishIcon(dish ?? 'stew') : ''}<kbd>${i + 4}</kbd>${b && b !== 'stone' ? `<b>${n}</b>` : ''}`, () => { this.beltSel = i; this.sel = null; this.slotSel = null; }, { cls: `cell${b ? '' : ' none'}${b && !n ? ' out' : ''}`, on: this.beltSel === i, label: `빠른 칸 ${i + 4}: ${beltName(b)}` });
   }
   /** 오른쪽 판. 올려다본 것, 고른 것, 빠른 칸, 아무것도 없을 때의 길잡이 차례 */
   private side(state: GameState, u: Unit, t: Tools): string {
@@ -250,8 +250,8 @@ export class BagView {
   private beltSide(state: GameState, u: Unit, t: Tools, key: number): string {
     const now = (u.belt ?? BELT)[key], one = (what: BeltId | null, icon: string, name: string, n: number | null, desc: string) => t.btn(`${icon}<span><b>${name}</b>${n === null ? '' : ` ×${n}`}<small>${desc}</small></span>`, () => { this.cmd({ type: 'belt', key, what }); }, { cls: 'line', on: now === what });
     const dish = dishAt(u, now), can = beltCount(u, now) > 0;
-    return `<h3><kbd>${key + 4}</kbd> 키에 놓을 것</h3><div class="foods">${one('potion', itemArt('potion'), '물약', u.potions, `체력 ${Math.round(HERO.potionHeal * 100)}%`)}${one('meal', dishIcon('stew'), '알맞은 음식', null, '다쳤으면 낫는 것, 아니면 든든한 것')}${u.bombs || now === 'bomb' || knows(state.civs[u.civId], BOMBS.tech) ? one('bomb', itemArt('bomb'), '수류탄', u.bombs ?? 0, '던지면 떨어진 자리에서 터짐') : ''}${(Object.keys(DISHES) as DishId[]).filter(d => (u.dishes[d] ?? 0) > 0 || now === d).map(d => one(d, dishIcon(d), DISHES[d].name, u.dishes[d] ?? 0, DISHES[d].desc)).join('')}</div>
-      ${now ? `<div class="acts">${now === 'bomb' ? '' : t.btn(now === 'potion' ? '지금 마시기' : '지금 먹기', () => this.send(now === 'potion' ? { type: 'drink', unitId: u.id } : { type: 'eat', unitId: u.id, dish: dish! }), { cls: 'go', off: !can })}${t.btn('비우기', () => this.cmd({ type: 'belt', key, what: null }))}</div>` : ''}<p class="dim">요리는 화덕에서, 물약과 수류탄은 벼림터에서 만듭니다.</p>`;
+    return `<h3><kbd>${key + 4}</kbd> 키에 놓을 것</h3><div class="foods">${one('potion', itemArt('potion'), '물약', u.potions, `체력 ${Math.round(HERO.potionHeal * 100)}%`)}${one('meal', dishIcon('stew'), '알맞은 음식', null, '다쳤으면 낫는 것, 아니면 든든한 것')}${one('stone', itemArt('pebble'), '돌던지기', null, '누르고 있으면 겨누고, 놓으면 던짐. 돌은 떨어지지 않음')}${u.bombs || now === 'bomb' || knows(state.civs[u.civId], BOMBS.tech) ? one('bomb', itemArt('bomb'), '수류탄', u.bombs ?? 0, '던지면 떨어진 자리에서 터짐') : ''}${(Object.keys(DISHES) as DishId[]).filter(d => (u.dishes[d] ?? 0) > 0 || now === d).map(d => one(d, dishIcon(d), DISHES[d].name, u.dishes[d] ?? 0, DISHES[d].desc)).join('')}</div>
+      ${now ? `<div class="acts">${now === 'bomb' || now === 'stone' ? '' : t.btn(now === 'potion' ? '지금 마시기' : '지금 먹기', () => this.send(now === 'potion' ? { type: 'drink', unitId: u.id } : { type: 'eat', unitId: u.id, dish: dish! }), { cls: 'go', off: !can })}${t.btn('비우기', () => this.cmd({ type: 'belt', key, what: null }))}</div>` : ''}<p class="dim">요리는 화덕에서, 물약과 수류탄은 벼림터에서 만듭니다.</p>`;
   }
 
   // ---------- 보관함 ----------
@@ -317,6 +317,6 @@ export class BagView {
     void import('../render/portrait').then(m => { this.portrait = new m.Portrait(); });
   }
 }
-const dishAt = (u: Unit, b: BeltId | null): DishId | null => (b === 'meal' ? quickDish(u) : !b || b === 'potion' || b === 'bomb' ? null : b);
-const beltCount = (u: Unit, b: BeltId | null): number => { const d = dishAt(u, b); return b === 'potion' ? u.potions : b === 'bomb' ? u.bombs ?? 0 : d ? u.dishes[d] ?? 0 : 0; };
-const beltName = (b: BeltId | null): string => (b === 'potion' ? '물약' : b === 'bomb' ? '수류탄' : b === 'meal' ? '알맞은 음식' : b ? DISHES[b].name : '비어 있음');
+const dishAt = (u: Unit, b: BeltId | null): DishId | null => (b === 'meal' ? quickDish(u) : !b || b === 'potion' || b === 'bomb' || b === 'stone' ? null : b);
+const beltCount = (u: Unit, b: BeltId | null): number => { const d = dishAt(u, b); return b === 'potion' ? u.potions : b === 'bomb' ? u.bombs ?? 0 : b === 'stone' ? 1 : d ? u.dishes[d] ?? 0 : 0; };
+const beltName = (b: BeltId | null): string => (b === 'potion' ? '물약' : b === 'bomb' ? '수류탄' : b === 'stone' ? '돌던지기' : b === 'meal' ? '알맞은 음식' : b ? DISHES[b].name : '비어 있음');

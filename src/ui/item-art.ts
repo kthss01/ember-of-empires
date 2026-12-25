@@ -34,6 +34,7 @@ const DRAW: Record<string, Draw> = {
   auto: () => tilt(p('h', 'M11.200-4h1.600v7h-1.600z') + p('h', 'M9.700 2H12v13H9.700z') + p('m', 'M12 2h2.300v13H12z') + p('line', 'M10 4h4M10 5.800h4M10 7.600h4') + p('s', 'M14.300 9.300q3.500.2 6 2l-1.300 3q-2-1.600-4.700-1.700z') + p('s', 'M14 14.800l4.200 1.400-.9 2.500-3.500-1z') + p('m', 'M10.200 15h3.600l.9 9.500H9.300z') + p('m', 'M8 0h1.700v3H8z')),
   machine: () => tilt(p('line thick', 'M11.500 2 3.500 6.500M12.500 2l5 7.500') + p('h', 'M10.200-4H12V8h-1.800z') + p('s', 'M12-4h1.800V8H12z') + p('line', 'M10.600-2h2.800M10.600 0h2.800M10.600 4h2.800') + p('h', 'M8.800 7.500H12v9.500H8.800z') + p('m', 'M12 7.500h3.200v9.500H12z') + p('s', 'M15.200 9h6v5.500h-6z') + p('gold', 'M16.500 7.300h3.400V9h-3.400z') + p('wd', 'M9.800 17h4.400l1 7.500H8.800z')),
   sniper: () => tilt(p('h', 'M11.200-6h.8v20h-.8z') + p('s', 'M12-6h1v20h-1z') + p('m', 'M10.500-7h3v2.200h-3z') + p('w', 'M9.800 7.500H12V25l-3.200-.7.8-8z') + p('wd', 'M12 7.500h2.200v8l1.500 8.800L12 25z') + p('m', 'M8 8h2v1.300H8zM8 12.500h2v1.300H8z') + p('s', 'M5.500 5.500h2.800v10.500H5.500z') + p('glass', 'M5.200 4h3.400v1.800H5.200z') + p('m', 'M14 13.500h3.200v1.600H14z')),
+  pebble: () => p('m', 'M4 14q0-5 4.500-7.500T17 7q3.500 2.500 3 7.500t-6 5q-5 .5-7.500-1T4 14z') + p('h', 'M4 14q0-5 4.500-7.500L12 6l-1.500 5.500L5 15.500z') + p('s', 'M20 14.500q-.5 4.500-6 5-5 .5-7.500-1l6.500-2.500 4-4.500z') + p('line', 'M12 6l-1.500 5.500 2.500 4.500 4-4.500'),
   bomb: () => p('m', 'M6 13q0-5.500 5.500-5.500T17 13.500q0 7.500-5.500 8Q6 21 6 13z') + p('h', 'M6 13q0-5 5-5.500-2.500 5.500-1 13.700Q6 19.500 6 13z') + p('line', 'M6.200 12.500h10.600M6.700 16.800h9.600M11.500 7.700v13.600') + p('s', 'M9 4h5v3.600H9z') + p('l', 'M13.500 3.200q5 .3 5.800 7.300l-1.900.4q-.8-5-3.900-5.200z') + '<circle class="line" cx="6.800" cy="5" r="2.200"/>',
   blade4: () => tilt(p('h', 'M10.500-3Q15.500 5 12 16.500h-2Q13 5 10.500-3z') + p('s', 'M10.500-3Q18 5 14.200 16.500H12Q15.500 5 10.500-3z') + p('gold', 'M8 16h8.500v1.900H8z') + p('line', 'M16 17.500q2.500 3.500-2 6.300') + grip(17.9, 23.2) + p('gold', 'M10.200 23.200h3.600v2h-3.600z')),
   blade5: () => p('m', 'M3 3.500q5-2 10 0v15q-5 2.500-10 0z') + p('h', 'M3 3.500q2.500-1 5-1V20q-2.500 0-5-1.500z') + p('glass', 'M5 6h6v3.500H5z') + '<g transform="translate(5.500 2.500) scale(.86)">' + tilt(p('h', 'M12 0 9.700 4v9.500H12z') + p('s', 'M12 0l1.600 3v10.500H12z') + p('m', 'M8.300 13.300h7.400v1.900H8.300z') + grip(15.200, 21)) + '</g>',
@@ -60,11 +61,11 @@ const DRAW: Record<string, Draw> = {
   ammo: () => '<circle class="s" cx="15.500" cy="9" r="4"/><circle class="m" cx="8" cy="9.500" r="4"/><circle class="m" cx="12" cy="16.300" r="4.200"/><path class="gleam" d="M6 8.600q.6-1.300 2-1.400M9.800 15.300q.7-1.400 2.200-1.500M13.700 7.900q.6-1.100 1.700-1.300"/>',
 };
 /** 단계가 없는 것의 재질 */
-const STUFF: Record<string, string> = { fang: 'm2', shell: 'm2', ember: 'm2', feather: 'm3', potion: 'm1', ammo: 'm3', bomb: 'm5', gun: 'm3', rifle: 'm4', pistol: 'm4', shotgun: 'm4', auto: 'm5', machine: 'm4', sniper: 'm5', scatter: 'm2', crossbow: 'm3' };
+const STUFF: Record<string, string> = { fang: 'm2', shell: 'm2', ember: 'm2', feather: 'm3', potion: 'm1', ammo: 'm3', bomb: 'm5', pebble: 'm1', gun: 'm3', rifle: 'm4', pistol: 'm4', shotgun: 'm4', auto: 'm5', machine: 'm4', sniper: 'm5', scatter: 'm2', crossbow: 'm3' };
 /** 옷은 단계마다 천과 가죽이 다르다. */
 const CLOTH: Record<string, string[]> = { head: ['mh', 'm2', 'm3', 'm4', 'm5'], body: ['mh', 'm2', 'm3', 'mb4', 'm5'], feet: ['mh', 'mb2', 'mb3', 'mb4', 'mb5'], cloak: ['mh', 'mc', 'mr', 'mg', 'mo'] };
 /** 그리는 법의 이름. 쓰는 법(style)의 그림이 있으면 그것을, 없으면 무기의 그림을 쓴다. */
-type Pictured = ItemId | 'potion' | 'ammo' | 'bomb';
+type Pictured = ItemId | 'potion' | 'ammo' | 'bomb' | 'pebble';
 function drawing(item: Pictured): string {
   const kind = item.replace(/\d$/, ''), s = ITEMS[item as ItemId];
   return DRAW[kind] ? kind : s?.style && DRAW[s.style] ? s.style : s?.weapon ?? s?.slot ?? 'body';
