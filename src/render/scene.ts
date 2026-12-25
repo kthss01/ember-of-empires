@@ -157,7 +157,7 @@ export class GameView {
     this.terrain.update(state, this.look);
     this.people.update(state, dt, this.camera, selected, ahead);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
-    this.vehicles.update(state, this.people.shown, this.camera, dt, state.time + ahead);
+    this.vehicles.update(state, this.camera, dt, state.time + ahead);
     this.pageant.update(state, this.look, this.camera, dt, this.day.night);
     this.updateBuildings(state);
     const s = this.people.shown.get(hero.id)!;

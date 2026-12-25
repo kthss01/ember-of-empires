@@ -4,6 +4,7 @@ import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, S
 import { eraProblem, studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
 import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, VEHICLES } from '../sim/items';
+import { breathOf } from '../sim/ride-move';
 import { heroLevel } from '../sim/cards';
 import { skillAt } from '../sim/skills';
 import { carryMax, weaponOf } from '../sim/stats';
@@ -405,8 +406,10 @@ export class Hud {
     this.hpFill.style.width = this.hpLag.style.width = `${(part * 100).toFixed(1)}%`;
     this.hpText.textContent = down ? `${Math.max(0, Math.ceil(u.reviveAt - state.time))}초 뒤 일어남` : `${Math.ceil(u.hp)} / ${u.maxHp}`;
     this.deck.classList.toggle('low', !down && part < 0.3);
-    this.stFill.style.width = `${((u.stamina / HERO.stamina) * 100).toFixed(1)}%`;
-    this.stFill.parentElement!.classList.toggle('low', u.stamina < HERO.dodge.cost);
+    // 말을 타면 기력 막대가 말의 숨을 보여 준다.
+    const wind = ride?.type === 'horse' ? breathOf(ride) : null;
+    this.stFill.style.width = `${(wind ?? (u.stamina / HERO.stamina) * 100).toFixed(1)}%`;
+    this.stFill.parentElement!.classList.toggle('low', wind === null ? u.stamina < HERO.dodge.cost : wind < 15);
     const skills = [0, 1, 2].map(i => skillAt(u, i)!), rank = masteryView(u, u.job).level, slotHtml = (body: string, key: string, what: string, name: string, o: { cd?: number; total?: number; off?: boolean; count?: string; color?: string } = {}) => {
       const cd = o.cd ?? 0;
       return `<button type="button" class="slot${o.off || cd > 0 ? ' off' : ''}" data-do="${what}" title="${name}"${o.color ? ` style="--g:${o.color}"` : ''}>${body}<kbd>${key}</kbd>${o.count !== undefined ? `<b>${o.count}</b>` : ''}${cd > 0 ? `<i class="cool" style="--c:${((cd / (o.total || 1)) * 360).toFixed(0)}deg"></i><em>${cd >= 1 ? Math.ceil(cd) : cd.toFixed(1)}</em>` : ''}<span>${name}</span></button>`;

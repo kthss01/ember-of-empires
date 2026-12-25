@@ -22,7 +22,9 @@ import { applyCommand, step } from './sim/step';
 import { placementProblem, snapBarrier } from './sim/territory';
 import type { Building, BuildingType, Command, Cost, GameState, Mode, Order, ResourceKind, SkillId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
 import { clamp, dist } from './sim/util';
-import { mountNear } from './sim/vehicle';
+import { mountNear, seizable } from './sim/vehicle';
+import { mendable } from './sim/ride-care';
+import { CARE } from './sim/rides';
 import { nodeNear, nodeProblem } from './sim/work';
 import { createGame } from './sim/world';
 import { Chronicle } from './ui/chronicle';
@@ -261,7 +263,7 @@ const steed = (h: Unit) => (h.vehicleId === null ? undefined : state.vehicles.fi
 /** 지금 타거나 내릴 수 있는가. 달리는 말에서는 멈춰 선 뒤에 내린다. */
 const settled = (h: Unit): boolean => !h.act && Math.abs(steed(h)?.speed ?? 0) <= 6.5;
 function board(h: Unit): void {
-  if (h.vehicleId === null && !mountNear(state, h)) return refuse('가까이에 탈것이 없습니다');
+  if (h.vehicleId === null && !mountNear(state, h) && !seizable(state, h)) return refuse('가까이에 탈것이 없습니다');
   if (settled(h)) { boarding = 0; send({ type: 'ride', unitId: heroId }); }
   else { boarding = state.time + 2.5; tapped = false; }
 }
@@ -270,7 +272,7 @@ function boardLater(): void {
   if (!boarding) return;
   const h = hero();
   if (h.activity === 'down' || state.time > boarding) boarding = 0;
-  else if (settled(h)) { boarding = 0; if (h.vehicleId !== null || mountNear(state, h)) send({ type: 'ride', unitId: heroId }); }
+  else if (settled(h)) { boarding = 0; if (h.vehicleId !== null || mountNear(state, h) || seizable(state, h)) send({ type: 'ride', unitId: heroId }); }
 }
 const working = (h: Unit) => (h.activity === 'gather' || h.activity === 'build') && (autoWork || keys.has('KeyE'));
 
@@ -375,7 +377,7 @@ const keys: Keys = new Keys((code, e) => {
   if (digit) { if (digit === '4') drink(); else if (digit === '5') eat(); else useSkill(Number(digit) - 1); return; }
   if (code === 'KeyQ') return swap();
   if (code === 'KeyH') { if (send({ type: 'swapJob', unitId: heroId })) { hud.notify(`${JOBS[h.job].name}${h.job === 'crafter' ? '으로' : '로'} 맞바꿨습니다`, false); sound.play('equip'); } return; }
-  if (code === 'KeyR') { if (h.vehicleId === null && !mountNear(state, h) && armsOf(h).mag) return reload(); return board(h); }
+  if (code === 'KeyR') { if (h.vehicleId === null && !mountNear(state, h) && !seizable(state, h) && armsOf(h).mag) return reload(); return board(h); }
   if (code === 'Digit6') return throwBomb();
   if (code === 'KeyE') { if (settings.autoWork) autoWork = !autoWork; return; }
   if (code === 'KeyF') {
@@ -567,7 +569,7 @@ function hear(h: Unit, now: number): void {
 
 // ---------- 매 화면 ----------
 
-const RIDE_HINT: Record<VehicleType, string> = { horse: '[Shift] 빨리 달리기 · [클릭] 휘두르기', cart: '곁에서 캔 자원이 저절로 실립니다', ram: '적의 건물 앞에서 [클릭] 들이받기', catapult: '[클릭]을 누르고 있다가 놓으면 던집니다' };
+const RIDE_HINT: Record<VehicleType, string> = { horse: '[Shift] 빨리 달리기 · [클릭] 휘두르기', cart: '곁에서 캔 자원이 실리고, 짓는 곳이나 곳간 앞에 서면 내려집니다', ram: '적의 건물 앞에서 [클릭] 들이받기', catapult: '[클릭]을 누르고 있다가 놓으면 던집니다' };
 function promptsFor(h: Unit, site: Building | null): Prompt[] {
   if (h.activity === 'down' || placing) return [];
   const out: Prompt[] = [], k = (key: string) => `<kbd>${key}</kbd>`, press = settings.autoWork ? '한 번 누르면' : '누르고 있으면';
@@ -595,6 +597,12 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
   const b = !busy && stationNear(state, h), ride = !busy && mountNear(state, h);
   if (b) out.push({ html: `${k('F')} ${BUILDINGS[b.type].name} 열기` });
   if (ride) out.push({ html: `${k('R')} ${VEHICLES[ride.type].name} 타기` });
+  else {
+    const prey = busy ? null : seizable(state, h), mend = site || node ? null : mendable(state, h);
+    if (prey) out.push({ html: prey.seize?.by === heroId ? `빼앗는 중 ${Math.floor((prey.seize.done / CARE.seize) * 100)}%. 맞지 않고 곁을 지키세요` : `${k('R')} ${VEHICLES[prey.type].name} 빼앗기` });
+    else if (mend?.readyAt !== undefined) out.push({ html: `${busy ? '함께 짜 맞추는 중' : `${k('E')} ${press} 빨리 짜 맞춥니다`} · ${Math.max(1, Math.ceil(mend.readyAt - state.time))}초 남음` });
+    else if (mend) out.push({ html: busy ? `고치는 중 ${Math.round((mend.hp / mend.maxHp) * 100)}%` : `${k('E')} ${press} ${josa(VEHICLES[mend.type].name, '을를')} 고칩니다` });
+  }
   return out;
 }
 function targetOf(h: Unit): Target | null {
