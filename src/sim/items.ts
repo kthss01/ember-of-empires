@@ -1,4 +1,4 @@
-import type { StyleId, Cost, DishId, Era, Gear, Grade, GunId, ItemId, Job, SkillId, Slot, TechId, Tier, ToolTier, UnitKind, VehicleType, WeaponKind } from './types';
+import type { StyleId, Cost, DishId, Era, Gear, Grade, GunId, ItemId, Job, SkillId, Slot, TechId, Tier, ToolTier, UnitKind, WeaponKind } from './types';
 
 export interface ItemSpec {
   name: string; slot: Slot; tier: Tier; cost: Cost; tech?: TechId; desc: string;
@@ -110,13 +110,8 @@ export function gearWorth(g: Gear): number {
   return ((s.hp ?? 0) + (s.guard ?? 0) * 250) * p + (s.speed ?? 0) * 150 + (s.warm ?? 0) * 100;
 }
 
-export interface VehicleSpec { name: string; desc: string; cost: Cost; tech: TechId; at: 'stable' | 'siegeyard'; hp: number; speed: number; /** 초당 도는 각도 (라디안) */ turn: number; radius: number; damage: number; cooldown: number; load: number; limit: number }
-export const VEHICLES: Record<VehicleType, VehicleSpec> = {
-  horse: { name: '말', desc: '빠르게 달리고, 달리며 부딪쳐 적을 넘어뜨립니다', cost: { food: 60, cloth: 6, gold: 25 }, tech: 'tame', at: 'stable', hp: 180, speed: 11.5, turn: 3.2, radius: 0.9, damage: 26, cooldown: 1.2, load: 0, limit: 2 },
-  cart: { name: '짐수레', desc: '캔 자원을 200까지 싣고 다닙니다', cost: { plank: 14, cloth: 4 }, tech: 'tame', at: 'stable', hp: 260, speed: 5.4, turn: 2, radius: 1.3, damage: 0, cooldown: 1, load: 200, limit: 2 },
-  ram: { name: '충차', desc: '성벽과 건물을 빠르게 부숩니다. 안에 탄 사람은 다치지 않습니다', cost: { plank: 24, bronze: 8, fiber: 20 }, tech: 'bronze', at: 'siegeyard', hp: 900, speed: 2.8, turn: 1.1, radius: 1.7, damage: 170, cooldown: 2.6, load: 0, limit: 2 },
-  catapult: { name: '투석기', desc: '멀리 있는 건물과 뭉친 적을 때립니다', cost: { plank: 28, steel: 8, fiber: 30 }, tech: 'siegecraft', at: 'siegeyard', hp: 480, speed: 2.3, turn: 0.9, radius: 1.8, damage: 150, cooldown: 5, load: 0, limit: 2 },
-};
+/** 탈것의 수치는 rides.ts에 있다. */
+export { VEHICLES, type VehicleSpec } from './rides';
 
 /** 한 번 휘두를 때 무기가 지나는 길. arc는 옆으로 베고(각도는 arc에 곱하는 비율, +가 왼쪽), thrust는 앞으로 뻗고, slam은 머리 위에서 내려찍는다. */
 export interface Stroke { shape: 'arc' | 'thrust' | 'slam'; from: number; to: number; /** 길이 배율 */ reach: number; /** 휘두르며 내딛는 거리 */ lunge: number }

@@ -113,7 +113,7 @@ export function stepUnit(state: GameState, L: Lookup, u: Unit, dt: number, aroun
 }
 
 function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
-  const h = u.hero!, max = maxHpOf(state, u), moving = length(h.dir.x, h.dir.z) > 0.01, sprint = h.sprint && moving && u.stamina > 1 && !u.act && !h.block;
+  const h = u.hero!, max = maxHpOf(state, u), moving = length(h.dir.x, h.dir.z) > 0.01, sprint = h.sprint && moving && u.stamina > 1 && !u.act && !h.block && u.vehicleId === null; // 말은 제 숨으로 달린다(ride-move.ts).
   if (max !== u.maxHp) { u.hp = Math.min(max, u.hp + Math.max(0, max - u.maxHp)); u.maxHp = max; }
   u.stamina = clamp(u.stamina + (sprint ? -HERO.sprintDrain : u.act || u.blocking ? 0 : staminaRegen(u)) * dt, 0, HERO.stamina);
   if (state.time - u.foughtAt > HERO.calm) u.hp = Math.min(u.maxHp, u.hp + regenOf(state, u) * dt);

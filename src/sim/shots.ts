@@ -9,7 +9,8 @@ import { gap, isBarrier, toLocal } from './shape';
 import { damageOf, speedOf, weaponOf } from './stats';
 import type { Building, BuildingType, GameState, ResourceKind, ResourceNode, Shot, Unit, Vec2, Vehicle } from './types';
 import { clamp, dist, length, random } from './util';
-import { hurtVehicle, VEHICLE_HEIGHT } from './vehicle';
+import { RIDES } from './rides';
+import { hurtVehicle } from './vehicle';
 
 // 날아가는 것들. 화살과 총알, 돌은 모두 같은 중력을 받고, 한 틱 동안 지나간 구간 전체로 부딪힘을 본다.
 const G = BODY.gravity;
@@ -23,7 +24,7 @@ const COVER: Partial<Record<ResourceKind, [number, number]>> = { wood: [0.32, 4]
 /** 몸의 반지름과 키. 탈것에 타면 탈것의 크기가 된다. */
 export function bodyOf(state: GameState, u: Unit): { r: number; h: number } {
   const v = u.vehicleId === null ? undefined : state.vehicles.find(x => x.id === u.vehicleId);
-  return v ? { r: VEHICLES[v.type].radius, h: VEHICLE_HEIGHT[v.type] } : { r: BODY.radius, h: BODY.height };
+  return v ? { r: VEHICLES[v.type].radius, h: RIDES[v.type].height } : { r: BODY.radius, h: BODY.height };
 }
 
 // ---------- 부딪힘 ----------
@@ -92,7 +93,7 @@ function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | nu
   for (const v of state.vehicles) if (v.civId !== s.civId && v.rider === null && !s.hit.includes(v.id)) {
     const hit = crossCircle(s.pos.x, s.pos.z, dx, dz, v.pos, VEHICLES[v.type].radius);
     if (!hit || hit[0] > 1 || hit[1] < 0) continue;
-    const at = dip(s.y, y1, Math.max(0, hit[0]), Math.min(1, hit[1]), VEHICLE_HEIGHT[v.type]);
+    const at = dip(s.y, y1, Math.max(0, hit[0]), Math.min(1, hit[1]), RIDES[v.type].height);
     if (at !== null && at < t && mayWreck(state, s.civId, v)) { t = at; unit = null; vehicle = v; }
   }
   for (const n of state.nodes) {
@@ -224,9 +225,9 @@ function burst(state: GameState, L: Lookup, s: Shot, at: Vec2): void {
   const by = state.units.find(u => u.id === s.by) ?? null;
   for (let c = 0; c < L.units.length; c++) if (c !== s.civId) for (const u of L.units[c]) {
     const d = dist(u.pos, at) - bodyOf(state, u).r;
-    if (d < s.splash) hurtUnit(state, u, { damage: s.damage * (1 - 0.5 * clamp(d / s.splash, 0, 1)), civId: s.civId, by, from: at, stagger: s.stagger ?? 2, push: 5, breaks: 1.6 });
+    if (d < s.splash) hurtUnit(state, u, { damage: s.damage * (1 - 0.5 * clamp(d / s.splash, 0, 1)), civId: s.civId, by, from: at, stagger: s.stagger ?? 2, push: 5, breaks: 1.6, harm: 'blast' });
   }
-  for (const v of [...state.vehicles]) if (v.rider === null && dist(v.pos, at) < s.splash + VEHICLES[v.type].radius) hurtVehicle(state, v, s.damage, s.civId, by);
+  for (const v of [...state.vehicles]) if (v.rider === null && dist(v.pos, at) < s.splash + VEHICLES[v.type].radius) hurtVehicle(state, v, s.damage, s.civId, by, { from: at, harm: 'blast' });
   if (s.siege) for (let c = 0; c < L.buildings.length; c++) if (c !== s.civId) for (const b of L.buildings[c]) {
     const g = gap(b, at);
     if (g < s.splash * 0.6) hurtBuilding(state, b, s.damage * s.siege * (g < 0.5 ? 1 : 0.5), s.civId, by, at);
@@ -259,7 +260,7 @@ function land(state: GameState, L: Lookup, s: Shot, c: Contact): boolean {
     if (s.pierce && got === 'hit') { s.damage *= 0.85; return false; }
     return !(got === 'hit' && through(s, 1, u.id));
   }
-  if ('vehicle' in c) { hurtVehicle(state, c.vehicle, hurtOf(s), s.civId, by); return true; }
+  if ('vehicle' in c) { hurtVehicle(state, c.vehicle, hurtOf(s), s.civId, by, { from, shot: true, bullet: s.kind === 'bullet' }); return true; }
   if ('node' in c) return !(c.node.kind === 'wood' && through(s, 1.5, c.node.id));
   if ('building' in c && s.siege) hurtBuilding(state, c.building, hurtOf(s) * s.siege, s.civId, by, c.at);
   return true;
@@ -286,7 +287,8 @@ function stepFires(state: GameState, L: Lookup): void {
     if (!d.burn || state.time < d.burn.next) continue;
     d.burn.next += 0.5;
     const by = state.units.find(u => u.id === d.by) ?? null;
-    for (let c = 0; c < L.units.length; c++) if (c !== d.civId) for (const u of L.units[c]) if (dist(u.pos, d.at) < d.radius + BODY.radius) hurtUnit(state, u, { damage: d.burn.damage, civId: d.civId, by, from: d.at, stagger: 0, push: 0, sure: true });
+    for (let c = 0; c < L.units.length; c++) if (c !== d.civId) for (const u of L.units[c]) if (dist(u.pos, d.at) < d.radius + BODY.radius) hurtUnit(state, u, { damage: d.burn.damage, civId: d.civId, by, from: d.at, stagger: 0, push: 0, sure: true, harm: 'fire' });
+    for (const v of [...state.vehicles]) if (v.rider === null && v.civId !== d.civId && dist(v.pos, d.at) < d.radius + VEHICLES[v.type].radius * 0.7) hurtVehicle(state, v, d.burn.damage, d.civId, by, { from: d.at, harm: 'fire' });
   }
 }
 
@@ -315,9 +317,9 @@ export function explode(state: GameState, L: Lookup, at: Vec2, y: number, x: Bla
   for (let c = 0; c < L.units.length; c++) if (c !== civId) for (const u of L.units[c]) {
     if (u.activity === 'down') continue;
     const k = part(Math.max(0, dist(u.pos, at) - bodyOf(state, u).r)), open = k && bared(state, L, at, y, u);
-    if (k && open) hurtUnit(state, u, { damage: x.damage * k * open, civId, by, from: at, stagger: x.stagger * k * open, push: x.push * k * open, breaks: 1.6 });
+    if (k && open) hurtUnit(state, u, { damage: x.damage * k * open, civId, by, from: at, stagger: x.stagger * k * open, push: x.push * k * open, breaks: 1.6, harm: 'blast' });
   }
-  for (const v of [...state.vehicles]) if (v.rider === null && v.civId !== civId && mayWreck(state, civId, v)) { const k = part(Math.max(0, dist(v.pos, at) - VEHICLES[v.type].radius)); if (k) hurtVehicle(state, v, x.damage * x.ride * k, civId, by); }
+  for (const v of [...state.vehicles]) if (v.rider === null && v.civId !== civId && mayWreck(state, civId, v)) { const k = part(Math.max(0, dist(v.pos, at) - VEHICLES[v.type].radius)); if (k) hurtVehicle(state, v, x.damage * x.ride * k, civId, by, { from: at, harm: 'blast' }); }
   for (let c = 0; c < L.buildings.length; c++) if (c !== civId) for (const b of L.buildings[c]) { const g = gap(b, at); if (g < x.edge * 0.5) hurtBuilding(state, b, x.damage * x.siege * (g < 1 ? 1 : 0.5), civId, by, at); }
 }
 /** 수류탄을 던진다. 겨누는 중이면 높이 들수록 멀리 가고, 아니면 앞의 적 발밑으로 던진다. 처음 떨어질 자리를 미리 알린다. */

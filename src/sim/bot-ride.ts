@@ -7,7 +7,8 @@ import { gap } from './shape';
 import { weaponOf } from './stats';
 import type { Building, Unit, Vec2, Vehicle } from './types';
 import { clamp, dist, length, nearest, random } from './util';
-import { ENGINE, engineSpot, HORSE, mountNear, ramTarget, vehicleOf } from './vehicle';
+import { breathOf, ENGINE, engineSpot, HORSE, mountNear, ramTarget, vehicleOf } from './vehicle';
+import { readyOf } from './ride-care';
 
 // 탈것: 먼 길은 말로 가고, 공방전에서는 충차와 투석기를 몬다. 사람처럼 타고 내리는 시간이 들고, 못 가면 버리고 걷는다.
 
@@ -61,8 +62,8 @@ export function canter(c: Ctx, v: Vehicle, at: Vec2, reach: number, hurry = fals
   if (stalled(c, v, 5)) { putOff(state, c.bot, 'horse', 40); count(c.bot, 'horsestuck'); u.nav = null; c.bot.ramAt = undefined; getOff(c); return; }
   if (!stay && (d < Math.max(reach, 1.5) + brake || !ready(c, 'horse'))) { getOff(c); return; }
   const next = route(state, c.L, u, at, reach), dir = to(u.pos, next), bend = turnOf(v, dir);
-  // 기력을 아끼며 달리고, 크게 꺾는 길목에서는 늦춘다.
-  const rested = u.stamina > (u.hero!.sprint ? (hurry ? 4 : 14) : hurry ? 30 : c.skill.charge ? 55 : 85);
+  // 숨을 아끼며 달리고, 크게 꺾는 길목에서는 늦춘다.
+  const rested = breathOf(v) > (u.hero!.sprint ? (hurry ? 4 : 14) : hurry ? 30 : c.skill.charge ? 55 : 85);
   press(c, { dir, sprint: rested && !(bend > 0.6 && dist(next, u.pos) < 9) });
 }
 /** 말 위에서 싸운다. 들이받고 지나친 뒤 돌아서서 다시 달려든다. 불리하거나 서툴면 내려서 싸운다. */
@@ -73,7 +74,7 @@ export function joust(c: Ctx, v: Vehicle, foe: Unit): void {
   if (wary) { if (d > 15) canter(c, v, foe.pos, 11, true); else getOff(c); return; }
   const run = (bot.charge ??= { from: state.time, past: null });
   if (d > 20 && !run.past) { run.from = state.time; canter(c, v, foe.pos, 1, true, true); return; }
-  if (state.time - run.from > skill.charge || u.stamina < 6 || stalled(c, v, 1.6)) { bot.charge = null; putOff(state, bot, 'charge', 22); getOff(c); return; }
+  if (state.time - run.from > skill.charge || breathOf(v) < 6 || stalled(c, v, 1.6)) { bot.charge = null; putOff(state, bot, 'charge', 22); getOff(c); return; }
   const ahead = to(v.pos, foe.pos), bend = turnOf(v, ahead);
   if (run.past && (dist(run.past, v.pos) < 3 || d > 13)) run.past = null;
   if (!run.past && d < 3 + v.speed * 0.1 && bend > 0.9) { // 지나쳤다. 달리던 쪽으로 더 가서 돌아선다.
@@ -95,7 +96,7 @@ export const charger = (c: Ctx): Unit | null => {
 const usable = (c: Ctx, type: 'ram' | 'catapult', range = 50): Vehicle | null => {
   if (!ready(c, type)) return null;
   // 끌고 갈 시간이 남아 있어야 한다.
-  return nearest(c.state.vehicles, c.u.pos, range, v => v.civId === c.u.civId && v.type === type && (v.rider === c.u.id || (v.rider === null && v.hp > v.maxHp * 0.25)));
+  return nearest(c.state.vehicles, c.u.pos, range, v => v.civId === c.u.civId && v.type === type && (v.rider === c.u.id || (v.rider === null && readyOf(c.state, v) && v.hp > v.maxHp * 0.25)));
 };
 /** 짐을 들고는 탈 수 없다. 쓸 탈것이 있는데 짐이 있으면 true: 먼저 맡기고 온다. */
 export const ladenBy = (c: Ctx): boolean => !!c.u.carry && c.u.vehicleId === null && !!(usable(c, 'ram') ?? usable(c, 'catapult'));

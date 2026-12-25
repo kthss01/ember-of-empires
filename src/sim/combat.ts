@@ -15,7 +15,8 @@ import { bigFell } from './wonders';
 import { recomputeTerritory } from './territory';
 import type { Act, Building, Command, GameState, Hit, Unit, Vec2 } from './types';
 import { clamp, dist, length, pushEvent, random } from './util';
-import { COVER, dismount, hurtVehicle } from './vehicle';
+import { coverOf, facingOf, type Harm } from './rides';
+import { dismount, hurtVehicle } from './vehicle';
 
 export const civName = (state: GameState, id: number) => (state.civs[id].wild ? WILD.name : FACTIONS[state.civs[id].factionId].name);
 
@@ -58,6 +59,8 @@ export interface Blow {
   shot?: boolean;
   /** 총알. 굴뚝과 번갯불의 방패가 잘 막는다. */
   bullet?: boolean;
+  /** 탈것이 무엇에 맞았는지 가린다. 없으면 때린 사람의 무기로 짐작한다. */
+  harm?: Harm;
 }
 export type BlowResult = 'none' | 'dodge' | 'parry' | 'block' | 'break' | 'hit';
 /** 막을 때 줄어드는 피해 비율. 맨손이면 조금만 막는다. */
@@ -82,9 +85,10 @@ export function hurtUnit(state: GameState, foe: Unit, blow: Blow): BlowResult {
   foe.foughtAt = state.time;
   const ride = foe.vehicleId === null || blow.wound ? undefined : state.vehicles.find(v => v.id === foe.vehicleId);
   if (ride) { // 타고 있는 것이 피해를 나누어 받는다. 충차의 지붕 아래는 안전하다.
-    hurtVehicle(state, ride, damage * COVER[ride.type], blow.civId, by);
-    if (COVER[ride.type] >= 1) return 'hit';
-    damage *= 1 - COVER[ride.type];
+    const cover = coverOf(ride.type, facingOf(ride, blow.from));
+    hurtVehicle(state, ride, damage * cover, blow.civId, by, blow);
+    if (cover >= 1) return 'hit';
+    damage *= 1 - cover;
   }
   const dx = blow.from.x - foe.pos.x, dz = blow.from.z - foe.pos.z, d = length(dx, dz), front = d < 0.05 ? 0 : (dx * Math.sin(foe.facing) + dz * Math.cos(foe.facing)) / d;
   if (foe.blocking && front > 0.25 && !blow.sure) {
