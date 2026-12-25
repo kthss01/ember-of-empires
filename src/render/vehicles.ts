@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
 import type { FactionId, GameState, VehicleType } from '../sim/types';
-import { RIDES } from '../sim/rides';
-import { Kit, type P3 } from './kit';
+import { barrelOf } from '../sim/ride-gun';
+import { GUNS, RIDES, VEHICLES } from '../sim/rides';
+import { Kit } from './kit';
+import { ENGINES, type Part } from './engines';
 import { sweep } from './sculpt';
 import { heightAt } from './terrain';
 
 // 탈것과 공성병기. 앞은 z+이고, 타는 사람은 가운데(0, 0)에 선다.
-interface Part { geo: THREE.BufferGeometry; at: P3 }
 interface Model { body: THREE.BufferGeometry; parts: Record<string, Part>; top: number }
-interface Seen { root: THREE.Group; body: THREE.Mesh; parts: Record<string, THREE.Mesh>; bar: THREE.Group; fill: THREE.Mesh; x: number; z: number; f: number; roll: number; gait: number; speed: number; tilt: number; lean: number; type: VehicleType; civId: number; whole: boolean }
+interface Seen { root: THREE.Group; body: THREE.Mesh; parts: Record<string, THREE.Mesh>; bar: THREE.Group; fill: THREE.Mesh; x: number; z: number; f: number; roll: number; gait: number; speed: number; tilt: number; lean: number; aim: number; type: VehicleType; civId: number; whole: boolean }
 
 const WOOD = '#9a6f42', DARK = '#6d4c30', PALE = '#c49a65', IRON = '#5a5f63', ROPE = '#c9b07a', BRONZE = '#b8823c', COAT = '#8a5a34', MANE = '#3a2a20', HOOF = '#2c2420', HIDE = '#a5805a';
 const make = (f: (k: Kit) => void) => { const k = new Kit(); f(k); return k.build().solid; };
@@ -122,7 +123,7 @@ function catapult(cloth: string, trim: string): Model {
   return { body, top: 2.9, parts };
 }
 
-const MAKE: Record<VehicleType, (cloth: string, trim: string) => Model> = { horse, cart, ram, catapult };
+const MAKE: Record<VehicleType, (cloth: string, trim: string) => Model> = { horse, cart, ram, catapult, ...ENGINES };
 const cache = new Map<string, Model>();
 export function vehicleModel(type: VehicleType, faction: FactionId): Model {
   const key = `${type}:${faction}`;
@@ -163,6 +164,7 @@ export class Vehicles {
       s.root.rotation.set(rider && v.type === 'horse' ? s.tilt * 0.4 : s.tilt, s.f, s.lean, 'YXZ');
       s.roll += move;
       this.pose(s, v.type, now, v.strikeAt, v.cooldown, Object.values(v.load).reduce((n, x) => n + (x ?? 0), 0), dt);
+      if (GUNS[v.type]) this.gun(s, barrelOf(v), v.firedAt === undefined ? 9 : now - v.firedAt, k);
       this.assemble(s, v.readyAt === undefined ? 1 : THREE.MathUtils.clamp(1 - (v.readyAt - now) / RIDES[v.type].build, 0, 1));
       s.bar.visible = v.hp < v.maxHp * 0.98 && v.hurtAt !== undefined && now - v.hurtAt < 8;
       if (s.bar.visible) {
@@ -191,9 +193,18 @@ export class Vehicles {
     fill.position.set(-0.8, 0, 0.01); back.renderOrder = 5; fill.renderOrder = 6;
     bar.add(back, fill); bar.position.y = model.top; root.add(bar);
     this.group.add(root);
-    const s: Seen = { root, body, parts, bar, fill, x: pos.x, z: pos.z, f, roll: 0, gait: id, speed: 0, tilt: 0, lean: 0, type, civId, whole: true };
+    const s: Seen = { root, body, parts, bar, fill, x: pos.x, z: pos.z, f, roll: 0, gait: id, speed: 0, tilt: 0, lean: 0, aim: f, type, civId, whole: true };
     this.seen.set(id, s);
     return s;
+  }
+
+  /** 포탑과 포신을 돌리고, 쏜 뒤 포신이 물러났다 돌아온다. */
+  private gun(s: Seen, way: number, ago: number, k: number): void {
+    s.aim += Math.atan2(Math.sin(way - s.aim), Math.cos(way - s.aim)) * k;
+    const g = GUNS[s.type]!, off = g.turret ? s.aim - s.f : 0, b = s.parts.barrel, kick = ago < 0 || ago > 1.2 ? 0 : (g.shell ? 0.42 : 0.07) * Math.min(1, ago / 0.04) * Math.exp(-Math.max(0, ago - 0.04) * (g.shell ? 5 : 30)), [, , z0] = vehicleModelAt(s.type);
+    if (s.parts.turret) s.parts.turret.rotation.y = off;
+    b.rotation.y = off; b.position.x = -Math.sin(off) * kick; b.position.z = z0 - Math.cos(off) * kick;
+    s.body.position.z = g.shell ? -kick * 0.12 : 0; s.body.rotation.x = g.shell ? -kick * 0.05 : 0;
   }
 
   private pose(s: Seen, type: VehicleType, now: number, strikeAt: number | undefined, cooldown: number, load: number, dt: number): void {
@@ -206,6 +217,11 @@ export class Vehicles {
       s.body.position.y = bob; P.tail.position.y = 1.16 + bob;
       s.body.rotation.x = Math.sin(s.gait + 1) * 0.05 * run;
       P.tail.rotation.set(-0.7 * run * go, 0, Math.sin(now * 1.7 + s.gait * 0.2) * 0.14);
+      return;
+    }
+    if (type in ENGINES) {
+      for (const n in P) if (n.startsWith('wheel')) P[n].rotation.x = s.roll / Math.max(0.3, P[n].position.y);
+      if (P.load) { P.load.visible = load > 0.5; P.load.scale.setScalar(0.62 + 0.38 * Math.min(1, load / VEHICLES[type].load)); }
       return;
     }
     const r = type === 'cart' ? 0.56 : type === 'ram' ? 0.5 : 0.52;
@@ -224,4 +240,5 @@ export class Vehicles {
     P.stone.visible = left >= 0.02 || (left < 0 && wound > 0.96);
   }
 }
+const vehicleModelAt = (type: VehicleType) => vehicleModel(type, 'moru').parts.barrel.at;
 const BACK = new THREE.PlaneGeometry(1.68, 0.2), FILL = new THREE.PlaneGeometry(1.6, 0.12).translate(0.8, 0, 0);

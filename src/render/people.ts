@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FACTIONS, WILD } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
 import { isBeast } from './beasts';
+import { ENGINES, seatSpot } from './engines';
 import { Heroes } from './hero';
 import { sendInstances } from './instances';
 import { paint } from './kit';
@@ -69,6 +70,8 @@ export class People {
     this.group.add(this.heroes.group);
   }
 
+  /** 차에 탄 사람이 땅에서 떠 있는 높이 */
+  private lift = new Map<number, number>();
   private add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean, order = 0, cap = CAP): void {
     const mesh = new THREE.InstancedMesh(geo, mat, cap);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -92,6 +95,7 @@ export class People {
 
   /** ahead는 마지막 규칙 계산 뒤로 흐른 초. 동작을 규칙 계산 사이에도 매끄럽게 잇는다. */
   update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>, ahead = 0): void {
+    this.lift.clear();
     this.counts.clear();
     this.clock += dt; this.dt = dt; this.now = state.time + ahead;
     this.chooseNear(state, camera);
@@ -106,6 +110,14 @@ export class People {
       s.x += (u.pos.x - s.x) * k; s.z += (u.pos.z - s.z) * k;
       s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
+      const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), seat = on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
+      if (seat === null) continue; // 쇠 안에 들어앉아 보이지 않는다.
+      if (seat) { // 차에 탄 사람은 제 자리에 선다.
+        const [x, y, z] = seat, sin = Math.sin(on!.facing), cos = Math.cos(on!.facing), at = { ...s, x: s.x + x * cos + z * sin, z: s.z - x * sin + z * cos };
+        this.lift.set(u.id, y + heightAt(s.x, s.z) - heightAt(at.x, at.z));
+        if (Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < 170) this.person(state, u, at, camera, selected);
+        continue;
+      }
       if (Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 170) this.person(state, u, s, camera, selected);
     }
     for (const id of this.shown.keys()) if (!alive.has(id)) this.shown.delete(id);
@@ -189,7 +201,7 @@ export class People {
   }
 
   private person(state: GameState, u: Unit, s: { x: number; z: number; f: number; phase: number }, camera: THREE.Camera, selected: Set<number>): void {
-    const y = heightAt(s.x, s.z), down = u.activity === 'down', walk = u.activity === 'walk';
+    const y = heightAt(s.x, s.z) + (this.lift.get(u.id) ?? 0), down = u.activity === 'down', walk = u.activity === 'walk';
     const work = u.activity === 'gather' || u.activity === 'build' || u.activity === 'fight';
     const swing = walk ? Math.sin(s.phase) * 0.75 : 0;
     const strike = work ? -1.5 + Math.max(0, Math.sin(s.phase)) * 1.4 : -swing;
@@ -201,7 +213,7 @@ export class People {
     this.ball.center.set(s.x, y + 1, s.z);
     const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id);
     const rigged = near && this.rigs.has(u.id), beast = isBeast(u.kind); // 짐승은 beasts.ts가 그린다. 여기서는 체력만 보여 준다.
-    if (rigged) this.heroes.show(state, u, s, seen, this.dt, this.now);
+    if (rigged) this.heroes.show(state, u, s, seen, this.dt, this.now, this.lift.get(u.id) ?? 0);
     else if (!beast) this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);
     if (!seen) return; // 화면 밖에 있으면 그림자만 남긴다
     if (near && !rigged && !beast) this.fine(u, s.phase, state.civs[u.civId].factionId, color);

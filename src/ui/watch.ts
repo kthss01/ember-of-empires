@@ -226,10 +226,10 @@ export class Watcher {
     }
     for (const s of state.shots) {
       live.add(s.id);
-      if (!this.shots.has(s.id) && !(s.kind === 'bullet' && this.fired.has(s.by!)) && near(s.pos)) out.push({ kind: 'shot', shot: s.kind, speed: s.speed, at: { ...s.pos }, mine: s.by === hero.id });
+      if (!this.shots.has(s.id) && !(s.kind === 'bullet' && this.fired.has(s.by!)) && near(s.pos)) out.push({ kind: 'shot', shot: s.kind, speed: s.speed, at: { ...s.pos }, mine: s.by === hero.id, ...(s.kind === 'bullet' && state.units.some(u => u.id === s.by && u.vehicleId !== null) && { style: 'machine' as const }) });
       this.shots.set(s.id, s);
     }
-    for (const [id, s] of this.shots) if (!live.has(id)) { this.shots.delete(id); if ((near(s.pos) && s.kind !== 'bullet') || (s.kind === 'boulder' && dist(s.pos, hero.pos) < FAR)) out.push({ kind: 'land', shot: s.kind, splash: s.splash, at: { ...s.pos } }); }
+    for (const [id, s] of this.shots) if (!live.has(id)) { this.shots.delete(id); if ((near(s.pos) && s.kind !== 'bullet') || ((s.kind === 'boulder' || s.kind === 'shell') && dist(s.pos, hero.pos) < FAR)) out.push({ kind: 'land', shot: s.kind, splash: s.splash, at: { ...s.pos } }); }
   }
   private buildings(state: GameState, hero: Unit, out: Signal[]): void {
     const live = new Set<number>();
