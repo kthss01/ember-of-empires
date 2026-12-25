@@ -66,7 +66,7 @@ function reward(state: GameState, camp: Camp, civId: number): void {
 /** 지금 시대에 쓸 만한 무기나 옷, 가끔 장신구 */
 function lootItem(state: GameState, u: Unit, era: number): ItemId | null {
   if (random(state) < 0.25) return (['fang', 'shell', 'ember', 'feather'] as ItemId[])[Math.floor(random(state) * 4)];
-  const tier = Math.min(3, era + 1), slots = ['weapon', 'head', 'body', 'feet', 'cloak'] as const, slot = slots[Math.floor(random(state) * slots.length)];
+  const tier = era + 1, slots = ['weapon', 'head', 'body', 'feet', 'cloak'] as const, slot = slots[Math.floor(random(state) * slots.length)];
   const all = (Object.keys(ITEMS) as ItemId[]).filter(i => ITEMS[i].slot === slot && ITEMS[i].tier === tier), mine = u.gear.weapon && ITEMS[u.gear.weapon.item].weapon;
   const pick = slot === 'weapon' && mine ? all.filter(i => ITEMS[i].weapon === mine) : all;
   return pick.length ? pick[Math.floor(random(state) * pick.length)] : null;

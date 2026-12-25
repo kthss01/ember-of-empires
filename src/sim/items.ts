@@ -1,4 +1,4 @@
-import type { StyleId, Cost, DishId, Era, Gear, Grade, ItemId, Job, SkillId, Slot, TechId, Tier, UnitKind, VehicleType, WeaponKind } from './types';
+import type { StyleId, Cost, DishId, Era, Gear, Grade, GunId, ItemId, Job, SkillId, Slot, TechId, Tier, ToolTier, UnitKind, VehicleType, WeaponKind } from './types';
 
 export interface ItemSpec {
   name: string; slot: Slot; tier: Tier; cost: Cost; tech?: TechId; desc: string;
@@ -14,33 +14,52 @@ export interface ItemSpec {
   /** 도구: 빨라지는 비율 */
   work?: number;
 }
-const AGE = ['', '돌', '청동', '강철'], TECH: (TechId | undefined)[] = [undefined, undefined, 'bronze', 'ironwork'];
+const TIERS: Tier[] = [1, 2, 3, 4, 5], AGE = ['', '돌', '청동', '강철'], TECH: (TechId | undefined)[] = [undefined, undefined, 'bronze', 'ironwork', 'steam', 'electric'];
 const WEAPON_DESC: Record<WeaponKind, string> = { blade: '빠른 3연속 베기와 단단한 방패', spear: '긴 찌르기로 거리를 둠', cleaver: '넓게 휘둘러 여럿을 베고 방패를 밀어냄', maul: '느리지만 크게 비틀거리게 하고 건물에 강함', bow: '당겼다 놓아 쏨. 멀수록 떨어짐', gun: '한 발이 아주 세지만 다시 재는 데 오래 걸림' };
 // 한 단계에 피해는 1.12배, 옷까지 갖추면 1:1에서 앞선 쪽이 셋 중 둘을 이긴다(docs/07-combat.md '단계와 등급의 차이'). 새 단계의 기쁨은 수치보다 새 동작으로 준다.
+// 4단계는 3단계 재료의 8할에 부품을, 5단계는 거기에 회로를 더한다. 야전삽은 빨라진 만큼 피해가 낮다(arms.ts의 MODERN).
+const MODERN_DESC: Record<string, string> = {
+  blade4: '철판 방패로 총알까지 막으며 다가가 벰', blade5: '방탄 방패로 총알을 오래 막고, 막은 채로도 빨리 걸음',
+  spear5: '구른 바로 뒤에 멀리 파고들어 찌름', cleaver5: '짧고 빨라 붙으면 잇달아 벰', maul5: '문과 건물, 탈것을 부수는 데 가장 좋음',
+  bow4: '당겼다 놓아 쏨. 소리가 거의 나지 않음', bow5: '도르래가 받쳐 주어, 끝까지 당긴 채로 오래 겨눌 수 있음',
+};
+const gun = (name: string, tier: Tier, style: StyleId | undefined, damage: number, tech: TechId, cost: Cost, desc: string): ItemSpec => ({ name, slot: 'weapon', tier, weapon: 'gun', ...(style && { style }), damage, tech, cost, desc });
+/** 총. 피해는 한 발(산탄총은 여덟 알을 모두 맞혔을 때)이고, 탄창과 퍼짐은 arms.ts의 STYLES에 있다. */
+const guns: Record<GunId, ItemSpec> = {
+  gun3: gun('화승총', 3, undefined, 76, 'gunpowder', { steel: 10, plank: 8, bronze: 3 }, WEAPON_DESC.gun),
+  rifle4: gun('강선총', 4, 'rifle', 72, 'rifling', { steel: 8, plank: 6, parts: 4 }, '멀리까지 곧게 나가는 한 발. 붙은 적은 총검으로 찌름'),
+  pistol4: gun('권총', 4, 'pistol', 20, 'rifling', { steel: 5, plank: 2, parts: 4 }, '여섯 발을 채워 두고 걸으며 쏨. 멀면 약함'),
+  shotgun5: gun('산탄총', 5, 'shotgun', 60, 'autofire', { steel: 7, plank: 4, parts: 4, circuit: 2 }, '여덟 알이 퍼져 나감. 코앞에서 가장 셈'),
+  auto5: gun('자동 소총', 5, 'auto', 12, 'autofire', { steel: 8, parts: 5, circuit: 3 }, '누르고 있으면 잇달아 나감. 끊어 쏠수록 잘 맞음'),
+  machine5: gun('기관총', 5, 'machine', 11, 'autofire', { steel: 12, parts: 8, circuit: 2 }, '멈춰서 받침을 세워야 쏨. 길목을 오래 막음'),
+  sniper5: gun('저격총', 5, 'sniper', 84, 'autofire', { steel: 8, plank: 3, parts: 4, circuit: 4 }, '아주 멀리까지 나가고 사람을 꿰뚫음. 겨누지 않으면 맞지 않음'),
+};
 const table = {
-  blade: { name: ['', '돌날검', '청동검', '강철검'], damage: [0, 27, 30, 33], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }] },
-  spear: { name: ['', '돌창', '청동창', '강철창'], damage: [0, 35, 39, 44], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }] },
-  cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼'], damage: [0, 37, 41, 46], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }] },
-  maul: { name: ['', '돌메', '청동메', '강철메'], damage: [0, 49, 55, 62], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }] },
-  bow: { name: ['', '나무활', '뿔활', '겹활'], damage: [0, 40, 44, 49], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }] },
+  blade: { name: ['', '돌날검', '청동검', '강철검', '군도와 철판 방패', '짧은 칼과 방탄 방패'], damage: [0, 27, 30, 33, 37, 41], cost: [{}, { wood: 10, stone: 15 }, { bronze: 7, plank: 4 }, { steel: 9, plank: 5, cloth: 3 }, { steel: 8, plank: 3, parts: 4 }, { steel: 7, parts: 4, circuit: 2 }] },
+  spear: { name: ['', '돌창', '청동창', '강철창', '담금 창', '합금 창'], damage: [0, 35, 39, 44, 49, 55], cost: [{}, { wood: 18, stone: 10 }, { bronze: 6, plank: 6 }, { steel: 8, plank: 8, cloth: 2 }, { steel: 7, plank: 6, parts: 3 }, { steel: 6, plank: 4, parts: 3, circuit: 2 }] },
+  cleaver: { name: ['', '돌도끼날', '청동 싸움도끼', '강철 싸움도끼', '담금 도끼', '야전삽'], damage: [0, 37, 41, 46, 52, 56], cost: [{}, { wood: 14, stone: 20 }, { bronze: 8, plank: 4 }, { steel: 10, plank: 6, leather: 2 }, { steel: 8, plank: 5, parts: 4 }, { steel: 7, plank: 3, parts: 3, circuit: 2 }] },
+  maul: { name: ['', '돌메', '청동메', '강철메', '담금 메', '문 부수는 망치'], damage: [0, 49, 55, 62, 69, 78], cost: [{}, { wood: 16, stone: 26 }, { bronze: 9, plank: 5 }, { steel: 12, plank: 6, cloth: 2 }, { steel: 10, plank: 5, parts: 5 }, { steel: 9, plank: 3, parts: 5, circuit: 2 }] },
+  bow: { name: ['', '나무활', '뿔활', '겹활', '강철활', '도르래활'], damage: [0, 40, 44, 49, 55, 61], cost: [{}, { wood: 18, fiber: 14 }, { bronze: 4, plank: 6, cloth: 5 }, { steel: 5, plank: 9, cloth: 7 }, { steel: 6, plank: 5, cloth: 5, parts: 3 }, { steel: 5, cloth: 4, parts: 4, circuit: 2 }] },
 } as const;
 const wear = (slot: 'head' | 'body' | 'feet', names: string[], hp: number[], guard: number[], speed: number[], costs: Cost[]): Partial<Record<ItemId, ItemSpec>> =>
-  Object.fromEntries(([1, 2, 3] as Tier[]).map(t => [`${slot}${t}`, { name: names[t], slot, tier: t, hp: hp[t], guard: guard[t], speed: speed[t], tech: TECH[t], cost: costs[t], desc: [`체력 +${hp[t]}`, guard[t] ? `피해 ${Math.round(guard[t] * 100)}% 감소` : '', speed[t] ? `이동 +${Math.round(speed[t] * 100)}%` : ''].filter(Boolean).join(', ') }]));
+  Object.fromEntries(TIERS.map(t => [`${slot}${t}`, { name: names[t], slot, tier: t, hp: hp[t], guard: guard[t], speed: speed[t], tech: TECH[t], cost: costs[t], desc: [`체력 +${hp[t]}`, guard[t] ? `피해 ${Math.round(guard[t] * 100)}% 감소` : '', speed[t] ? `이동 +${Math.round(speed[t] * 100)}%` : ''].filter(Boolean).join(', ') }]));
 const tool = (slot: 'axe' | 'pick' | 'hammer', noun: string, use: string): Partial<Record<ItemId, ItemSpec>> =>
-  Object.fromEntries(([1, 2, 3] as Tier[]).map(t => { const work = [0, 0.25, 0.6, 1.1][t]; return [`${slot}${t}`, { name: AGE[t] + noun, slot, tier: t, work, tech: TECH[t], cost: [{}, { wood: 8, stone: 10 }, { bronze: 4, plank: 3 }, { steel: 4, plank: 4 }][t], desc: `${use} +${Math.round(work * 100)}%` }]; }));
+  Object.fromEntries(([1, 2, 3] as ToolTier[]).map(t => { const work = [0, 0.25, 0.6, 1.1][t]; return [`${slot}${t}`, { name: AGE[t] + noun, slot, tier: t, work, tech: TECH[t], cost: [{}, { wood: 8, stone: 10 }, { bronze: 4, plank: 3 }, { steel: 4, plank: 4 }][t], desc: `${use} +${Math.round(work * 100)}%` }]; }));
 const cloaks: Partial<Record<ItemId, ItemSpec>> = {
   cloak1: { name: '털가죽 덧옷', slot: 'cloak', tier: 1, warm: 0.5, cost: { hide: 8, fiber: 6 }, desc: '추위를 절반 막음' },
   cloak2: { name: '누빈 겉옷', slot: 'cloak', tier: 2, warm: 0.75, hp: 8, tech: 'cord', cost: { cloth: 6, leather: 3 }, desc: '추위를 대부분 막음, 체력 +8' },
   cloak3: { name: '긴 털망토', slot: 'cloak', tier: 3, warm: 1, hp: 18, speed: 0.03, tech: 'ironwork', cost: { cloth: 8, leather: 6, gem: 1 }, desc: '추위를 모두 막음, 체력 +18, 이동 +3%' },
+  cloak4: { name: '모직 긴 겉옷', slot: 'cloak', tier: 4, warm: 1, hp: 22, speed: 0.03, tech: 'steam', cost: { cloth: 10, leather: 5, parts: 1 }, desc: '추위를 모두 막음, 체력 +22, 이동 +3%' },
+  cloak5: { name: '물 막는 겉옷', slot: 'cloak', tier: 5, warm: 1, hp: 26, speed: 0.04, tech: 'drilling', cost: { cloth: 9, leather: 3, oil: 4 }, desc: '추위를 모두 막음, 체력 +26, 이동 +4%' },
 };
-const arms = Object.fromEntries((Object.keys(table) as (keyof typeof table)[]).flatMap(w => ([1, 2, 3] as Tier[]).map(t => [`${w}${t}`, { name: table[w].name[t], slot: 'weapon', tier: t, weapon: w, damage: table[w].damage[t], tech: w === 'bow' && t === 1 ? 'cord' : TECH[t], cost: table[w].cost[t], desc: WEAPON_DESC[w] }])));
+const arms = Object.fromEntries((Object.keys(table) as (keyof typeof table)[]).flatMap(w => TIERS.map(t => [`${w}${t}`, { name: table[w].name[t], slot: 'weapon', tier: t, weapon: w, damage: table[w].damage[t], tech: w === 'bow' && t === 1 ? 'cord' : TECH[t], cost: table[w].cost[t], desc: MODERN_DESC[`${w}${t}`] ?? WEAPON_DESC[w] }])));
 export const ITEMS = {
   ...arms,
-  gun3: { name: '화승총', slot: 'weapon', tier: 3, weapon: 'gun', damage: 76, tech: 'gunpowder', cost: { steel: 10, plank: 8, bronze: 3 }, desc: WEAPON_DESC.gun },
+  ...guns,
   ...cloaks,
-  ...wear('head', ['', '엮은 모자', '청동 투구', '강철 투구'], [0, 15, 22, 28], [0, 0.03, 0.04, 0.05], [0, 0, 0, 0], [{}, { fiber: 14 }, { bronze: 4, cloth: 2 }, { steel: 5, cloth: 3 }]),
-  ...wear('body', ['', '엮은 갑옷', '청동 비늘옷', '강철판옷'], [0, 29, 43, 55], [0, 0.09, 0.11, 0.12], [0, 0, 0, 0], [{}, { fiber: 26, wood: 8 }, { bronze: 8, cloth: 6 }, { steel: 11, cloth: 8 }]),
-  ...wear('feet', ['', '짚신', '가죽 덧신', '징 박은 신'], [0, 8, 10, 14], [0, 0.01, 0.01, 0.02], [0, 0.04, 0.07, 0.1], [{}, { fiber: 12 }, { leather: 3, cloth: 2, bronze: 1 }, { leather: 4, cloth: 3, steel: 2 }]),
+  ...wear('head', ['', '엮은 모자', '청동 투구', '강철 투구', '철모', '헬멧'], [0, 15, 22, 28, 34, 40], [0, 0.03, 0.04, 0.05, 0.05, 0.05], [0, 0, 0, 0, 0, 0], [{}, { fiber: 14 }, { bronze: 4, cloth: 2 }, { steel: 5, cloth: 3 }, { steel: 5, cloth: 2, parts: 1 }, { steel: 4, cloth: 3, parts: 1, circuit: 1 }]),
+  ...wear('body', ['', '엮은 갑옷', '청동 비늘옷', '강철판옷', '철판 댄 가죽옷', '방탄 조끼'], [0, 29, 43, 55, 66, 79], [0, 0.09, 0.11, 0.12, 0.12, 0.12], [0, 0, 0, 0, 0, 0], [{}, { fiber: 26, wood: 8 }, { bronze: 8, cloth: 6 }, { steel: 11, cloth: 8 }, { steel: 8, leather: 6, cloth: 4, parts: 3 }, { steel: 7, cloth: 8, parts: 3, circuit: 2 }]),
+  ...wear('feet', ['', '짚신', '가죽 덧신', '징 박은 신', '목 긴 구두', '무릎 보호대와 군화'], [0, 8, 10, 14, 17, 20], [0, 0.01, 0.01, 0.02, 0.02, 0.02], [0, 0.04, 0.07, 0.1, 0.11, 0.12], [{}, { fiber: 12 }, { leather: 3, cloth: 2, bronze: 1 }, { leather: 4, cloth: 3, steel: 2 }, { leather: 5, cloth: 2, steel: 2, parts: 1 }, { leather: 4, cloth: 3, steel: 2, circuit: 1 }]),
   ...tool('axe', '도끼', '나무, 식량, 섬유 캐기'), ...tool('pick', '곡괭이', '돌과 광석 캐기'), ...tool('hammer', '망치', '짓고 고치기'),
   fang: { name: '이리 송곳니', slot: 'charm', tier: 1, cost: { gem: 2, fiber: 10 }, desc: '피해 +6%, 뒤에서 때리면 더 아픔' },
   shell: { name: '물결 조개', slot: 'charm', tier: 1, cost: { gem: 2, stone: 20 }, desc: '기력이 30% 빨리 참' },
@@ -62,6 +81,8 @@ export const BAG = 12;
 export const POTION: Cost = { herb: 5, food: 6 };
 /** 총알과 화약 열 발 */
 export const AMMO = { cost: { powder: 2, bronze: 1 } as Cost, count: 10, max: 40 };
+/** 수류탄 두 개. 터지는 크기는 shots.ts의 BOMB */
+export const BOMBS = { cost: { powder: 4, steel: 1, parts: 1 } as Cost, count: 2, max: 3, tech: 'autofire' as TechId };
 /** 화덕에서 만드는 요리. 하나만 효과가 남고 새로 먹으면 바뀐다. */
 export interface DishSpec { name: string; desc: string; cost: Cost; era: Era; fed: number; seconds: number; heal?: number; warm?: number; work?: number; damage?: number; stamina?: number; regen?: number }
 export const DISHES: Record<DishId, DishSpec> = {
@@ -75,7 +96,7 @@ export const DISHES: Record<DishId, DishSpec> = {
 export const TEMPER = { max: 3, power: 0.08 };
 export const temperCost = (item: ItemId, plus: number): Cost => {
   const t = ITEMS[item].tier, n = plus + 1;
-  return t === 1 ? { stone: 12 * n, gold: 6 * n } : t === 2 ? { bronze: 2 * n, gold: 12 * n } : { steel: 2 * n, gold: 20 * n };
+  return t === 1 ? { stone: 12 * n, gold: 6 * n } : t === 2 ? { bronze: 2 * n, gold: 12 * n } : t === 3 ? { steel: 2 * n, gold: 20 * n } : t === 4 ? { steel: 2 * n, parts: n, gold: 24 * n } : { parts: 2 * n, circuit: n, gold: 28 * n };
 };
 const FIGHTING: Slot[] = ['weapon', 'head', 'body', 'feet', 'cloak'];
 /** 등급과 벼린 횟수를 더한 배율. 도구와 장신구는 일하는 배율을 쓴다. */
@@ -128,6 +149,8 @@ export interface WeaponSpec {
   back?: number;
   /** 막은 채 걷는 빠르기의 비율 */
   guardPace?: number;
+  /** 연속 공격의 마지막을 막으면 방패를 걸어 내려, 이만큼(초) 다시 들지 못하게 한다. */
+  unhook?: number;
   /** 연속 공격의 마지막을 맞히면 끌어당기는 거리(m)와 느려지는 비율, 초 */
   pull?: { reach: number; slow: number; seconds: number };
   /** 맞은 적이 seconds초에 걸쳐 더 잃는 피해의 비율. 겹치지 않고 센 것 하나만 남는다. */
@@ -138,6 +161,32 @@ export interface WeaponSpec {
   hip?: number;
   /** 한 번에 나가는 알의 수, 퍼지는 각도, 겨눴을 때 퍼지는 각도 */
   pellets?: { count: number; spread: number; aimed: number };
+  /** 겨눴을 때의 흔들림. 없으면 0.004 */
+  sight?: number;
+  /** 걸으며 쏠 때 더 흔들리는 각도. 없으면 0.02 */
+  walk?: number;
+  /** 탄창에 드는 알, 다음 알까지의 초, 총알 하나(Unit.ammo)로 채우는 알의 수 */
+  mag?: number; every?: number; rounds?: number;
+  /** 총알 하나씩 채우는 초. 채우다가도 쏠 수 있다. 없으면 reload초에 탄창을 통째로 간다. */
+  each?: number;
+  /** 한 발마다 달아올라 퍼지는 각도, 그 한도, 쏘지 않을 때 1초에 식는 정도 */
+  heat?: { each: number; most: number; cool: number };
+  /** 한 발마다 총구가 들리는 각도와 옆으로 흔들리는 각도. 화면이 겨눈 곳을 그만큼 옮긴다. */
+  kick?: { up: number; side: number };
+  /** 온전히 아픈 거리, 다 약해지는 거리, 그때의 비율 */
+  fade?: { from: number; to: number; least: number };
+  /** 꿰뚫는 힘. 사람은 1, 나무는 1.5를 쓰고, 지날 때마다 피해가 7할로 준다. */
+  power?: number;
+  /** 멈춰서 받침을 세워야 쏜다: 세우는 초, 받침을 옮기지 않고 돌 수 있는 각도 */
+  brace?: { seconds: number; arc: number };
+  /** 스킬과 몽둥이질의 피해가 한 발의 몇 배인가. 한 발이 약한 연발총도 스킬은 제값을 한다. */
+  heft?: number;
+  /** 휘두르거나 총검으로 찌를 때의 피해 비율. 없으면 0.3. stab이면 겨누지 않고 때릴 때 붙은 적을 찌른다. */
+  club?: number; stab?: boolean;
+  /** 막을 때 총알이 깎는 기력의 배율 */
+  ward?: number;
+  /** 시위를 끝까지 당긴 채 버틸 때 드는 기력의 배율, 탈것에 주는 피해 배율 */
+  hold?: number; ride?: number;
 }
 export const WEAPONS: Record<WeaponKind, WeaponSpec> = {
   blade: { name: '검과 방패', reach: 2.1, arc: 1.9, windup: 0.2, active: 0.15, total: 0.58, combo: [1, 1.1, 1.7], strokes: [slash(-0.5, 0.5, 0.8), slash(0.5, -0.5, 0.8), thrust(1.15, 1.4)], through: 0.75, guard: 0.85, siege: 1, stagger: 1 },

@@ -27,7 +27,7 @@ export class Demo {
   }
   /** 고른 문명과 시대의 옷을 입힌다. 뒤의 건물도 함께 바뀐다. */
   dress(faction: FactionId, era: Era): void {
-    const civ = this.state.civs[0], tier = Math.min(3, era + 1);
+    const civ = this.state.civs[0], tier = era + 1;
     civ.factionId = faction; civ.era = era;
     for (const [slot, name] of Object.entries(WEAR) as [Slot, string][]) {
       const item = `${name}${tier}` as ItemId;
