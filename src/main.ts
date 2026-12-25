@@ -479,8 +479,8 @@ function react(s: Signal, h: Unit): void {
     case 'wonder': {
       const c = state.civs[s.civId], b = state.buildings.find(x => x.id === s.id), name = BUILDINGS[s.building].name;
       if (b) view.pageant.finish(b, state, s.mine);
-      if (!s.mine) { hud.eras.other(c.factionId, `${josa(FACTIONS[c.factionId].name, '이가')} ${josa(name, '을를')} 완성했습니다`, '무너뜨리면 문화 승리를 막을 수 있습니다'); return; }
-      hud.announce({ title: name, text: '우리 걸작을 완성했습니다' });
+      if (!s.mine) { hud.eras.other(c.factionId, `${josa(FACTIONS[c.factionId].name, '이가')} ${josa(name, '을를')} 완성했습니다`, s.building === 'wonder' ? '무너뜨리면 문화 승리를 막을 수 있습니다' : BUILDINGS[s.building].desc); return; }
+      hud.announce({ title: name, text: s.building === 'wonder' ? '우리 걸작을 완성했습니다' : BUILDINGS[s.building].desc });
       glance(h, s.at, { aim: 7, distance: 25, height: 4, go: 0.9, hold: 4.6, back: 1.4, spin: 0.045 });
       return rig.shake(0.35);
     }
