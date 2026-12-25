@@ -1,10 +1,11 @@
-import { BARRIER, BUILDINGS, ERA_NAMES, ERAS, GRID, LAND, RUIN, STAGES, TILE, UPGRADE } from './config';
+import { BARRIER, BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, GRID, LAND, RUIN, STAGES, TILE, UPGRADE } from './config';
 import { extraLimit, mayCamp } from './civs';
 import { landOf, siteProblem } from './land';
 import { along, gapTo, isBarrier, toLocal } from './shape';
 import { costEntries, NODES, PRODUCE, TITHE } from './goods';
 import { powerOf } from './stats';
 import { knows, NEEDS, TECHS } from './techs';
+import { wonderLock } from './wonders';
 import type { Building, BuildingType, Cost, Era, GameState, Ruin, Stock, Vec2 } from './types';
 import { dist, length, nearest, tileCenter, tileIndex } from './util';
 
@@ -42,7 +43,7 @@ export const tileShare = (state: GameState, civId: number): number => tileCount(
 export const MARKET_GOLD = 4;
 /** 1분에 들어오는 금: 땅에서 걷는 금과 장터 */
 export function goldRate(state: GameState, civId: number): number {
-  return tileCount(state, civId) * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1) + powerOf(state, civId, 'market') * MARKET_GOLD;
+  return (tileCount(state, civId) * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1) + powerOf(state, civId, 'market') * MARKET_GOLD) * (powerOf(state, civId, 'lighthouse') ? 1.4 : 1);
 }
 /** 땅 안의 자원에서 1분에 저절로 모이는 것. 캘 줄 아는 자원만 모이고, 바닥나 다시 자라는 자리도 그대로 준다. */
 export function landYield(state: GameState, civId: number): Cost {
@@ -80,9 +81,11 @@ export function buildingLock(state: GameState, civId: number, type: BuildingType
   if (civ.era < spec.era) return `'${ERA_NAMES[spec.era]}' 시대부터 지을 수 있습니다`;
   const tech = NEEDS[type];
   if (tech && !knows(civ, tech)) return `'${TECHS[tech].name}' 기술을 먼저 배워야 합니다`;
+  const taken = wonderLock(state, civId, type);
+  if (taken) return taken;
   const land = tileCount(state, civId), more = extraLimit(civ, type), limit = buildingLimit(type, civ.era, land) + more;
   if (buildingCount(state, civId, type) < limit) return null;
-  const later = ([1, 2] as Era[]).find(e => e > civ.era && buildingLimit(type, e, land) + more > limit);
+  const later = ERA_IDS.find(e => e > civ.era && buildingLimit(type, e, land) + more > limit);
   return `${spec.name}은(는) 지금 ${limit}개까지 지을 수 있습니다` + (later ? `. '${ERA_NAMES[later]}' 시대에 늘어납니다` : '');
 }
 

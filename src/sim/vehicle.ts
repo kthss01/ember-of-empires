@@ -23,7 +23,7 @@ const PULL: Record<VehicleType, { go: number; stop: number }> = { horse: { go: 6
 /** 말: 걷는 빠르기의 비율, 들이받기 시작하는 빠르기 */
 export const HORSE = { trot: 0.5, trample: 6.2 };
 /** 충차가 들이받기까지, 투석기가 놓기까지의 초. 투석기는 끝까지 당기는 데 full초, 거리는 near~far */
-export const ENGINE = { ram: 0.55, reach: 1.1, loose: 0.35, full: 2.2, near: 10, far: 46, splash: 3.4, soft: 0.3 };
+export const ENGINE = { /** 공방전을 기다리는 자리에서 노리는 건물까지 */ camp: 120, ram: 0.55, reach: 1.1, loose: 0.35, full: 2.2, near: 10, far: 46, splash: 3.4, soft: 0.3 };
 const REACH = 2.4;
 
 export const vehicleOf = (state: GameState, u: Unit): Vehicle | null => (u.vehicleId === null ? null : state.vehicles.find(v => v.id === u.vehicleId) ?? null);

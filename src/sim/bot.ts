@@ -1,6 +1,6 @@
 import { count, press, putOff, ready, SKILLS, walk, walkTo, type Ctx } from './bot-body';
 import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, storm } from './bot-fight';
-import { crowded, getOff, horseOf, ladenBy } from './bot-ride';
+import { crowded, engineFor, getOff, horseOf, ladenBy, march } from './bot-ride';
 import { changeJob, choose, chores, perform, setGoal, shun } from './bot-plan';
 import { SIEGE } from './config';
 import { atWar } from './law';
@@ -27,7 +27,7 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
 
   if (u.vehicleId !== null && !horseOf(c)) { // 충차를 모는 동안에는 곁의 적을 용병에게 맡긴다. 투석기는 적이 붙으면 버리고 싸운다.
     if (vehicleOf(state, u)?.type === 'catapult' && crowded(c)) { putOff(state, bot, 'catapult', 6); getOff(c); return c.out; }
-    if (!atWar(state) || !war(c)) getOff(c);
+    if ((!atWar(state) && !marching(c)) || !war(c)) getOff(c);
     return c.out;
   }
   const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, camping || shot || bot.goal === 'defend' ? 24 : 12);
@@ -73,7 +73,7 @@ function watch(c: Ctx): void {
   const { state, u, bot } = c, b = state.buildings.find(x => x.id === bot.targetId), n = state.nodes.find(x => x.id === bot.targetId), r = state.relics.find(x => x.id === bot.targetId);
   // 다가가면 커지고, 도착한 뒤에는 일이 나아갈 때 커지는 값
   const way = b ? -gap(b, u.pos) : bot.goal === 'store' ? -Math.min(99, ...c.L.stores[u.civId].map(x => gap(x, u.pos))) : bot.at ? -dist(bot.at, u.pos) : 0;
-  const done = (n ? (u.carry?.amount ?? 0) : 0) + (r ? r.progress * 10 : 0) + (b ? b.progress * 100 + (b.upgrade ?? 0) * 100 + (b.hp / b.maxHp) * 30 + Object.values(b.delivered).reduce((x, y) => x + y, 0) * 0.2 : 0) + (bot.goal === 'warm' ? u.warmth : 0) + (bot.goal === 'refine' ? c.civ.deeds.refined : 0) + c.civ.observation * 1000;
+  const done = (n ? (u.carry?.amount ?? 0) : 0) + (r ? r.progress * 10 : 0) + (b ? b.progress * 100 + (b.upgrade ?? 0) * 100 + (b.hp / b.maxHp) * 30 + Object.values(b.delivered).reduce((x, y) => x + y, 0) * 0.2 : 0) + (bot.goal === 'warm' ? u.warmth : 0) + (bot.goal === 'refine' ? c.civ.deeds.refined : 0) + c.civ.observation * 1000 + (c.civ.rocket ? c.civ.rocket.parts * 100 + c.civ.rocket.work : 0) + (c.civ.yard ? c.civ.yard.day * 100 + c.civ.yard.done : 0);
   const mark = Math.min(-0, way) + done * 3;
   if (mark > (bot.mark ?? -1e9) + 0.25) { bot.mark = mark; bot.markAt = state.time; return; }
   if (state.time - (bot.markAt ?? state.time) < (bot.goal === 'refine' || bot.goal === 'observe' || bot.goal === 'warm' ? 30 : 12)) return;
@@ -101,6 +101,19 @@ function chase(c: Ctx): boolean {
   walk(c, camp.pos, 2);
   return false;
 }
+/** 우리의 마지막 버티기가 흐르고 있는가. 그동안에는 쳐들어가지 않고 그 건물 곁을 지킨다. */
+const lastStand = (c: Ctx): boolean => !!c.civ.rocket?.go || c.civ.feastHold !== undefined;
+/** 문화와 과학을 노리면 공방전에도 큰 건축에 매달린다. 남이 승리를 눈앞에 두었을 때만 막으러 나선다. */
+const homebody = (c: Ctx): boolean => c.civ.era >= 2 && (c.bot.aim === 'science' || c.bot.aim === 'culture') && !c.state.civs.some(x => x.id !== c.civ.id && (x.rocket?.go || x.feastHold !== undefined || x.landHold > 0 || x.told.includes('땅 가득')));
+/** 정복을 노리면 예고가 뜬 동안 충차나 투석기를 끌고 먼저 나선다. */
+const marching = (c: Ctx): boolean => c.state.siege.phase === 'warning' && c.bot.aim === 'conquest' && c.state.siege.round >= 3 && !lastStand(c) && !!engineFor(c, null);
+function keepWatch(c: Ctx): boolean {
+  const spot = c.L.buildings[c.u.civId].find(b => b.type === (c.civ.rocket?.go ? 'launchpad' : 'wonder') && b.progress >= 1);
+  if (!spot) return false;
+  command(c, { type: 'guard', at: { ...spot.pos } });
+  if (walkTo(c, spot, 4)) press(c);
+  return true;
+}
 /** 습격과 공방전. 지키거나 쳐들어가는 중이면 true */
 function war(c: Ctx): boolean {
   const { state, u, bot, skill } = c, { phase, until, round } = state.siege, alarm = alarmAt(c);
@@ -110,6 +123,10 @@ function war(c: Ctx): boolean {
     command(c, phase === 'active' ? { type: 'guard', at: alarm } : { type: 'auto' });
     if (walk(c, alarm, 5, true)) { press(c); if (state.time - (bot.markAt ?? 0) > 10) { putOff(state, bot, 'alarm', 15); bot.goal = ''; return false; } } else if (dist(alarm, u.pos) > 8) bot.markAt = state.time;
     return true;
+  }
+  if (marching(c)) {
+    const target = pickTarget(c);
+    if (target && march(c, target)) { changeJob(c, 'soldier'); command(c, { type: 'follow', unitId: u.id }); return true; }
   }
   if (phase === 'warning' && until - state.time < 12) {
     // 시작하기 전에 돌아와 채비한다.
@@ -128,8 +145,10 @@ function war(c: Ctx): boolean {
   }
   if (u.hp < u.maxHp * 0.75) { bot.warAt = state.time + 12; return false; }
   if (ladenBy(c)) { if (bot.goal !== 'store') setGoal(c, 'store'); return false; }
+  if (homebody(c)) { bot.warAt = state.time + 15; command(c, { type: 'auto' }); return false; }
   const target = pickTarget(c);
   if (!target) { bot.warAt = state.time + (skill.pause > 1 ? 40 : 20); return false; }
+  if (lastStand(c)) { bot.warAt = state.time + 5; return keepWatch(c); }
   setGoal(c, 'attack', target.type, target.id, target.pos); count(bot, 'sorties');
   return true;
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Era, FactionId, Job } from '../sim/types';
+import type { LookEra } from '../sim/era';
+import type { FactionId, Job } from '../sim/types';
 import { emblem } from './emblem';
 import { face, hair, hands, type Look, type Pal } from './heroBody';
 import { ARM, BASKET, BODY, BONE, CLOAK, cloth, cord, CROWN, dark, fur, headband, HELM, HEM, LEG, loop, MANTLE, mantleBind, PLATE, pt, radial, REED, SB, SCALE, sideOf, SKIRT, soft, strap, STRAW, UP, vee } from './heroForm';
@@ -12,7 +13,7 @@ import { ball, band, CELLS, ease, facet, lerp, lid, shell, sweep, TAU, type Cell
 // 시대가 오르면 가죽에서 베옷, 물들인 옷으로 바뀌고 직업과 입은 장비가 겉으로 드러난다.
 
 /** 옷과 장신구에 쓰는 색. 옷 색은 문명과 시대가 정하고, 쇠붙이는 시대에 따라 뼈와 돌에서 청동, 강철로 바뀐다. */
-export function palette(f: FactionId, era: Era): Pal {
+export function palette(f: FactionId, era: LookEra): Pal {
   const t = CIVS[f].tones[era];
   return {
     main: t.main, deep: blend(t.main, '#1d1a22', 0.42), accent: t.accent, accent2: t.accent2,

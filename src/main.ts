@@ -388,7 +388,7 @@ let ears = new Ears(), herald = new Herald(), garage = new Garage(), hearAt = 0,
 
 const DIG: Record<ResourceKind, [Sfx, string]> = {
   wood: ['dig.wood', '#d8b07a'], stone: ['dig.stone', '#c3c0b6'], copper: ['dig.ore', '#e0945a'], iron: ['dig.ore', '#b9bcc4'], gold: ['dig.ore', '#ffd76a'], gem: ['dig.gem', '#a6e6ff'],
-  food: ['dig.leaf', '#8fbf5a'], fiber: ['dig.leaf', '#b9cf7a'], herb: ['dig.leaf', '#79c78a'], meat: ['dig.flesh', '#c96a55'], hide: ['dig.flesh', '#b98a5e'],
+  food: ['dig.leaf', '#8fbf5a'], fiber: ['dig.leaf', '#b9cf7a'], herb: ['dig.leaf', '#79c78a'], meat: ['dig.flesh', '#c96a55'], hide: ['dig.flesh', '#b98a5e'], coal: ['dig.ore', '#5a5d66'], oil: ['dig.ore', '#6b5a72'],
 };
 const SKILL_SOUND: Record<SkillId, Sfx> = {
   dash: 'rush', bash: 'swing.maul', whirl: 'spin', pierce: 'rush', sweep: 'spin', leap: 'swing.maul', fan: 'throw', backstep: 'dodge', longshot: 'draw', cleave: 'swing.cleaver', hook: 'throw', frenzy: 'swing.cleaver', smash: 'swing.maul', quake: 'swing.maul', roar: 'shout',
@@ -491,8 +491,8 @@ function react(s: Signal, h: Unit): void {
     case 'wonder': {
       const c = state.civs[s.civId], b = state.buildings.find(x => x.id === s.id), name = BUILDINGS[s.building].name;
       if (b) view.pageant.finish(b, state, s.mine);
-      if (!s.mine) { hud.eras.other(c.factionId, `${josa(FACTIONS[c.factionId].name, '이가')} ${josa(name, '을를')} 완성했습니다`, '무너뜨리면 문화 승리를 막을 수 있습니다'); return; }
-      hud.announce({ title: name, text: '우리 걸작을 완성했습니다' });
+      if (!s.mine) { hud.eras.other(c.factionId, `${josa(FACTIONS[c.factionId].name, '이가')} ${josa(name, '을를')} 완성했습니다`, s.building === 'wonder' ? '무너뜨리면 문화 승리를 막을 수 있습니다' : BUILDINGS[s.building].desc); return; }
+      hud.announce({ title: name, text: s.building === 'wonder' ? '우리 걸작을 완성했습니다' : BUILDINGS[s.building].desc });
       glance(h, s.at, { aim: 7, distance: 25, height: 4, go: 0.9, hold: 4.6, back: 1.4, spin: 0.045 });
       return rig.shake(0.35);
     }

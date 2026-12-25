@@ -1,5 +1,6 @@
 import './start.css';
 import { DIFFICULTY_NAMES, ERA_NAMES, FACTIONS, MATCH_SECONDS, TRAITS } from '../sim/config';
+import { LOOK_ERA } from '../sim/era';
 import type { Difficulty, Era, FactionId, Mode } from '../sim/types';
 import { button, el, set } from './dom';
 import type { DemoStep } from './demo';
@@ -64,7 +65,8 @@ export class StartScreen {
     head.append(back);
     const eras = el('div', 'seg eras');
     eras.setAttribute('role', 'group'); eras.setAttribute('aria-label', '시대별 모습');
-    for (const e of ERA_LIST) { const b = button(ERA_NAMES[e], () => { this.era = e; this.refresh(); }); this.paint.push(() => b.setAttribute('aria-pressed', String(this.era === e))); eras.append(b); }
+    // 모습이 마련된 시대만 보여 준다.
+    for (const e of ERA_LIST.filter(x => x <= LOOK_ERA)) { const b = button(ERA_NAMES[e], () => { this.era = e; this.refresh(); }); this.paint.push(() => b.setAttribute('aria-pressed', String(this.era === e))); eras.append(b); }
     const turn = el('div', 'turntable'), foot = el('footer', 'panel foot'), levels = el('div', 'seg');
     levels.setAttribute('role', 'group'); levels.setAttribute('aria-label', '상대의 세기'); this.rivals.setAttribute('role', 'group'); this.rivals.setAttribute('aria-label', '겨룰 문명');
     for (const [id, name] of Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]) { const b = button(name, () => { this.choice.difficulty = id; this.refresh(); }); this.paint.push(() => b.setAttribute('aria-pressed', String(this.choice.difficulty === id))); levels.append(b); }

@@ -1,3 +1,4 @@
+import { lookEra } from '../sim/era';
 import * as THREE from 'three';
 import { swingPose } from '../sim/combat';
 import { BEAT } from '../sim/config';
@@ -20,7 +21,7 @@ const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? ITEMS[u.gear[slo
 /** 유닛의 겉모습. 진영, 직업, 시대, 입은 장비가 모두 드러난다. */
 export function lookOf(state: GameState, u: Unit): Look {
   const civ = state.civs[u.civId];
-  return { faction: civ.factionId, job: u.job, era: civ.era, skin: pick(CIVS[civ.factionId].skins, u.id, 1), hair: pick(CIVS[civ.factionId].hairs, u.id, 2), head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
+  return { faction: civ.factionId, job: u.job, era: lookEra(civ.era), skin: pick(CIVS[civ.factionId].skins, u.id, 1), hair: pick(CIVS[civ.factionId].hairs, u.id, 2), head: tierOf(u, 'head'), body: tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '' };
 }
 
 /** 쇠붙이에 비치는 하늘. 해가 있는 쪽이 밝다. */
@@ -64,7 +65,7 @@ const STOW = {
   arm: new THREE.Matrix4().makeRotationX((110 * Math.PI) / 180).setPosition(0.075, -0.12, 0),
 };
 const JOB_TOOL: Record<Job, ToolKind | null> = { gatherer: 'axe', builder: 'hammer', crafter: 'hammer', soldier: null };
-const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
+const DIG: ResourceKind[] = ['stone', 'copper', 'iron', 'gem', 'gold', 'coal', 'oil'], CUT: ResourceKind[] = ['fiber', 'meat', 'hide'];
 const zAxis = new THREE.Vector3(0, 0, 1), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 
 interface Hero {

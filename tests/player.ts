@@ -1,6 +1,7 @@
-import { BEAT, BUILDINGS, ERAS, SURVIVAL, TICK, UPGRADE } from '../src/sim/config';
+import { BEAT, BUILDINGS, SURVIVAL, TICK, UPGRADE } from '../src/sim/config';
 import { landOf } from '../src/sim/land';
 import { buildProblem, upgradeCost } from '../src/sim/build';
+import { eraCost } from '../src/sim/era';
 import { craftCost, stationNear } from '../src/sim/craft';
 import { costEntries, MATERIALS, NODES, RECIPES } from '../src/sim/goods';
 import { DISHES, ITEMS } from '../src/sim/items';
@@ -13,6 +14,7 @@ import { knows } from '../src/sim/techs';
 import type { Building, BuildingType, Cost, GameState, Good, HeroInput, ItemId, Job, Material, ResourceKind, TechId, Unit, Vec2 } from '../src/sim/types';
 import { dist, length, nearest, tileIndex } from '../src/sim/util';
 import { nodeProblem } from '../src/sim/work';
+import { cultureGoal } from '../src/sim/victory';
 import { hall, hero, input } from './helpers';
 
 /**
@@ -24,7 +26,7 @@ export class Player {
   marks: Record<string, number> = {};
   wants: TechId[] = [];
   /** 잡아 둔 시각이 지나면 대본을 그만둔다. */
-  until = 60 * 60;
+  until = 75 * 60;
   constructor(public s: GameState, public skill = 0.7, civId = 0) { this.u = civId ? s.units.find(u => u.civId === civId && u.hero)! : hero(s); }
   get civ() { return this.s.civs[this.u.civId]; }
   get over() { return this.s.winner !== null || this.s.time >= this.until; }
@@ -39,6 +41,7 @@ export class Player {
   }
   /** 걷는 중에도 하는 일: 배우기, 먹기 */
   chores(): void {
+    if (this.civ.culture >= cultureGoal(this.s.time)) this.mark('문화 가득');
     const next = this.wants.find(t => !knows(this.civ, t));
     if (next) applyCommand(this.s, { type: 'learn', civId: this.civ.id, tech: next });
     if (this.u.fed < SURVIVAL.well + 5) for (const dish of ['feast', 'stew', 'bread', 'roast'] as const) if (this.u.dishes[dish]) { applyCommand(this.s, { type: 'eat', unitId: this.u.id, dish }); break; }
@@ -79,11 +82,14 @@ export class Player {
   }
   /** 재료를 갖춘다. 캘 것은 캐고 가공할 것은 벼림터에서 가공한다. */
   ensure(cost: Cost): boolean {
-    const make = costEntries(cost).filter(([g, n]) => (MATERIALS as Good[]).includes(g) && this.civ.stock[g] < n) as [Material, number][];
+    // 부품처럼 가공한 재료로 다시 만드는 것은 그 재료(강철)부터 줄에 세운다.
+    const made = (g: Good) => (MATERIALS as Good[]).includes(g), twice = (g: Good) => made(g) && Object.keys(RECIPES[g as Material].cost).some(x => made(x as Good)), all = new Map(costEntries(cost));
+    for (const [g, n] of costEntries(cost)) if (twice(g)) for (const [r, k] of costEntries(RECIPES[g as Material].cost)) if (made(r)) all.set(r, (all.get(r) ?? 0) + Math.max(0, Math.ceil(n - this.civ.stock[g])) * k);
+    const make = ([...all].filter(([g, n]) => made(g) && this.civ.stock[g] < n) as [Material, number][]).sort((a, b) => Number(twice(a[0])) - Number(twice(b[0])));
     const need: Cost = {};
     const add = (g: Good, n: number) => { need[g] = (need[g] ?? 0) + n; };
     for (const [g, n] of costEntries(cost)) if (!(MATERIALS as Good[]).includes(g)) add(g, n);
-    for (const [g, n] of make) for (const [r, k] of costEntries(RECIPES[g].cost)) add(r, Math.ceil(n - this.civ.stock[g]) * k);
+    for (const [g, n] of make) for (const [r, k] of costEntries(RECIPES[g].cost)) if (!made(r)) add(r, Math.ceil(n - this.civ.stock[g]) * k);
     for (const [g, n] of costEntries(need)) {
       const short = n - this.civ.stock[g];
       if (short <= 0) continue;
@@ -94,7 +100,7 @@ export class Player {
       const shop = nearest(this.s.buildings, this.u.pos, Infinity, b => b.civId === this.civ.id && b.type === 'workshop' && b.progress >= 1);
       if (!shop) return false;
       this.visit(shop);
-      for (const [g, n] of make) { const left = Math.ceil(n - this.civ.stock[g]); if (applyCommand(this.s, { type: 'refine', unitId: this.u.id, good: g, count: left })) return false; }
+      for (const [g, n] of make) { const left = Math.ceil(n - this.civ.stock[g]); if (applyCommand(this.s, { type: 'refine', unitId: this.u.id, good: g, count: left })) { this.mark(`가공 못함 ${g}`); return false; } }
       for (let idle = 0; !this.over && shop.queue.length && idle < 3; idle = shop.queue.some(q => q.wait > 0) ? 0 : idle + TICK) this.tick({ work: true });
     }
     return !this.over && costEntries(cost).every(([g, n]) => this.civ.stock[g] >= n - 1e-6);
@@ -162,9 +168,10 @@ export class Player {
   job(job: Job): void { this.visit(hall(this.s, this.civ.id)); applyCommand(this.s, { type: 'setJob', unitId: this.u.id, job }); }
   /** 자재를 갖추고, 기술이 모일 때까지 할 일을 하며 다음 시대를 연다. */
   advance(meanwhile: () => boolean): void {
-    this.ensure(ERAS[this.civ.era].cost);
+    const price = () => eraCost(this.s, this.civ);
+    this.ensure(price());
     while (!this.over && applyCommand(this.s, { type: 'advanceEra', civId: this.civ.id })) {
-      if (!this.ensure(ERAS[this.civ.era].cost) || !meanwhile()) this.wait(5);
+      if (!this.ensure(price()) || !meanwhile()) this.wait(5);
     }
     this.mark(`시대 ${this.civ.era}`);
   }

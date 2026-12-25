@@ -5,8 +5,10 @@ export const TICK = 1 / 20;
 export const TILE = 16;
 export const GRID = 20;
 export const WORLD = TILE * GRID;
-export const MATCH_SECONDS = 60 * 60;
+export const MATCH_SECONDS = 75 * 60;
 export const TERRITORY_WIN = 0.5;
+/** 막바지: from부터 to까지 승리의 문턱이 고르게 낮아진다. 땅, 문화, 버티는 초에 곱하는 마지막 값과 화톳마루에 남는 상처의 한도에 더하는 값 */
+export const LATE = { from: 60 * 60, to: 70 * 60, land: 0.8, culture: 0.75, hold: 2 / 3, scar: 0.2 };
 
 export const FACTIONS: Record<FactionId, { name: string; color: string; roof: string; motto: string }> = {
   // 아이디는 옛 이름 그대로다. moru 로마, irang 이집트, seori 중국, neoul 아즈텍 (docs/08-civilizations.md)
@@ -17,7 +19,9 @@ export const FACTIONS: Record<FactionId, { name: string; color: string; roof: st
 };
 export const WILD = { name: '야만인', color: '#6d5a48' };
 
-export const ERA_NAMES: Record<Era, string> = { 0: '첫불', 1: '돌터', 2: '큰길' };
+export const ERA_NAMES: Record<Era, string> = { 0: '첫불', 1: '돌터', 2: '큰길', 3: '굴뚝', 4: '번갯불' };
+export const ERA_IDS: Era[] = [0, 1, 2, 3, 4];
+export const LAST_ERA: Era = 4;
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: '쉬움', normal: '보통' };
 
 /**
@@ -116,18 +120,22 @@ export interface EraSpec { buildingHp: number; gather: number; hallShot: number;
 export const ERAS: Record<Era, EraSpec> = {
   0: { buildingHp: 1, gather: 1, hallShot: 1, cost: { wood: 200, stone: 200, food: 120 }, techs: 3, mercs: 2 },
   1: { buildingHp: 1.4, gather: 1.15, hallShot: 1.4, cost: { plank: 45, brick: 45, bronze: 10, food: 240, gold: 80 }, techs: 4, mercs: 5 },
-  2: { buildingHp: 1.9, gather: 1.3, hallShot: 1.9, cost: {}, techs: 4, mercs: 8 },
+  2: { buildingHp: 1.9, gather: 1.3, hallShot: 1.9, cost: { brick: 50, steel: 18, cloth: 14, food: 260, gold: 120 }, techs: 4, mercs: 8 },
+  3: { buildingHp: 2.15, gather: 1.5, hallShot: 2.3, cost: { steel: 22, parts: 12, coal: 40, food: 280, gold: 160 }, techs: 4, mercs: 9 },
+  4: { buildingHp: 2.4, gather: 1.7, hallShot: 2.7, cost: {}, techs: 4, mercs: 10 },
 };
 
 export const SIEGE = {
   /** 예고 시간 */
   warning: 60,
   /** 공방전 시간 */
-  length: 6 * 60,
+  length: 5 * 60,
   /** 공방전이 시작되는 시각. 마지막은 판의 끝과 함께 끝난다. */
-  starts: [13 * 60, 28 * 60, 42 * 60, 54 * 60],
+  starts: [13 * 60, 27 * 60, 41 * 60, 55 * 60, 70 * 60],
+  /** 마지막 버티기가 연 공방전에서 끝나지 않으면, 이만큼 지나야 다시 열 수 있다. */
+  rest: 120,
   /** 화톳마루가 입은 피해 가운데 고쳐지지 않는 비율과 그 한도. 공방전이 거듭될수록 정복에 가까워진다. */
-  scar: { share: 0.55, max: 0.7 },
+  scar: { share: 0.85, max: 0.75 },
 };
 
 /** 봉화대가 하나 무너지면 남은 봉화대에 불이 올라, 그 공방전 동안 하나마다 이만큼 배로 더 단단해진다. 한 번에 쓸어 가지 못하고 어디를 칠지 골라야 한다. */
@@ -151,34 +159,44 @@ export interface BuildingSpec {
   /** 시대별로 지을 수 있는 최대 수. 없으면 제한이 없다. */
   limit?: Record<Era, number>;
 }
-const per = (a: number, b: number, c: number): Record<Era, number> => ({ 0: a, 1: b, 2: c });
+const per = (a: number, b: number, c: number, d = c, e = d): Record<Era, number> => ({ 0: a, 1: b, 2: c, 3: d, 4: e });
 export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   hall: { name: '화톳마루', desc: '문명의 중심. 직업을 바꾸고 다시 일어나는 곳', cost: {}, hp: 5000, work: 1, radius: 4.2, claim: 3, era: 0 },
-  storehouse: { name: '곳간', desc: '자원을 맡기는 곳', cost: { wood: 40, stone: 20 }, hp: 500, work: 16, radius: 2.6, claim: 0, era: 0, limit: per(2, 4, 6) },
-  house: { name: '살림집', desc: '체력 +12, 용병 자리 +1', cost: { wood: 45, fiber: 20 }, hp: 450, work: 18, radius: 2.4, claim: 0, era: 0, limit: per(2, 4, 6) },
-  workshop: { name: '벼림터', desc: '재료를 가공하고 장비를 만드는 곳', cost: { wood: 55, stone: 45 }, hp: 650, work: 24, radius: 3, claim: 0, era: 0, limit: per(1, 2, 2) },
+  storehouse: { name: '곳간', desc: '자원을 맡기는 곳', cost: { wood: 40, stone: 20 }, hp: 500, work: 16, radius: 2.6, claim: 0, era: 0, limit: per(2, 4, 6, 7, 8) },
+  house: { name: '살림집', desc: '체력 +12, 용병 자리 +1', cost: { wood: 45, fiber: 20 }, hp: 450, work: 18, radius: 2.4, claim: 0, era: 0, limit: per(2, 4, 6, 7, 8) },
+  workshop: { name: '벼림터', desc: '재료를 가공하고 장비를 만드는 곳', cost: { wood: 55, stone: 45 }, hp: 650, work: 24, radius: 3, claim: 0, era: 0, limit: per(1, 2, 2, 3, 3) },
   barracks: { name: '수련터', desc: '금으로 용병을 고용, 피해 +5%', cost: { wood: 60, stone: 45, fiber: 10 }, hp: 750, work: 28, radius: 3.2, claim: 0, era: 0, limit: per(1, 2, 3) },
-  outpost: { name: '봉화대', desc: '영토를 넓힘. 땅 안의 자원이 저절로 조금씩 모임', cost: { wood: 85, stone: 105 }, hp: 650, work: 36, radius: 1.8, claim: 2, era: 0, limit: per(3, 6, 7) },
+  outpost: { name: '봉화대', desc: '영토를 넓힘. 땅 안의 자원이 저절로 조금씩 모임', cost: { wood: 85, stone: 105 }, hp: 650, work: 36, radius: 1.8, claim: 2, era: 0, limit: per(3, 6, 7, 9, 11) },
   wall: { name: '성벽', desc: '적의 길을 막음', cost: { stone: 24 }, hp: 900, work: 9, radius: 1.6, claim: 0, era: 0 },
   gate: { name: '성문', desc: '우리 편만 지나감', cost: { wood: 24, stone: 20 }, hp: 700, work: 12, radius: 1.6, claim: 0, era: 0 },
   cookfire: { name: '화덕', desc: '요리를 하고 밤에 몸을 녹이는 곳', cost: { wood: 20, stone: 15 }, hp: 250, work: 8, radius: 1.3, claim: 0, era: 0, limit: per(2, 4, 6) },
-  farm: { name: '밭', desc: '식량과 섬유가 저절로 모임', cost: { wood: 30, fiber: 15 }, hp: 300, work: 16, radius: 2.8, claim: 0, era: 0, limit: per(1, 3, 5) },
-  trap: { name: '가시덫', desc: '밟은 적을 다치게 하고 느리게 함', cost: { wood: 18, stone: 8 }, hp: 150, work: 5, radius: 1, claim: 0, era: 0, limit: per(4, 8, 14) },
-  mine: { name: '채굴장', desc: '가까운 돌과 광석 가운데 모자란 것부터 저절로 캠', cost: { plank: 10, stone: 40 }, hp: 500, work: 26, radius: 2.4, claim: 0, era: 1, limit: per(0, 2, 4) },
+  farm: { name: '밭', desc: '식량과 섬유가 저절로 모임', cost: { wood: 30, fiber: 15 }, hp: 300, work: 16, radius: 2.8, claim: 0, era: 0, limit: per(1, 3, 5, 6, 7) },
+  trap: { name: '가시덫', desc: '밟은 적을 다치게 하고 느리게 함', cost: { wood: 18, stone: 8 }, hp: 150, work: 5, radius: 1, claim: 0, era: 0, limit: per(4, 8, 14, 18, 22) },
+  mine: { name: '채굴장', desc: '가까운 돌과 광석 가운데 모자란 것부터 저절로 캠', cost: { plank: 10, stone: 40 }, hp: 500, work: 26, radius: 2.4, claim: 0, era: 1, limit: per(0, 2, 4, 5, 6) },
   stable: { name: '마구간', desc: '말과 짐수레를 마련', cost: { plank: 14, fiber: 30 }, hp: 550, work: 28, radius: 3, claim: 0, era: 1, limit: per(0, 1, 1) },
   siegeyard: { name: '공성터', desc: '충차와 투석기를 만듦', cost: { plank: 18, bronze: 6, stone: 40 }, hp: 650, work: 34, radius: 3.2, claim: 0, era: 1, limit: per(0, 1, 2) },
-  slingtower: { name: '투석탑', desc: '느리지만 넓은 자리를 때림', cost: { brick: 20, plank: 14, steel: 4 }, hp: 950, work: 38, radius: 2, claim: 0, era: 2, limit: per(0, 0, 4) },
-  stage: { name: '놀이마당', desc: '문화가 쌓이고 용병 유지비가 줄어듦', cost: { plank: 20, cloth: 10, brick: 10 }, hp: 600, work: 50, radius: 3.4, claim: 0, era: 2, limit: per(0, 0, 2) },
-  tower: { name: '화살탑', desc: '가까운 적에게 화살을 쏨', cost: { brick: 14, plank: 8 }, hp: 700, work: 26, radius: 1.8, claim: 0, era: 1, limit: per(0, 4, 8) },
-  academy: { name: '배움터', desc: '지식이 빨리 쌓임', cost: { plank: 14, brick: 10 }, hp: 600, work: 34, radius: 2.9, claim: 0, era: 1, limit: per(0, 2, 3) },
-  market: { name: '장터', desc: '금으로 사고팔고 금을 벎', cost: { plank: 12, stone: 40, cloth: 4 }, hp: 550, work: 28, radius: 2.9, claim: 0, era: 1, limit: per(0, 1, 2) },
-  monument: { name: '기념비', desc: '문화가 쌓임', cost: { brick: 16, gem: 2 }, hp: 600, work: 34, radius: 2, claim: 0, era: 1, limit: per(0, 2, 4) },
+  slingtower: { name: '투석탑', desc: '느리지만 넓은 자리를 때림', cost: { brick: 20, plank: 14, steel: 4 }, hp: 950, work: 38, radius: 2, claim: 0, era: 2, limit: per(0, 0, 4, 6, 8) },
+  stage: { name: '놀이마당', desc: '문화가 쌓이고 용병 유지비가 줄어듦', cost: { plank: 20, cloth: 10, brick: 10 }, hp: 600, work: 50, radius: 3.4, claim: 0, era: 2, limit: per(0, 0, 2, 3, 3) },
+  tower: { name: '화살탑', desc: '가까운 적에게 화살을 쏨', cost: { brick: 14, plank: 8 }, hp: 700, work: 26, radius: 1.8, claim: 0, era: 1, limit: per(0, 4, 8, 10, 12) },
+  academy: { name: '배움터', desc: '지식이 빨리 쌓임', cost: { plank: 14, brick: 10 }, hp: 600, work: 34, radius: 2.9, claim: 0, era: 1, limit: per(0, 2, 3, 4, 4) },
+  market: { name: '장터', desc: '금으로 사고팔고 금을 벎', cost: { plank: 12, stone: 40, cloth: 4 }, hp: 550, work: 28, radius: 2.9, claim: 0, era: 1, limit: per(0, 1, 2, 2, 3) },
+  monument: { name: '기념비', desc: '문화가 쌓임', cost: { brick: 16, gem: 2 }, hp: 600, work: 34, radius: 2, claim: 0, era: 1, limit: per(0, 2, 4, 5, 6) },
   wonder: { name: '천년화톳대', desc: '걸작. 문화 승리에 꼭 필요함', cost: { brick: 50, plank: 40, bronze: 16, gem: 6 }, hp: 2600, work: 420, radius: 4.4, claim: 1, era: 2, limit: per(0, 0, 1) },
-  observatory: { name: '별바라기터', desc: '별을 다 읽으면 과학 승리', cost: { brick: 40, plank: 30, steel: 14, gem: 5 }, hp: 2200, work: 380, radius: 3.8, claim: 0, era: 2, limit: per(0, 0, 1) },
+  observatory: { name: '별바라기터', desc: '별을 읽어 지식을 얻음. 우주선의 길잡이가 됨 (과학 승리)', cost: { brick: 40, plank: 30, steel: 14, gem: 5 }, hp: 2200, work: 380, radius: 3.8, claim: 0, era: 2, limit: per(0, 0, 1) },
+  launchpad: { name: '발사대', desc: '우주선을 만들어 쏘아 올리면 과학 승리', cost: { brick: 28, steel: 16, parts: 8 }, hp: 2200, work: 280, radius: 4.4, claim: 0, era: 4, limit: per(0, 0, 0, 0, 1) },
+  // 불가사의. 세상에 하나뿐이다. 규칙과 덤은 wonders.ts에 있다.
+  lighthouse: { name: '밤바다 등대', desc: '땅과 장터에서 걷는 금 +40%', cost: { brick: 36, plank: 30, bronze: 8, gold: 40 }, hp: 2200, work: 280, radius: 4.4, claim: 0, era: 1, limit: per(0, 1, 1) },
+  garden: { name: '층층 뜰', desc: '밭의 거둠 +60%, 배가 30% 천천히 고픔', cost: { brick: 36, plank: 30, food: 120, fiber: 60 }, hp: 2200, work: 280, radius: 4.4, claim: 0, era: 1, limit: per(0, 1, 1) },
+  archive: { name: '두루마리 큰집', desc: '지식 +20%', cost: { brick: 50, plank: 40, cloth: 24, gold: 60 }, hp: 2200, work: 340, radius: 4.4, claim: 0, era: 2, limit: per(0, 0, 1) },
+  greatgate: { name: '하늘 관문', desc: '성벽, 성문, 탑, 봉화대 체력 +35%', cost: { brick: 60, plank: 30, steel: 12, stone: 120 }, hp: 2600, work: 340, radius: 4.4, claim: 0, era: 2, limit: per(0, 0, 1) },
+  glasshall: { name: '유리 큰집', desc: '벼림터 가공 +40%, 좋은 등급이 더 잘 나옴', cost: { brick: 50, steel: 24, parts: 16, gem: 4 }, hp: 2200, work: 400, radius: 4.4, claim: 0, era: 3, limit: per(0, 0, 0, 1) },
+  irontower: { name: '쇠그물탑', desc: '문화 +20%', cost: { steel: 44, parts: 20, plank: 30 }, hp: 2200, work: 400, radius: 4.4, claim: 0, era: 3, limit: per(0, 0, 0, 1) },
+  skyear: { name: '하늘 귀', desc: '우주선 부품을 30% 빨리 만듦. 상대 발사대가 늘 지도에 보임', cost: { steel: 36, parts: 20, circuit: 12 }, hp: 2200, work: 440, radius: 4.4, claim: 0, era: 4, limit: per(0, 0, 0, 0, 1) },
+  shellhouse: { name: '조개 노래집', desc: '문화 +15%, 온누리 잔치를 45초 짧게 지킴', cost: { brick: 60, steel: 24, cloth: 30, circuit: 8 }, hp: 2200, work: 440, radius: 4.4, claim: 0, era: 4, limit: per(0, 0, 0, 0, 1) },
 };
 
 /** 올려 지을 수 있는 건물의 최고 단계와 한 단계마다 좋아지는 비율. 비용은 처음 값의 cost배 */
-export const UPGRADE = { max: { 0: 1, 1: 2, 2: 3 } as Record<Era, number>, cost: 0.9, hp: 0.4, power: 0.5, /** 처음 지을 때보다 드는 일의 비율 */ work: 0.9, /** 잘 마무리한 건물이 더 갖는 체력 */ fine: 0.15, /** 이 단계부터 봉화대가 한 칸 더 멀리 닿는다. */ reach: 3, types: ['outpost', 'house', 'storehouse', 'workshop', 'barracks', 'farm', 'mine', 'tower', 'slingtower', 'wall', 'gate', 'academy', 'market', 'monument'] as BuildingType[] };
+export const UPGRADE = { max: { 0: 1, 1: 2, 2: 3, 3: 3, 4: 3 } as Record<Era, number>, cost: 0.9, hp: 0.4, power: 0.5, /** 처음 지을 때보다 드는 일의 비율 */ work: 0.9, /** 잘 마무리한 건물이 더 갖는 체력 */ fine: 0.15, /** 이 단계부터 봉화대가 한 칸 더 멀리 닿는다. */ reach: 3, types: ['outpost', 'house', 'storehouse', 'workshop', 'barracks', 'farm', 'mine', 'tower', 'slingtower', 'wall', 'gate', 'academy', 'market', 'monument'] as BuildingType[] };
 
 /** 짓는 네 단계. upto까지 일하려면 mats 비율만큼 자재가 와 있어야 한다. by는 그 단계에서 함께 도움이 되는 도구 */
 export const STAGES = [
@@ -275,4 +293,4 @@ export const FIRES: Partial<Record<BuildingType, number>> = { hall: 5, cookfire:
 export const BODY = { radius: 0.45, height: 1.8, chest: 1.25, gravity: 9.8 };
 /** 우리 영토는 공방전 전까지 안전하다. 규칙은 law.ts에 있다. */
 
-export const noStock = (): Stock => ({ wood: 0, stone: 0, food: 0, meat: 0, hide: 0, herb: 0, fiber: 0, copper: 0, iron: 0, gem: 0, gold: 0, plank: 0, brick: 0, cloth: 0, leather: 0, bronze: 0, steel: 0, powder: 0 });
+export const noStock = (): Stock => ({ wood: 0, stone: 0, food: 0, meat: 0, hide: 0, herb: 0, fiber: 0, copper: 0, iron: 0, gem: 0, gold: 0, plank: 0, brick: 0, cloth: 0, leather: 0, bronze: 0, steel: 0, powder: 0, coal: 0, oil: 0, parts: 0, fuel: 0, circuit: 0 });

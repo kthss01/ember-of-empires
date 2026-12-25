@@ -116,8 +116,8 @@ describe('장터', () => {
     for (let i = 0; i < 60; i++) trade('stone', false); expect(priceOf(civ, 'stone')).toBeCloseTo(PRICES.stone! * MARKET.min);
   });
   it('샀다 바로 팔면 어느 물건이든 손해다', () => {
-    for (const good of Object.keys(PRICES) as Good[]) for (const level of [1, 2, 3]) {
-      const { s, trade, stock } = stall(); s.buildings.at(-1)!.level = level; const gold = stock.gold;
+    for (const good of Object.keys(PRICES) as Good[]) for (const level of [1, 2, 3]) { // 모든 물건이 나오는 마지막 시대에서 본다.
+      const { s, civ, trade, stock } = stall(); civ.era = 4; s.buildings.at(-1)!.level = level; const gold = stock.gold;
       expect(trade(good, true)).toBeNull(); expect(trade(good, false)).toBeNull(); expect(stock.gold, good + level).toBeLessThan(gold);
     }
   });

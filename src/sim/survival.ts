@@ -6,16 +6,17 @@ import { DISHES } from './items';
 import type { Lookup } from './lookup';
 import { stationNear } from './craft';
 import { gap } from './shape';
-import { warmOf } from './stats';
+import { powerOf, warmOf } from './stats';
+import { knows } from './techs';
 import { canAfford } from './territory';
 import type { Command, GameState, Unit } from './types';
 import { pushEvent } from './util';
 
 /** 몸을 녹일 수 있는 우리 불 곁인가 */
-export const byFire = (L: Lookup, u: Unit): boolean => L.buildings[u.civId].some(b => b.progress >= 1 && FIRES[b.type] !== undefined && gap(b, u.pos) < FIRES[b.type]!);
+export const byFire = (L: Lookup, u: Unit, lit = false): boolean => L.buildings[u.civId].some(b => b.progress >= 1 && (lit || FIRES[b.type] !== undefined) && gap(b, u.pos) < (FIRES[b.type] ?? 5));
 /** 지금 1초마다 바뀌는 온기. 밤에는 겉옷과 음식이 막아 주는 만큼 덜 식는다. */
 export function warmthRate(state: GameState, L: Lookup, u: Unit): number {
-  if (byFire(L, u)) return SURVIVAL.warmPerSec;
+  if (byFire(L, u, knows(state.civs[u.civId], 'electric'))) return SURVIVAL.warmPerSec;
   return isNight(state.time) ? -(SURVIVAL.coldPerMin / 60) * (1 - warmOf(state, u)) : SURVIVAL.sunPerSec;
 }
 /** 배고픔, 밤의 추위, 음식 효과 (1초에 한 번) */
@@ -26,7 +27,7 @@ export function stepSurvival(state: GameState, L: Lookup): void {
     if (u.meal && u.meal.until <= state.time) u.meal = null;
     if (u.activity === 'down') continue;
     const fed = u.fed, warmth = u.warmth, busy = state.time - Math.max(u.workedAt, u.foughtAt) < 3;
-    u.fed = Math.max(0, fed - (SURVIVAL.hungerPerMin / 60) * (busy ? SURVIVAL.toil : 1));
+    u.fed = Math.max(0, fed - (SURVIVAL.hungerPerMin / 60) * (busy ? SURVIVAL.toil : 1) * (powerOf(state, u.civId, 'garden') ? 0.7 : 1));
     u.warmth = Math.min(100, Math.max(0, warmth + warmthRate(state, L, u)));
     if (u.bot) continue;
     if (fed >= SURVIVAL.weak && u.fed < SURVIVAL.weak) pushEvent(state, '배가 고파 느려집니다. 화덕에서 요리해 드세요.', u.civId);

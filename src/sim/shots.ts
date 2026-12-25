@@ -15,7 +15,7 @@ import { hurtVehicle, VEHICLE_HEIGHT } from './vehicle';
 const G = BODY.gravity;
 /** 눈과 활이 있는 높이, 겨눌 때 노리는 가슴 높이, 이보다 높이 맞으면 머리 */
 export const EYE = 1.45, HEAD = 1.5;
-const TALL: Partial<Record<BuildingType, number>> = { wall: 2.4, gate: 3.1, tower: 6, slingtower: 5, hall: 6, farm: 0.6, cookfire: 0.9, trap: 0, outpost: 5, wonder: 9, observatory: 8, monument: 5 };
+const TALL: Partial<Record<BuildingType, number>> = { wall: 2.4, gate: 3.1, tower: 6, slingtower: 5, hall: 6, farm: 0.6, cookfire: 0.9, trap: 0, outpost: 5, wonder: 9, observatory: 8, monument: 5, launchpad: 9, lighthouse: 9, garden: 9, archive: 9, greatgate: 9, glasshall: 9, irontower: 9, skyear: 9, shellhouse: 9 };
 /** 화살을 막는 높이. 짓는 중이면 올라간 만큼만 막는다. */
 export const tallOf = (b: Building): number => (TALL[b.type] ?? 3.2) * Math.max(0.15, b.progress);
 /** 화살과 총알을 막아 주는 자원의 [굵기, 높이]. 나무 뒤에는 숨을 수 있고, 바위는 낮게 나는 것만 막는다. */

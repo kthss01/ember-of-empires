@@ -87,6 +87,8 @@ function reeds(seed: number): THREE.BufferGeometry {
 export function nodeGeometries(kind: ResourceKind): THREE.BufferGeometry[] {
   if (kind === 'copper') return [1, 4].map(s => ore(s, ['#7f9a8a', '#8fa997', '#728c7d'], '#e08a52', false));
   if (kind === 'iron') return [1, 4].map(s => ore(s, ['#7d5a4b', '#8c6654', '#6c4d41'], '#aab4bf', true));
+  if (kind === 'coal') return [1, 4].map(s => ore(s, ['#3a3c42', '#4a4d54', '#2b2d32'], '#15161a', false));
+  if (kind === 'oil') return [1, 4].map(s => ore(s, ['#4d4350', '#5d5162', '#3b333f'], '#1a141d', false));
   if (kind === 'gold') return [1, 4].map(s => ore(s, ['#a39c8a', '#b3ab97', '#918a79'], '#f2bd3c', false));
   if (kind === 'gem') return [gems(2, '#a565d6', '#e3b3ff'), gems(5, '#3fb3ad', '#b6fff0')];
   if (kind === 'herb') return [herbs(1, '#ead9f7'), herbs(4, '#f4d264')];

@@ -197,7 +197,7 @@ export class GameView {
       let v = this.buildings.get(b.id);
       if (!v) {
         const r = BUILDINGS[b.type].radius, root = new THREE.Group();
-        const era = state.civs[b.civId].era, model = modelFor(b.type, state.civs[b.civId].factionId, era);
+        const era = this.pageant.eraAt(state.civs[b.civId], b.pos), model = modelFor(b.type, state.civs[b.civId].factionId, era);
         const body = new THREE.Mesh(model.solid, this.solid), glow = new THREE.Mesh(model.glow ?? new THREE.BufferGeometry(), this.glow);
         body.castShadow = body.receiveShadow = true;
         const post = (x: number, z: number) => paint(new THREE.CylinderGeometry(0.07, 0.09, 3, 5).translate(x, 1.5, z), '#a67c4e');

@@ -2,12 +2,12 @@ import { itemOf, ownMark, specOfItem } from './arms';
 import { BEAT, ERA_NAMES, HERO } from './config';
 import { farmYield, stepTribute, tellFlood, traitOf } from './civs';
 import { note } from './combat';
-import { costEntries, GOOD_NAMES, MATERIALS, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
+import { costEntries, GOOD_NAMES, MATERIALS, NODES, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
 import { AMMO, BAG, GEM_LUCK, gearPower, GRADE_ODDS, GRADES, ITEMS, POTION, SLOT_NAMES, TEMPER, temperCost } from './items';
 import { gatherProblem } from './law';
 import type { Lookup } from './lookup';
 import { gap } from './shape';
-import { forgeHelp, level, levelPower, maxHpOf, refineRate, thrift, train } from './stats';
+import { forgeHelp, level, levelPower, maxHpOf, powerOf, refineRate, thrift, train } from './stats';
 import { cookCommand } from './survival';
 import { knows, TECHS } from './techs';
 import { canAfford, goldRate, landYield } from './territory';
@@ -41,7 +41,8 @@ function refine(state: GameState, u: Unit, good: Material, count: number): strin
   if (!knows(civ, r.tech)) return `'${TECHS[r.tech].name}' 기술을 먼저 배워야 합니다`;
   if (!old && b.queue.length >= QUEUE.kinds) return '벼림터의 줄이 가득 찼습니다';
   if (old && old.left >= QUEUE.count) return `한 번에 ${QUEUE.count}개까지 맡길 수 있습니다`;
-  if (!canAfford(civ.stock, r.cost)) return SHORT;
+  // 앞줄에서 만들고 있는 재료(부품에 드는 강철)는 기다렸다가 쓴다.
+  if (costEntries(r.cost).some(([g, n]) => civ.stock[g] < n - 1e-6 && !b.queue.some(q => q.good === g))) return SHORT;
   if (old) old.left = Math.min(QUEUE.count, old.left + count); else b.queue.push({ good, left: Math.min(QUEUE.count, count), wait: 0 });
   return null;
 }
@@ -94,7 +95,7 @@ export function craftCost(u: Unit, item: ItemId | 'potion' | 'ammo', gem = false
 /** 등급별 확률 [일반, 고급, 희귀, 최고급]. 장인 숙련, 진영 버릇, 벼림터 단계, 별돌이 좋은 쪽으로 민다. */
 export function gradeOdds(state: GameState, u: Unit, gem = false): [number, number, number, number] {
   const odds = GRADE_ODDS[(u.job === 'crafter' ? level(u, 'crafter') : 1) - 1], bench = stationNear(state, u, 'workshop');
-  const luck = (1 + (traitOf(state.civs[u.civId]).craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0)) * (gem ? GEM_LUCK : 1);
+  const luck = (1 + (traitOf(state.civs[u.civId]).craft ?? 0) + (bench ? (bench.level - 1) * 0.15 : 0) + (powerOf(state, u.civId, 'glasshall') ? 0.3 : 0)) * (gem ? GEM_LUCK : 1);
   const best = Math.min(0.5, odds[2] * luck), rare = Math.min(1 - best, odds[1] * luck), fine = Math.min(1 - best - rare, odds[0] * luck);
   return [1 - best - rare - fine, fine, rare, best];
 }
@@ -203,7 +204,8 @@ function oreFor(state: GameState, b: Building) {
   const civ = state.civs[b.civId];
   const kinds = [...PRODUCE.mine.kinds].sort((a, b) => civ.stock[a] / oreYield(a) - civ.stock[b] / oreYield(b));
   for (const kind of kinds) {
-    if ((kind === 'copper' && !knows(civ, 'mining')) || (kind === 'iron' && !knows(civ, 'ironwork'))) continue;
+    const tech = NODES[kind].tech;
+    if (tech && !knows(civ, tech)) continue;
     const n = nearest(state.nodes, b.pos, PRODUCE.mine.range, x => x.kind === kind && x.amount > 0 && !gatherProblem(state, b.civId, x.pos));
     if (n) return n;
   }
@@ -216,11 +218,11 @@ export function stepCraft(state: GameState, L: Lookup): void {
   stepTribute(state);
   for (const c of state.civs) if (!c.wild && L.halls[c.id]) {
     c.stock.gold += goldRate(state, c.id) / 60;
-    const crop = farmYield(state, c), got: Cost = {};
+    const crop = farmYield(state, c), garden = powerOf(state, c.id, 'garden') ? 1.6 : 1, got: Cost = {};
     for (const [g, n] of costEntries(landYield(state, c.id))) c.stock[g] += n / 60;
     for (const b of L.buildings[c.id]) if (b.progress >= 1) {
       if (b.type === 'workshop') hastenRefine(state, b, refineRate(state, b));
-      else if (b.type === 'farm') for (const [g, n] of costEntries(crop)) { c.stock[g] += n * levelPower(b); got[g] = (got[g] ?? 0) + n * levelPower(b); }
+      else if (b.type === 'farm') for (const [g, n] of costEntries(crop)) { const more = n * levelPower(b) * garden; c.stock[g] += more; got[g] = (got[g] ?? 0) + more; }
       else if (b.type === 'mine') {
         const node = oreFor(state, b);
         if (!node) continue;
