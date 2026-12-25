@@ -19,6 +19,7 @@ import { People } from './people';
 import { Placing, type PlaceSpot, type TaskView } from './placing';
 import { Resources } from './resources';
 import { Sites } from './sites';
+import { Visitors } from './visitors';
 import { heightAt, Terrain } from './terrain';
 import { Town } from './town';
 import { Vehicles } from './vehicles';
@@ -43,6 +44,7 @@ export class GameView {
   private engineAim = new EngineAim();
   private vehicles = new Vehicles(this.solid);
   private sites = new Sites(this.solid);
+  private visitors = new Visitors(this.solid);
   private town = new Town(this.solid);
   private day: Daylight;
   private grass = new Grass();
@@ -68,7 +70,7 @@ export class GameView {
     this.scene.background = new THREE.Color(SKY);
     this.scene.fog = new THREE.Fog(SKY, 105, 560);
     this.day = new Daylight(this.scene, this.sun, this.hemi, this.renderer);
-    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.engineAim.group, this.town.group, this.buildings.group);
+    this.scene.add(this.hemi, this.day.group, this.vehicles.group, this.beasts.group, this.sites.group, this.visitors.group, this.engineAim.group, this.town.group, this.buildings.group);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05;
@@ -139,7 +141,8 @@ export class GameView {
     this.adapt(dt);
     this.settle(state);
     this.terrain.update(state, this.look);
-    this.people.update(state, dt, this.camera, selected, ahead, hero.civId);
+    this.visitors.update(state);
+    this.people.update(this.visitors.cast(state, hero.pos), dt, this.camera, selected, ahead, hero.civId);
     this.beasts.update(state, this.people.shown, dt, state.time + ahead, this.look);
     this.vehicles.update(state, this.camera, dt, state.time + ahead);
     this.pageant.update(state, this.look, this.camera, dt, this.day.night);

@@ -50,6 +50,16 @@ describe('새 명령이 두 놀이의 화면까지 간다', () => {
       expect(flew).toEqual([true, true]); expect(t.players[0].refused).toEqual([]); expect(u.stoneAt).toBeGreaterThan(s.time - STONE.wait);
       expect(net(0).view.units.find(x => x.id === u.id)!.stoneAt).toBeCloseTo(u.stoneAt!, 2); expect(net(1).view.units.find(x => x.id === u.id)!.stoneAt).toBeUndefined();
     });
+    it(`${mode}: 상인과 바꾸고 마을의 부탁을 들어주면 두 화면이 함께 안다`, () => {
+      const { t, s, u, civId, order, net, pass, same } = match(mode, 'moru'), other = t.unit(1), c = s.civs[civId], h = s.hamlet!, at = { x: u.pos.x + 2, z: u.pos.z };
+      s.trader!.visit = { at, comeAt: s.time - 1, leaveAt: s.time + 170, offers: [{ pay: { wood: 40 }, get: { gem: 1 }, used: s.civs.slice(0, -1).map(() => 0) }] }; pass(0.5);
+      const wood = c.stock.wood, gem = c.stock.gem; order({ type: 'swap', unitId: u.id, offer: 0 });
+      expect(c.stock.gem).toBeGreaterThanOrEqual(gem + 1); expect(c.stock.wood).toBeLessThan(wood); for (const i of [0, 1]) expect(net(i).view.trader!.visit!.offers[0].used[civId], `화면 ${i}`).toBe(1);
+      expect(net(0).view.trader!.visit!.at).toEqual(at);
+      h.ask = { kind: 'carry', good: 'wood', need: 60, done: s.civs.slice(0, -1).map(() => 0) }; u.pos = { ...h.pos }; other.pos = { x: h.pos.x + 4, z: h.pos.z }; u.carry = { kind: 'wood', amount: 60 }; pass(0.5);
+      order({ type: 'favor', unitId: u.id }); expect(u.carry).toBeNull();
+      for (const i of [0, 1]) { const v = net(i).view.hamlet!; expect(v.bond[civId]).toBe(1); expect(v.friend).toBe(civId); expect(v.ask!.done[civId]).toBe(60); } same();
+    });
     for (const f of Object.keys(OWN) as FactionId[]) it(`${mode}: ${f}의 고유 탈것을 만들어 탄다`, () => {
       const { s, u, civId, spot, order, net, pass, same, t } = match(mode, f), type = OWN[f][1], shop = makeBuilding(s, civId, VEHICLES[type].at, spot(VEHICLES[type].at), true, 0);
       for (let r = 5; r < 14; r++) { const p = { x: shop.pos.x, z: shop.pos.z + r }; if (!s.buildings.some(b => Math.hypot(b.pos.x - p.x, b.pos.z - p.z) < 5)) { u.pos = p; break; } } pass(1);

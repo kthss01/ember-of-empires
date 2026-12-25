@@ -28,12 +28,12 @@ const wildCiv = (s: GameState) => s.civs.length - 1;
 describe('야영지', () => {
   it('등급 1~3의 야영지가 마주 보게 놓이고, 가운데가 가장 세다', () => {
     const s = game();
-    expect(s.camps).toHaveLength(11); // 가운데 하나, 사분면마다 둘, 빈 시작 자리 둘
+    expect(s.camps).toHaveLength(10); // 가운데 하나, 사분면마다 둘, 빈 시작 자리 하나. 다른 하나는 이웃 마을이다.
     expect(new Set(s.camps.map(c => c.level))).toEqual(new Set([1, 2, 3]));
     const mid = s.camps.reduce((a, b) => (Math.abs(a.pos.x) + Math.abs(a.pos.z) < Math.abs(b.pos.x) + Math.abs(b.pos.z) ? a : b));
     expect(mid.level).toBe(3);
     for (const c of s.camps) {
-      expect(s.camps.some(o => o.level === c.level && dist(o.pos, { x: -c.pos.x, z: -c.pos.z }) < 0.01)).toBe(true);
+      const across = { x: -c.pos.x, z: -c.pos.z }; expect(dist(s.hamlet!.pos, across) < 0.01 || s.camps.some(o => o.level === c.level && dist(o.pos, across) < 0.01)).toBe(true);
       expect(s.units.filter(u => u.campId === c.id)).toHaveLength(CAMPS[c.level].crew.length);
       expect(s.nodes.every(n => dist(n.pos, c.pos) >= 5)).toBe(true);
     }

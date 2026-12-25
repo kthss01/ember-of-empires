@@ -1,4 +1,5 @@
 import { traitOf } from './civs';
+import { visiting, visitStep } from './bot-visit';
 import { roundsOf } from './arms';
 import { campReach, canClear } from './bot-fight';
 import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAST, YARD, yardNear, yardProblem } from './finale';
@@ -444,6 +445,7 @@ export function choose(c: Ctx): void {
 function outing(c: Ctx): boolean {
   const { state, u, bot, skill } = c, { phase, until } = state.siege;
   if (state.time < 90 || u.fed < 25 || (isNight(state.time) && u.warmth < 60) || phase === 'warning' || (phase === 'peace' && until - state.time < 45 && state.siege.round < 4)) return false;
+  if (visiting(c)) return true;
   if (ready(c, 'relic')) {
     const r = nearest(state.relics, u.pos, 100, x => x.found === null && !risky(c, x.pos) && ready(c, `relic:${x.id}`));
     if (r) { putOff(state, bot, 'relic', skill.pause > 1 ? 150 : 75); setGoal(c, 'relic', '', r.id, r.pos); return true; }
@@ -552,6 +554,7 @@ export function perform(c: Ctx): boolean {
       return false;
     }
     case 'observe': if (!b || (bot.kind === 'rocket' ? rocketProblem(state, u.civId) : bot.kind === 'yard' ? yardProblem(state, u.civId) : starProblem(state, u.civId))) return true; if (walkTo(c, b, 1.5) && besideOnly(c, b)) work(c); return state.time - (bot.markAt ?? 0) > 25;
+    case 'visit': return visitStep(c);
     case 'relic': {
       const r = state.relics.find(x => x.id === bot.targetId);
       if (!r || r.found !== null) return true;

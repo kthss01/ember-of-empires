@@ -96,8 +96,9 @@ describe('규칙과 땅', () => {
     for (let i = 0; i < s.tiles.length; i++) if (!land.livable[i]) expect(s.tiles[i]).toBe(-1);
     expect(land.livableCount).toBeGreaterThan(340);
   });
-  it('빈 시작 자리는 소굴이 지키는 금이 많은 터다', () => {
+  it('빈 시작 자리 하나는 이웃 마을이고, 나머지는 소굴이 지키는 금이 많은 터다', () => {
     const s = createGame({ seed: 7, civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'moru', heroes: 0 }] });
-    for (const at of STARTS.slice(2)) { expect(s.camps.some(c => c.level === 2 && dist(c.pos, at) < 1)).toBe(true); expect(s.nodes.filter(n => n.kind === 'gold' && dist(n.pos, at) < 14)).toHaveLength(2); }
+    const town = s.hamlet!.pos; expect(STARTS.slice(2)).toContainEqual(town);
+    for (const at of STARTS.slice(2).filter(p => dist(p, town) > 1)) { expect(s.camps.some(c => c.level === 2 && dist(c.pos, at) < 1)).toBe(true); expect(s.nodes.filter(n => n.kind === 'gold' && dist(n.pos, at) < 14)).toHaveLength(2); }
   });
 });

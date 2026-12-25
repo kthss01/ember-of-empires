@@ -84,6 +84,8 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   temper: (r, w) => (named(SLOT_NAMES, r.slot) && (r.id === undefined || count(r.id, ID)) ? { type: 'temper', unitId: w.unitId, slot: r.slot, ...(r.id !== undefined && { id: r.id }) } : null),
   refine: (r, w) => (named(RECIPES, r.good) && count(r.count, 999) ? { type: 'refine', unitId: w.unitId, good: r.good, count: r.count } : null),
   trade: (r, w) => (named(GOOD_NAMES, r.good) && typeof r.buy === 'boolean' ? { type: 'trade', unitId: w.unitId, good: r.good, buy: r.buy } : null),
+  swap: (r, w) => (count(r.offer, 9) ? { type: 'swap', unitId: w.unitId, offer: r.offer } : null),
+  favor: (_, w) => ({ type: 'favor', unitId: w.unitId }),
   hire: (r, w) => (named(NPCS, r.kind) ? { type: 'hire', unitId: w.unitId, kind: r.kind } : null),
   makeVehicle: (r, w) => (named(VEHICLES, r.vehicle) ? { type: 'makeVehicle', unitId: w.unitId, vehicle: r.vehicle } : null),
   upgrade: (r, w) => (count(r.buildingId, ID) ? { type: 'upgrade', civId: w.civId, buildingId: r.buildingId } : null),

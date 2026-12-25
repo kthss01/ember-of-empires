@@ -15,7 +15,7 @@ export const SLOW = 4;
 
 const LISTS = ['units', 'buildings', 'vehicles', 'nodes', 'squads', 'camps', 'relics', 'ruins', 'shots', 'hits', 'dangers', 'events', 'drops'] as const;
 type List = (typeof LISTS)[number];
-const PLAIN = ['mode', 'difficulty', 'siege', 'civs', 'alarms', 'tileVersion', 'nextId', 'winner', 'winReason', 'landSeed'] as const;
+const PLAIN = ['mode', 'difficulty', 'siege', 'civs', 'alarms', 'tileVersion', 'nextId', 'winner', 'winReason', 'landSeed', 'trader', 'hamlet'] as const;
 export type View = GameState;
 
 const at0: Vec2 = Object.freeze({ x: 0, z: 0 });
@@ -107,7 +107,7 @@ export class Lens {
       events: list(state.events, e => e.civId === null || e.civId === eye.civId), alarms: fresh(last?.alarms, state.alarms.filter(a => a.civId === eye.civId)),
       camps: this.once('camps', () => list(state.camps, () => true)), relics: this.once('relics', () => list(state.relics, () => true)), ruins: this.once('ruins', () => list(state.ruins, () => true)), regrowth: [],
       shots: list(state.shots, s => near(s.pos, SIGHT.shots)), hits: list(state.hits, h => h.to === me.id || h.by === me.id ? true : h.kind !== 'gain' && h.kind !== 'beat' && near(h.at, SIGHT.hits)), dangers: list(state.dangers, d => near(d.at, SIGHT.shots)), drops: list(state.drops ?? [], d => near(d.pos, SIGHT.far)),
-      winner: state.winner, winReason: state.winReason, ...(state.landSeed !== undefined && { landSeed: state.landSeed }),
+      winner: state.winner, winReason: state.winReason, ...(state.landSeed !== undefined && { landSeed: state.landSeed }), ...(state.trader && { trader: fresh(last?.trader, state.trader) }), ...(state.hamlet && { hamlet: fresh(last?.hamlet, state.hamlet) }),
     };
   }
   private scouts(state: GameState, eye: Eye): Vec2[] {
