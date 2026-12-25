@@ -10,6 +10,7 @@ import type { Lookup } from './lookup';
 import type { Command, GameState, Unit } from './types';
 import { dist, nearest, random } from './util';
 import { vehicleOf } from './vehicle';
+import { baseOf } from './rides';
 
 export { botHeard } from './bot-body';
 
@@ -27,7 +28,7 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
   if (state.mode !== 'match') { const foe = findFoe(c, 200); if (foe) duel(c, foe); else press(c); return c.out; }
 
   if (u.vehicleId !== null && !horseOf(c)) { // 충차를 모는 동안에는 곁의 적을 용병에게 맡긴다. 투석기는 적이 붙으면 버리고 싸운다.
-    const type = vehicleOf(state, u)?.type;
+    const ride = vehicleOf(state, u), type = ride && baseOf(ride.type);
     if ((type === 'catapult' || type === 'cannon') && crowded(c)) { putOff(state, bot, type, type === 'cannon' ? 3 : 6); getOff(c); return c.out; }
     if (manGuns(c, atWar(state) ? alarmAt(c) : null)) return c.out;
     if (type === 'armoured') { getOff(c); return c.out; }

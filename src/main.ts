@@ -32,7 +32,7 @@ import { hitchNear, mountNear, seizable } from './sim/vehicle';
 import { gunnerOf, openSeat } from './sim/ride-crew';
 import { everyOf } from './sim/ride-gun';
 import { mendable } from './sim/ride-care';
-import { CARE, GUNS, RIDES } from './sim/rides';
+import { baseOf, CARE, GUNS, RIDES } from './sim/rides';
 import { HOP, nodeNear, nodeProblem, sourceNear } from './sim/work';
 import { createGame } from './sim/world';
 import { Chronicle } from './ui/chronicle';
@@ -630,7 +630,7 @@ function react(s: Signal, h: Unit): void {
     case 'tech': case 'heroUp': return sound.cue(s.kind);
     case 'heroDown': rig.shake(0.8); autoWork = false; tapped = false; sound.play('fall'); return sound.cue('heroDown');
     case 'insight': hud.notify('깨달음을 얻었습니다. 기술 하나를 더 싸게 배울 수 있습니다', false); return sound.cue('insight');
-    case 'mount': sound.play('mount'); if (s.vehicle === 'horse') sound.play('snort', 0.9, { wait: 0.35 }); return;
+    case 'mount': sound.play('mount'); if (RIDES[s.vehicle].body === 'beast') sound.play('snort', 0.9, { wait: 0.35 }); return;
     case 'taut': sound.play('taut'); return;
     case 'level': {
       hud.announce({ title: `${JOBS[s.job].name} ${s.level}단계`, text: rankNews(state, h, s.job, s.level) });
@@ -719,22 +719,24 @@ function hear(h: Unit, now: number): void {
 
 // ---------- 매 화면 ----------
 
-const RIDE_HINT: Record<VehicleType, string> = { horse: '[Shift] 빨리 달리기 · [클릭] 휘두르기', cart: '곁에서 캔 자원이 실리고, 짓는 곳이나 곳간 앞에 서면 내려집니다', ram: '적의 건물 앞에서 [클릭] 들이받기', catapult: '[클릭]을 누르고 있다가 놓으면 던집니다',
+const RIDE_HINT: Record<VehicleType, string> = {
+  chariot: '[Shift] 빨리 달리기 · [클릭] 달리며 쏘기, 휘두르기', tortoise: '적의 건물 앞에서 [클릭] 들이받기', puller: '[클릭]을 누르고 있다가 놓으면 던집니다. 함께 탄 이가 많을수록 빠릅니다', canoe: '강을 건넙니다. 물가에서만 내릴 수 있습니다',
+  horse: '[Shift] 빨리 달리기 · [클릭] 휘두르기', cart: '곁에서 캔 자원이 실리고, 짓는 곳이나 곳간 앞에 서면 내려집니다', ram: '적의 건물 앞에서 [클릭] 들이받기', catapult: '[클릭]을 누르고 있다가 놓으면 던집니다',
   cannon: '세우고 겨눈 뒤 [클릭] 쏘기', steamer: '곁에서 캔 자원이 실립니다. 석탄을 땝니다', truck: '짐칸에 넷이 더 탑니다. 연료를 씁니다', armoured: '[클릭]을 누르고 있으면 잇달아 쏩니다', tank: '포탑이 겨눈 곳을 따라 돌면 [클릭] 쏘기' };
 function promptsFor(h: Unit, site: Building | null): Prompt[] {
   if (h.activity === 'down' || placing) return [];
   const out: Prompt[] = [], k = (key: string) => `<kbd>${key}</kbd>`, press = settings.autoWork ? '' : '누르고 있으면 ';
   const ridden = steed(h);
   if (boarding) return [{ html: ridden ? '멈추는 대로 내립니다' : '동작이 끝나면 바로 탑니다' }];
-  if (ridden && openSeat(state, h)) return [{ html: ranged(weaponOf(h)) ? `${k('클릭')} 짐칸에서 쏘기` : '활이나 총을 들면 짐칸에서 쏠 수 있습니다' }, { html: `${k('R')} 내리기` }];
+  if (ridden && ridden.rider !== h.id && openSeat(state, h)) return [{ html: ranged(weaponOf(h)) ? `${k('클릭')} 앉은 채로 쏘기` : '활이나 총을 들면 앉은 채로 쏠 수 있습니다' }, { html: `${k('R')} 내리기` }];
   if (ridden) {
-    const wreck = ridden.type === 'ram' ? ramView(state, ridden) : null, name = wreck && BUILDINGS[wreck.building.type].name;
+    const wreck = baseOf(ridden.type) === 'ram' ? ramView(state, ridden) : null, name = wreck && BUILDINGS[wreck.building.type].name;
     if (wreck && !wreck.legal) out.push({ html: `${josa(name!, '은는')} 공방전 때만 부술 수 있습니다`, bad: true });
     else if (wreck) out.push({ html: !wreck.ready ? `앞에 ${josa(name!, '이가')} 있습니다. 더 다가가세요` : ridden.cooldown > 0 ? '통나무를 다시 당기는 중' : `${k('클릭')} ${name} 들이받기` });
     else out.push({ html: RIDE_HINT[ridden.type].replace(/\[(.+?)\]/g, (_, key: string) => k(key)) });
     if (ridden.rider === h.id && ridden.tow !== undefined) out.push({ html: `${k('F')} 대포 떼기` });
     else if (ridden.rider === h.id && hitchNear(state, ridden)) out.push({ html: `${k('F')} 대포 걸기` });
-    if (ridden.crew && !openSeat(state, h)) out.push({ html: `${k('Q')} 자리 바꾸기` });
+    if (ridden.crew && !openSeat(state, h) && state.units.some(u => u.id === ridden.crew![0] && u.hero)) out.push({ html: `${k('Q')} 자리 바꾸기` });
     out.push({ html: `${k('R')} 내리기` });
     return out;
   }
@@ -779,7 +781,7 @@ function rideJob(h: Unit): RideJob | null {
   return { name: VEHICLES[v.type].name, what: '고치기', part: v.hp / v.maxHp, text: `${Math.round((v.hp / v.maxHp) * 100)}%` };
 }
 function targetOf(h: Unit): Target | null {
-  const engine = steed(h), wreck = engine?.type === 'ram' ? ramView(state, engine) : null;
+  const engine = steed(h), wreck = engine && baseOf(engine.type) === 'ram' ? ramView(state, engine) : null;
   if (wreck) return { kind: 'building', building: wreck.building, safe: !wreck.legal };
   if (!look) return null;
   const unit = look.unitId === null ? undefined : state.units.find(u => u.id === look!.unitId);
@@ -791,7 +793,7 @@ function targetOf(h: Unit): Target | null {
 const attackHeld = (h: Unit): boolean => h.draw > 0;
 function reticleFor(h: Unit, target: Target | null, sx: number, sy: number): Reticle {
   const w = weaponOf(h), arms = armsOf(h), pulls = w === 'bow' && !!arms.draw, shoots = ranged(w) || (!!arms.toss && rig.mode === 'bow'), car = steed(h), gun = car && GUNS[car.type] && gunnerOf(car) === h.id ? GUNS[car.type] : undefined, aiming = rig.mode === 'bow' || rig.mode === 'gun', show = handsOn() && !placing && h.activity !== 'down' && (pointer.steering || aiming);
-  const perRad = innerHeight / 2 / Math.tan((view.camera.fov * Math.PI) / 360), moving = !!h.hero && (h.hero.dir.x !== 0 || h.hero.dir.z !== 0), foe = steed(h)?.type === 'ram' || (target?.kind === 'unit' && target.unit.civId === h.civId) ? null : target; // 충차는 아래 안내가 대신 알린다
+  const perRad = innerHeight / 2 / Math.tan((view.camera.fov * Math.PI) / 360), moving = !!h.hero && (h.hero.dir.x !== 0 || h.hero.dir.z !== 0), foe = (!!car && baseOf(car.type) === 'ram') || (target?.kind === 'unit' && target.unit.civId === h.civId) ? null : target; // 충차는 아래 안내가 대신 알린다
   if (gun && show) return { kind: 'gun', x: (sx + 1) * 0.5 * innerWidth, y: (1 - sy) * 0.5 * innerHeight, ready: clamp(1 - car!.cooldown / Math.max(everyOf(car!, gun), car!.cooldown), 0, 1), spread: 14, drops: [], target: target ? (target.safe ? 'safe' : 'foe') : null };
   if (stoneEye && show) return { kind: 'bow', x: (sx + 1) * 0.5 * innerWidth, y: (1 - sy) * 0.5 * innerHeight, ready: clamp(1 - ((h.stoneAt ?? 0) - state.time) / STONE.wait, 0, 1), spread: 0, drops: [14, 20].map(d => [(dropAngle(d, STONE.speed) - STONE.lift) * perRad, d]), target: foe ? (foe.safe ? 'safe' : 'foe') : null };
   return {

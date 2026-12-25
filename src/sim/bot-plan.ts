@@ -18,6 +18,7 @@ import { between, gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf, WONDER_IDS } from './techs';
 import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem, siteIssue, tileShare } from './territory';
+import { baseOf, rideFor } from './rides';
 import type { Bot, Building, BuildingType, Civ, Command, Cost, DishId, FolkWar, FolkWork, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId, Tier, GunId, Gear, Unit, WearSlot } from './types';
 import { dist, nearest, random } from './util';
 import { isBig, isWonder } from './wonders';
@@ -180,7 +181,7 @@ const hire = (c: Ctx, n: number): Want | null => {
 const warNear = (c: Ctx, seconds: number): boolean => { const { phase, until, round } = c.state.siege; return phase === 'peace' ? round < SIEGE.starts.length && until + SIEGE.warning - c.state.time < seconds : phase === 'warning' || until - c.state.time > 120; };
 /** 공방전을 앞두고 금이 닿는 만큼 용병을 채운다. */
 const muster = (c: Ctx, seconds: number): Want | null => { if (arming(c).some(Boolean) && mercCount(c.state, c.civ.id) >= 4) return null; const w = warNear(c, seconds) ? hire(c, c.state.difficulty === 'easy' ? 3 + c.civ.era : 99) : null; return w && canAfford(c.civ.stock, w.cost) ? w : null; };
-const vehicle = (c: Ctx, type: VehicleType, keep = 1): Want | null =>
+const vehicle = (c: Ctx, base: VehicleType, keep = 1, type = rideFor(c.civ.factionId, base)): Want | null => // 문명의 고유 탈것이 있으면 그 값으로 모은다.
   !has(c, VEHICLES[type].at) || !knows(c.civ, VEHICLES[type].tech) || !may(c, { type: 'makeVehicle', unitId: c.u.id, vehicle: type }) || c.state.vehicles.filter(v => v.civId === c.civ.id && v.type === type).length >= keep ? null : { key: `ride:${type}`, cost: VEHICLES[type].cost, act: () => setGoal(c, 'engine', type) };
 /** 지금 만들 수 있는 가장 나은 포. 탱크는 연료가 나야 굴린다. */
 const gunFor = (c: Ctx): VehicleType => (knows(c.civ, 'tracks') && knows(c.civ, 'drilling') ? 'tank' : knows(c.civ, 'ordnance') ? 'cannon' : 'catapult');
@@ -506,7 +507,7 @@ export function perform(c: Ctx): boolean {
       const type = bot.kind as VehicleType, yard = station(c, VEHICLES[type].at);
       if (!yard) return true;
       if (!walkTo(c, yard, 2.5)) return false;
-      press(c); c.out.push({ type: 'makeVehicle', unitId: u.id, vehicle: type }); if (type === 'horse') putOff(state, bot, 'remount', 300);
+      press(c); c.out.push({ type: 'makeVehicle', unitId: u.id, vehicle: type }); if (baseOf(type) === 'horse') putOff(state, bot, 'remount', 300);
       return true;
     }
     case 'craft': case 'temper': case 'cook': case 'hire': case 'market': {

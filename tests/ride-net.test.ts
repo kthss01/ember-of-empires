@@ -6,7 +6,9 @@ import { Lens } from '../src/net/view';
 import { TICK } from '../src/sim/config';
 import { barrelOf } from '../src/sim/ride-gun';
 import { applyCommand, step } from '../src/sim/step';
-import type { GameState, Unit } from '../src/sim/types';
+import { makeNpc } from '../src/sim/npc';
+import { mates, sit } from '../src/sim/ride-crew';
+import type { GameState, Unit, VehicleType } from '../src/sim/types';
 import { dist } from '../src/sim/util';
 import { makeVehicle } from '../src/sim/vehicle';
 import { field } from './combat-duel';
@@ -37,6 +39,16 @@ it('모는 사람은 몸을, 쏘는 사람은 포탑을 서버와 같게 먼저 
     const v = s.vehicles[0], g = p.vehicle!;
     if (who === 'a') { expect(dist(v.pos, { x: 0, z: 0 })).toBeGreaterThan(3); expect(dist(g.pos, v.pos)).toBeLessThan(0.3); expect(g.rider).toBe(a.id); }
     else { expect(barrelOf(v)).toBeGreaterThan(1); expect(barrelOf(g)).toBeCloseTo(barrelOf(v), 1); expect(g.crew).toEqual([m.id]); }
+  }
+});
+it('용병을 태운 고유 탈것도 내 화면에서 서버와 같게 먼저 간다', () => {
+  for (const type of ['chariot', 'tortoise', 'puller', 'canoe', 'truck'] as VehicleType[]) {
+    const { s, a, b } = field(4), lens = new Lens(), p = new Predictor(); s.nodes = []; rich(s); a.pos = { x: 0, z: 0 }; b.pos = { x: 40, z: 40 };
+    const v = makeVehicle(s, 0, type, { x: 0, z: 0 }), m = makeNpc(s, 0, 'archer', { x: 1, z: 0 }); applyCommand(s, { type: 'ride', unitId: a.id });
+    m.squadId = s.nextId++; s.squads.push({ id: m.squadId, civId: 0, name: 'x', kind: 'archer', order: { type: 'follow', unitId: a.id } }); sit(v, m, 1); step(s, TICK);
+    lens.begin(s); p.reset(JSON.parse(JSON.stringify(lens.look(s, { civId: 0, heroId: a.id }, null))), a.id, []);
+    for (let k = 0; k < 60; k++) { const i = input({ dir: { x: 0, z: 1 } }); applyCommand(s, { type: 'heroInput', unitId: a.id, input: i }); step(s, TICK); p.run({ t: 'f', n: k, i: pressed(i), s: 0 }); }
+    const g = p.vehicle!; expect(v.pos.z, type).toBeGreaterThan(2.5); expect(dist(g.pos, v.pos), type).toBeLessThan(0.3); expect(mates(g), type).toBe(1); expect(g.rider).toBe(a.id); expect(m.vehicleId).toBe(v.id);
   }
 });
 it('자리 바꾸기와 대포 걸기를 멀티에서도 받는다', () => {

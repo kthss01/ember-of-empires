@@ -6,6 +6,7 @@ import { nearBuildings, type Lookup } from './lookup';
 import { face, goTo } from './move';
 import { batter, brawl, isRanged, leaveDanger, makeNpc, march, mindOf, seek, skirmish, unitById } from './npc';
 import { escorted } from './ride-crew';
+import { rideAlong } from './ride-mates';
 import { gap, isBarrier, pushOut } from './shape';
 import { maxHpOf, speedOf, upkeepRate } from './stats';
 import { knows } from './techs';
@@ -116,6 +117,7 @@ export function mercMove(state: GameState, L: Lookup, u: Unit, dt: number): void
   let order = orderOf(state, L, u);
   const leader = order.type === 'follow' ? unitById(L, order.unitId) : null;
   if (order.type === 'follow' && !leader) order = AUTO; // 따르던 사람이 쓰러지면 마을로 돌아간다.
+  if ((u.vehicleId !== null || leader?.vehicleId) && rideAlong(state, L, u, leader, dt)) return;
   if (leaveDanger(state, u, dt)) return;
   if (m.mode === 'flee') { if (state.time < m.until && m.spot) { goTo(state, L, u, m.spot, 1, dt, 1.1); return; } m.mode = 'rest'; m.spot = null; }
 

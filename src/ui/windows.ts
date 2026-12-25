@@ -16,6 +16,7 @@ import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap, isBarrier } from '../sim/shape';
 import { knows, TECHS } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
+import { baseOf, rideFor } from '../sim/rides';
 import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Good, ItemId, Policy, Unit, VehicleType } from '../sim/types';
 import { cultureGoal, landGoal, victories } from '../sim/victory';
 import { BagView, type BagPage } from './bag-window';
@@ -261,7 +262,7 @@ export class Windows {
     }).join('')}</div>`;
   }
   private vehicles(c: Ctx, at: 'stable' | 'siegeyard'): string {
-    const list = (Object.keys(VEHICLES) as VehicleType[]).filter(v => VEHICLES[v].at === at);
+    const list = (Object.keys(VEHICLES) as VehicleType[]).filter(v => VEHICLES[v].at === at && baseOf(v) === v).map(v => rideFor(c.civ.factionId, v));
     return `<p class="dim">만든 것은 건물 앞에 놓입니다. 곁에서 R을 눌러 타고 내립니다.</p><div class="grid two-c">${list.map((v, i) => {
       const s = VEHICLES[v], n = c.state.vehicles.filter(x => x.civId === c.civ.id && x.type === v).length, lock = knows(c.civ, s.tech) ? null : `'${TECHS[s.tech].name}' 기술 필요`;
       return this.btn(`${vehicleIcon(v)}<span><b>${s.name}</b> <small>${n}/${s.limit}</small></span><small class="dim">${s.desc}</small><small>체력 ${s.hp}, 빠르기 ${s.speed} m/s${s.damage ? `, 피해 ${s.damage}` : ''}</small>${lock ? `<span class="why">${uiIcon('lock')}${lock}</span>` : this.cost(c, rideCost(c.state, c.hero, v))}`, () => this.hook.send({ type: 'makeVehicle', unitId: c.hero.id, vehicle: v }), { cls: 'tile', off: !!lock || n >= s.limit || !canAfford(c.civ.stock, rideCost(c.state, c.hero, v)), n: i + 1 });
