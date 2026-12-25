@@ -54,7 +54,7 @@ const ITEM: Record<string, string> = {
   machine: '<path d="M3 8h11v5H3zM14 10h8M16 9v3M8 13l-4 8M10 13l5 8M5 13v3h4v-3"/>', sniper: '<path d="M2 15 22 7M3 14l1 4 6-3M8 9l7-3M10 11l-1-2m5-0-1-2"/>', bomb: '<circle cx="11" cy="14" r="6.500"/><path d="M9 7h4V4H9zM13 5h4l2 5M7 12h8M7 16h8M11 8v12"/>',
   fang: '<path d="M6 4q7 1 12 3-1 9-9 14 2-8-3-17z"/>', shell: '<path d="M12 20 3 11q2-7 9-7t9 7zM12 20V4M12 20 7 6m5 14 5-14"/>', ember: '<path d="M10 3h4v4q5 2 5 8a7 6 0 0 1-14 0q0-6 5-8z"/><path class="f" d="M12 10q-4 4 0 8 4-4 0-8z"/>', feather: '<path d="M4 21 16 8M7 18Q4 9 19 3q2 12-12 15zM11 13h5"/>', potion: '<path d="M10 3h4v4q5 2 5 8a7 6 0 0 1-14 0q0-6 5-8zM6 14h12"/>', ammo: '<circle class="f" cx="8" cy="9" r="3"/><circle class="f" cx="16" cy="9" r="3"/><circle class="f" cx="12" cy="16" r="3"/>',
 };
-const UNIT: Partial<Record<UnitKind, string>> = { pikeman: ITEM.spear, archer: ITEM.bow, bulwark: SKILL.bash, musketeer: ITEM.gun };
+const UNIT: Partial<Record<UnitKind, string>> = { pikeman: ITEM.spear, archer: ITEM.bow, bulwark: SKILL.bash, musketeer: ITEM.gun, villager: '<circle cx="10" cy="6" r="3"/><path d="M4 21v-5q0-5 6-5 3 0 4.500 1.500M8 21v-4M20 9l-6 12M16 7q4-1 6 4"/>' };
 const RIDE: Record<VehicleType, string> = { horse: HOUSE.stable, cart: '<path d="M2 8h15v7H2zM17 12h5"/><circle cx="7" cy="18" r="3"/><circle cx="14" cy="18" r="3"/>', ram: '<path d="M3 15 7 6h10l4 9M2 11h17"/><path class="f" d="M19 9l3 2-3 2z"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="18" r="2.5"/>', catapult: HOUSE.siegeyard };
 const UI = {
   card: '<path d="M8 5h11v15H8zM8 8 4 9l3 11 1-.3M13.5 8.500l2.500 4-2.500 4-2.500-4z"/>',

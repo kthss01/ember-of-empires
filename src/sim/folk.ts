@@ -63,7 +63,10 @@ export function folkCommand(state: GameState, cmd: Command): string | null | und
     if (!FOLK_WORKS[cmd.work]) return '없는 명령입니다';
     folk.work = cmd.work;
     // 하던 일을 마저 하지 않고 바로 다시 고른다. 손에 든 것은 맡기고 간다.
-    if (state.siege.phase === 'peace') for (const u of folkOf(state, cmd.civId)) { u.target = null; u.nav = null; u.thinkAt = 0; }
+    if (state.siege.phase !== 'peace') return null;
+    const wake = state.time >= (folk.wakeAt ?? 0);
+    if (wake) folk.wakeAt = state.time + FOLK.wake;
+    for (const u of folkOf(state, cmd.civId)) { u.target = null; u.nav = null; u.thinkAt = 0; if (wake) mindOf(u).until = 0; }
     return null;
   }
   if (!FOLK_WARS[cmd.war]) return '없는 명령입니다';

@@ -276,7 +276,7 @@ export class Watcher {
 }
 
 export const siegeNews: Record<Siege['phase'], { title: string; text: string }> = {
-  peace: { title: '공방전이 끝났습니다', text: '무너진 곳을 고치고 터전을 넓히세요' },
+  peace: { title: '공방전이 끝났습니다', text: '무너진 곳을 고치고 터전을 넓히세요. 주민은 일터로 돌아갑니다' },
   warning: { title: '곧 공방전이 시작됩니다', text: '장비와 물약을 챙기고 성벽을 살피세요' },
   active: { title: '공방전이 시작됐습니다', text: '우리 땅도 안전하지 않습니다' },
 };
