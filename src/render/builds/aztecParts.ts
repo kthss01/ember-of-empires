@@ -281,20 +281,9 @@ export function alfarda(c: Site, X: number, y: number, z: number, h: number, run
   k.stage(0).piece(() => { k.box(w, h + 0.16, flat, s.base, X, y, z + flat / 2).box(w + 0.04, 0.07, flat + 0.04, s.pave, X, y + h + 0.16, z + flat / 2); ramp(k, w, h * 0.74 + 0.12, run - flat + 0.08, s.base, X, y, z + flat); });
 }
 
-/** 창 없는 몸(성벽)의 꾸밈. 돌터: 돌 굽의 이음새와 꼭대기 아래의 붉은 줄. 큰길: 아래의 붉은 띠와 꼭대기 아래에 둥근 돌 원반을 박은 띠 */
-function course(c: Site, w: number, d: number, y: number, h: number, lean: number, sides?: number[]): void {
-  const { k, s, era } = c, sl = lean / h, on = faces(w, d).filter(f => !sides || sides.includes(f.side));
-  if (era === 0) return;
-  const strip = (yy: number, hh: number, color: string): void => { for (const f of on) onFace(k, f, 0, y, 0, () => onLean(k, sl, -f.len / 2, f.len / 2, yy, yy + hh, 0.014, color)); };
-  if (era === 1) { joints(c, w, d, y, h / 3, 2, 1.1, shade(s.base, -0.1), lean / 3, sides); k.stage(2, 1); strip(h - 0.5, 0.16, s.trim); return; }
-  k.stage(2, 1);
-  strip(0, 0.6, s.frame); strip(h - 0.66, 0.46, s.frame);
-  for (const f of on) onFace(k, f, 0, y, -sl * (h - 0.43), () => discs(k, f.len, h - 0.43, 0.13, 0.75, s.wall, 0.03));
-}
-
 /**
  * 망대의 몸. 첫불은 흙을 돋운 두 단 위에 통나무 틀을 세우고 뒤쪽에 사다리를 건다.
- * 돌터와 큰길은 비탈진 네모 단을 쌓아 올린다: 단마다 비탈진 몸 위에 곧은 띠를 두르고 위 단은 조금 물러앉으며, 둘째 단부터 앞에 가파른 계단이 붙는다.
+ * 돌터와 큰길은 비탈진 네모 단을 쌓아 올린다(stepped). 성문의 기둥처럼 둥근 터가 아니면 거의 곧게 선다.
  */
 function shaft(c: Site, w: number, y: number, top: number): { y: number; w: number } {
   const { k, s, era } = c, h = top - y;
@@ -310,30 +299,88 @@ function shaft(c: Site, w: number, y: number, top: number): { y: number; w: numb
     if (c.round) ladder(k, [p0 * 0.3, ym, -(p0 + 0.5)], [p0 * 0.3, top, -(p1 + 0.14)], s.frame);
     return { y: top, w: p1 * 2 + 0.3 };
   }
-  const white = era === 1, n = h > 6.5 ? 3 : h > 3.2 ? 2 : 1, th = h / n, set = y > 2 ? 0.08 : clamp(w * 0.04, 0.1, 0.15), lean = Math.min(th * 0.035, w * 0.035), bh = clamp(th * 0.13, 0.26, 0.46), hb = th - bh;
-  const band = white ? s.base : s.frame, quoin = white ? shade(s.base, -0.04) : LAVA;
-  let ww = w;
+  return stepped(c, w, y, top, { slim: !c.round });
+}
+
+/** 단 쌓은 몸의 한 단: 발치의 높이와 너비, 몸의 높이(띠 아래까지), 높이 1마다 안으로 드는 길이 */
+export type Tier = { y: number; w: number; hb: number; sl: number };
+/**
+ * 비탈진 네모 단을 쌓은 몸(돌터와 큰길). 단마다 비탈진 몸 위에 밖으로 내민 곧은 띠를 두르고 위 단은 조금 물러앉는다. 맨 아랫단이 가장 많이 기운다.
+ * cut은 단마다의 높이 몫이다(없으면 높이에 따라 한 단에서 세 단). slim이면(성문의 기둥) 거의 곧게 선다. late면 지붕 단계에 짓는다(마루 위에 다시 솟는 몸).
+ * stair가 있으면 앞(+z)에 가파른 계단이 한 줄로 오른다: 발치가 몸에서 stair만큼 나오고 맨 윗단의 발치에서 끝나며, 거기에 어두운 문이 난다. 양옆의 넓적한 난간은 위 끝에서 곧추선다.
+ * 단마다 면 가운데에 작은 네모 창을 낸다(성문의 기둥은 빼고). 맨 아랫단의 앞과 계단이 오르는 앞면, solid가 참인 자리(단, 면)에는 내지 않는다.
+ * 꼭대기 높이와 맨 위 띠의 너비, 단마다의 치수를 돌려준다.
+ */
+export function stepped(c: Site, w: number, y: number, top: number, o: { cut?: number[]; stair?: number; slim?: boolean; late?: boolean; solid?: (tier: number, side: number) => boolean } = {}): { y: number; w: number; tiers: Tier[] } {
+  const { k, s, era } = c, h = top - y, white = era === 1, cuts = o.cut ?? (h > 6.5 ? [0.4, 0.33, 0.27] : h > 3.2 ? [0.56, 0.44] : [1]), n = cuts.length;
+  const set = o.slim ? 0.05 : clamp(w * 0.035, 0.08, 0.14), band = white ? s.base : s.frame, ground = y < 2, tiers: Tier[] = [];
+  let ww = w, yy = y, last = w, zs = w / 2; // zs: 계단이 끝나는 턱의 앞 끝
   for (let i = 0; i < n; i++) {
-    const yy = y + th * i, tw = ww - lean * 2, qt = clamp(ww * 0.12, 0.24, 0.4), sl = lean / hb;
-    k.stage(1);
-    for (const q of [-1, 1]) for (const v of [-1, 1]) k.beam([q * (ww / 2 - qt / 2 + 0.006), yy, v * (ww / 2 - qt / 2 + 0.006)], [q * (tw / 2 - qt / 2 + 0.006), yy + hb, v * (tw / 2 - qt / 2 + 0.006)], qt, quoin);
-    k.stage(2).frustum(ww, ww, hb, tw, tw, i % 2 ? shade(s.wall, 0.025) : s.wall, 0, yy);
-    k.stage(2, 1).box(tw + 0.12, bh, tw + 0.12, band, 0, yy + hb);
-    if (white) k.piece(() => { for (const f of faces(ww, ww)) onFace(k, f, 0, yy, 0, () => onLean(k, sl, -tw / 2 + 0.1, tw / 2 - 0.1, hb - 0.3, hb - 0.14, 0.014, s.trim)); }); // 띠 아래의 붉은 줄
-    else k.piece(() => { // 붉은 띠에 박은 흰 원반, 맨 아랫단에는 붉은 밑띠
-      for (const f of faces(tw + 0.12, tw + 0.12)) onFace(k, f, 0, 0, 0, () => discs(k, f.len - 0.3, yy + hb + bh / 2, Math.min(0.12, bh * 0.32), 0.62, s.wall, 0.02));
-      if (!i && y < 2) ring(k, ww, ww, yy, 0.6, 0.035, s.frame);
+    const th = h * cuts[i], bh = clamp(th * 0.13, 0.28, 0.46), hb = th - bh, y1 = yy, w1 = ww;
+    const lean = o.slim ? Math.min(0.05, hb * 0.012) : !i && ground ? clamp(hb * (o.stair ? 0.06 : 0.035), 0.1, 0.24) : clamp(hb * 0.027, 0.04, 0.1);
+    const tw = w1 - lean * 2, sl = lean / hb, bw = tw + 0.14;
+    tiers.push({ y: y1, w: w1, hb, sl });
+    if (o.late) k.stage(3, 0); else k.stage(n > 1 && !i ? 1 : 2);
+    k.frustum(w1, w1, hb, tw, tw, i % 2 ? shade(s.wall, 0.025) : s.wall, 0, y1).box(bw, bh, bw, band, 0, y1 + hb);
+    if (o.late) k.stage(3, 1); else k.stage(2, 1);
+    k.piece(() => {
+      if (!o.slim && hb > 1.9) for (const f of faces(w1, w1)) if (!(f.side === 0 && ((!i && ground) || o.stair)) && !o.solid?.(i, f.side)) onFace(k, f, 0, y1, 0, () => { // 작은 네모 창
+        const b = hb * 0.5, a = 0.2, hh = 0.5;
+        onLean(k, sl, -a - 0.07, a + 0.07, b - 0.07, b + hh + 0.07, 0.012, white ? s.base : s.pave).quad([-a, b, 0.024 - sl * b], [a, b, 0.024 - sl * b], [a, b + hh, 0.024 - sl * (b + hh)], [-a, b + hh, 0.024 - sl * (b + hh)], NIGHT);
+      });
+      if (white) { // 띠 아래의 붉은 줄, 맨 아랫단의 돌 굽
+        for (const f of faces(w1, w1)) onFace(k, f, 0, y1, 0, () => onLean(k, sl, -tw / 2 + 0.1, tw / 2 - 0.1, hb - 0.3, hb - 0.14, 0.014, s.trim));
+        if (!i && ground) ring(k, w1, w1, y1, 0.5, 0.045, shade(s.base, -0.07));
+      } else { // 붉은 띠에 박은 흰 원반. 맨 아랫단에는 붉은 밑띠와 모서리의 검붉은 화산돌
+        for (const f of faces(bw, bw)) onFace(k, f, 0, 0, 0, () => discs(k, f.len - 0.3, y1 + hb + bh / 2, Math.min(0.12, bh * 0.32), 0.75, s.wall, 0.02));
+        if (!i && ground) {
+          ring(k, w1, w1, y1, 0.6, 0.035, s.frame);
+          for (const f of faces(w1, w1)) onFace(k, f, 0, y1, 0, () => {
+            for (let j = 0; j < 3; j++) { const b = 0.64 + j * 0.5, half = w1 / 2 - sl * (b + 0.46), a = j % 2 ? 0.3 : 0.5; if (b + 0.46 < hb - 0.1) for (const q of [-1, 1]) onLean(k, sl, q > 0 ? half - a : -half, q > 0 ? half : -half + a, b, b + 0.46, 0.014, LAVA); }
+          });
+        }
+      }
     });
-    if (y < 2 && i > 0) k.piece(() => { // 앞의 가파른 계단: 아랫단의 턱에서 이 단의 꼭대기까지. 디딤판은 어두운 줄로 그리고 양옆에 넓적한 난간을 댄다.
-      const a = clamp(tw * 0.17, 0.3, 0.6), zb = ww / 2 + set - 0.03, zt = tw / 2 + 0.075, m = Math.max(3, Math.round(th / 0.42)), v: number[] = [], zAt = (t: number): number => zb + (zt - zb) * t;
-      k.quad([-a, yy, zb], [a, yy, zb], [a, yy + th, zt], [-a, yy + th, zt], s.pave);
-      for (let j = 1; j < m; j++) { const t0 = j / m, t1 = t0 + 0.06 / th; v.push(-a, yy + th * t0, zAt(t0) + 0.012, a, yy + th * t0, zAt(t0) + 0.012, a, yy + th * t1, zAt(t1) + 0.012, -a, yy + th * t0, zAt(t0) + 0.012, a, yy + th * t1, zAt(t1) + 0.012, -a, yy + th * t1, zAt(t1) + 0.012); }
-      mesh(k, v, shade(s.pave, -0.2));
-      for (const q of [-1, 1]) k.beam([q * (a + 0.1), yy, zb - 0.03], [q * (a + 0.1), yy + th - 0.04, zt - 0.03], 0.2, white ? s.base : s.pave);
-    });
+    yy += th; last = bw;
+    if (i === n - 2) zs = bw / 2 + 0.03;
     ww = tw - set * 2;
   }
-  return { y: top, w: ww + set * 2 + 0.12 };
+  if (o.stair && n > 1) {
+    const end = tiers[n - 1], a = clamp(w * 0.17, 0.3, 0.6), A = a + 0.22, z0 = w / 2 + o.stair, zb = zs - 0.45, ys = end.y, hs = ys - y, m = Math.max(3, Math.round(hs / 0.5)), p = 0.07, e = 0.012;
+    const side = white ? s.base : s.pave, v: number[] = [], zAt = (t: number): number => z0 + (zs - z0) * t;
+    k.stage(2, 1).piece(() => {
+      k.quad([-a, y, z0], [a, y, z0], [a, ys, zs], [-a, ys, zs], s.pave); // 디딤면
+      k.quad([-A, ys + e, zs + p], [A, ys + e, zs + p], [A, ys + e, zb], [-A, ys + e, zb], side); // 맨 위의 턱
+      for (const q of [-1, 1]) { // 넓적한 난간: 디딤면보다 도드라지고 위 끝에서 곧추선다
+        k.quad([q > 0 ? a : -A, y, z0 + p], [q > 0 ? A : -a, y, z0 + p], [q > 0 ? A : -a, ys, zs + p], [q > 0 ? a : -A, ys, zs + p], side);
+        if (q > 0) k.quad([A, y, z0 + p], [A, y, zb], [A, ys + e, zb], [A, ys + e, zs + p], side).quad([a, y, z0], [a, y, z0 + p], [a, ys, zs + p], [a, ys, zs], side);
+        else k.quad([-A, y, zb], [-A, y, z0 + p], [-A, ys + e, zs + p], [-A, ys + e, zb], side).quad([-a, y, z0 + p], [-a, y, z0], [-a, ys, zs], [-a, ys, zs + p], side);
+        k.box(0.26, 0.5, 0.36, side, q * (a + 0.11), ys, zs - 0.1);
+      }
+      for (let j = 1; j < m; j++) { const t0 = j / m, t1 = t0 + 0.07 / hs; v.push(-a, y + hs * t0, zAt(t0) + e, a, y + hs * t0, zAt(t0) + e, a, y + hs * t1, zAt(t1) + e, -a, y + hs * t0, zAt(t0) + e, a, y + hs * t1, zAt(t1) + e, -a, y + hs * t1, zAt(t1) + e); }
+      mesh(k, v, shade(s.pave, -0.2));
+      const dh = Math.min(2, end.hb - 0.25), dx = Math.min(a, 0.5), zf = end.w / 2; // 계단 끝의 어두운 문
+      k.quad([-dx, ys, zf + 0.015], [dx, ys, zf + 0.015], [dx, ys + dh, zf - end.sl * dh + 0.015], [-dx, ys + dh, zf - end.sl * dh + 0.015], NIGHT).box(dx * 2 + 0.36, 0.18, 0.14, band, 0, ys + dh, zf - end.sl * dh);
+    });
+  }
+  return { y: top, w: last, tiers };
+}
+
+/** 성문의 길 위를 건너는 인방. 돌터: 굵은 들보 둘 위에 회칠한 벽을 올리고 서까래 끝을 내민다. 큰길: 흰 돌 인방에 붉은 띠와 둥근 돌 원반을 두른다. 꼭대기 높이를 돌려준다. */
+function portal(c: Site, pw: number, ph: number, t: number, y: number): number {
+  const { k, s, era } = c, yy = y + ph;
+  if (era === 0) return 0;
+  if (era === 1) {
+    k.stage(1).piece(() => { for (const v of [-1, 1]) k.box(pw + 0.5, 0.34, 0.36, s.frame, 0, yy, v * (t / 2 - 0.18)); k.box(pw + 0.3, 0.1, t - 0.7, shade(s.frame, 0.06), 0, yy + 0.12, 0); });
+    k.stage(2).box(pw + 0.5, 0.36, t - 0.06, s.wall, 0, yy + 0.34);
+    k.stage(2, 1).piece(() => { for (const u of bays(pw - 0.5, 1, 2)) k.box(0.16, 0.16, t + 0.3, s.frame, u, yy + 0.42, 0); });
+    return yy + 0.7;
+  }
+  k.stage(1).box(pw + 0.6, 0.7, t, s.wall, 0, yy);
+  k.stage(2, 1).piece(() => {
+    for (const v of [0, Math.PI]) k.at(0, 0, 0, v, () => { k.quad([-pw / 2, yy + 0.1, t / 2 + 0.012], [pw / 2, yy + 0.1, t / 2 + 0.012], [pw / 2, yy + 0.6, t / 2 + 0.012], [-pw / 2, yy + 0.6, t / 2 + 0.012], s.frame); discs(k, pw - 0.4, yy + 0.35, 0.13, 0.75, s.wall, t / 2 + 0.024); });
+  });
+  return yy + 0.7;
 }
 
 /** 갈대 울: 키가 고르지 않은 갈대 다발을 세우고 두 줄로 묶는다. 길이 len으로 x를 따라 놓인다(가운데가 0). */
@@ -448,4 +495,4 @@ function fence(c: Site, x0: number, z0: number, x1: number, z1: number, y: numbe
 const hot = (): string => LAVA;
 
 /** 아즈텍의 건물 부품. 화톳마루와 성벽처럼 이 문명만의 모습은 aztec.ts가 더한다. */
-export const parts: Omit<Civ, 'special'> = { name: '아즈텍', styles, podium, block, rise, roof, column, shaft, parapet, course, clutter, drill, fence, hot };
+export const parts: Omit<Civ, 'special'> = { name: '아즈텍', styles, podium, block, rise, roof, column, shaft, parapet, portal, clutter, drill, fence, hot };
