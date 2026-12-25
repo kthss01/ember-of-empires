@@ -10,7 +10,7 @@ import { clamp, dist, length, nearest, random } from './util';
 import { breathOf, ENGINE, engineSpot, HORSE, mountNear, ramTarget, vehicleOf } from './vehicle';
 import { readyOf } from './ride-care';
 import { GUNS } from './rides';
-import { fuelled, gunner } from './bot-gun';
+import { fuelled, gunLine, gunner, postFor } from './bot-gun';
 
 // 탈것: 먼 길은 말로 가고, 공방전에서는 충차와 투석기를 몬다. 사람처럼 타고 내리는 시간이 들고, 못 가면 버리고 걷는다.
 
@@ -118,16 +118,19 @@ export function engineFor(c: Ctx, b: Building | null): Vehicle | null {
 }
 export const towersBy = (c: Ctx, b: Building): number => c.state.buildings.reduce((n, x) => n + (x.civId === b.civId && x.progress >= 1 && (x.type === 'tower' || x.type === 'slingtower') && dist(x.pos, b.pos) < 24 ? 1 : 0), 0);
 const pullers = (c: Ctx, gun: Vehicle): Vehicle | null => nearest(c.state.vehicles, c.u.pos, 100, x => (x.type === 'horse' || (x.type === 'truck' && fuelled(c, x) && readyOf(c.state, x))) && x.civId === c.u.civId && x.rider === null && x.hp > x.maxHp * 0.3 && dist(x.pos, gun.pos) < 70);
-/** 먼 길은 대포를 말이나 트럭에 걸어 끈다. at에서 range 안에 들면 떼고 내린다. 끌 것이 없거나 가까우면 false */
-function tug(c: Ctx, gun: Vehicle, at: Vec2, range: number): boolean {
+/** 먼 길은 대포를 말이나 트럭에 걸어 끈다. at에서 range 안에 들면 떼고 내린다. 끌 것이 없거나 가까우면 false. hold면 다 가서도 건 채로 기다린다. */
+function tug(c: Ctx, gun: Vehicle, at: Vec2, range: number, hold = false): boolean {
   if (gun.type !== 'cannon') return false;
   const { state, u, bot } = c, own = horseOf(c), far = dist(gun.pos, at), link = () => { press(c); if (own && Math.abs(own.speed) < 1.5) c.out.push({ type: 'hitch', unitId: u.id }); };
   if (!own) {
+    // 말에 걸린 대포에는 탈 수 없다. 싸우느라 내렸으면 그 말에 다시 탄다.
+    const tied = state.vehicles.find(x => x.tow === gun.id);
+    if (tied) return tied.rider === null && board(c, tied);
     const v = far > range + 45 && ready(c, 'tug') && !u.carry ? pullers(c, gun) : null;
     return !!v && board(c, v);
   }
   if (own.tow === gun.id) {
-    if (far <= range) { link(); count(bot, 'towed'); } else if (stalled(c, own, 9)) { putOff(state, bot, 'tug', 90); count(bot, 'towstuck'); link(); } else canter(c, own, at, range * 0.8, true, true);
+    if (far <= range && hold) { press(c); bot.ramAt = { ...own.pos, time: state.time }; } else if (far <= range) { link(); count(bot, 'towed'); } else if (stalled(c, own, 9)) { putOff(state, bot, 'tug', 90); count(bot, 'towstuck'); link(); } else canter(c, own, at, range * 0.8, true, true);
   } else if (far <= range + 10 || !ready(c, 'tug')) getOff(c);
   else if (dist(own.pos, gun.pos) < 4.6) link();
   else canter(c, own, gun.pos, 3.4, true, true);
@@ -137,8 +140,9 @@ function tug(c: Ctx, gun: Vehicle, at: Vec2, range: number): boolean {
 export function march(c: Ctx, b: Building): boolean {
   const { u } = c, v = engineFor(c, b);
   if (!v) return false;
-  if (v.rider !== u.id) return tug(c, v, b.pos, ENGINE.camp) || board(c, v);
-  if (dist(v.pos, b.pos) < ENGINE.camp) press(c); else if (stalled(c, v, 14)) abandon(c, v); else walk(c, b.pos, ENGINE.camp - 5);
+  if (v.rider !== u.id) return tug(c, v, b.pos, ENGINE.camp, true) || board(c, v);
+  // 기다리는 동안은 끼인 것이 아니다. 시각을 새로 적지 않으면 공방전이 열리자마자 버리고 걸어간다.
+  if (dist(v.pos, b.pos) < ENGINE.camp) { press(c); c.bot.ramAt = { ...v.pos, time: c.state.time }; } else if (stalled(c, v, 14)) abandon(c, v); else walk(c, b.pos, ENGINE.camp - 5);
   return true;
 }
 export function board(c: Ctx, v: Vehicle): boolean {
@@ -150,8 +154,14 @@ export function board(c: Ctx, v: Vehicle): boolean {
 /** 탈것으로 건물을 친다. 쓸 탈것이 없으면 false */
 export function engage(c: Ctx, b: Building): boolean {
   const { u } = c, v = engineFor(c, b), way = v ? dist(v.pos, b.pos) - (GUNS[v.type] ? GUNS[v.type]!.range * 0.6 : v.type === 'catapult' ? c.skill.lob.range : 3) : 0;
-  if (!v || (v.rider !== u.id && way / (v.type === 'cannon' && (horseOf(c) || pullers(c, v)) ? 5 : VEHICLES[v.type].speed) > c.state.siege.until - c.state.time - 20)) return false;
-  if (v.rider !== u.id) return tug(c, v, b.pos, GUNS[v.type] ? GUNS[v.type]!.range * 0.8 : 0) || board(c, v);
+  if (!v || (v.rider !== u.id && way / (v.type === 'cannon' && (horseOf(c) || pullers(c, v)) ? 5 : VEHICLES[v.type].speed) > c.state.siege.until - c.state.time - 20)) {
+    // 적이 붙어 잠깐 내렸을 때 맨몸으로 건물에 달려들지 않고 포 곁에서 기다린다.
+    const line = u.vehicleId === null ? gunLine(c) : null;
+    if (!line) return false;
+    if (dist(line.pos, u.pos) > 4) walk(c, line.pos, 3, true); else press(c);
+    return true;
+  }
+  if (v.rider !== u.id) { const post = GUNS[v.type] ? postFor(c, v, b) : null; return tug(c, v, post ?? b.pos, post ? 7 : GUNS[v.type] ? GUNS[v.type]!.range * 0.8 : 0) || board(c, v); }
   if (GUNS[v.type]) gunner(c, v, b, null); else if (v.type === 'catapult') hurl(c, v, b); else batter(c, v, b);
   return true;
 }

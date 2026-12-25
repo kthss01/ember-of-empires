@@ -301,19 +301,25 @@ export const FOLK_WARS: Record<FolkWar, { name: string; desc: string }> = {
   hide: { name: '숨기', desc: '집에 들어가 다치지 않습니다. 싸우지도 않습니다' },
 };
 
-export interface CampSpec { name: string; crew: UnitKind[]; power: number; /** 다시 모이는 초 */ back: number; /** 알아채는 거리 */ wake: number; gold: number; loot: Cost; /** 장비가 나올 확률 */ gear: number; /** 큰 공격의 반경 */ slam: number }
+export interface CampSpec { /** 시대마다 부르는 이름 */ names: string[]; crew: UnitKind[]; power: number; /** 다시 모이는 초 */ back: number; /** 알아채는 거리 */ wake: number; gold: number; loot: Cost; /** 장비가 나올 확률 */ gear: number; /** 큰 공격의 반경 */ slam: number }
 /** 야영지의 등급. 중앙과 귀한 자원 곁일수록 세다. */
 export const CAMPS: Record<number, CampSpec> = {
-  1: { name: '작은 야영지', crew: ['raider', 'raider', 'slinger'], power: 1, back: 240, wake: 9, gold: 25, loot: { wood: 20, stone: 20, fiber: 12, herb: 4 }, gear: 0.2, slam: 0 },
-  2: { name: '야만인 소굴', crew: ['raider', 'raider', 'slinger', 'raider', 'chief'], power: 1.3, back: 330, wake: 10, gold: 60, loot: { stone: 30, hide: 10, herb: 8, gem: 1 }, gear: 0.45, slam: 2.6 },
-  3: { name: '우두머리의 요새', crew: ['raider', 'raider', 'slinger', 'raider', 'chief', 'slinger', 'raider'], power: 1.5, back: 420, wake: 11, gold: 120, loot: { stone: 40, hide: 16, copper: 20, gem: 3 }, gear: 0.8, slam: 3.2 },
+  1: { names: ['작은 야영지', '떠돌이 야영지', '도적 야영지', '총잡이 은신처', '무법자 은신처'], crew: ['raider', 'raider', 'slinger'], power: 1, back: 240, wake: 9, gold: 25, loot: { wood: 20, stone: 20, fiber: 12, herb: 4 }, gear: 0.2, slam: 0 },
+  2: { names: ['야만인 소굴', '말뚝 두른 소굴', '도적 산채', '화약 소굴', '무법자 소굴'], crew: ['raider', 'raider', 'slinger', 'raider', 'chief'], power: 1.3, back: 330, wake: 10, gold: 60, loot: { stone: 30, hide: 10, herb: 8, gem: 1 }, gear: 0.45, slam: 2.6 },
+  3: { names: ['우두머리의 요새', '우두머리의 울타리성', '도적 두목의 산성', '화약 두목의 요새', '무법자 두목의 요새'], crew: ['raider', 'raider', 'slinger', 'raider', 'chief', 'slinger', 'raider'], power: 1.5, back: 420, wake: 11, gold: 120, loot: { stone: 40, hide: 16, copper: 20, gem: 3 }, gear: 0.8, slam: 3.2 },
 };
 export const CAMP = {
   /** 야영지에서 이만큼 벗어나면 돌아간다. */
   leash: 27,
   /** 되살아날 때마다, 그리고 판이 끝날 때까지 시간이 흐르며 늘어나는 세기 */
   grow: 0.06, growMax: 0.35, late: 0.28,
+  /** 뒤처진 무리가 떠나기까지의 초(가장 짧게, 야영지마다 더해지는 폭)와, 떠나고 오는 것이 보이지 않을 거리 */
+  shift: { wait: 60, spread: 180, unseen: 60 },
+  /** 총 든 무리가 쏘는 거리, 두목이 화약 단지를 던지는 거리 */
+  gun: 15, bomb: { from: 4.5, to: 15 },
 };
+/** 무리의 시대마다 더 얻는 것. 야영지 등급을 곱한다. */
+export const SPOILS: Cost[] = [{}, { bronze: 2 }, { bronze: 1, steel: 2 }, { steel: 2, powder: 2 }, { steel: 3, parts: 1 }];
 export const RAID = {
   /** 첫 습격 시각과 간격, 예고부터 출발까지, 습격이 이어지는 초, 노리는 거리 */
   first: 330, every: 540, notice: 30, length: 80, reach: 95,

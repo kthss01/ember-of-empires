@@ -5,7 +5,7 @@ import { STONE } from '../sim/shots';
 import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
 import { studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
-import { AMMO, BOMBS, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, VEHICLES } from '../sim/items';
+import { AMMO, BOMBS, DISHES, GRADES, ITEMS, npcOf, SKILL_LEVEL, SKILLS, VEHICLES } from '../sim/items';
 import { breathOf } from '../sim/ride-move';
 import { heroLevel } from '../sim/cards';
 import { skillAt, skillStamina } from '../sim/skills';
@@ -369,7 +369,7 @@ export class Hud {
       const b = t.building;
       return patch(this.target, `<div class="row">${buildingIcon(b.type)}<b>${BUILDINGS[b.type].name}</b><span class="dim">${FACTIONS[state.civs[b.civId].factionId].name} ${b.level}단계</span></div><div class="hp foe"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(1)}%"></i></div>`);
     }
-    const u = t.unit, c = state.civs[u.civId], hero = u.kind === 'hero', name = u.kind === 'hero' ? (u.name || `${FACTIONS[c.factionId].name} ${JOBS[u.job].name}`) : NPCS[u.kind].name;
+    const u = t.unit, c = state.civs[u.civId], hero = u.kind === 'hero', name = u.kind === 'hero' ? (u.name || `${FACTIONS[c.factionId].name} ${JOBS[u.job].name}`) : npcOf(u).name;
     patch(this.target, `<div class="row">${hero ? itemIcon(u.gear.weapon?.item ?? 'blade1') : unitIcon(u.kind)}<b>${name}</b>${u.cards ? `<small class="foelv">${heroLevel(u)}레벨</small>` : ''}<span class="dim">${c.wild ? '' : FACTIONS[c.factionId].name}${hero && u.gear.weapon ? ` ${ITEMS[u.gear.weapon.item].name}` : ''}${u.blocking ? ' 막는 중' : ''}</span></div><div class="hp foe"><i style="width:${((u.hp / u.maxHp) * 100).toFixed(1)}%"></i></div>`);
   }
 

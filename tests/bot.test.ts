@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { botHeard, thinkBot } from '../src/sim/bot';
 import { SKILLS } from '../src/sim/bot-body';
 import { ERAS, TICK } from '../src/sim/config';
+import { eraCost } from '../src/sim/era';
+import { mercCount } from '../src/sim/merc';
+import { cultureGoal } from '../src/sim/victory';
+import { WORLD_FEAST } from '../src/sim/finale';
+import { dues } from '../src/sim/bot-plan';
 import { startSwing } from '../src/sim/combat';
 import { lookup } from '../src/sim/lookup';
 import { makeNpc } from '../src/sim/npc';
@@ -164,5 +169,47 @@ describe('뒤처진 AI', () => {
     Object.assign(c.stock, { ...ERAS[2].cost, wood: 200, stone: 200, gold: 100 });
     let hired = 0; for (let i = 0; i < 240 && c.era < 3; i++) { run(s, 1); hired = Math.max(hired, c.deeds.hired); }
     expect(hired).toBe(0); expect(c.era).toBe(3);
+  });
+});
+
+describe('승리로 가는 길', () => {
+  /** 이 승리를 노리는 AI가 지금 배우려는 것 */
+  const learns = (aim: NonNullable<NonNullable<Unit['bot']>['aim']>, era: 1 | 2 | 4, known: TechId[], insights: TechId[] = []): TechId[] => {
+    const s = game(3, 'normal'), b = s.units.find(u => u.bot)!, c = s.civs[b.civId]; b.bot!.aim = aim; b.bot!.later = { aim: 1e9 }; b.bot!.thinkAt = 0;
+    c.era = era; c.techs = known; c.insights = insights; c.knowledge = 5000;
+    return thinkBot(s, lookup(s), b).flatMap(x => (x.type === 'learn' ? [x.tech] : []));
+  };
+  const upTo = (era: number): TechId[] => (Object.keys(TECHS) as TechId[]).filter(t => TECHS[t].era < era);
+  it('다른 기술이 싸졌어도 배움터를 여는 글자와 승리의 기술을 건너뛰지 않는다', () => {
+    expect(learns('land', 1, [...upTo(1), 'kiln'], ['tame', 'wheel', 'trade'])).toEqual(['writing']);
+    // 이미 다음 시대로 넘어왔어도 돌아가서 배운다.
+    expect(learns('land', 2, [...upTo(1), 'kiln', 'mining', 'tame', 'wheel'], ['drill'])).toEqual(['writing']);
+    expect(learns('culture', 2, upTo(2), ['gunpowder', 'drill'])).toEqual(['arts']);
+    expect(learns('science', 2, upTo(2), ['gunpowder', 'arts'])).toEqual(['calendar']);
+    expect(learns('culture', 4, upTo(4), ['tracks'])).toEqual(['broadcast']);
+  });
+  it('승리가 가까우면 마지막 걸음의 몫을 남기고, 멀거나 쉬우면 남기지 않는다', () => {
+    const s = game(3, 'normal'), b = s.units.find(u => u.bot)!, c = s.civs[b.civId], h = hall(s, b.civId).pos; b.bot!.aim = 'culture'; c.era = 4;
+    const keep = () => dues({ state: s, L: lookup(s), u: b, bot: b.bot!, civ: c, skill: SKILLS[s.difficulty], hall: hall(s, b.civId), out: [] });
+    c.culture = 3000; expect(keep()).toEqual({}); // 걸작이 없으면 아직 멀다.
+    done(s, c.id, 'wonder', { x: h.x + 40, z: h.z }); expect(keep()).toEqual(WORLD_FEAST);
+    c.era = 3; expect(keep()).toEqual(eraCost(s, c)); c.culture = 500; expect(keep()).toEqual({});
+    c.culture = 3000; s.difficulty = 'easy'; expect(keep()).toEqual({});
+    s.difficulty = 'normal'; b.bot!.aim = 'science'; c.era = 4; c.observation = 1; done(s, c.id, 'launchpad', { x: h.x - 40, z: h.z });
+    expect(keep()).toEqual({ steel: 16, parts: 13 }); c.rocket = { parts: 5, work: 0, paid: false, go: true, count: 0 }; expect(keep()).toEqual({});
+  });
+  it('남겨 둔 몫을 헐지 않고, 문화가 차면 하던 일을 두고 곧바로 잔치를 연다', () => {
+    const s = game(3, 'normal'), b = s.units.find(u => u.bot)!, c = s.civs[b.civId], h = hall(s, b.civId).pos; b.pos = { x: h.x + 6, z: h.z }; b.bot!.aim = 'culture'; b.bot!.later = { aim: 1e9 };
+    c.era = 4; c.techs = (Object.keys(TECHS) as TechId[]).filter(t => t !== 'electric'); c.knowledge = 0; rich(s);
+    done(s, c.id, 'wonder', { x: h.x + 45, z: h.z }); done(s, c.id, 'workshop', { x: h.x, z: h.z + 16 }); done(s, c.id, 'barracks', { x: h.x + 18, z: h.z + 4 });
+    // 창고는 넉넉하고 금만 잔치 값보다 조금 많다. 지킬 용병 넷을 갖춘 뒤에는 어디에도 그 아래로 쓰지 않는다.
+    c.stock.gold = 900; let least = Infinity, full = false;
+    for (let i = 0; i < 240 && mercCount(s, c.id) < 4; i++) { c.culture = 3100; run(s, 1); }
+    expect(mercCount(s, c.id)).toBeGreaterThanOrEqual(4); c.stock.gold = WORLD_FEAST.gold! + 40;
+    // 공방전이 곧이라 전에는 이 금으로 용병을 더 샀다.
+    for (let i = 0; i < 150; i++) { c.culture = 3100; s.siege = { phase: 'peace', until: s.time + 100, round: 3 }; run(s, 1); if (mercCount(s, c.id) >= 4) least = Math.min(least, c.stock.gold); }
+    expect(least).toBeGreaterThanOrEqual(WORLD_FEAST.gold!);
+    for (let i = 0; i < 5 && !full; i++) { c.culture = cultureGoal(s.time) + 5; run(s, 1); full = c.feastHold !== undefined; }
+    expect(full).toBe(true);
   });
 });

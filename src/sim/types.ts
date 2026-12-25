@@ -235,7 +235,7 @@ export interface Bot {
   charge?: { from: number; past: Vec2 | null } | null;
   /** 투석기로 노리는 건물과 이번 돌이 빗나갈 각도와 거리, 지금까지 던진 수 */
   /** 포로 노리는 건물, 쏠 거리, 그 자리에서 쏘기 시작한 때, 겨눔의 흔들림, 총열을 식히는 중 */
-  gun?: { id?: number; range?: number; since?: number; off?: number; rest?: boolean };
+  gun?: { id?: number; range?: number; since?: number; off?: number; rest?: boolean; /** 앞이 트여 그 건물을 곧장 맞힐 자리. 없으면 null */ spot?: Vec2 | null };
   lob?: { id: number; yaw: number; far: number; shots: number; /** 이 자리에서 던지기 시작한 수와 시각 */ from?: number; since?: number; /** 앞이 막혀 옮겨 갈 자리 */ side?: Vec2 };
   /** 싸우는 가락(몰아치기, 막기, 물러나기)과 바꿀 때, 막아 설 말 탄 적 */
   mood?: { kind: 'press' | 'guard' | 'back'; until: number }; guardId?: number | null;
@@ -396,7 +396,7 @@ export interface Unit {
   mind?: Mind | null;
   /** 야만인과 짐승의 센 정도. 체력과 피해에 곱한다. 없으면 1 */
   power?: number;
-  /** 주민의 무기와 옷이 따르는 시대 */
+  /** 주민과 야만인의 무기와 옷이 따르는 시대. 야만인은 태어날 때 한 번 정해지고 바뀌지 않는다. */
   garb?: Era;
   /** 숨어 들어간 건물. 그동안 다치지 않고 보이지 않는다. */
   inside?: number;
@@ -456,7 +456,7 @@ export interface Regrowth { kind: ResourceKind; pos: Vec2; max: number; at: numb
 export interface ResourceNode { id: number; kind: ResourceKind; pos: Vec2; amount: number; max: number }
 
 /** 야만인 야영지. 비면 respawnAt에 다시 모인다. */
-export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null; /** 몰아낸 뒤 조공을 받는 문명. 야만인이 돌아오면 비운다. */ heldBy?: number | null }
+export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null; /** 몰아낸 뒤 조공을 받는 문명. 야만인이 돌아오면 비운다. */ heldBy?: number | null; /** 지금 있는 무리의 시대. 무리가 새로 올 때만 오른다. */ era?: Era; /** 뒤처진 무리가 떠나고 새 무리가 오는 때 */ shiftAt?: number }
 /** 예고했거나 벌이고 있는 습격. goAt에 떠나서 until까지 싸운다. */
 export interface Raid { civId: number; targetId: number; goAt: number; until: number }
 /** 한 번 살펴볼 수 있는 옛터 */
