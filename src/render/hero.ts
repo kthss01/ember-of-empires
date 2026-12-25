@@ -7,6 +7,7 @@ import { ITEMS } from '../sim/items';
 import { carryMax, weaponOf } from '../sim/stats';
 import type { GameState, Job, ResourceKind, Slot, StyleId, Unit, WeaponKind } from '../sim/types';
 import { shown } from '../sim/wardrobe';
+import { LEAD, type Followed } from './follow';
 import { lookKey, type Look } from './heroBody';
 import { heroModel } from './heroDress';
 import { CIVS } from './looks';
@@ -167,7 +168,7 @@ export class Heroes {
   }
 
   /** 가까이 있는 주인공 한 사람을 그린다. s는 화면에 보이는 자리, now는 규칙 계산 사이까지 이은 시각이다. */
-  show(state: GameState, u: Unit, s: { x: number; z: number; f: number }, seen: boolean, dt: number, now: number, lift = 0): void {
+  show(state: GameState, u: Unit, s: Followed & { f: number }, seen: boolean, dt: number, now: number, lift = 0): void {
     let h = this.list.get(u.id);
     if (!h) this.list.set(u.id, (h = this.make(u)));
     h.used = true; h.holder.visible = true; h.body.visible = seen;
@@ -286,6 +287,12 @@ export class Heroes {
       seat: ride?.type === 'horse' ? 0.42 : 0, hurt: clamp(1 - (now - u.hurtAt) / 0.35, 0, 1), dt,
       ground: Math.abs(lift) < 0.45 ? heightAt : null, // 탈것의 짐칸에 선 사람은 발을 땅에 맞추지 않는다
     };
+    // 규칙이 사람을 옮기는 빠르기와, 보이는 몸이 쫓는 자리(규칙의 자리에서 그 빠르기로 조금 더 간 곳)까지 남은 거리를 걸음에 알린다.
+    // 보이는 몸은 그 자리를 늦게 쫓아가므로, 걸음은 이것을 보고 떠날 때와 멈출 때 발을 제때 딛는다. 탈것에 딸린 사람은 탈것의 자리를 따르므로 주지 않는다.
+    if (!ride && s.vx !== undefined && s.vz !== undefined) {
+      const lead = clamp(now - state.time, 0, LEAD), restX = u.pos.x + s.vx * lead - s.x, restZ = u.pos.z + s.vz * lead - s.z;
+      if (Math.hypot(restX, restZ) < 3) { d.goX = s.vx; d.goZ = s.vz; d.restX = restX; d.restZ = restZ; }
+    }
     h.motion.update(h.rig, d);
     // 허리에 찬 칼은 달리며 몸이 낮아질 때 끝이 땅에 끌리지 않도록 뒤로 들리고, 멈추면 천천히 제자리로 늘어진다.
     if (armed && !drawn && weapon === 'blade') {
