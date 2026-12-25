@@ -12,7 +12,7 @@ import { weatherOf } from './render/weather';
 import { buildNear, stageOf } from './sim/build';
 import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
-import { GRADES, SKILL_LEVEL, VEHICLES, WEAPONS } from './sim/items';
+import { GRADES, VEHICLES, WEAPONS } from './sim/items';
 import { mayBreak, mayHurt } from './sim/law';
 import { groundAt, landOf } from './sim/land';
 import { lookup } from './sim/lookup';
@@ -38,6 +38,8 @@ import { dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read'
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
 import { StartScreen, veilFor, type StartChoice } from './ui/start-screen';
 import { dayNews, HORSE_RUN, siegeNews, Watcher, type Signal } from './ui/watch';
+import { levelNews } from './ui/cards-window';
+import { rankNews } from './ui/jobs-window';
 import { Windows, type WinId } from './ui/windows';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -368,6 +370,7 @@ const keys: Keys = new Keys((code, e) => {
   if (code === 'Space') return dodge();
   if (digit) { if (digit === '4') drink(); else if (digit === '5') eat(); else useSkill(Number(digit) - 1); return; }
   if (code === 'KeyQ') return swap();
+  if (code === 'KeyH') { if (send({ type: 'swapJob', unitId: heroId })) { hud.notify(`${JOBS[h.job].name}로 맞바꿨습니다`, false); sound.play('equip'); } return; }
   if (code === 'KeyR') return board(h);
   if (code === 'KeyE') { if (settings.autoWork) autoWork = !autoWork; return; }
   if (code === 'KeyF') {
@@ -376,7 +379,7 @@ const keys: Keys = new Keys((code, e) => {
     if (b) openWindow('place', b.id); else refuse('가까이에 우리 건물이 없습니다');
   }
 });
-const SCREENS: Record<string, WinId> = { KeyB: 'build', KeyI: 'bag', KeyT: 'tech', KeyJ: 'job', KeyL: 'victory' };
+const SCREENS: Record<string, WinId> = { KeyB: 'build', KeyI: 'bag', KeyK: 'card', KeyT: 'tech', KeyJ: 'job', KeyL: 'victory' };
 const pointAt = (): Vec2 | null => (pointer.steering || !pointer.inside ? view.groundAt(innerWidth / 2, innerHeight / 2) : view.groundAt(pointer.x, pointer.y));
 
 // ---------- 소식과 소리 ----------
@@ -474,10 +477,14 @@ function react(s: Signal, h: Unit): void {
     case 'mount': sound.play('mount'); if (s.vehicle === 'horse') sound.play('snort', 0.9, { wait: 0.35 }); return;
     case 'taut': sound.play('taut'); return;
     case 'level': {
-      const opened = s.job === h.job && (SKILL_LEVEL as readonly number[]).includes(s.level);
-      hud.announce({ title: `${JOBS[s.job].name} ${s.level}단계`, text: opened ? '새 스킬이 열렸습니다' : '솜씨가 늘어 일이 빨라집니다' });
+      hud.announce({ title: `${JOBS[s.job].name} ${s.level}단계`, text: rankNews(state, h, s.job, s.level) });
       return sound.cue('level');
     }
+    case 'grow':
+      view.effects.grow(s.at);
+      if (!s.mine) return;
+      hud.announce({ title: `${s.level}레벨`, text: levelNews(s.level) }); return sound.cue('level');
+    case 'offer': hud.notify('고를 카드가 생겼습니다 (K)', false); sound.play('stored'); return;
     case 'day':
       if (state.mode === 'duel') return;
       if (s.part !== 'dawn') hud.notify(dayNews[s.part], false);

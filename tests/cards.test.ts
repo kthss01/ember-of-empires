@@ -20,7 +20,7 @@ describe('카드의 표', () => {
     expect(CARD_IDS).toHaveLength(50); expect(new Set(CARD_IDS.map(id => CARDS[id].name)).size).toBe(50);
     for (const suit of SUIT_IDS) { const n = CARD_IDS.filter(id => CARDS[id].suit === suit).length; expect(n).toBeGreaterThanOrEqual(12); expect(n).toBeLessThanOrEqual(13); }
     for (const id of CARD_IDS) for (const n of [1, 2, 3]) expect(cardText(id, n), id).not.toMatch(/[{}]|NaN|undefined/);
-    expect(cardText('eye', 3)).toBe('피해 +7.2%'); expect(cardText('hide')).toBe('체력 +14');
+    expect(cardText('eye', 3)).toBe('피해 +6.4%'); expect(cardText('hide')).toBe('체력 +12');
   });
   it('무기마다 바뀌지 않는 자리가 하나는 남는다', () => {
     for (const w of ['blade', 'spear', 'cleaver', 'maul', 'bow', 'gun']) expect(CARD_IDS.filter(id => CARDS[id].weapon === w)).toHaveLength(2);
@@ -129,7 +129,7 @@ describe('꽂기', () => {
   it('같은 결 2장, 4장에 덤이 붙는다', () => {
     const { u } = home(); u.job = 'gatherer'; u.cards!.level = 16; ranks(u, 5); const b = (u.cards!.boards.gatherer = { body: ['warmth'] as CardId[], job: ['pickaxe'] as CardId[] }); give(u, 'warmth', 'pickaxe', 'rack', 'glitter');
     expect(cardSum(u, 'gather')).toBeCloseTo(0.16); expect(cardSum(u, 'regen')).toBeCloseTo(0.6); b.job.push('rack'); expect(cardSum(u, 'gather')).toBeCloseTo(0.16); b.job.push('glitter'); expect(cardSum(u, 'gather')).toBeCloseTo(0.25); expect(cardSum(u, 'carry')).toBe(16);
-    give(u, 'pickaxe', 'pickaxe'); expect(cardSum(u, 'gather')).toBeCloseTo(0.33);
+    give(u, 'pickaxe', 'pickaxe'); expect(cardSum(u, 'gather')).toBeCloseTo(0.31);
   });
   it('좋은 대로 꽂기는 열린 칸을 채우고, 두 번 누르면 바꿀 것이 없다', () => {
     const { s, u } = home(); u.job = 'gatherer'; u.cards!.level = 16; ranks(u, 5); give(u, 'warmth', 'pickaxe', 'rack', 'glitter', 'eye', 'hide', 'seed', 'hammer'); expect(autoFill(s, u)).toBeNull();

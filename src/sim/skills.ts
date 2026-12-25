@@ -96,14 +96,15 @@ const PLAYS: Record<SkillId, Play> = {
   dash: { move: [0.24, 0.44], path: thrust(1.7, 0.45, 0.2), run: c => { hit(c, 1.35, { ...sweep(c), blow: { stagger: 1.4, push: 2 } }); } },
   bash: { path: shove(1.6, 0.9), run: c => { hit(c, 0.6, { ...sweep(c), blow: { stagger: 4, push: 7, breaks: 2 } }); } },
   whirl: { path: arc(0, TURN, REACH.blade + 0.3, 0.32), run: c => { hit(c, 1.55, { ...sweep(c), blow: { stagger: 1.8, push: 3.5 } }); } },
-  reed: { move: [0.42, 0.62], path: arc(1.1, -1.1, REACH.blade, 0.16), run: c => { hit(c, 1.15, { ...sweep(c), each: foe => (foe.act?.kind === 'stagger' ? 1.4 : 1), blow: { stagger: 1, push: 1.5 } }); } },
-  wave: { move: [0.15, 0.95], path: arc(-1.2, 1.2, REACH.blade, 0.17, { start: 0.08, beats: { count: 3, every: 0.32 } }), run: c => flurry(c, [0.55, 0.55, 0.85], n => ({ stagger: n === 2 ? 2 : 0.8, push: 1.2 })) },
+  // 파고들어 베고 물러난다. 미는 힘은 1초에 7배씩 줄어 모두 합치면 1.8m다.
+  reed: { move: [0.06, 0.24], path: arc(1.1, -1.1, REACH.blade, 0.16), run: c => { hit(c, 1.6, { ...sweep(c), each: foe => (foe.act?.kind === 'stagger' ? 1.4 : 1), blow: { stagger: 2, push: 1.5 } }); if (c.p1 >= 1) c.u.push = { x: 0 - c.a.dir.x * 1.8 * 7, z: 0 - c.a.dir.z * 1.8 * 7 }; } },
+  wave: { move: [0.15, 0.95], path: arc(-1.2, 1.2, REACH.blade, 0.17, { start: 0.08, beats: { count: 3, every: 0.32 } }), run: c => flurry(c, [0.7, 0.7, 1.05], n => ({ stagger: n === 2 ? 2 : 0.8, push: 1.2 })) },
   // 창
   pierce: { move: [0.14, 0.38], path: thrust(REACH.spear + 0.6, 0.2, 0.14), run: c => { hit(c, 1.65, { ...sweep(c), blow: { stagger: 1.5, push: 2.5 } }); } },
   sweep: { path: arc(-1.5, 1.5, REACH.spear, 0.2), run: c => { hit(c, 0.9, { ...sweep(c), blow: { stagger: 1.6, push: 1 }, onHit: slowBy(c, 0.45, 3) }); } },
   leap: { move: [0.15, 0.55], path: slam(REACH.spear), warn: { kind: 'leap', spots: [{ d: 0, radius: 2.6 }] }, run: c => { hit(c, 1.5, { ...round(c.u.pos, 2.6), blow: { stagger: 4, push: 3 } }); } },
   thorns: { path: { ...thrust(REACH.spear, 0.2, 0.1), start: 0.04, beats: { count: 3, every: 0.2 } }, run: c => flurry(c, [0.45, 0.45, 0.45], n => ({ stagger: n === 2 ? 1.2 : 0.6, push: 0.6 })) },
-  wheel: { path: arc(0, TURN, REACH.spear, 0.28, { beats: { count: 2, every: 0.3 }, same: true }), run: c => { harden(c, 0.3, Math.max(0.05, c.a.until - c.state.time)); flurry(c, [0.6, 0.6], () => ({ stagger: 1.2, push: 4.5 })); } },
+  wheel: { path: arc(0, TURN, REACH.spear, 0.28, { beats: { count: 2, every: 0.3 }, same: true }), run: c => { harden(c, 0.3, Math.max(0.05, c.a.until - c.state.time)); flurry(c, [0.75, 0.75], () => ({ stagger: 1.2, push: 4.5 })); } },
   // 싸움도끼
   cleave: { path: arc(0, TURN, REACH.cleaver + 0.2, 0.28), run: c => { hit(c, 1.75, { ...sweep(c), blow: { stagger: 2, push: 6, breaks: 2.2 }, onHit: (foe, got) => { if (got === 'block') { const d = dist(foe.pos, c.u.pos) || 1; foe.push.x += ((foe.pos.x - c.u.pos.x) / d) * 4; foe.push.z += ((foe.pos.z - c.u.pos.z) / d) * 4; } } }); } },
   hook: { move: [0.1, 0.28], path: thrust(REACH.cleaver + 0.7, 0.4, 0.12), run: c => {
@@ -129,22 +130,22 @@ const PLAYS: Record<SkillId, Play> = {
     hit(c, 0, { inside: (p, r) => dist(p, c.u.pos) < 6 + r, blow: { stagger: 0.5, push: 1, sure: true }, onHit: slowBy(c, 0.3, 3) });
   } },
   bell: { path: arc(-1.6, 1.6, REACH.maul, 0.22), run: c => { hit(c, 1.05, { ...sweep(c), blow: { stagger: 2.4, push: 12, breaks: 1.8 } }); } },
-  crater: { path: slam(REACH.maul), warn: { kind: 'quake', spots: [{ d: 0, radius: 4 }] }, run: c => { hit(c, 0.75, { ...round(c.u.pos, 4), blow: { stagger: 1.5, push: 1 }, onHit: slowBy(c, 0.45, 3) }); } },
+  crater: { path: slam(REACH.maul), warn: { kind: 'quake', spots: [{ d: 0, radius: 4 }] }, run: c => { hit(c, 0.9, { ...round(c.u.pos, 4), blow: { stagger: 1.5, push: 1 }, onHit: slowBy(c, 0.45, 3) }); } },
   // 활
   fan: { run: c => { for (const turn of [-0.13, 0, 0.13]) fire(c.state, c.L, c.u, 0.85, { damage: 0.42, turn }); } },
   backstep: { move: [0, 0.3], run: c => { fire(c.state, c.L, c.u, 0.9, { damage: 0.7, slow: 0.4, stagger: 1 }); } },
   longshot: { run: c => { fire(c.state, c.L, c.u, 1, { damage: 1.25, speed: 1.6, pierce: true, stagger: 2.5 }); } },
-  string: { active: 0.3, run: c => volleys(c, 3, () => { fire(c.state, c.L, c.u, 0.9, { damage: 0.4 * skillPower(c.u, 'string'), stagger: 0.7 }); }) },
+  string: { active: 0.3, run: c => volleys(c, 3, () => { fire(c.state, c.L, c.u, 0.9, { damage: 0.28 * skillPower(c.u, 'string'), stagger: 0.4 }); }) },
   emberfall: { run: c => {
     const { state, u, a } = c, { to, d } = lobSpot(c, 22), power = damageOf(state, u) * skillPower(u, 'emberfall');
-    launchLob(state, { x: u.pos.x + a.dir.x * 0.5, z: u.pos.z + a.dir.z * 0.5 }, EYE, to, 0.5 + d * 0.03, { civId: u.civId, by: u.id, damage: power * 0.65, kind: 'arrow', splash: 2.6, stagger: 1.5, fire: power * 0.1 });
+    launchLob(state, { x: u.pos.x + a.dir.x * 0.5, z: u.pos.z + a.dir.z * 0.5 }, EYE, to, 0.5 + d * 0.03, { civId: u.civId, by: u.id, damage: power * 0.36, kind: 'arrow', splash: 2.6, stagger: 1.5, fire: power * 0.08 });
   } },
   // 총
   steady: { run: c => { c.u.focus = { until: c.state.time + 8, power: 0.4 }; } },
   butt: { path: shove(1.6, 0.9), run: c => { hit(c, 0.3, { ...sweep(c), siege: 0, blow: { stagger: 3.6, push: 10, breaks: 2 } }); } },
   volley: { run: c => { c.u.reloadAt = c.state.time; } },
-  nail: { run: c => { c.u.ammo--; fire(c.state, c.L, c.u, 1, { damage: 0.7 * skillPower(c.u, 'nail'), slow: 0.5, stagger: 1 }); } },
-  scatter: { run: c => { c.u.ammo--; for (const turn of [-0.16, -0.08, 0, 0.08, 0.16]) fire(c.state, c.L, c.u, 1, { damage: 0.24 * skillPower(c.u, 'scatter'), turn, left: 9, stagger: 0.9 }); } },
+  nail: { run: c => { c.u.ammo--; fire(c.state, c.L, c.u, 1, { damage: 0.5 * skillPower(c.u, 'nail'), slow: 0.3, stagger: 1 }); } },
+  scatter: { run: c => { c.u.ammo--; for (const turn of [-0.16, -0.08, 0, 0.08, 0.16]) fire(c.state, c.L, c.u, 1, { damage: 0.21 * skillPower(c.u, 'scatter'), turn, left: 9, stagger: 0.5 }); } },
   // 채집가
   seed: { run: c => {
     const { state, u } = c, node = nodeNear(state, u);
@@ -157,8 +158,9 @@ const PLAYS: Record<SkillId, Play> = {
   float: { run: c => {
     const { state, u } = c, load = u.carry;
     if (!load) return;
-    state.civs[u.civId].stock[load.kind] += load.amount; u.carry = null;
-    note(state, { at: u.pos, kind: 'gain', amount: Math.round(load.amount), by: u.id, to: u.id, good: load.kind });
+    const n = load.amount * skillPower(u, 'float');
+    state.civs[u.civId].stock[load.kind] += n; u.carry = null;
+    note(state, { at: u.pos, kind: 'gain', amount: Math.round(n), by: u.id, to: u.id, good: load.kind });
   } },
   heavy: { run: c => {
     const { state, u } = c, node = nodeNear(state, u);

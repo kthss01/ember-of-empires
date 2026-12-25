@@ -1,6 +1,6 @@
 import { feastFor, feastProblem, holdFor, launchProblem, WORLD_FEAST } from '../sim/finale';
 import { isBig } from '../sim/wonders';
-import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
+import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FACTIONS, HERO, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
 import { itemOf, ownMark, specOfItem, useOf } from '../sim/arms';
 import { extraLimit } from '../sim/civs';
 import { landOf } from '../sim/land';
@@ -8,19 +8,21 @@ import { stageOf, upgradeCost } from '../sim/build';
 import { gradeOdds } from '../sim/craft';
 import { eraCost, eraProblem, studyRate } from '../sim/era';
 import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES } from '../sim/goods';
-import { AMMO, BAG, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SKILL_LEVEL, SKILLS, skillsFor, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS, type WeaponSpec } from '../sim/items';
+import { AMMO, BAG, DISHES, GRADES, HIRABLE, ITEM_IDS, ITEMS, NPCS, POTION, SLOT_NAMES, SLOTS, TEMPER, temperCost, VEHICLES, WEAPONS, type WeaponSpec } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap } from '../sim/shape';
-import { carryMax, damageOf, guardOf, speedOf, warmOf, weaponOf } from '../sim/stats';
+import { carryMax, damageOf, guardOf, speedOf, warmOf } from '../sim/stats';
 import { knows, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
-import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Gear, Good, ItemId, Job, Policy, Slot, TechId, Unit, VehicleType } from '../sim/types';
+import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Gear, Good, ItemId, Policy, Slot, TechId, Unit, VehicleType } from '../sim/types';
 import { cultureGoal, landGoal, victories } from '../sim/victory';
+import { CardsView, type Tools } from './cards-window';
 import { clock, el, moveFocus, patch } from './dom';
-import { buildingIcon, dishIcon, goodIcon, itemIcon, jobIcon, skillIcon, slotIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
+import { buildingIcon, dishIcon, goodIcon, itemIcon, slotIcon, techIcon, uiIcon, unitIcon, vehicleIcon } from './icons';
+import { jobsHtml } from './jobs-window';
 import { BUILD_GROUPS, gearName, gearStats, gradeColor, itemLock, landTiles, marketPrice, masteryView, mercs, needs, ownCount } from './read';
 
-export type WinId = 'bag' | 'tech' | 'job' | 'victory' | 'build' | 'place';
+export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place';
 export interface WindowHooks {
   send(cmd: Command): boolean;
   /** 지을 건물을 골랐다. */
@@ -31,7 +33,7 @@ export interface WindowHooks {
 interface Ctx { state: GameState; hero: Unit; civ: Civ }
 interface Tab { id: string; name: string }
 
-const TITLES: Record<Exclude<WinId, 'place'>, string> = { bag: '가방과 장비', tech: '문명', job: '직업', victory: '승리', build: '짓기' };
+const TITLES: Record<Exclude<WinId, 'place'>, string> = { bag: '가방과 장비', card: '카드', tech: '문명', job: '직업', victory: '승리', build: '짓기' };
 const CRAFT_TABS: { id: string; name: string; slots: Slot[] }[] = [
   { id: 'arms', name: '무기', slots: ['weapon'] }, { id: 'wear', name: '옷', slots: ['head', 'body', 'feet', 'cloak'] }, { id: 'tools', name: '도구', slots: ['axe', 'pick', 'hammer'] }, { id: 'charm', name: '장신구', slots: ['charm'] },
 ];
@@ -52,6 +54,7 @@ export class Windows {
   private drawn = 0;
   private gem = false;
   private count = 5;
+  private cards = new CardsView();
   private picked: { from: 'gear' | 'bag'; key: string } | null = null;
   private sure: { key: string; until: number } | null = null;
   private hovered: ItemId | null = null;
@@ -75,7 +78,7 @@ export class Windows {
   show(id: WinId, placeId: number | null = null): void {
     const fresh = this.open !== id || this.placeId !== placeId;
     this.open = id; this.placeId = placeId; this.drawn = 0; this.root.hidden = false; this.sure = null;
-    if (fresh) { this.root.scrollTop = 0; this.root.focus({ preventScroll: true }); this.hook.tick(); }
+    if (fresh) { this.cards.reset(); this.root.scrollTop = 0; this.root.focus({ preventScroll: true }); this.hook.tick(); }
   }
   close(): void {
     if (!this.open) return;
@@ -135,6 +138,7 @@ export class Windows {
   private render(c: Ctx): string {
     switch (this.open!) {
       case 'bag': return this.head(TITLES.bag, uiIcon('bag'), [], '', 'bag') + this.bag(c);
+      case 'card': return this.head(TITLES.card, uiIcon('card'), [], '', 'card') + this.cards.render(c.state, c.hero, this.tools);
       case 'job': return this.head(TITLES.job, uiIcon('follow'), [], '', 'job') + this.jobs(c);
       case 'victory': return this.head(TITLES.victory, uiIcon('trophy'), [], '', 'victory') + this.victory(c);
       case 'build': return this.build(c);
@@ -294,13 +298,9 @@ export class Windows {
     const wait = c.civ.policyAt - c.state.time;
     return `<p class="dim">문명이 힘을 쏟는 방향입니다. ${wait > 0 ? `${clock(wait)} 뒤에 바꿀 수 있습니다.` : '바꾸면 3분 동안 다시 바꿀 수 없습니다.'}</p><div class="grid two-c">${(Object.keys(POLICIES) as Policy[]).map((p, i) => this.btn(`<span><b>${POLICIES[p].name}</b></span><small>${POLICIES[p].desc}</small>`, () => this.hook.send({ type: 'setPolicy', civId: c.civ.id, policy: p }), { cls: 'tile plain', on: c.civ.policy === p, off: wait > 0 && c.civ.policy !== p, n: i + 1 })).join('')}</div>`;
   }
-  private jobs(c: Ctx): string {
-    const u = c.hero, hall = c.state.buildings.find(b => b.civId === c.civ.id && b.type === 'hall'), near = !!hall && gap(hall, u.pos) < HERO.near + 6;
-    return `<p class="dim">${near ? '직업은 언제든 바꿀 수 있고, 쌓은 숙련은 그대로 남습니다.' : '직업은 화톳마루 가까이에서 바꿉니다.'}</p><div class="jobs">${(Object.keys(JOBS) as Job[]).map((j, i) => {
-      const m = masteryView(u, j), on = u.job === j, skills = skillsFor(j, weaponOf(u));
-      return `<article class="${on ? 'now' : ''}">${jobIcon(j)}<h3>${JOBS[j].name} <small>${m.level}단계</small></h3>${meter('숙련', m.part, m.left ? `${m.left} 남음` : '끝까지 익힘')}<p>${JOBS[j].desc}</p><ul>${skills.map((s, k) => `<li class="${m.level < SKILL_LEVEL[k] ? 'off' : ''}">${skillIcon(s)}<span><b>${SKILLS[s].name}</b><small>${m.level < SKILL_LEVEL[k] ? `숙련 ${SKILL_LEVEL[k]}단계부터` : SKILLS[s].desc}</small></span></li>`).join('')}</ul>${on ? '<p class="good">지금 직업</p>' : this.btn('이 직업으로', () => this.hook.send({ type: 'setJob', unitId: u.id, job: j }), { cls: 'go', off: !near, n: i + 1 })}</article>`;
-    }).join('')}</div>${u.job === 'soldier' ? '' : `<p class="dim">전사의 스킬은 든 무기(${WEAPONS[weaponOf(u)].name})에 따라 바뀝니다.</p>`}`;
-  }
+  /** 카드 창과 직업 창은 cards-window.ts, jobs-window.ts에 있다. */
+  private get tools(): Tools { return { btn: (html, click, o) => this.btn(html, click, o), send: cmd => this.hook.send(cmd), tick: () => this.hook.tick() }; }
+  private jobs(c: Ctx): string { return jobsHtml(c.state, c.hero, this.tools); }
   private victory(c: Ctx): string {
     const civs = c.state.civs.filter(x => !x.wild), views = civs.map(x => victories(c.state, x.id));
     return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 하나에 가장 가까이 간 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(landOf(c.state).livableCount * landGoal(c.state.time))}칸이 필요합니다.</p>`;

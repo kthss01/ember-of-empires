@@ -29,9 +29,9 @@ describe('카드로 얻는 스킬', () => {
     const shop = done(s, 0, 'workshop', { x: -5, z: -2 }); shop.queue = [{ good: 'plank', left: 30, wait: 2 }]; if (id === 'raise') { const h = done(s, 0, 'house', { x: 5, z: -3 }); h.progress = 0; h.delivered = {}; }
     expect(use(), id).toBeNull(); expect(a.act?.skill).toBe(id); run(s, SKILLS[id].total + 0.15); expect(a.act).toBeNull(); expect(a.ready[id]).toBeGreaterThan(s.time); expect(JSON.parse(JSON.stringify(s))).toEqual(s); expect(use()).toMatch('초 뒤');
   });
-  it('갈대 베기는 베고 나서 물러나고, 비틀거리는 적에게 더 아프다', () => {
-    const plain = ring('reed', 1.8); plain.use(); run(plain.s, 0.6); expect(plain.a.pos.z).toBeLessThan(-2.2); const one = lost(plain.b); expect(one).toBeGreaterThan(5);
-    const open = ring('reed', 1.8); reel(open.b); open.use(); run(open.s, 0.6); expect(lost(open.b)).toBeGreaterThan(one * 1.35);
+  it('갈대 베기는 파고들어 베고 나서 물러나고, 비틀거리는 적에게 더 아프다', () => {
+    const plain = ring('reed', 4); plain.use(); run(plain.s, 0.36); const deep = plain.a.pos.z; expect(deep).toBeGreaterThan(1.8); run(plain.s, 0.9); expect(plain.a.pos.z).toBeLessThan(deep - 1.2); const one = lost(plain.b); expect(one).toBeGreaterThan(5);
+    const open = ring('reed', 4); reel(open.b); open.use(); run(open.s, 1.2); expect(lost(open.b)).toBeGreaterThan(one * 1.35);
   });
   it('잇단 물결은 세 번, 가시 세우기는 세 번, 창 바퀴는 두 번 때린다', () => {
     for (const [id, z, n] of [['wave', 2, 3], ['thorns', 2.2, 3], ['wheel', 1.8, 2]] as const) {
@@ -48,12 +48,13 @@ describe('카드로 얻는 스킬', () => {
     const y = ring('emberfall', 14); y.use(); expect(y.a.act).toBeTruthy(); run(y.s, 1.9); expect(y.s.dangers.some(d => d.kind === 'fire')).toBe(true); expect(lost(y.b)).toBeGreaterThan(8);
   });
   it('총 카드는 총알을 하나 쓰고, 총알이 없으면 쓸 수 없다', () => {
-    const x = ring('nail', 10), n = x.a.ammo; x.use(); run(x.s, 0.9); expect(x.a.ammo).toBe(n - 1); expect(x.b.slow.power).toBe(0.5); x.a.ammo = 0; x.a.ready = {}; x.a.stamina = 100; expect(skillProblem(x.s, x.a, 0)).toMatch('총알');
+    const x = ring('nail', 10), n = x.a.ammo; x.use(); run(x.s, 0.9); expect(x.a.ammo).toBe(n - 1); expect(x.b.slow.power).toBe(0.3); x.a.ammo = 0; x.a.ready = {}; x.a.stamina = 100; expect(skillProblem(x.s, x.a, 0)).toMatch('총알');
     const y = ring('scatter', 3); y.use(); run(y.s, 0.35); expect(lost(y.b)).toBeGreaterThan(30); const far = ring('scatter', 14); far.use(); run(far.s, 0.9); expect(lost(far.b)).toBe(0);
   });
   it('씨 남기기는 캔 것의 절반만 줄이고, 짐 띄우기는 곳간으로 보낸다', () => {
     const { s, a, use } = ring('seed', 30); s.nodes.push({ id: 900, kind: 'wood', pos: { x: 1.5, z: 0 }, amount: 60, max: 60 }); use(); run(s, 0.8); expect(a.carry!.amount).toBeGreaterThan(8); expect(60 - s.nodes[0].amount).toBeCloseTo(a.carry!.amount / 2);
     const y = ring('float', 30); expect(y.use()).toMatch('들고 있는'); y.a.carry = { kind: 'wood', amount: 12 }; const w = y.s.civs[0].stock.wood; expect(y.use()).toBeNull(); run(y.s, 1); expect(y.a.carry).toBeNull(); expect(y.s.civs[0].stock.wood).toBe(w + 12);
+    const z = ring('float', 30, 3); z.a.carry = { kind: 'wood', amount: 10 }; const was = z.s.civs[0].stock.wood; z.use(); run(z.s, 1); expect(z.s.civs[0].stock.wood).toBeCloseTo(was + 12);
   });
   it('한꺼번에 세우기는 짓는 곳 모두를, 말뚝 박기는 둘레의 적을 붙든다', () => {
     const { s, use } = ring('raise', 30); rich(s); expect(use()).toMatch('짓고 있는'); const two = [5, -5].map(x => { const b = done(s, 0, 'house', { x, z: 0 }); b.progress = 0; b.delivered = {}; return b; }); expect(use()).toBeNull(); run(s, 1); for (const b of two) expect(b.progress).toBeGreaterThan(0.15);

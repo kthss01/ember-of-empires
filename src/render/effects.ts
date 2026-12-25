@@ -484,6 +484,11 @@ export class Effects {
     this.burst(at.x, radius * 0.8, at.z, 9, { color: '#ffd27a', shape: SPARK, speed: 2.2, size: 0.14, life: 1.1, fall: -1.4, spread: radius });
     this.burst(at.x, radius, at.z, 4, { color, shape: SPARK, speed: 1.6, size: 0.2, life: 1.2, fall: -1.2, spread: radius });
   }
+  /** 레벨이 올랐다. 발밑에서 불씨 고리가 한 번 퍼진다. */
+  grow(at: Vec2): void {
+    for (const [inner, time] of [[0.5, 0.6], [1.2, 0.75]] as const) this.sweep({ x: at.x, z: at.z, up: 0.12, facing: 0, arc: 6.28, inner, outer: inner + 0.45, time, kind: 2, color: '#ffc46e', alpha: 0.65 });
+    this.burst(at.x, 0.3, at.z, 14, { color: '#ffc46e', shape: SPARK, speed: 1.4, size: 0.13, life: 1.2, fall: -1.6, spread: 0.7 });
+  }
   /** 가림막과 비계가 떨어지고 먼지가 바깥으로 퍼진다. */
   unveil(at: Vec2, radius: number, top: number): void {
     this.ringDust(at, radius, 26, 7); this.ringDust(at, radius * 0.7, 14, 4);

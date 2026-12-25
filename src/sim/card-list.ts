@@ -49,11 +49,11 @@ export const CARDS: Record<CardId, CardSpec> = {
   raise: skill('raise', 'builder', 0, 1, 'rock'), stakes: skill('stakes', 'builder', 2, 2, 'rock'),
   smoke: skill('smoke', 'crafter', 0, 1, 'wind'), bellows: skill('bellows', 'crafter', 1, 2, 'flame'),
   // 몸 카드
-  hide: body('두툼한 살갗', 0, 'rock', { hp: 14 }, '체력 +{hp}'),
+  hide: body('두툼한 살갗', 0, 'rock', { hp: 12 }, '체력 +{hp}'),
   eye: body('날 선 눈', 0, 'flame', { damage: 0.04 }, '피해 +{damage}', war),
   foot: body('가벼운 발', 0, 'wind', { speed: 0.025 }, '이동 속도 +{speed}'),
   breath: body('긴 숨', 0, 'wind', { stamina: 0.12 }, '기력 회복 +{stamina}'),
-  callus: body('굳은살', 1, 'rock', { guard: 0.03 }, '받는 피해 -{guard}'),
+  callus: body('굳은살', 1, 'rock', { guard: 0.025 }, '받는 피해 -{guard}'),
   hands: body('빠른 손놀림', 1, 'wind', { wait: 0.07 }, '스킬을 기다리는 시간 -{wait}'),
   warmth: body('더운 피', 0, 'root', { warmth: 1.5 }, '체력이 절반 아래면 1초에 {warmth}씩 더 낫습니다'),
   pounce: body('넘어진 데 덮치기', 2, 'flame', { pounce: 0.12 }, '비틀거리는 적에게 주는 피해 +{pounce}', war),
@@ -74,10 +74,10 @@ export const CARDS: Record<CardId, CardSpec> = {
   blast: job('센 풀무', 'crafter', 0, 'flame', { forge: 0.15 }, '직접 두드려 돕는 가공 +{forge}'),
   sidefire: job('곁불', 'crafter', 1, 'flame', { sidefire: 0.1 }, '곁에 있는 벼림터의 가공 +{sidefire}'),
   temperer: job('눈썰미', 'crafter', 2, 'wind', { grade: 0.15 }, '좋은 등급이 {grade} 더 잘 나옵니다'),
-  vanguard: job('앞장', 'soldier', 0, 'flame', { damage: 0.05 }, '피해 +{damage}'),
+  vanguard: job('앞장', 'soldier', 0, 'flame', { damage: 0.04 }, '피해 +{damage}'),
   shieldarm: job('방패 버릇', 'soldier', 0, 'rock', { brace: 0.12 }, '막을 때 드는 기력 -{brace}'),
   breaker: job('문 부수기', 'soldier', 1, 'rock', { siege: 0.15 }, '건물에 주는 피해 +{siege}'),
-  laststand: job('끝까지', 'soldier', 2, 'flame', { laststand: 0.12 }, '체력이 35% 아래면 피해 +{laststand}'),
+  laststand: job('끝까지', 'soldier', 2, 'flame', { laststand: 0.09 }, '체력이 35% 아래면 피해 +{laststand}'),
   // 문명 카드
   causeway: body('호수 둑길', 1, 'wind', { speed: 0.02, stamina: 0.08 }, '이동 속도 +{speed}, 기력 회복 +{stamina}', { civ: 'neoul' }),
   ranks: body('나란히 선 방패', 1, 'rock', { ranks: 0.02 }, '8m 안의 우리 편 하나마다 받는 피해 -{ranks}. 셋까지', { civ: 'moru', war: true }),
@@ -88,14 +88,14 @@ export const CARD_IDS = Object.keys(CARDS) as CardId[];
 
 export const CARD_GRADES = ['흔함', '드묾', '귀함'] as const;
 /** 겹이 쌓일 때 수치와 스킬에 곱하는 값 */
-export const LAYERS = [1, 1.4, 1.8], SKILL_LAYERS = [1, 1.1, 1.2];
+export const LAYERS = [1, 1.3, 1.6], SKILL_LAYERS = [1, 1.1, 1.2];
 export const MAX_LAYER = LAYERS.length;
 
 /** 같은 결을 2장, 4장 꽂으면 붙는 덤. 4장이면 2장의 것 대신 4장의 것이 붙는다. */
 export interface SuitSpec { name: string; desc: string; two: Gives; four: Gives }
 export const SUITS: Record<Suit, SuitSpec> = {
-  flame: { name: '불꽃', desc: '때리고 벼리는 결', two: { damage: 0.04, forge: 0.1 }, four: { damage: 0.09, forge: 0.25 } },
-  rock: { name: '바위', desc: '버티고 쌓는 결', two: { hp: 12, build: 0.06 }, four: { hp: 28, guard: 0.03, build: 0.15 } },
+  flame: { name: '불꽃', desc: '때리고 벼리는 결', two: { damage: 0.02, forge: 0.1 }, four: { damage: 0.05, forge: 0.25 } },
+  rock: { name: '바위', desc: '버티고 쌓는 결', two: { hp: 10, build: 0.06 }, four: { hp: 16, guard: 0.02, build: 0.15 } },
   wind: { name: '바람', desc: '빠르고 이어지는 결', two: { speed: 0.02, wait: 0.04 }, four: { speed: 0.04, wait: 0.09 } },
   root: { name: '뿌리', desc: '캐고 낫고 붙드는 결', two: { gather: 0.06, regen: 0.6 }, four: { gather: 0.15, regen: 1.2, carry: 8 } },
 };
@@ -110,11 +110,11 @@ export const GIVE_NAMES: Partial<Record<CardKey, { name: string; down?: boolean 
 };
 const PLAIN: CardKey[] = ['hp', 'carry', 'warmth', 'mending', 'regen'];
 /** 0.056 → '5.6%', 14 → '14' */
-export const giveText = (key: CardKey, value: number): string => (PLAIN.includes(key) ? String(Math.round(value * 10) / 10) : `${Math.round(value * 1000) / 10}%`);
+export const giveText = (key: CardKey, value: number): string => (PLAIN.includes(key) ? String(key === 'hp' || key === 'carry' ? Math.round(value) : Math.round(value * 10) / 10) : `${Math.round(value * 1000) / 10}%`);
 export const givesText = (gives: Gives): string => (Object.keys(gives) as CardKey[]).map(k => `${GIVE_NAMES[k]?.name ?? k} ${GIVE_NAMES[k]?.down ? '-' : '+'}${giveText(k, gives[k]!)}`).join(', ');
 /** 겹까지 셈한 카드의 설명. 스킬 카드는 겹마다 세지는 만큼을 덧붙인다. */
 export function cardText(id: CardId, layer = 1): string {
   const c = CARDS[id], n = Math.max(1, Math.min(MAX_LAYER, layer)) - 1;
-  if (c.kind === 'skill') return n ? `${c.desc}. 피해와 효과 +${Math.round((SKILL_LAYERS[n] - 1) * 100)}%` : c.desc;
+  if (c.kind === 'skill') return n ? `${c.desc}. ${id === 'float' ? '보내는 양' : '피해와 효과'} +${Math.round((SKILL_LAYERS[n] - 1) * 100)}%` : c.desc;
   return c.desc.replace(/\{(\w+)\}/g, (_, k: CardKey) => giveText(k, (c.gives?.[k] ?? 0) * LAYERS[n]));
 }

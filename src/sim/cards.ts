@@ -16,7 +16,7 @@ import { dist, random } from './util';
 
 export const LEVEL = {
   /** 다음 레벨까지 드는 양: base + step × 지금 레벨. max부터는 그릇이 커지지 않고 카드만 나온다. */
-  base: 40, step: 6, max: 30, /** 레벨마다 오르는 체력 */ hp: 2,
+  base: 40, step: 8, max: 30, /** 레벨마다 오르는 체력 */ hp: 2,
   /** 작은 야영지, 다른 문명의 사람, 나보다 높은 사람을 쓰러뜨리면 그릇이 차는 양 */
   camp: 25, fell: 25, fellHigher: 50, /** 같은 사람은 이 초마다 한 번 */ fellRest: 120,
   /** 가장 높은 사람보다 이만큼 넘게 낮으면 그릇이 빨리 찬다. */
@@ -285,7 +285,7 @@ export function cardWorth(u: Unit, id: CardId, layer = layerOf(u, id)): number {
   return value * (c.war ? 0.35 + 0.8 * fight : id === 'hands' ? 0.8 : 1);
 }
 /** 결의 덤에 가까워지는 만큼 */
-const suitPull = (on: readonly CardId[], id: CardId): number => { const n = suitCount(on, CARDS[id].suit) + 1; return n === 2 || n === 4 ? 0.4 : n === 3 ? 0.15 : 0; };
+export const suitPull = (on: readonly CardId[], id: CardId): number => { const n = suitCount(on, CARDS[id].suit) + 1; return n === 2 || n === 4 ? 0.4 : n === 3 ? 0.15 : 0; };
 /** 빈 칸을 채운다. 불 곁이면 판을 처음부터 다시 짠다. 골라 둔 스킬은 그대로 둔다. match가 false면 결을 보지 않는다. */
 export function autoFill(s: GameState, u: Unit, match = true): string | null {
   const b = u.cards!;

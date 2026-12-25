@@ -3,13 +3,16 @@ import { itemOf } from '../sim/arms';
 import { BUILDINGS, DAY, ERA_NAMES, ERAS, FACTIONS, HERO, JOBS, MATCH_SECONDS, SIEGE, SURVIVAL } from '../sim/config';
 import { eraProblem, studyRate } from '../sim/era';
 import { GOOD_NAMES, MATERIALS, RAW } from '../sim/goods';
-import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, skillsFor, VEHICLES, WEAPONS } from '../sim/items';
+import { AMMO, DISHES, GRADES, ITEMS, NPCS, SKILL_LEVEL, SKILLS, VEHICLES, WEAPONS } from '../sim/items';
+import { heroLevel } from '../sim/cards';
+import { skillAt } from '../sim/skills';
 import { carryMax, weaponOf } from '../sim/stats';
 import { techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import { landGains, tileShare } from '../sim/territory';
 import type { Building, BuildingType, Civ, Cost, Era, FactionId, GameState, Good, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
 import { cultureRate, landGoal } from '../sim/victory';
+import { levelRing } from './cards-window';
 import type { SquadView } from './command';
 import { button, clock, el, patch, set } from './dom';
 import { drawMap, type MapView, type Ping } from './draw-map';
@@ -74,7 +77,7 @@ export interface HudView {
 const WAR_NEAR = 180;
 
 const TOOLS: [string, IconName, string, (a: HudActions) => void][] = [
-  ['B', 'auto', '짓기', a => a.toggleWindow('build')], ['I', 'bag', '가방', a => a.toggleWindow('bag')], ['T', 'book', '기술', a => a.toggleWindow('tech')], ['J', 'follow', '직업', a => a.toggleWindow('job')],
+  ['B', 'auto', '짓기', a => a.toggleWindow('build')], ['I', 'bag', '가방', a => a.toggleWindow('bag')], ['K', 'card', '카드', a => a.toggleWindow('card')], ['T', 'book', '기술', a => a.toggleWindow('tech')], ['J', 'follow', '직업', a => a.toggleWindow('job')],
   ['L', 'trophy', '승리', a => a.toggleWindow('victory')], ['M', 'map', '지도', a => a.toggleMap(true)], ['P', 'gear', '멈춤', a => a.togglePause(true)],
 ];
 
@@ -342,7 +345,7 @@ export class Hud {
       return patch(this.target, `<div class="row">${buildingIcon(b.type)}<b>${BUILDINGS[b.type].name}</b><span class="dim">${FACTIONS[state.civs[b.civId].factionId].name} ${b.level}단계</span></div><div class="hp foe"><i style="width:${((b.hp / b.maxHp) * 100).toFixed(1)}%"></i></div>`);
     }
     const u = t.unit, c = state.civs[u.civId], hero = u.kind === 'hero', name = u.kind === 'hero' ? (u.name || `${FACTIONS[c.factionId].name} ${JOBS[u.job].name}`) : NPCS[u.kind].name;
-    patch(this.target, `<div class="row">${hero ? itemIcon(u.gear.weapon?.item ?? 'blade1') : unitIcon(u.kind)}<b>${name}</b><span class="dim">${c.wild ? '' : FACTIONS[c.factionId].name}${hero && u.gear.weapon ? ` ${ITEMS[u.gear.weapon.item].name}` : ''}${u.blocking ? ' 막는 중' : ''}</span></div><div class="hp foe"><i style="width:${((u.hp / u.maxHp) * 100).toFixed(1)}%"></i></div>`);
+    patch(this.target, `<div class="row">${hero ? itemIcon(u.gear.weapon?.item ?? 'blade1') : unitIcon(u.kind)}<b>${name}</b>${u.cards ? `<small class="foelv">${heroLevel(u)}레벨</small>` : ''}<span class="dim">${c.wild ? '' : FACTIONS[c.factionId].name}${hero && u.gear.weapon ? ` ${ITEMS[u.gear.weapon.item].name}` : ''}${u.blocking ? ' 막는 중' : ''}</span></div><div class="hp foe"><i style="width:${((u.hp / u.maxHp) * 100).toFixed(1)}%"></i></div>`);
   }
 
   // ---------- 오른쪽 위 ----------
@@ -377,7 +380,7 @@ export class Hud {
   private updateSelf(state: GameState, u: Unit): void {
     const m = masteryView(u, u.job), max = carryMax(state, u), load = u.carry, full = !!load && load.amount >= max - 0.01, meal = u.meal && u.meal.until > state.time ? u.meal : null;
     const gauge = (icon: IconName, name: string, value: number, low: number) => `<div class="gauge${value <= low ? ' low' : ''}" role="img" aria-label="${name} ${Math.round(value)}">${uiIcon(icon)}<div><i style="width:${Math.max(0, Math.min(100, value)).toFixed(0)}%"></i></div></div>`;
-    patch(this.self, `<div class="job">${jobIcon(u.job)}<b>${JOBS[u.job].name}</b><small>${m.level}단계</small><div class="xp"><i style="width:${(m.part * 100).toFixed(0)}%"></i></div></div>
+    patch(this.self, `<div class="job leveled">${levelRing(u)}${jobIcon(u.job)}<b>${JOBS[u.job].name}</b><small>${m.level}단계</small><div class="xp"><i style="width:${(m.part * 100).toFixed(0)}%"></i></div></div>
       ${state.mode === 'duel' ? '' : `<div class="needs">${gauge('fed', '배부름', u.fed, SURVIVAL.weak)}${gauge('warm', '온기', u.warmth, SURVIVAL.weak)}</div>
       <div class="load${full ? ' full' : ''}">${load ? `${goodIcon(load.kind)}<span>${GOOD_NAMES[load.kind]} <b>${Math.floor(load.amount)}</b>/${max}</span>` : `${uiIcon('bag')}<span class="dim">빈손</span>`}<div><i style="width:${load ? Math.min(100, (load.amount / max) * 100).toFixed(0) : 0}%"></i></div></div>`}
       ${meal ? `<div class="meal">${dishIcon(meal.dish)}<span>${DISHES[meal.dish].name}</span><small>${clock(meal.until - state.time)}</small></div>` : ''}
@@ -403,7 +406,7 @@ export class Hud {
     this.deck.classList.toggle('low', !down && part < 0.3);
     this.stFill.style.width = `${((u.stamina / HERO.stamina) * 100).toFixed(1)}%`;
     this.stFill.parentElement!.classList.toggle('low', u.stamina < HERO.dodge.cost);
-    const skills = skillsFor(u.job, kind), rank = masteryView(u, u.job).level, slotHtml = (body: string, key: string, what: string, name: string, o: { cd?: number; total?: number; off?: boolean; count?: string; color?: string } = {}) => {
+    const skills = [0, 1, 2].map(i => skillAt(u, i)!), rank = masteryView(u, u.job).level, slotHtml = (body: string, key: string, what: string, name: string, o: { cd?: number; total?: number; off?: boolean; count?: string; color?: string } = {}) => {
       const cd = o.cd ?? 0;
       return `<button type="button" class="slot${o.off || cd > 0 ? ' off' : ''}" data-do="${what}" title="${name}"${o.color ? ` style="--g:${o.color}"` : ''}>${body}<kbd>${key}</kbd>${o.count !== undefined ? `<b>${o.count}</b>` : ''}${cd > 0 ? `<i class="cool" style="--c:${((cd / (o.total || 1)) * 360).toFixed(0)}deg"></i><em>${cd >= 1 ? Math.ceil(cd) : cd.toFixed(1)}</em>` : ''}<span>${name}</span></button>`;
     };
@@ -416,7 +419,9 @@ export class Hud {
   private updateTools(state: GameState, civ: Civ, hero: Unit): void {
     const ready = nextEra(civ) !== null && !eraProblem(state, civ) || TECH_IDS.some(t => TECHS[t].era <= civ.era && !civ.techs.includes(t) && civ.knowledge >= techCost(civ, t, state.civs));
     const hall = state.buildings.find(b => b.civId === civ.id && b.type === 'hall');
-    for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
+    const picks = hero.cards?.offers.length ?? 0, tag = this.toolRow.querySelector<HTMLElement>('[data-key="K"]')!, many = tag.querySelector('.many') ?? tag.appendChild(el('i', 'many'));
+    set(many, picks ? String(picks) : ''); (many as HTMLElement).hidden = !picks;
+    for (const b of this.toolRow.children as unknown as HTMLElement[]) b.classList.toggle('news', (b.dataset.key === 'T' && ready) || (b.dataset.key === 'K' && picks > 0) || (b.dataset.key === 'J' && !!hall && dist(hall.pos, hero.pos) < 12 && hero.mastery[hero.job] < 1 && state.time < 60));
   }
 
   // ---------- 시작과 끝 ----------

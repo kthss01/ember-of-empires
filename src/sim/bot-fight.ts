@@ -2,10 +2,11 @@ import { count, mine, press, putOff, ready, walk, walkTo, type Ctx } from './bot
 import { charger, engage, engineFor, horseOf, joust } from './bot-ride';
 import { armsOf } from './arms';
 import { BODY, CAMPS, HERO, SIEGE } from './config';
-import { isBeast, NPCS, SKILL_LEVEL, SKILLS as SPECS, skillsFor } from './items';
+import { isBeast, NPCS, SKILL_LEVEL, SKILLS as SPECS } from './items';
 import { atWar, mayHurt } from './law';
 import { hostile, unitById } from './npc';
 import { gap, isBarrier } from './shape';
+import { skillAt } from './skills';
 import { bowSpeed, EYE, lead, previewShot, velocityOf } from './shots';
 import { damageOf, guardOf, level, weaponOf } from './stats';
 import type { Building, Camp, GameState, Order, SkillId, Unit, Vec2 } from './types';
@@ -39,7 +40,8 @@ export function canClear(c: Ctx, camp: Camp): boolean {
 // ---------- 맞붙어 싸우기 ----------
 
 /** 스킬마다 쓰기 좋은 거리 */
-const NEAR: Partial<Record<SkillId, [number, number]>> = { dash: [2, 6], bash: [0, 2.1], whirl: [0, 2.6], pierce: [0, 4.8], sweep: [0, 3.4], leap: [4, 7.5], cleave: [0, 2.6], hook: [2.5, 4.8], frenzy: [0, 3], smash: [0, 3], quake: [0, 6], roar: [0, 5], fan: [0, 16], backstep: [0, 7], longshot: [8, 26], steady: [6, 30], butt: [0, 2], volley: [4, 40], flask: [3, 13] };
+const NEAR: Partial<Record<SkillId, [number, number]>> = { dash: [2, 6], bash: [0, 2.1], whirl: [0, 2.6], pierce: [0, 4.8], sweep: [0, 3.4], leap: [4, 7.5], cleave: [0, 2.6], hook: [2.5, 4.8], frenzy: [0, 3], smash: [0, 3], quake: [0, 6], roar: [0, 5], fan: [0, 16], backstep: [0, 7], longshot: [8, 26], steady: [6, 30], butt: [0, 2], volley: [4, 40], flask: [3, 13] ,
+  reed: [0, 5], wave: [0, 3.4], thorns: [0, 3.4], wheel: [0, 3], stump: [0, 3], grit: [0, 12], bell: [0, 3], crater: [0, 3.8], string: [3, 18], emberfall: [6, 22], nail: [3, 20], scatter: [0, 6], stakes: [0, 3.8], smoke: [0, 5] };
 
 /** 지금 상대해야 할 적. 덤벼드는 야만인과 짐승, 다칠 수 있는 자리의 다른 문명 */
 export function findFoe(c: Ctx, range: number): Unit | null {
@@ -135,12 +137,25 @@ function worth(c: Ctx, id: SkillId, foe: Unit, d: number): number {
     case 'steady': return u.reloadAt - state.time < 1 && d > 7 ? 1.4 : -1;
     case 'butt': return d < 2 ? 2.6 : -1;
     case 'volley': return u.reloadAt - state.time > 2.2 ? 1.8 : -1;
+    case 'reed': return reeling ? 2.6 : open ? 1.5 : weak ? 0.2 : 0.8;
+    case 'wave': return reeling ? 2.8 : open || many > 1 ? 1.8 : foe.blocking || weak ? -1 : 0.6;
+    case 'thorns': return reeling ? 2.4 : open ? 1.8 : foe.blocking || weak ? -1 : 0.7;
+    case 'wheel': return many > 1 ? 2.6 : foe.act && !foe.act.done ? 1.4 : weak ? -1 : 0.6;
+    case 'stump': return foe.slow.until > state.time ? 2.6 : open || foe.blocking ? 1.6 : 0.5;
+    case 'grit': return u.hp < u.maxHp * 0.5 ? 2.8 : -1;
+    case 'bell': return many > 1 ? 2.2 : foe.blocking || open ? 1.5 : 0.6;
+    case 'crater': return foe.slow.until > state.time ? -1 : many > 1 ? 2.4 : 0.9;
+    case 'string': return weak ? 0.4 : 1.5;
+    case 'emberfall': return many > 1 ? 2.2 : foe.act || foe.draw > 0 || !foe.hero ? 1.4 : 0.6;
+    case 'nail': return u.ammo < 1 || foe.slow.until > state.time ? -1 : d < 12 ? 1.8 : 0.8;
+    case 'scatter': return u.ammo < 1 ? -1 : d < 4.5 ? 2.6 : 0.8;
+    case 'stakes': case 'smoke': return foe.slow.until > state.time ? -1 : many > 1 || u.hp < u.maxHp * 0.6 ? 2 : 1;
     default: return 1;
   }
 }
 /** 형편에 맞는 스킬을 고른다. 쉬움은 드물게, 아무거나 쓴다. */
 function castSkill(c: Ctx, foe: Unit, d: number): boolean {
-  const { state, u, skill } = c, list = skillsFor(u.job, weaponOf(u));
+  const { state, u, skill } = c, list = [0, 1, 2].map(i => skillAt(u, i)!);
   if (u.act || random(state) > skill.cast || (u.job === 'soldier' && !u.gear.weapon) || !ready(c, '*skill')) return false;
   let best = -1, bestScore = skill.charge ? 0.35 : -9;
   for (let slot = 0; slot < 3; slot++) {

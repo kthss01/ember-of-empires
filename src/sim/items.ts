@@ -180,7 +180,7 @@ export const SKILLS: Record<SkillId, SkillSpec> = {
   quick: { name: '빠른 손', desc: '가까운 벼림터의 가공을 20초 앞당깁니다', cooldown: 26, stamina: 16, windup: 0.4, total: 0.8 },
   whet: { name: '숫돌 갈기', desc: '20초 동안 나와 가까운 용병의 피해가 25% 커집니다', cooldown: 45, stamina: 20, windup: 0.5, total: 0.9 },
   // 카드로 얻는 스킬. 무기와 자리는 card-list.ts에 있다.
-  reed: { name: '갈대 베기', desc: '한 번 베고 뒤로 물러납니다. 비틀거리는 적에게 훨씬 아픕니다', cooldown: 7, stamina: 16, windup: 0.24, total: 0.66, move: -2.6 },
+  reed: { name: '갈대 베기', desc: '파고들어 한 번 베고 뒤로 물러납니다. 비틀거리는 적에게 훨씬 아픕니다', cooldown: 6, stamina: 14, windup: 0.24, total: 0.66, move: 3.5 },
   wave: { name: '잇단 물결', desc: '앞으로 나아가며 좌우로 세 번 벱니다', cooldown: 14, stamina: 28, windup: 0.26, total: 1.22, move: 3 },
   thorns: { name: '가시 세우기', desc: '제자리에서 세 번 빠르게 찌릅니다', cooldown: 10, stamina: 20, windup: 0.26, total: 0.98 },
   wheel: { name: '창 바퀴', desc: '창을 두 바퀴 돌려 둘레를 밀어냅니다. 도는 동안 피해를 30% 덜 받습니다', cooldown: 16, stamina: 28, windup: 0.34, total: 1.16 },
@@ -190,7 +190,7 @@ export const SKILLS: Record<SkillId, SkillSpec> = {
   crater: { name: '구덩이', desc: '발밑을 찍어 둘레의 적을 3초 동안 크게 느리게 합니다', cooldown: 13, stamina: 26, windup: 0.5, total: 1 },
   string: { name: '이어 쏘기', desc: '한 곳으로 화살 세 대를 잇달아 쏩니다', cooldown: 8, stamina: 18, windup: 0.4, total: 0.95 },
   emberfall: { name: '불씨 화살', desc: '높이 쏘아 떨어진 자리를 불태웁니다', cooldown: 16, stamina: 26, windup: 0.6, total: 0.95 },
-  nail: { name: '못박는 총알', desc: '맞은 적을 2.5초 동안 절반으로 느리게 합니다. 총알을 하나 씁니다', cooldown: 12, stamina: 16, windup: 0.4, total: 0.75 },
+  nail: { name: '못박는 총알', desc: '맞은 적을 잠깐 30% 느리게 합니다. 총알을 하나 씁니다', cooldown: 12, stamina: 16, windup: 0.4, total: 0.75 },
   scatter: { name: '흩어 쏘기', desc: '가까이에 총알 다섯 알을 흩뿌립니다. 총알을 하나 씁니다', cooldown: 11, stamina: 20, windup: 0.32, total: 0.75 },
   seed: { name: '씨 남기기', desc: '한 번에 많이 캐는데 자원은 절반만 줄어듭니다', cooldown: 14, stamina: 20, windup: 0.4, total: 0.75 },
   float: { name: '짐 띄우기', desc: '들고 있는 것을 그 자리에서 곳간으로 보냅니다', cooldown: 40, stamina: 24, windup: 0.5, total: 0.9 },
