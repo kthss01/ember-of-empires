@@ -1,7 +1,7 @@
 import { count, press, putOff, ready, SKILLS, walk, walkTo, type Ctx } from './bot-body';
 import { alarmAt, canClear, command, duel, findFoe, flee, pickTarget, shouldFlee, storm } from './bot-fight';
 import { crowded, getOff, horseOf, ladenBy } from './bot-ride';
-import { changeJob, choose, chores, perform, setGoal } from './bot-plan';
+import { changeJob, choose, chores, perform, setGoal, shun } from './bot-plan';
 import { SIEGE } from './config';
 import { atWar } from './law';
 import { gap } from './shape';
@@ -31,7 +31,7 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
     return c.out;
   }
   const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, camping || shot || bot.goal === 'defend' ? 24 : 12);
-  if (state.time < (bot.fleeUntil ?? 0) || (foe && shouldFlee(c, foe))) { command(c, { type: 'follow', unitId: u.id }); flee(c); drop(c); return c.out; }
+  if (state.time < (bot.fleeUntil ?? 0) || (foe && shouldFlee(c, foe))) { command(c, { type: 'follow', unitId: u.id }); flee(c); shun(c); drop(c); return c.out; }
   if (foe) { command(c, camping || dist(u.pos, hall.pos) > 30 ? { type: 'follow', unitId: u.id } : { type: 'auto' }); duel(c, foe); bot.markAt = state.time; return c.out; }
   bot.foeId = null;
   if (war(c)) return c.out;
