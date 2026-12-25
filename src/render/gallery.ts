@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import { BUILDINGS, CAMPS, ERA_NAMES, FACTIONS, UPGRADE } from '../sim/config';
-import type { BuildingType, Era, FactionId } from '../sim/types';
+import type { BuildingType, Era, FactionId, VehicleType } from '../sim/types';
 import { buildingModel, extraModel } from './architecture';
 import { sizeOf } from './builds/sizes';
 import { campLook } from './camps';
 import type { Spot } from './kit';
 import { glowing, Life, steady, swaying, swayingDepth } from './life';
 import { MOOD } from './mood';
+import { vehicleModel } from './vehicles';
 
 // 건물을 시대, 진영, 등급별로 늘어놓고 보는 개발용 화면(gallery.html). 게임에는 들어가지 않는다.
 // 브라우저 콘솔에서 __gallery로 무엇을 볼지 고르고, 끌어서 돌리고 굴려서 당겨 본다.
 // __gallery.built = 0~1로 짓는 차례를 본다(바꾼 뒤 grid나 type을 다시 부른다).
 // __gallery.camps()는 야만인 야영지를 등급(줄)과 시대(칸)로 늘어놓는다. camps([3], [0, 1, 2, 3, 4], true)처럼 고르고, 셋째 값이 true면 몰아낸 뒤의 모습이다.
+// __gallery.rides()는 문명 고유 탈것 넷을 늘어놓는다. rides(['horse', 'cart'], ['moru'])처럼 종류와 문명을 고를 수 있다. 부품은 제자리에 붙인 채 서 있다.
 // 다 지은 건물은 살아 움직인다(life.ts): __gallery.play()로 시계를 돌리거나 멈추고, clock(초), wind(0~1), night(0~1)를 바꾼 뒤 draw()로 한 장을 본다.
 type Cell = { type: BuildingType; f: FactionId; era: Era; level: number };
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -136,6 +138,22 @@ const G = {
       if (G.opts.labels) { const s = label(`${CAMPS[level].names[era]} · ${ERA_NAMES[era as Era]} ${level}등급 · ${Math.round(tris(gone ? look.dead : look.live) + (gone ? 0 : tris(look.glow)))}`); s.scale.multiplyScalar(2.6); s.position.set(x, 0.4, z + step * 0.47); shown.add(s); }
     }));
     Object.assign(G.cam, { x: 0, z: 0, y: 1.5, dist: Math.max(eras.length * step * 0.82, levels.length * step * 1.5) + 8 });
+    return G.draw();
+  },
+  /** 탈것: 고유 탈것 넷(전차, 거북 충차, 줄당김 투석기, 통나무배)이나 고른 종류. 문명은 차례대로 돌려 쓴다. 빨간 사람은 키 1.8m */
+  rides(types: VehicleType[] = ['chariot', 'tortoise', 'puller', 'canoe'], factions: FactionId[] = ['irang', 'moru', 'seori', 'neoul']): string {
+    wipe(); G.cells = [];
+    const step = 8.5, tris = (g: THREE.BufferGeometry) => g.getAttribute('position').count / 3;
+    types.forEach((type, i) => {
+      const f = factions[i % factions.length], m = vehicleModel(type, f), x = (i - (types.length - 1) / 2) * step, root = new THREE.Group();
+      const add = (geo: THREE.BufferGeometry, at: [number, number, number] = [0, 0, 0]) => { const mesh = new THREE.Mesh(geo, solid); mesh.castShadow = mesh.receiveShadow = true; mesh.position.set(...at); mesh.name = 'part'; root.add(mesh); return mesh; };
+      add(m.body).name = 'body';
+      for (const [name, p] of Object.entries(m.parts)) add(p.geo, p.at).name = name;
+      root.position.set(x, 0, 0); root.name = type; shown.add(root);
+      if (G.opts.man) { const p = man(); p.position.set(x + 2.6, 0, -1); shown.add(p); }
+      if (G.opts.labels) { const s = label(`${type} · ${FACTIONS[f].name} · ${Math.round(tris(m.body) + Object.values(m.parts).reduce((n, p) => n + tris(p.geo), 0))}`); s.scale.multiplyScalar(0.62); s.position.set(x, 0.3, 3.6); shown.add(s); }
+    });
+    Object.assign(G.cam, { x: 0, z: 0, y: 1.4, dist: Math.max(14, types.length * step * 0.9) });
     return G.draw();
   },
   /** 삼각형 수(네 진영 평균): 건물마다 시대별로 등급 1/2/3 */

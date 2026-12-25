@@ -2,40 +2,14 @@ import * as THREE from 'three';
 import type { Vehicle } from '../sim/types';
 import { Kit, type P3 } from './kit';
 import type { Model } from './engines';
-import { horseBody, horseLegs } from './horse';
+import { CHARIOT, chariot } from './rides/chariot';
 
-// 문명마다 하나씩인 탈것: 거북 충차, 두 바퀴 전차, 줄당김 투석기, 통나무배. 앞은 z+. 아직 임시 모습이라 모델 세션이 다시 만들 때까지 쓴다.
+// 문명마다 하나씩인 탈것: 거북 충차, 두 바퀴 전차, 줄당김 투석기, 통나무배. 앞은 z+. 본모습은 rides/ 아래에 하나씩 있다. 여기 남은 것은 아직 임시 모습이다.
 
 const make = (f: (k: Kit) => void) => { const k = new Kit(); f(k); return k.build().solid; };
-const WOOD = '#9a6f42', DARK = '#6d4c30', PALE = '#c49a65', ROPE = '#c9b07a', BRONZE = '#b8823c', HIDE = '#a5805a', IRON = '#5a5f63', REED = '#c8b070';
+const WOOD = '#9a6f42', DARK = '#6d4c30', PALE = '#c49a65', ROPE = '#c9b07a', BRONZE = '#b8823c', HIDE = '#a5805a', IRON = '#5a5f63';
 const axle = (k: Kit, r: number, l: number, color: string, x: number, y: number, z: number, seg = 10) => k.add(new THREE.CylinderGeometry(r, r, l, seg).rotateZ(Math.PI / 2).translate(x, y, z), color);
 const rod = (k: Kit, r0: number, r1: number, l: number, color: string, x: number, y: number, z: number, seg = 10) => k.add(new THREE.CylinderGeometry(r0, r1, l, seg).rotateX(Math.PI / 2).translate(x, y, z), color);
-const spoked = (r: number, w: number, n: number) => make(k => {
-  k.add(new THREE.TorusGeometry(r - 0.05, 0.05, 6, 20).scale(1, 1, w / 0.1).rotateY(Math.PI / 2), DARK); axle(k, 0.09, w + 0.16, BRONZE, 0, 0, 0, 8);
-  for (let i = 0; i < n; i++) k.add(new THREE.BoxGeometry(w * 0.6, r * 1.9, 0.05).rotateX((i * Math.PI) / n), PALE);
-});
-
-/** 신왕국의 가벼운 전차: 살이 여섯인 바퀴 둘, 앞이 둥글고 뒤가 트인 몸, 말 두 마리 */
-function chariot(cloth: string, trim: string): Model {
-  const SIZE = 0.86, Z = 1.55;
-  const body = make(k => {
-    k.box(1.06, 0.07, 0.86, WOOD, 0, 0.5, -0.62); axle(k, 0.055, 1.62, DARK, 0, 0.5, -0.86);
-    // 앞과 옆을 두르는 낮은 난간. 뒤는 트여 있다.
-    const rail = (y: number): P3[] => Array.from({ length: 9 }, (_, i) => { const a = (i / 8) * Math.PI; return [Math.cos(a) * 0.53, y - 0.16 * (1 - Math.sin(a)), -0.72 + Math.sin(a) * 0.55]; });
-    for (const [y, r, c] of [[1.32, 0.05, DARK], [0.9, 0.035, PALE]] as const) { const p = rail(y); for (let i = 0; i < 8; i++) k.beam(p[i], p[i + 1], r, c); }
-    for (let i = 0; i <= 8; i += 2) { const p = rail(1.32)[i]; k.beam([p[0], 0.54, p[2]], p, 0.04, DARK); }
-    k.add(new THREE.CylinderGeometry(0.52, 0.52, 0.52, 14, 1, true, -1.15, 2.3).translate(0, 0.82, -0.7), cloth); k.add(new THREE.CylinderGeometry(0.53, 0.53, 0.06, 14, 1, true, -1.15, 2.3).translate(0, 1.05, -0.7), trim);
-    // 화살통과 활집, 채와 멍에
-    k.add(new THREE.CylinderGeometry(0.09, 0.07, 0.62, 8).rotateX(0.35).translate(0.58, 0.92, -0.62), BRONZE); for (const z of [-0.5, -0.44, -0.4]) k.add(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 4).translate(0.58 + z * 0.05, 1.28, z), REED);
-    k.beam([0, 0.52, -0.3], [0, 1.06, 1.5], 0.07, WOOD); k.beam([-0.66, 1.14, 1.72], [0.66, 1.14, 1.72], 0.07, DARK); for (const s of [-1, 1]) k.beam([s * 0.46, 1.3, 1.95], [s * 0.18, 1.32, -0.2], 0.018, DARK);
-  });
-  const horse = horseBody(cloth, trim, false), legs = horseLegs(), parts: Model['parts'] = { wheelL: { geo: spoked(0.5, 0.07, 3), at: [0.74, 0.5, -0.86] }, wheelR: { geo: spoked(0.5, 0.07, 3), at: [-0.74, 0.5, -0.86] } };
-  for (const [n, x] of [['', 0.46], ['2', -0.46]] as const) {
-    parts[`team${n}`] = { geo: horse.clone().scale(SIZE, SIZE, SIZE), at: [x, 0, Z] };
-    for (const [name, p] of Object.entries(legs)) parts[name + n] = { geo: p.geo.clone().scale(SIZE, SIZE, SIZE), at: [x + p.at[0] * SIZE, p.at[1] * SIZE, Z + p.at[2] * SIZE] };
-  }
-  return { body, top: 2.8, parts };
-}
 
 /** 거북 지붕을 씌운 충차: 겹친 판이 옆까지 내려오고 숫양 머리가 앞으로 나온다. */
 function tortoise(cloth: string, trim: string): Model {
@@ -107,7 +81,7 @@ export const CARRY = 1.62;
 /** 탄 사람이 서는 자리 [옆, 높이, 앞] */
 export function ownSeat(v: Vehicle, id: number, afloat: boolean): P3 {
   const i = v.rider === id ? -1 : v.crew?.indexOf(id) ?? -1, side = i % 2 ? -1 : 1;
-  if (v.type === 'chariot') return v.crew ? [i < 0 ? 0.25 : -0.25, 0.54, -0.68] : [0, 0.54, -0.66];
+  if (v.type === 'chariot') return v.crew ? [i < 0 ? 0.25 : -0.25, CHARIOT.floor, -0.68] : [0, CHARIOT.floor, -0.66];
   if (v.type === 'tortoise') return i < 0 ? [-0.62, 0, -1.2] : i < 2 ? [side * 0.62, 0, -0.1] : [0.62, 0, -1.2];
   if (v.type === 'puller') return i < 0 ? [0.45, 0, -2.0] : [(i - 1) * 0.62, 0, 1.95];
   const z = [-1.3, 1.35, 0.1, -0.55][i + 1];
