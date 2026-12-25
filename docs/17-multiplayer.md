@@ -292,6 +292,8 @@ node server/lagtest.mjs smooth [분]
 node server/lagtest.mjs duel [번] [무기들] [경우 0~3] [되돌리는 틱들]
 ```
 
+`check:net`의 화면은 AI의 머리를 빌려 누르므로 AI가 쓰지 않는 명령(옮겨 짓기, 밑그림)은 지나가지 않고, 돌던지기와 고유 탈것은 판에 따라 나올 때만 지나간다. 이 넷은 `tests/net-commands.test.ts`가 두 놀이에서 직접 누른다. 사람만 쓰는 새 명령을 만들면 여기에 더한다. 시험에서 `server/soak`을 바로 부르면 같은 이름의 `soak.mjs`가 먼저 잡혀 60분을 돌리므로, 견주는 함수는 `server/trial`에서 가져온다.
+
 규칙이 바뀌어 보내는 양이나 값이 크게 달라지면 이 문서의 표를 고친다.
 
 ## 11. 켜서 해 보기

@@ -4,7 +4,7 @@ import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS } from '../sim/config';
 import { eraCost, eraProblem } from '../sim/era';
 import { costEntries, GOOD_NAMES, NODES, RECIPES } from '../sim/goods';
 import { BOMBS, ITEMS, NPCS, VEHICLES } from '../sim/items';
-import { knows, NEEDS, SPREAD, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
+import { knownBy, knows, NEEDS, SPREAD, techCost, TECH_IDS, TECHS, techsOf } from '../sim/techs';
 import type { BuildingType, Civ, Era, GameState, Good, ItemId, ResourceKind, TechId, VehicleType } from '../sim/types';
 import type { Tools } from './cards-window';
 import { clock } from './dom';
@@ -50,7 +50,7 @@ export class TechView {
 
   private tile(state: GameState, civ: Civ, id: TechId, i: number, t: Tools): string {
     const s = TECHS[id], mood = techMood(state, civ, id), price = techCost(civ, id, state.civs), idea = civ.insights.includes(id), off = Math.round(insightOff(civ) * 100), gets = unlocks(id);
-    const known = state.civs.filter(c => c.id !== civ.id && !c.wild && c.techs.includes(id)).length, was = price < s.cost ? `<s>${s.cost}</s>` : '';
+    const known = knownBy(civ, id, state.civs), was = price < s.cost ? `<s>${s.cost}</s>` : '';
     const badge = { done: '<em class="tw-got">배움</em>', can: `<em class="tw-buy"><kbd>${i + 1}</kbd> 배우기 ${was}${price}</em>`, short: `<em class="tw-cost"><small>${clock(waitFor(state, civ, price))} 뒤</small>지식 ${was}${price}</em>`, later: `<em class="tw-cost">${uiIcon('lock')}${was}${price}</em>` }[mood];
     const cheap = mood === 'done' ? '' : `<small class="tw-tip${idea ? ' tw-idea' : ''}">${idea ? `깨달음을 얻어 ${off}% 싸졌습니다` : `깨달음(−${off}%): ${s.hint}`}${known ? `<br>${known}개 문명이 알아 ${Math.round(Math.min(SPREAD.max, known * SPREAD.each) * 100)}% 쌉니다` : ''}</small>`;
     return t.btn(`${techIcon(id)}<span class="tw-head"><b>${s.name}</b>${badge}</span><span class="tw-desc">${s.desc}</span>${gets.length ? `<span class="tw-gets">${gets.map(g => `<span>${g.icon}${g.name}</span>`).join('')}</span>` : ''}${cheap}`,
