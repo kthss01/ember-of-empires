@@ -9,6 +9,7 @@ import { ownerAt } from './law';
 import { knows } from './techs';
 import type { BuildingType, Building, Civ, Gear, GameState, ItemId, Job, ResourceKind, Slot, Unit, WeaponKind } from './types';
 import { NODES } from './goods';
+import { linkPower } from './links';
 import { gap } from './shape';
 
 // 장비, 숙련, 기술, 정책, 음식이 더해진 값은 모두 여기서 센다. 다른 파일에서 따로 곱하지 않는다.
@@ -28,9 +29,12 @@ const byComfort = (u: Unit, cozy: number, weak: number, spent: number): number =
 /** 이 장신구를 찼으면 등급 배율(1 이상), 아니면 0. 장신구 효과에 곱해 쓴다. 두 자리 가운데 어디에 차도 같다. */
 export const charmPower = (u: Unit, item: ItemId): number => { const g = u.gear.charm?.item === item ? u.gear.charm : u.gear.charm2; return g?.item === item ? gearPower(g) : 0; };
 
+/** 줄지어 선 살림집이 더하는 체력과, 벼림터 곁의 수련터가 용병에게 더하는 체력 */
+const lifeLinks = (s: GameState, id: number): number => s.buildings.reduce((n, b) => n + (b.civId === id && b.type === 'house' ? linkPower(s, b, 'life') : 0), 0);
+const drillLink = (s: GameState, id: number): number => s.buildings.reduce((n, b) => (b.civId === id && b.type === 'barracks' ? Math.max(n, linkPower(s, b, 'drill')) : n), 0);
 export const maxHpOf = (s: GameState, u: Unit): number =>
-  u.kind === 'hero' ? Math.round(HERO.hp + sum(u, 'hp') + powerOf(s, u.civId, 'house') * 12 + (heroLevel(u) - 1) * LEVEL.hp + cardSum(u, 'hp') + perkSum(u, 'thick'))
-    : Math.round(npcOf(u).hp * (u.power ?? 1) * (knows(s.civs[u.civId], 'drill') ? 1.2 : 1) * (1 + arsenalOf(s.civs[u.civId])));
+  u.kind === 'hero' ? Math.round(HERO.hp + sum(u, 'hp') + powerOf(s, u.civId, 'house') * 12 + lifeLinks(s, u.civId) + (heroLevel(u) - 1) * LEVEL.hp + cardSum(u, 'hp') + perkSum(u, 'thick'))
+    : Math.round(npcOf(u).hp * (u.power ?? 1) * (knows(s.civs[u.civId], 'drill') ? 1.2 : 1) * (1 + arsenalOf(s.civs[u.civId]) + (s.civs[u.civId].wild ? 0 : drillLink(s, u.civId))));
 export const guardOf = (u: Unit): number => Math.min(0.6, sum(u, 'guard'));
 export const warmOf = (s: GameState, u: Unit): number => Math.min(1, sum(u, 'warm') + perkSum(u, 'cozy') + (traitOf(s.civs[u.civId]).cold ?? 0) + (meal(u)?.warm ?? 0));
 
@@ -86,7 +90,7 @@ export const carryMax = (s: GameState, u: Unit): number => Math.round((HERO.carr
 export function refineRate(s: GameState, b: Building): number {
   let help = 1;
   for (const u of s.units) if (u.hero && u.civId === b.civId && u.activity !== 'down' && jobShare(u, 'crafter') && gap(b, u.pos) < HERO.near * 2) help = Math.max(help, 1 + (0.5 + (level(u, 'crafter') - 1) * 0.15) * jobShare(u, 'crafter') + cardSum(u, 'sidefire'));
-  return levelPower(b) * help * (1 + (knows(s.civs[b.civId], 'assembly') ? 0.4 : 0) + (powerOf(s, b.civId, 'glasshall') ? 0.4 : 0)) * divisionOf(s, b);
+  return levelPower(b) * (1 + linkPower(s, b, 'refine')) * help * (1 + (knows(s.civs[b.civId], 'assembly') ? 0.4 : 0) + (powerOf(s, b.civId, 'glasshall') ? 0.4 : 0)) * divisionOf(s, b);
 }
 /** 건물에 주는 피해에 기술이 곱하는 값 */
 export const wreckPower = (c: Civ): number => 1 + (knows(c, 'siegecraft') ? 0.5 : 0);

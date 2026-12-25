@@ -18,3 +18,6 @@
 .fix { display: grid; gap: .5rem; align-content: start; } .mend { grid-template-columns: repeat(auto-fill, var(--cell)); max-width: none; }
 .job1 { display: grid; gap: .35rem; border-top: 1px solid var(--line); padding-top: .5rem; } .job1 h3 { display: flex; align-items: center; justify-content: space-between; } .job1 h3 .cost { font-weight: 400; font-size: var(--t2); }
 @media (prefers-reduced-motion: no-preference) { .reveal.hide .pic { animation: knock .3s ease-in-out infinite alternate; } @keyframes knock { to { scale: 1.08; rotate: 3deg; } } .reveal:not(.hide) .pic { animation: pop .3s ease-out; } @keyframes pop { from { scale: 1.5; opacity: 0; } } }
+/* 단계가 넷, 다섯으로 늘면 칸이 좁아져 '지금보다 좋음'이 잘린다. 옆의 견주기 판과 그림을 줄여 글자 자리를 낸다. */
+.bench:has(.many) { grid-template-columns: minmax(0, 1fr) 16rem; gap: .9rem; } .matrix.many { grid-template-columns: 4rem minmax(0, 1fr); column-gap: .4rem; }
+#ui .many .kinds:not(.two) .make { grid-template-columns: 2.1rem minmax(0, 1fr); gap: .3rem; padding-right: .15rem; } .many .kinds:not(.two) .pic { width: 2.1rem; height: 2.1rem; } .many .kinds:not(.two) .pic .ico { width: 1.9rem; height: 1.9rem; }

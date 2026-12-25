@@ -16,6 +16,7 @@
     {"name":"game-p2p","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5196","--strictPort"],"env":{"VITE_MEET_URL":"ws://127.0.0.1:5195"},"port":5196,"autoPort":false},
     {"name":"game-meet","runtimeExecutable":"npm","runtimeArgs":["run","meet"],"port":5195,"autoPort":false},
     {"name":"game-server","runtimeExecutable":"npm","runtimeArgs":["run","server"],"port":5190},
+    {"name":"game-sandbox","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5191","--strictPort"],"port":5191},
     {"name":"game-cards","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5186","--strictPort"],"port":5186},
     {"name":"game-bag","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5187","--strictPort"],"port":5187},
     {"name":"game-vehicles","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5188","--strictPort"],"port":5188},

@@ -3,6 +3,7 @@ import { extraLimit, mayCamp } from './civs';
 import { heightOf, landOf, sample, siteProblem, type Land } from './land';
 import { along, between, corners, gapTo, isBarrier, toLocal, toWorld } from './shape';
 import { costEntries, GOOD_NAMES, NODES, PRODUCE, startCost, TITHE } from './goods';
+import { linkedPower } from './links';
 import { powerOf } from './stats';
 import { knows, NEEDS, TECHS } from './techs';
 import { wonderLock } from './wonders';
@@ -43,7 +44,7 @@ export const tileShare = (state: GameState, civId: number): number => tileCount(
 export const MARKET_GOLD = 4;
 /** 1분에 들어오는 금: 땅에서 걷는 금과 장터 */
 export function goldRate(state: GameState, civId: number): number {
-  return (tileCount(state, civId) * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1) + powerOf(state, civId, 'market') * MARKET_GOLD) * (powerOf(state, civId, 'lighthouse') ? 1.4 : 1);
+  return (tileCount(state, civId) * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1) + (powerOf(state, civId, 'market') + linkedPower(state, civId, 'market', 'gold')) * MARKET_GOLD) * (powerOf(state, civId, 'lighthouse') ? 1.4 : 1);
 }
 /** 땅 안의 자원에서 1분에 저절로 모이는 것. 캘 줄 아는 자원만 모이고, 바닥나 다시 자라는 자리도 그대로 준다. */
 export function landYield(state: GameState, civId: number): Cost {
@@ -123,8 +124,31 @@ export function placementIssue(state: GameState, civId: number, type: BuildingTy
   // 자재는 짓는 동안 단계마다 들어간다. 놓을 때는 첫 단계만큼만 있으면 된다.
   return canAfford(state.civs[civId].stock, startCost(type)) ? null : { text: '터를 닦을 자재가 부족합니다' };
 }
-/** 시대와 자재는 빼고 자리만 본다. */
-export function siteIssue(state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0): PlaceIssue | null {
+/** 한 문명이 놓아둘 수 있는 밑그림의 수 */
+export const PLAN_MAX = 12;
+/** 밑그림을 놓을 수 없는 까닭. 자재는 보지 않는다. */
+export function planIssue(state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0): PlaceIssue | null {
+  const lock = buildingLock(state, civId, type) ?? (state.buildings.filter(b => b.plan && b.civId === civId).length >= PLAN_MAX ? `밑그림은 ${PLAN_MAX}개까지 놓을 수 있습니다. 놓은 것부터 지어 주세요` : null);
+  return lock ? { text: lock } : siteIssue(state, civId, type, at, rot);
+}
+/** 가리킨 자리에 놓을 수 없으면 가장 가까운 놓을 수 있는 자리로 비킨다. 거리가 비슷하면 toward 쪽을 고른다. 마지막 고리 안에 없으면 그대로 둔다. */
+const NUDGES = [0.6, 1.2, 2, 3, 4.2, 5.6, 7.2, 9, 11, 13.5, 16];
+export const NUDGE = NUDGES[NUDGES.length - 1];
+export function nudge(state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0, toward: Vec2 = at, skip?: number): Vec2 {
+  const issue = siteIssue(state, civId, type, at, rot, skip);
+  if (!issue || (!issue.buildings && !issue.corners && !issue.nodes)) return at;
+  const base = Math.atan2(toward.x - at.x, toward.z - at.z), free = (p: Vec2) => !siteIssue(state, civId, type, p, rot, skip);
+  for (const [k, r] of NUDGES.entries()) for (let i = 0; i < 16; i++) {
+    const a = base + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * (Math.PI / 8), on = (d: number) => ({ x: at.x + Math.sin(a) * d, z: at.z + Math.cos(a) * d });
+    if (!free(on(r))) continue;
+    let near = k ? NUDGES[k - 1] : 0, far = r; // 고리 사이를 좁혀 바짝 붙인다.
+    for (let j = 0; j < 4; j++) { const mid = (near + far) / 2; if (free(on(mid))) far = mid; else near = mid; }
+    return on(far);
+  }
+  return at;
+}
+/** 시대와 자재는 빼고 자리만 본다. skip은 옮기려는 건물이라 자리를 막지 않는다. */
+export function siteIssue(state: GameState, civId: number, type: BuildingType, at: Vec2, rot = 0, skip?: number): PlaceIssue | null {
   const only = (text: string): PlaceIssue => ({ text }), spec = BUILDINGS[type];
   const i = tileIndex(at);
   if (!(i >= 0) || !Number.isFinite(rot)) return only('지도 밖입니다');
@@ -142,7 +166,7 @@ export function siteIssue(state: GameState, civId: number, type: BuildingType, a
   if (out.length) return { text: '한쪽 귀퉁이가 우리 땅 밖입니다', corners: out };
   const posts = type !== 'outpost' || ruinFor(state, civId, at) ? [] : state.buildings.filter(b => b.type === type && b.civId === civId && dist(b.pos, at) < SPACING.outpost);
   if (posts.length) return { text: `봉화대끼리는 ${SPACING.outpost}m 넘게 띄워야 합니다`, buildings: posts.map(b => b.id) };
-  const close = state.buildings.filter(b => tooClose(b, type, at, rot));
+  const close = state.buildings.filter(b => b.id !== skip && tooClose(b, type, at, rot));
   if (close.length) return { text: closeText(close, type, at, rot), buildings: close.map(b => b.id) };
   const stuck = state.nodes.filter(n => n.amount > 0 && !CLEARED.includes(n.kind) && gapTo(type, at, rot, n.pos) < SPACING.node);
   if (stuck.length) return { text: `${GOOD_NAMES[stuck[0].kind]}이(가) 자리를 막고 있습니다. 캐면 지을 수 있습니다`, nodes: stuck.map(n => n.id) };
@@ -211,7 +235,7 @@ function barrierEnd(state: GameState, civId: number, at: Vec2, not?: Vec2): Vec2
  * from에서 to까지 성벽을 잇는 자리. 양 끝은 가까운 우리 성벽의 끝에 붙는다.
  * 붙은 끝에 닿을 때는 틈이 남지 않게 칸을 조금씩 겹치고, 그렇지 않으면 to에서 가장 가까운 칸에서 멈춘다.
  */
-export function wallLine(state: GameState, civId: number, from: Vec2, to: Vec2): LineSpot[] {
+export function wallLine(state: GameState, civId: number, from: Vec2, to: Vec2, plan = false): LineSpot[] {
   const start = barrierEnd(state, civId, from) ?? from, end = barrierEnd(state, civId, to, start), goal = end ?? to, W = SIZE.wall.w;
   const dx = goal.x - start.x, dz = goal.z - start.z, far = length(dx, dz);
   if (!(far >= 1)) return []; // 아직 끌지 않았거나 잘못된 자리
@@ -219,6 +243,6 @@ export function wallLine(state: GameState, civId: number, from: Vec2, to: Vec2):
   const rot = Math.atan2(-dz, dx), first = end && want <= LINE_MAX ? (far - (n - 1) * step) / 2 : W / 2;
   return Array.from({ length: n }, (_, i) => {
     const d = first + i * step, at = { x: start.x + (dx / far) * d, z: start.z + (dz / far) * d };
-    return { at, rot, issue: placementIssue(state, civId, 'wall', at, rot) };
+    return { at, rot, issue: (plan ? planIssue : placementIssue)(state, civId, 'wall', at, rot) };
   });
 }

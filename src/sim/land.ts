@@ -336,8 +336,8 @@ export function landFrom(seed: number): Land {
 }
 
 /** 막힌 곳까지의 거리. 칸 사이를 부드럽게 잇는다. */
-export function sample(land: Land, p: Vec2): number {
-  const x = clamp(p.x + HALF - 0.5, 0, N - 1.001), z = clamp(p.z + HALF - 0.5, 0, N - 1.001), i = x | 0, j = z | 0, u = x - i, v = z - j, k = j * N + i, g = land.gap;
+export function sample(land: Land, p: Vec2, g: Float32Array = land.gap): number {
+  const x = clamp(p.x + HALF - 0.5, 0, N - 1.001), z = clamp(p.z + HALF - 0.5, 0, N - 1.001), i = x | 0, j = z | 0, u = x - i, v = z - j, k = j * N + i;
   return (g[k] * (1 - u) + g[k + 1] * u) * (1 - v) + (g[k + N] * (1 - u) + g[k + N + 1] * u) * v;
 }
 /** 땅의 높이. 화면과 규칙이 함께 쓴다. 다리 위에서는 다리의 높이다. */
@@ -351,6 +351,32 @@ export const isBlocked = (land: Land, p: Vec2): boolean => land.kind[cellIndex(p
 export const isCliff = (land: Land, p: Vec2): boolean => land.kind[cellIndex(p)] === G.cliff;
 /** 이 땅에서 걷거나 타고 가는 빠르기 */
 export const paceAt = (land: Land, p: Vec2, riding = false): number => { if (land.flat) return 1; const g = GROUNDS[land.kind[cellIndex(p)]]; return riding ? g.ride : g.pace; };
+
+/** 벼랑만 막는 몸(배)이 쓰는 거리. 물은 지나간다. */
+const afloat = new WeakMap<Land, Float32Array>();
+function cliffGap(land: Land): Float32Array {
+  let g = afloat.get(land);
+  if (!g) {
+    g = new Float32Array(N * N).fill(NEAR);
+    if (!land.flat) { const out = distances(i => land.kind[i] === G.cliff), into = distances(i => land.kind[i] !== G.cliff); for (let i = 0; i < N * N; i++) g[i] = Math.min(NEAR, land.kind[i] === G.cliff ? 0.5 - Math.sqrt(into[i]) : Math.sqrt(out[i]) - 0.5); }
+    afloat.set(land, g);
+  }
+  return g;
+}
+/** 배를 벼랑에서 밀어낸다. 물 위로는 지나간다. */
+export function keepOffCliff(land: Land, p: Vec2, body: number): void {
+  if (land.flat) return;
+  const g = cliffGap(land);
+  for (let i = 0; i < 4; i++) {
+    const d = sample(land, p, g), e = 0.5;
+    if (d >= body) return;
+    const gx = sample(land, { x: p.x + e, z: p.z }, g) - sample(land, { x: p.x - e, z: p.z }, g), gz = sample(land, { x: p.x, z: p.z + e }, g) - sample(land, { x: p.x, z: p.z - e }, g), l = length(gx, gz);
+    if (l < 1e-3) return;
+    p.x += (gx / l) * (body - d); p.z += (gz / l) * (body - d);
+  }
+}
+/** 배가 뜨는 곳인가: 깊은 물과 여울 */
+export const isWater = (land: Land, p: Vec2): boolean => { if (land.flat) return false; const k = groundAt(land, p); return k === G.water || k === G.ford; };
 
 /** 물이나 벼랑에 닿은 몸을 밖으로 밀어낸다. 벽을 따라 미끄러진다. */
 export function keepOff(land: Land, p: Vec2, body: number): void {

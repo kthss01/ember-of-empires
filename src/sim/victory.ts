@@ -5,6 +5,7 @@ import { civName } from './combat';
 import { costEntries, GOOD_NAMES, payCost } from './goods';
 import { feastFor, feastProblem, holdFor, launchProblem, ROCKET, rocketProblem, stepFeast, stepRocket } from './finale';
 import { atWar } from './law';
+import { linkPower } from './links';
 import type { Lookup } from './lookup';
 import { gap } from './shape';
 import { callSiege } from './siege';
@@ -41,7 +42,7 @@ const site = (state: GameState, civId: number, type: BuildingType): number => st
 
 /** 1분에 쌓이는 문화. 넓은 땅일수록 멀리 퍼진다. */
 export function cultureRate(state: GameState, civ: Civ): number {
-  const power = (t: BuildingType) => state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === t && b.progress >= 1 ? levelPower(b) * ageOf(state, b) : 0), 0);
+  const power = (t: BuildingType) => state.buildings.reduce((n, b) => n + (b.civId === civ.id && b.type === t && b.progress >= 1 ? levelPower(b) * ageOf(state, b) * (1 + linkPower(state, b, 'culture')) : 0), 0);
   const more = (['arts', 'press', 'broadcast'] as const).reduce((n, t) => n + (knows(civ, t) ? CULTURE[t] : 0), 0) + (power('irontower') ? CULTURE.tower : 0) + (power('shellhouse') ? CULTURE.shell : 0);
   return (power('monument') * CULTURE.monument + power('stage') * CULTURE.stage + power('wonder') * CULTURE.wonder + civ.deeds.relics * CULTURE.relic + wonderRate(state, civ.id)) * (1 + more + LAND.culture * tileShare(state, civ.id));
 }
@@ -166,7 +167,7 @@ const LAND_NEWS = [0.35, 0.45];
 export const standingOf = (state: GameState, civId: number): VictoryView => victories(state, civId).reduce((a, b) => (b.share > a.share ? b : a));
 
 export function checkWinner(state: GameState, second: boolean): void {
-  if (state.mode === 'duel') return;
+  if (state.mode === 'duel' || state.mode === 'sandbox') return;
   const alive = state.civs.filter(c => !c.wild && state.buildings.some(b => b.civId === c.id && b.type === 'hall'));
   const win = (id: number, why: string) => { state.winner = id; state.winReason = why; pushEvent(state, `${civName(state, id)}의 승리`, null, undefined, 'victory', id); };
   if (alive.length === 1) return win(alive[0].id, '마지막까지 불씨를 지켰습니다');

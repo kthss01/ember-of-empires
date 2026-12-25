@@ -10,26 +10,30 @@ import { lookup, type Lookup } from './lookup';
 import { mercCommand, stepMercs } from './merc';
 import { separate, steer } from './move';
 import { stepNpc } from './npc';
-import { isBarrier } from './shape';
 import { stepSiege } from './siege';
 import { stepShots } from './shots';
 import { maxHpOf, regenOf, speedOf, staminaRegen } from './stats';
 import { stepSurvival } from './survival';
-import { placementProblem, wallLine } from './territory';
-import type { Command, GameState, Unit } from './types';
+import { placementProblem, planIssue, wallLine } from './territory';
+import type { Building, Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
 import { openSeat } from './ride-crew';
 import { armsOf } from './arms';
 import { finaleCommand } from './finale';
 import { folkCommand, stepFolk } from './folk';
+import { stepSandbox, testCommand } from './sandbox';
 import { checkWinner, cultureGoal } from './victory';
 import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
 import { makeBuilding } from './world';
 
+/** 밑그림은 한 번만 건드려도 지워진다. 적을 속이는 과녁으로 쓰지 못하게 한다. */
+const sketch = (b: Building): void => { b.plan = true; b.hp = 1; };
+
 export function applyCommand(state: GameState, cmd: Command): string | null {
   if (state.winner !== null) return '이미 끝난 판입니다';
+  if (cmd.type === 'test') return testCommand(state, cmd.unitId, cmd.test);
   if ('unitId' in cmd) {
     const u = state.units.find(x => x.id === cmd.unitId);
     if (!u?.hero) return '조종할 수 없는 대상입니다';
@@ -62,16 +66,17 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       civ.policy = cmd.policy; civ.policyAt = state.time + POLICY_WAIT;
       return null;
     case 'place': {
-      const rot = cmd.rot ?? 0, problem = placementProblem(state, cmd.civId, cmd.building, cmd.at, rot);
+      const rot = cmd.rot ?? 0, problem = cmd.plan ? planIssue(state, cmd.civId, cmd.building, cmd.at, rot)?.text ?? null : placementProblem(state, cmd.civId, cmd.building, cmd.at, rot);
       if (problem) return problem;
-      makeBuilding(state, cmd.civId, cmd.building, cmd.at, false, isBarrier(cmd.building) ? rot : 0);
+      const b = makeBuilding(state, cmd.civId, cmd.building, cmd.at, false, rot);
+      if (cmd.plan) sketch(b);
       return null;
     }
     case 'placeLine': {
       let put = 0, why: string | null = null;
-      for (const l of wallLine(state, cmd.civId, cmd.from, cmd.to)) { // 앞 칸을 놓은 뒤의 땅에서 다시 본다.
-        const problem = placementProblem(state, cmd.civId, 'wall', l.at, l.rot);
-        if (problem) why ??= problem; else { makeBuilding(state, cmd.civId, 'wall', l.at, false, l.rot); put++; }
+      for (const l of wallLine(state, cmd.civId, cmd.from, cmd.to, cmd.plan)) { // 앞 칸을 놓은 뒤의 땅에서 다시 본다.
+        const problem = cmd.plan ? planIssue(state, cmd.civId, 'wall', l.at, l.rot)?.text ?? null : placementProblem(state, cmd.civId, 'wall', l.at, l.rot);
+        if (problem) why ??= problem; else { const b = makeBuilding(state, cmd.civId, 'wall', l.at, false, l.rot); if (cmd.plan) sketch(b); put++; }
       }
       return put ? null : why ?? '성벽을 이을 만큼 끌어 주세요';
     }
@@ -100,6 +105,7 @@ export function step(state: GameState, dt: number, around?: Around): void {
   for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
   if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepCards(state); stepBag(state); }
+  if (state.mode === 'sandbox') stepSandbox(state, dt, passed > 0);
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
   const n = state.units.length, flip = Math.round(state.time / dt) % 2 === 1;
   for (let i = 0; i < n; i++) stepUnit(state, L, state.units[flip ? n - 1 - i : i], dt, around);
@@ -137,7 +143,7 @@ function stepHero(state: GameState, L: Lookup, u: Unit, dt: number): void {
   }
   stepSwap(state, u);
   const swap = swapping(state, u), guard = stepGuard(state, u, h.block && !swap);
-  if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink') steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);
+  if (!u.act || u.act.kind === 'swing' || u.act.kind === 'drink' || u.act.stone) steer(L, u, h.dir, speedOf(state, u) * (sprint ? HERO.sprint : paceOf(state, u)), dt);
   if ((h.aiming || guard) && length(h.aim.x, h.aim.z) > 0.01) u.facing = Math.atan2(h.aim.x, h.aim.z);
   if (u.act) u.facing = u.act.kind === 'dodge' ? u.facing : Math.atan2(u.act.dir.x, u.act.dir.z);
   deposit(state, L, u);

@@ -24,11 +24,11 @@ const NO_READY = Object.freeze({}), NO_MASTERY = Object.freeze({ gatherer: 0, bu
 function outside(u: Unit): Unit {
   const m = u.mind, h = u.hero, c = u.cards, g = u.gear.weapon;
   return {
-    ...u, bot: null, stamina: 100, ammo: u.ammo > 0 ? 1 : 0, cooldown: 0, poise: 0, combo: 0, comboUntil: 0, mastery: NO_MASTERY, ready: NO_READY, bag: [], spare: undefined, bagLevel: undefined, belt: undefined, plain: undefined, kits: undefined, kitDue: undefined, keepOld: undefined, looks: undefined, swapNext: undefined, potions: 0, bombs: 0, fed: 100, warmth: 100, meal: null, dishes: NO_READY,
+    ...u, bot: null, stamina: 100, ammo: u.ammo > 0 ? 1 : 0, cooldown: 0, poise: 0, combo: 0, comboUntil: 0, mastery: NO_MASTERY, ready: NO_READY, bag: [], spare: undefined, bagLevel: undefined, belt: undefined, plain: undefined, kits: undefined, kitDue: undefined, keepOld: undefined, looks: undefined, swapNext: undefined, potions: 0, bombs: 0, stoneAt: undefined, fed: 100, warmth: 100, meal: null, dishes: NO_READY,
     // 남은 총알의 수는 쏘는 사람만 안다.
     ...(g?.load !== undefined && { gear: { ...u.gear, weapon: { ...g, load: undefined } } }),
     queued: null, nav: null, target: null, thinkAt: 0, rhythm: 0, struck: false, idleBeats: 0, deaths: 0, kills: 0, push: at0,
-    hero: h && { dir: h.dir, sprint: h.sprint, work: h.work, attack: false, block: h.block, aiming: h.aiming, aim: h.aiming ? h.aim : at0, pitch: h.aiming ? h.pitch : 0 },
+    hero: h && { dir: h.dir, sprint: h.sprint, work: h.work, attack: false, block: h.block, aiming: h.aiming, aim: h.aiming ? h.aim : at0, pitch: h.aiming ? h.pitch : 0, ...(h.stone && { stone: true }) },
     // 레벨만 보인다. 무엇을 꽂았는지는 싸워 보고 안다.
     ...(c && { cards: { level: c.level, pot: 0, work: {}, held: [], own: {}, boards: {}, skills: [], offers: [], side: null, swapAt: 0 } }),
     ...(m && { mind: { mode: m.mode, until: 0, home: at0, turnUntil: 0, turnAt: 0, heavyAt: 0, side: 1, spot: null, slams: [] } }),

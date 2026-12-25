@@ -163,6 +163,7 @@ export class GameView {
     this.rig.update(this.camera, this.look, dt, state);
     const rich = this.sun.castShadow && this.ratio > 0.8 ? 1 : 0.5; // 그림자를 끄거나 해상도가 내려가면 배경도 가볍게 그린다.
     this.engineAim.update(state, hero);
+    this.effects.aim = this.rig.mode === 'gun' || this.rig.mode === 'bow' ? this.rig.sway : null;
     this.effects.update(state, hero, this.people.shown, this.camera, dt, ahead);
     this.resources.update(state, this.look, this.clock, this.camera);
     this.grass.update(state, this.look, this.camera, rich);
@@ -213,6 +214,10 @@ export class GameView {
         this.buildings.set(b.id, (v = { root, body, glow, era, frame, bar, fill }));
       }
       const done = b.progress >= 1, era = this.pageant.eraAt(state.civs[b.civId], b.pos);
+      if (v.root.position.x !== b.pos.x || v.root.position.z !== b.pos.z || v.body.rotation.y !== b.rot) { // 옮긴 건물
+        v.root.position.set(b.pos.x, heightAt(b.pos.x, b.pos.z), b.pos.z);
+        v.body.rotation.y = v.glow.rotation.y = v.frame.rotation.y = b.rot;
+      }
       if (v.era !== era) { // 시대가 오르면 건물도 새 모습이 된다.
         const model = modelFor(b.type, state.civs[b.civId].factionId, era);
         v.era = era; v.body.geometry = model.solid; v.glow.geometry = model.glow ?? new THREE.BufferGeometry();
@@ -220,9 +225,10 @@ export class GameView {
       }
       v.glow.visible = done;
       v.frame.visible = !done;
+      v.frame.scale.y = b.plan ? 0.3 : 1; // 밑그림은 낮은 말뚝과 줄만 보인다.
       v.body.visible = b.progress > 0.02;
       v.body.scale.y = done ? 1 : Math.max(0.05, b.progress);
-      v.bar.visible = !done || b.hp < b.maxHp * 0.98;
+      v.bar.visible = !b.plan && (!done || b.hp < b.maxHp * 0.98);
       if (v.bar.visible) {
         v.bar.quaternion.copy(this.camera.quaternion);
         const total = costEntries(BUILDINGS[b.type].cost).reduce((n, [, v]) => n + v, 0), got = costEntries(b.delivered).reduce((n, [, v]) => n + v, 0);

@@ -25,7 +25,7 @@ export interface Lookup {
 
 export function buildingKey(state: GameState): number {
   let h = 17;
-  for (const b of state.buildings) h = (Math.imul(h, 31) + b.id * 2 + (b.progress >= 1 ? 1 : 0)) | 0;
+  for (const b of state.buildings) h = (Math.imul(h, 31) + b.id * 2 + (b.progress >= 1 ? 1 : 0) + (b.plan ? 7919 : 0) + Math.round(b.pos.x * 8) * 131 + Math.round(b.pos.z * 8) * 17) | 0;
   return h;
 }
 
@@ -33,7 +33,7 @@ function nearTiles(state: GameState): Building[][] {
   const near: Building[][] = Array.from({ length: GRID * GRID }, () => []);
   const tile = (v: number) => Math.max(0, Math.min(GRID - 1, Math.floor((v + WORLD / 2) / TILE)));
   for (const b of state.buildings) {
-    if (b.type === 'trap' || (isBarrier(b.type) && b.progress < 1)) continue; // 밟는 덫과 짓는 중인 성벽은 길을 막지 않는다.
+    if (b.plan || b.type === 'trap' || (isBarrier(b.type) && b.progress < 1)) continue; // 밟는 덫과 밑그림과 짓는 중인 성벽은 길을 막지 않는다.
     const r = reachOf(b.type) + 3;
     for (let z = tile(b.pos.z - r); z <= tile(b.pos.z + r); z++) for (let x = tile(b.pos.x - r); x <= tile(b.pos.x + r); x++) near[z * GRID + x].push(b);
   }

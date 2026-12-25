@@ -1,4 +1,4 @@
-import type { Cost, Good, TechId, Vec2, VehicleType } from './types';
+import type { Cost, FactionId, Good, TechId, Vec2, VehicleType } from './types';
 import { clamp } from './util';
 
 // 탈것의 수치는 모두 여기 있다. 모는 규칙은 ride-move.ts, 고치기와 빼앗기와 짐은 ride-care.ts, 만들기와 치기는 vehicle.ts
@@ -14,10 +14,28 @@ export const VEHICLES: Record<VehicleType, VehicleSpec> = {
   truck: { name: '트럭', desc: '사람 넷과 짐 250을 싣고 빠르게 달립니다. 짐칸에서 활과 총을 쏠 수 있습니다', cost: { steel: 24, parts: 20, cloth: 8 }, tech: 'drilling', at: 'stable', hp: 600, speed: 13, turn: 1, radius: 1.7, damage: 0, cooldown: 1, load: 250, limit: 2 },
   armoured: { name: '장갑차', desc: '잇달아 쏘는 총탑을 얹었습니다. 사람에게 강하고 건물에는 약합니다', cost: { steel: 36, parts: 24, circuit: 4, gold: 80 }, tech: 'autofire', at: 'siegeyard', hp: 900, speed: 10, turn: 1, radius: 1.8, damage: 9, cooldown: 1 / 6, load: 0, limit: 1 },
   tank: { name: '탱크', desc: '두꺼운 쇠와 도는 포탑으로 앞장섭니다. 뒤가 얇고 불과 수류탄에 궤도가 걸립니다', cost: { steel: 50, parts: 30, fuel: 20, gold: 120 }, tech: 'tracks', at: 'siegeyard', hp: 1800, speed: 7, turn: 0.8, radius: 2, damage: 160, cooldown: 5, load: 0, limit: 1 },
+  chariot: { name: '두 바퀴 전차', desc: '달리면서 활을 쏩니다. 활잡이 하나를 더 태울 수 있습니다. 숲과 바위 땅에서 느립니다', cost: { food: 60, plank: 10, leather: 4, gold: 35 }, tech: 'tame', at: 'stable', hp: 240, speed: 10.5, turn: 2.4, radius: 1.1, damage: 20, cooldown: 1.2, load: 0, limit: 2 },
+  tortoise: { name: '거북 충차', desc: '넓은 지붕이 곁과 뒤의 우리 편을 화살과 총알에서 가려 줍니다. 셋이 더 들어가 밀면 빨라집니다', cost: { plank: 30, bronze: 8, leather: 8 }, tech: 'bronze', at: 'siegeyard', hp: 1000, speed: 2.5, turn: 0.9, radius: 1.9, damage: 170, cooldown: 2.6, load: 0, limit: 2 },
+  puller: { name: '줄당김 투석기', desc: '여럿이 줄을 당겨 던집니다. 혼자면 7초, 셋이 도우면 3초마다 던집니다', cost: { plank: 32, steel: 4, fiber: 50 }, tech: 'siegecraft', at: 'siegeyard', hp: 420, speed: 2.3, turn: 0.9, radius: 1.8, damage: 150, cooldown: 7, load: 0, limit: 2 },
+  canoe: { name: '통나무배', desc: '강을 건넙니다. 짐 160과 셋을 더 태웁니다. 땅에서는 메고 가므로 느립니다', cost: { plank: 18, fiber: 16 }, tech: 'tame', at: 'stable', hp: 220, speed: 3.6, turn: 1.6, radius: 1.3, damage: 0, cooldown: 1, load: 160, limit: 2 },
 };
+/** 문명마다 하나씩, 모두가 쓰는 것 대신 갖는 탈것 [바탕, 고유]. 둘 다 고를 수는 없다. */
+export const OWN: Record<FactionId, [VehicleType, VehicleType]> = { moru: ['ram', 'tortoise'], irang: ['horse', 'chariot'], seori: ['catapult', 'puller'], neoul: ['cart', 'canoe'] };
+/** 이 문명이 type 자리에 만드는 것 */
+export const rideFor = (faction: FactionId, type: VehicleType): VehicleType => (OWN[faction][0] === type ? OWN[faction][1] : type);
+/** 고유 탈것이면 그 바탕. 하는 일이 같은 것끼리 묶어 볼 때 쓴다. */
+export const baseOf = (type: VehicleType): VehicleType => { for (const f in OWN) if (OWN[f as FactionId][1] === type) return OWN[f as FactionId][0]; return type; };
+/** 이 문명이 만들 수 있는 종류인가 */
+export const makes = (faction: FactionId, type: VehicleType): boolean => rideFor(faction, type) === type && (baseOf(type) === type || OWN[faction][1] === type);
+/** 거북 충차: 함께 미는 이 하나마다 빨라지는 빠르기, 지붕이 가려 주는 거리와 덜어 주는 피해 */
+export const ROOF = { push: 0.24, near: 4.4, cut: 0.6 };
+/** 줄당김 투석기: 당기는 이 하나마다 줄어드는 초 */
+export const PULL = 1.3;
+/** 통나무배: 물 위의 빠르기, 멈추는 힘, 내릴 수 있는 물가까지의 거리, 빈 배가 물가로 밀려오는 빠르기 */
+export const BOAT = { speed: 8, stop: 1.6, bank: 2.6, drift: 1.2 };
 
-/** 몸의 종류. 짐승은 거의 제자리에서 돌고, 바퀴는 나아가며 돌고, 미는 것은 느리게 돌고, 궤도는 제자리에서도 돈다. */
-export type Body = 'beast' | 'wheel' | 'push' | 'track';
+/** 몸의 종류. 짐승은 거의 제자리에서 돌고, 바퀴는 나아가며 돌고, 미는 것은 느리게 돌고, 궤도는 제자리에서도 돈다. 배는 물에서 미끄러지고 땅에서는 메고 간다. */
+export type Body = 'beast' | 'wheel' | 'push' | 'track' | 'boat';
 /** 무엇으로 되어 있는가. 맞은 것마다 아픈 정도가 다르다. */
 export type Stuff = 'flesh' | 'timber' | 'iron' | 'armour' | 'hull';
 export interface Ride {
@@ -40,6 +58,8 @@ export interface Ride {
   build: number;
   /** 모는 사람 말고 더 탈 수 있는 사람 */
   seats: number;
+  /** 밖이 트여 있어 앉은 채로 제 활과 총을 쓸 수 있는가 */
+  open?: boolean;
   /** 달리는 동안 창고에서 빠지는 것과 1분에 드는 양. 떨어지면 기어간다. */
   burn?: [Good, number];
   /** 뒤에 대포를 걸었을 때의 빠르기 */
@@ -53,10 +73,14 @@ export const RIDES: Record<VehicleType, Ride> = {
   ram: { body: 'push', stuff: 'timber', height: 2.4, go: 1.2, stop: 3, tight: 2.4, grip: 6, pivot: 0.6, helm: 3, back: 0.5, weight: 14, girth: 0.8, cover: [1, 1], sides: [0.7, 1.1, 1.4], build: 12, seats: 0 },
   catapult: { body: 'push', stuff: 'timber', height: 2.6, go: 1, stop: 3, tight: 2.2, grip: 6, pivot: 0.7, helm: 3, back: 0.5, weight: 12, girth: 0.8, cover: [0.7, 0.3], sides: [1, 1, 1], build: 15, seats: 0 },
   cannon: { body: 'push', stuff: 'iron', height: 1.6, go: 1, stop: 4, tight: 2, grip: 6, pivot: 0.5, helm: 3, back: 0.6, weight: 10, girth: 0.7, cover: [0.6, 0.1], sides: [1, 1, 1], build: 18, seats: 0 },
-  steamer: { body: 'wheel', stuff: 'iron', height: 2.8, go: 1.6, stop: 3, tight: 4.5, grip: 5, pivot: 0.15, helm: 2, back: 0.4, weight: 20, girth: 0.95, cover: [0.5, 0.35], sides: [1, 1, 1.2], build: 20, seats: 4, burn: ['coal', 4], pull: 0.85, crush: [3.5, 30] },
-  truck: { body: 'wheel', stuff: 'iron', height: 2.4, go: 4, stop: 7, tight: 5, grip: 8, pivot: 0.1, helm: 3, back: 0.4, weight: 16, girth: 0.9, cover: [0.6, 0.35], sides: [1, 1, 1], build: 18, seats: 4, burn: ['fuel', 3], pull: 0.8, crush: [5, 40] },
-  armoured: { body: 'wheel', stuff: 'armour', height: 2.4, go: 3.2, stop: 6, tight: 4.5, grip: 7.5, pivot: 0.1, helm: 3, back: 0.5, weight: 22, girth: 0.95, cover: [1, 1], sides: [0.8, 1, 1.4], build: 25, seats: 1, burn: ['fuel', 4], crush: [4.5, 40] },
+  steamer: { body: 'wheel', stuff: 'iron', height: 2.8, go: 1.6, stop: 3, tight: 4.5, grip: 5, pivot: 0.15, helm: 2, back: 0.4, weight: 20, girth: 0.95, cover: [0.5, 0.35], sides: [1, 1, 1.2], build: 20, seats: 4, open: true, burn: ['coal', 4], pull: 0.85, crush: [3.5, 30] },
+  truck: { body: 'wheel', stuff: 'iron', height: 2.4, go: 4, stop: 7, tight: 5, grip: 8, pivot: 0.1, helm: 3, back: 0.4, weight: 16, girth: 0.9, cover: [0.6, 0.35], sides: [1, 1, 1], build: 18, seats: 4, open: true, burn: ['fuel', 3], pull: 0.8, crush: [5, 40] },
+  armoured: { body: 'wheel', stuff: 'armour', height: 2.4, go: 3.2, stop: 6, tight: 4.5, grip: 7.5, pivot: 0.1, helm: 3, back: 0.5, weight: 22, girth: 0.95, cover: [1, 1], sides: [0.8, 1, 1.4], build: 25, seats: 3, burn: ['fuel', 4], crush: [4.5, 40] },
   tank: { body: 'track', stuff: 'hull', height: 2.5, go: 2, stop: 5, tight: 1, grip: 8, pivot: 0.8, helm: 5, back: 0.4, weight: 40, girth: 1.1, cover: [1, 1], sides: [0.7, 1, 2], build: 35, seats: 1, burn: ['fuel', 6], crush: [2, 60] },
+  chariot: { body: 'beast', stuff: 'flesh', height: 2.4, go: 4.5, stop: 7, tight: 2.5, grip: 10, pivot: 1.6, helm: 6, back: 0.15, weight: 7, girth: 0.75, cover: [0.45, 0.3], sides: [1, 1, 1], build: 6, seats: 1, open: true, pull: 0.55 },
+  tortoise: { body: 'push', stuff: 'timber', height: 2.4, go: 1, stop: 3, tight: 2.6, grip: 6, pivot: 0.5, helm: 3, back: 0.5, weight: 16, girth: 0.9, cover: [1, 1], sides: [0.7, 1.1, 1.4], build: 15, seats: 3 },
+  puller: { body: 'push', stuff: 'timber', height: 2.6, go: 1, stop: 3, tight: 2.2, grip: 6, pivot: 0.7, helm: 3, back: 0.5, weight: 12, girth: 0.8, cover: [0.3, 0.3], sides: [1, 1, 1], build: 15, seats: 3 },
+  canoe: { body: 'boat', stuff: 'timber', height: 1.8, go: 2.5, stop: 6, tight: 3, grip: 8, pivot: 1.6, helm: 4, back: 0.4, weight: 5, girth: 0.6, cover: [0.3, 0.3], sides: [1, 1, 1], build: 8, seats: 3, open: true },
 };
 
 /** 탈것에 얹은 포와 총 */
@@ -91,9 +115,10 @@ export const FOOTING: Record<Body, readonly number[]> = {
   wheel: [1, 0.8, 0.82, 1, 0.85, 1.12, 1.12, 0.73, 1, 1],
   push: [1, 0.89, 0.88, 1, 0.9, 1.07, 1.07, 0.73, 1, 1],
   track: [1, 1.29, 1.12, 1, 1.05, 0.94, 1.05, 1.18, 1, 1],
+  boat: [1, 1.13, 0.88, 1, 1, 1, 1, 1, 1, 1],
 };
 /** 오르막에서 잃는 빠르기: 1m 가는 동안 1m 오르면 이만큼 */
-export const CLIMB: Record<Body, number> = { beast: 0.7, wheel: 1.3, push: 1.6, track: 0.5 };
+export const CLIMB: Record<Body, number> = { beast: 0.7, wheel: 1.3, push: 1.6, track: 0.5, boat: 0.8 };
 
 /** 말: 숨이 찼을 때와 천천히 갈 때의 비율, 들이받기 시작하는 빠르기, 숨이 다하기까지와 다시 차기까지의 초 */
 export const HORSE = { trot: 0.5, trample: 6.2, gallop: 18, rest: 12 };

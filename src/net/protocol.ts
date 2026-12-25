@@ -13,11 +13,11 @@ export const FRAME_COMMANDS = 4;
 
 /** 누르고 있는 것을 짧게 적은 것: [가는 쪽 x, z, 단추, 노리는 쪽 x, z, 위아래 각도] */
 export type Pressed = [number, number, number, number, number, number];
-const BUTTONS = ['sprint', 'work', 'attack', 'block', 'aiming'] as const;
+const BUTTONS = ['sprint', 'work', 'attack', 'block', 'aiming', 'stone'] as const;
 export const pressed = (h: HeroInput): Pressed => [round(h.dir.x), round(h.dir.z), BUTTONS.reduce((n, k, i) => n | (h[k] ? 1 << i : 0), 0), round(h.aim.x), round(h.aim.z), round(h.pitch)];
 export function unpress(p: Pressed): HeroInput {
   const on = (i: number) => (p[2] & (1 << i)) !== 0;
-  return { dir: { x: p[0], z: p[1] }, sprint: on(0), work: on(1), attack: on(2), block: on(3), aiming: on(4), aim: { x: p[3], z: p[4] }, pitch: p[5] };
+  return { dir: { x: p[0], z: p[1] }, sprint: on(0), work: on(1), attack: on(2), block: on(3), aiming: on(4), aim: { x: p[3], z: p[4] }, pitch: p[5], ...(on(5) && { stone: true }) };
 }
 
 /** 내 화면의 한 틱. n은 차례, s는 상대를 얼마나 전의 모습으로 보고 있는가(4분의 1틱) */
