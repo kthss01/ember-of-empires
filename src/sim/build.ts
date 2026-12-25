@@ -1,4 +1,5 @@
 import { BEAT, BUILDINGS, ERA_NAMES, STAGES, UPGRADE } from './config';
+import { traitOf } from './civs';
 import { addCost, costEntries, GOOD_NAMES, payCost, RECIPES, scaleCost } from './goods';
 import type { Lookup } from './lookup';
 import { atWar } from './law';
@@ -46,7 +47,7 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
       b.upgrade = Math.min(1, b.upgrade + (rate * dt) / upgradeWork(b.type, b.level + 1));
       train(u, 'builder', dt * 1.1);
       if (b.upgrade >= 1 - 1e-9) raise(state, b);
-    } else { b.hp = Math.min(b.maxHp, b.hp + rate * (atWar(state) ? 11 : 26) * dt); train(u, 'builder', dt * 0.5); }
+    } else { b.hp = Math.min(b.maxHp, b.hp + rate * (atWar(state) && !traitOf(state.civs[u.civId]).spade ? 11 : 26) * dt); train(u, 'builder', dt * 0.5); }
     return;
   }
   const stage = STAGES[stageOf(b)], stock = state.civs[u.civId].stock;

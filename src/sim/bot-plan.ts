@@ -7,7 +7,7 @@ import { BUILDINGS, ERAS, LAND, LAST_ERA, SIEGE, STAGES, TILE, UPGRADE } from '.
 import { eraCost } from './era';
 import { costEntries, LOT, NODES, PRICES, RECIPES } from './goods';
 import { DISHES, GRADES, ITEMS, SKILL_LEVEL, TEMPER, temperCost, VEHICLES, WEAPONS } from './items';
-import { mercCount, mercLimit, mercPrice, upkeepOf } from './merc';
+import { mercCount, mercLimit, mercPrice, upkeepPay } from './merc';
 import { gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf, WONDER_IDS } from './techs';
@@ -140,7 +140,7 @@ const hire = (c: Ctx, n: number): Want | null => {
   if (c.bot.aim === 'science' && has(c, 'observatory') && civ.stock.gold < STARS[3].gold! + 60) return null;
   // 다음 시대를 열 준비가 됐으면 그 금은 남겨 둔다.
   if (civ.era > 0 && civ.era < LAST_ERA && techsOf(civ, civ.era) >= ERAS[civ.era].techs && have >= 3 && civ.stock.gold < (eraCost(state, civ).gold ?? 0) + 60) return null;
-  if (civ.debt || upkeepOf(state, u.civId) > land * LAND.gold + civ.stock.gold / 8) return null;
+  if (civ.debt || upkeepPay(state, u.civId).gold > land * LAND.gold + civ.stock.gold / 8) return null;
   const mix = state.units.filter(x => x.civId === u.civId && x.squadId !== null && x.activity !== 'down').map(x => x.kind), of = (k: UnitKind) => mix.filter(x => x === k).length;
   const kind = civ.era >= 2 && knows(civ, 'gunpowder') && of('musketeer') < 2 ? 'musketeer' : civ.era >= 1 && of('bulwark') < 2 ? 'bulwark' : of('archer') < of('pikeman') ? 'archer' : 'pikeman';
   return may(c, { type: 'hire', unitId: u.id, kind }) ? { key: `hire:${kind}`, cost: { gold: mercPrice(civ, kind) + 12 }, act: () => setGoal(c, 'hire', kind) } : null;

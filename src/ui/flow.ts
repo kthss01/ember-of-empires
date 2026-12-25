@@ -33,6 +33,9 @@ export function flowOf(state: GameState, civId: number): Cost {
 /** 1분에 바뀌는 양을 짧게 적는다. 아주 적은 양은 소수 한 자리까지. */
 export const rateText = (n: number): string => { const a = Math.abs(n); return `${n < 0 ? '−' : '+'}${a < 0.95 ? a.toFixed(1) : Math.round(a)}`; };
 
+/** 늘 보이는 좁은 칸에 적는 짧은 이름 */
+export const shortName = (g: Good): string => (g === 'food' ? '곡식' : GOOD_NAMES[g]);
+
 /** 이만큼 한꺼번에 바뀌어야 '방금 얻은 것'으로 친다. 땅에서 조금씩 모이는 것은 알리지 않는다. */
 export const JUMP = 1.5;
 

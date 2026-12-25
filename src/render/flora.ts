@@ -166,7 +166,7 @@ const wreck = () => solid(k => {
 // ---------- 심기 ----------
 const BIN = 16;
 /** 이보다 먼 구역은 잎이 절반인 모양으로 그린다. */
-const THIN = 26;
+const THIN = 19;
 interface Bin { x: number; y: number; z: number; at: { x: number; z: number; r: number }[]; all: Float32Array; live: Float32Array; n: number }
 interface Kind { mesh: THREE.InstancedMesh; /** 멀리서 쓰는 성긴 모양 */ thin: THREE.InstancedMesh | null; reach: number; bins: Bin[] }
 interface Plant { geo: THREE.BufferGeometry; reach: number; stiff?: boolean; cast?: boolean; /** 심을 칸, 수, 한 무리의 수, 무리의 반지름 */ cells: number[]; count: number; group: number; spread: number; size?: [number, number]; ok: (x: number, z: number) => boolean; float?: boolean }
@@ -201,9 +201,9 @@ export class Flora {
     const l = shownLand(), s = this.shapes, z = survey(l), on = (...kinds: number[]) => (x: number, zz: number) => { const c = cell(x, zz); return c >= 0 && kinds.includes(l.kind[c]); }, field = on(G.field), wood = on(G.forest), stony = on(G.rock, G.hill), grassy = on(G.field, G.forest), outer = (x: number, zz: number) => field(x, zz) && basinAt(x, zz) < 0.3;
     const wet = (lo: number, hi: number) => (x: number, zz: number) => { const d = depth(l, x, zz); return d > lo && d < hi; };
     const plants: Plant[] = [
-      { geo: s.tall, reach: 60, cells: z.field, count: 2300, group: 7, spread: 1.9, ok: outer }, { geo: s.white, reach: 56, cells: z.field, count: 700, group: 6, spread: 1.7, ok: outer }, { geo: s.gold, reach: 56, cells: z.field, count: 620, group: 6, spread: 1.7, ok: grassy }, { geo: s.violet, reach: 56, cells: z.field, count: 620, group: 7, spread: 1.6, ok: outer }, { geo: s.red, reach: 56, cells: z.field, count: 380, group: 5, spread: 1.6, ok: outer },
-      { geo: s.fern, reach: 42, cells: z.forest, count: 1350, group: 5, spread: 2.4, size: [0.8, 1.5], ok: wood }, { geo: s.shrub, reach: 60, cells: z.forest, count: 700, group: 3, spread: 2.2, size: [0.8, 1.25], ok: wood }, { geo: s.litter, reach: 26, cells: z.forest, count: 1700, group: 6, spread: 3, ok: wood }, { geo: s.mushrooms, reach: 16, stiff: true, cells: z.forest, count: 380, group: 3, spread: 0.9, ok: wood },
-      { geo: s.log, reach: 70, stiff: true, cast: true, cells: z.forest, count: 120, group: 1, spread: 1, ok: wood }, { geo: s.stump, reach: 56, stiff: true, cast: true, cells: z.forest, count: 110, group: 2, spread: 4, ok: wood },
+      { geo: s.tall, reach: 60, cells: z.field, count: 2300, group: 7, spread: 1.9, ok: outer }, { geo: s.white, reach: 48, cells: z.field, count: 700, group: 6, spread: 1.7, ok: outer }, { geo: s.gold, reach: 48, cells: z.field, count: 620, group: 6, spread: 1.7, ok: grassy }, { geo: s.violet, reach: 48, cells: z.field, count: 620, group: 7, spread: 1.6, ok: outer }, { geo: s.red, reach: 48, cells: z.field, count: 380, group: 5, spread: 1.6, ok: outer },
+      { geo: s.fern, reach: 34, cells: z.forest, count: 1000, group: 5, spread: 2.4, size: [0.8, 1.5], ok: wood }, { geo: s.shrub, reach: 52, cells: z.forest, count: 560, group: 3, spread: 2.2, size: [0.8, 1.25], ok: wood }, { geo: s.litter, reach: 24, cells: z.forest, count: 1350, group: 6, spread: 3, ok: wood }, { geo: s.mushrooms, reach: 14, stiff: true, cells: z.forest, count: 300, group: 3, spread: 0.9, ok: wood },
+      { geo: s.log, reach: 56, stiff: true, cast: true, cells: z.forest, count: 120, group: 1, spread: 1, ok: wood }, { geo: s.stump, reach: 44, stiff: true, cells: z.forest, count: 110, group: 2, spread: 4, ok: wood },
       { geo: s.heather, reach: 56, cells: z.basin, count: 1100, group: 9, spread: 2.2, ok: field }, { geo: s.pale, reach: 60, cells: z.basin, count: 620, group: 6, spread: 1.8, ok: field },
       { geo: s.thistle, reach: 46, cells: z.stone, count: 1300, group: 4, spread: 2.4, ok: stony }, { geo: s.broom, reach: 60, cells: z.stone, count: 380, group: 3, spread: 2, size: [0.6, 1], ok: stony },
       { geo: s.boulders, reach: 64, stiff: true, cast: true, cells: z.scree, count: 760, group: 3, spread: 2, size: [0.45, 1.05], ok: on(G.rock, G.hill, G.field) }, { geo: s.pebbles, reach: 50, stiff: true, cells: z.any, count: 1500, group: 5, spread: 1.7, ok: on(G.field, G.rock, G.hill, G.shore) },

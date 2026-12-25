@@ -11,10 +11,11 @@ export const TERRITORY_WIN = 0.5;
 export const LATE = { from: 60 * 60, to: 70 * 60, land: 0.8, culture: 0.75, hold: 2 / 3, scar: 0.2 };
 
 export const FACTIONS: Record<FactionId, { name: string; color: string; roof: string; motto: string }> = {
-  neoul: { name: '너울', color: '#1f8a8c', roof: '#2c6f86', motto: '물길을 읽는 사람들' },
-  moru: { name: '모루', color: '#c4512d', roof: '#8d3b2a', motto: '산을 두드리는 사람들' },
-  irang: { name: '이랑', color: '#c99a1e', roof: '#9a7424', motto: '땅을 일구는 사람들' },
-  seori: { name: '서리', color: '#5b62b8', roof: '#454b8c', motto: '긴 겨울을 난 사람들' },
+  // 아이디는 옛 이름 그대로다. moru 로마, irang 이집트, seori 중국, neoul 아즈텍 (docs/08-civilizations.md)
+  moru: { name: '로마', color: '#a8282c', roof: '#b4573a', motto: '길이 닿는 곳까지가 우리 땅이다' },
+  irang: { name: '이집트', color: '#e2b23c', roof: '#d8bf92', motto: '물이 물러난 자리에 돌이 선다' },
+  seori: { name: '중국', color: '#3a55b4', roof: '#5f676f', motto: '어제 적어 둔 것에서 오늘을 시작한다' },
+  neoul: { name: '아즈텍', color: '#25a88c', roof: '#cdb98f', motto: '호수 위에 세운 도시, 못 갈 곳이 없다' },
 };
 export const WILD = { name: '야만인', color: '#6d5a48' };
 
@@ -23,13 +24,77 @@ export const ERA_IDS: Era[] = [0, 1, 2, 3, 4];
 export const LAST_ERA: Era = 4;
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { easy: '쉬움', normal: '보통' };
 
-/** 진영마다 다른 버릇. 새 문명을 더할 때는 FACTIONS와 여기에 한 줄씩 넣으면 된다. */
-export interface Trait { name: string; desc: string; gather?: Partial<Record<ResourceKind, number>>; build?: number; damage?: number; speed?: number; study?: number; craft?: number; cold?: number }
+/**
+ * 문명마다 다른 능력. 새 문명을 더할 때는 FACTIONS와 여기에 한 줄씩 넣으면 된다.
+ * 야만인에게 붙지 않도록 civs.ts의 traitOf로만 읽는다. 능력이 하는 일도 civs.ts에 있다.
+ */
+export interface Trait {
+  name: string; desc: string; gather?: Partial<Record<ResourceKind, number>>; build?: number; damage?: number; speed?: number; study?: number; craft?: number; cold?: number;
+  /** 능력의 이름과 설명. 화면은 이것을 그대로 보인다. */
+  perks: { name: string; desc: string }[];
+  /** 드는 양에 더하는 비율 */
+  carry?: number;
+  /** 우리 땅 위에서 걷는 속도 */
+  road?: number;
+  /** 전사가 지을 때 받는 건축가 덤의 비율, 성벽을 세울 수 있는 땅 밖의 거리 */
+  spade?: { builder: number; reach: number };
+  /** near 안에 모인 용병이 count명 이상이면 받는 피해가 cut만큼 준다. */
+  shields?: { near: number; count: number; cut: number };
+  /** 밤에 빨라지는 짓기, 새벽에 밭마다 거두는 양, 더 지을 수 있는 밭 */
+  flood?: { build: number; crop: Cost; farms: number };
+  /** 금 1을 갚는 곡식과 남겨 두는 곡식 */
+  grainPay?: { rate: number; keep: number };
+  /** 기념비와 걸작이 every초를 견딜 때마다 문화가 gain씩, max까지 */
+  lasting?: { every: number; gain: number; max: number };
+  /** 벼림터에 재료를 두 가지 이상 맡겼을 때 빨라지는 가공 */
+  division?: number;
+  /** 장비를 every개 만들 때마다 용병의 체력과 피해가 gain씩, max까지 */
+  arsenal?: { every: number; gain: number; max: number };
+  /** era 시대부터 깨달은 기술을 깎아 주는 비율과 깨달을 때마다 얻는 지식 */
+  records?: { off: number; knowledge: number; era: Era };
+  /** 몰아낸 야영지가 1분마다 보내는 자원. 작은 야영지, 소굴, 요새 차례 */
+  tribute?: Cost[];
+  /** 쓰러뜨렸을 때 되찾는 기력과 체력(비율), 빨라지는 정도와 시간 */
+  momentum?: { stamina: number; hp: number; speed: number; seconds: number };
+}
 export const TRAITS: Record<FactionId, Trait> = {
-  neoul: { name: '물길잡이', desc: '이동 속도 +5%, 식량과 고기 +15%', speed: 0.05, gather: { food: 0.15, meat: 0.15 } },
-  moru: { name: '달군 망치', desc: '돌과 광석 +15%, 좋은 등급이 더 잘 나옴', gather: { stone: 0.15, copper: 0.15, iron: 0.15 }, craft: 0.25 },
-  irang: { name: '두레', desc: '짓는 속도 +15%, 섬유와 나무 +10%', build: 0.15, gather: { fiber: 0.1, wood: 0.1 } },
-  seori: { name: '겨울나기', desc: '추위를 절반만 타고, 피해 +5%', cold: 0.5, damage: 0.05 },
+  moru: {
+    name: '길과 진영', desc: '우리 땅에서 빨리 걷고, 땅 밖에도 성벽을 세우고, 뭉친 용병이 단단합니다',
+    perks: [
+      { name: '돌로 놓은 길', desc: '우리 땅 위에서 나와 용병이 20% 빨리 걷습니다' },
+      { name: '군단의 삽', desc: '누구나 15% 빨리 짓고, 전사도 건축가처럼 짓습니다. 우리 땅에서 24m 안의 빈 땅에 성벽, 성문, 가시덫을 세웁니다. 공방전 중에도 빨리 고칩니다' },
+      { name: '맞댄 방패', desc: '용병이 셋 이상 붙어 서면 받는 피해가 25% 줄어듭니다' },
+    ],
+    build: 0.15, road: 0.2, spade: { builder: 0.6, reach: 24 }, shields: { near: 4, count: 3, cut: 0.25 },
+  },
+  irang: {
+    name: '넘침과 거둠', desc: '밤에 빨리 짓고 새벽에 한꺼번에 거둡니다. 용병에게 곡식을 주고, 오래된 기념비가 문화를 더 냅니다',
+    perks: [
+      { name: '넘침과 거둠', desc: '밤에는 밭이 쉬는 대신 50% 빨리 짓습니다. 새벽에 밭마다 곡식 100과 섬유 40을 한 번에 거둡니다. 밭을 하나 더 짓습니다' },
+      { name: '곡식 품삯', desc: '용병 유지비를 금 대신 곡식으로 냅니다. 금 2에 곡식 3. 곡식이 150 아래면 금으로 냅니다' },
+      { name: '오래가는 돌', desc: '기념비와 걸작은 5분마다 문화를 10%씩 더 냅니다. 50%까지' },
+    ],
+    flood: { build: 0.5, crop: { food: 100, fiber: 40 }, farms: 1 }, grainPay: { rate: 1.5, keep: 150 }, lasting: { every: 300, gain: 0.1, max: 0.5 },
+  },
+  seori: {
+    name: '틀과 글', desc: '재료를 나눠 맡겨 빨리 가공하고, 장비를 만들수록 용병이 강해지고, 깨달음의 이득이 큽니다',
+    perks: [
+      { name: '나눠 맡기', desc: '벼림터에 재료를 두 가지 이상 맡기면 가공이 40% 빨라집니다' },
+      { name: '나라 병기고', desc: '장비를 5개 만들 때마다 용병의 체력과 피해가 4% 커집니다. 16%까지. 좋은 등급도 더 잘 나옵니다' },
+      { name: '적어 두는 나라', desc: '돌터부터 깨달은 기술을 절반 값에 배우고, 깨달을 때마다 지식 15를 받습니다' },
+    ],
+    craft: 0.25, division: 0.4, arsenal: { every: 5, gain: 0.04, max: 0.16 }, records: { off: 0.5, knowledge: 15, era: 1 },
+  },
+  neoul: {
+    name: '조공과 기세', desc: '몰아낸 야영지에서 자원이 들어오고, 적을 쓰러뜨리면 힘이 솟고, 짐을 많이 듭니다',
+    perks: [
+      { name: '조공 장부', desc: '몰아낸 야영지가 야만인이 돌아올 때까지 1분마다 자원을 보냅니다. 다른 문명의 땅이 되면 끊깁니다' },
+      { name: '이어지는 기세', desc: '적이나 짐승을 쓰러뜨리면 기력 35와 체력 4%를 되찾고 5초 동안 20% 빨라집니다' },
+      { name: '짐꾼의 걸음', desc: '한 번에 드는 양이 20% 많습니다' },
+    ],
+    carry: 0.2, tribute: [{ wood: 8, food: 5, fiber: 3 }, { stone: 9, hide: 3, copper: 4, gold: 2 }, { gold: 6, copper: 6, gem: 0.2 }],
+    momentum: { stamina: 35, hp: 0.04, speed: 0.2, seconds: 5 },
+  },
 };
 
 export const JOBS: Record<Job, { name: string; desc: string }> = {
@@ -101,7 +166,7 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   house: { name: '살림집', desc: '체력 +12, 용병 자리 +1', cost: { wood: 45, fiber: 20 }, hp: 450, work: 18, radius: 2.4, claim: 0, era: 0, limit: per(2, 4, 6, 7, 8) },
   workshop: { name: '벼림터', desc: '재료를 가공하고 장비를 만드는 곳', cost: { wood: 55, stone: 45 }, hp: 650, work: 24, radius: 3, claim: 0, era: 0, limit: per(1, 2, 2, 3, 3) },
   barracks: { name: '수련터', desc: '금으로 용병을 고용, 피해 +5%', cost: { wood: 60, stone: 45, fiber: 10 }, hp: 750, work: 28, radius: 3.2, claim: 0, era: 0, limit: per(1, 2, 3) },
-  outpost: { name: '봉화대', desc: '영토를 넓힘. 땅 안의 자원이 저절로 조금씩 모임', cost: { wood: 60, stone: 70 }, hp: 650, work: 26, radius: 1.8, claim: 2, era: 0, limit: per(3, 6, 8, 10, 12) },
+  outpost: { name: '봉화대', desc: '영토를 넓힘. 땅 안의 자원이 저절로 조금씩 모임', cost: { wood: 85, stone: 105 }, hp: 650, work: 36, radius: 1.8, claim: 2, era: 0, limit: per(3, 6, 7, 9, 11) },
   wall: { name: '성벽', desc: '적의 길을 막음', cost: { stone: 24 }, hp: 900, work: 9, radius: 1.6, claim: 0, era: 0 },
   gate: { name: '성문', desc: '우리 편만 지나감', cost: { wood: 24, stone: 20 }, hp: 700, work: 12, radius: 1.6, claim: 0, era: 0 },
   cookfire: { name: '화덕', desc: '요리를 하고 밤에 몸을 녹이는 곳', cost: { wood: 20, stone: 15 }, hp: 250, work: 8, radius: 1.3, claim: 0, era: 0, limit: per(2, 4, 6) },

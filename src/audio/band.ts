@@ -8,7 +8,7 @@ const AHEAD = 0.4;
 /** 바로 다음 박에서 갈아타야 하는 상황. 나머지는 마디가 끝나기를 기다린다. */
 const URGENT = new Set(['fight', 'siege', 'warning', 'win', 'lose']);
 /** 악기마다 앉는 자리 (왼쪽 -1, 오른쪽 1) */
-const SEAT: Partial<Record<Inst, number>> = { lyre: -0.35, harp: 0.3, silk: -0.2, reeds: 0.25, flute: 0.2, clay: 0.25, horn: -0.3, shell: -0.3, trumpet: 0.35, bell: 0.45, chime: -0.45, slit: -0.25, skin: 0.2, rim: -0.35, rattle: 0.5, sistrum: 0.5, clap: -0.3, wood: 0.35, frame: 0.1 };
+const SEAT: Partial<Record<Inst, number>> = { lyre: -0.35, harp: 0.3, silk: -0.2, reeds: 0.25, flute: 0.2, clay: 0.25, horn: -0.3, shell: -0.3, trumpet: 0.35, bell: 0.45, chime: -0.45, slit: -0.25, skin: 0.2, rim: -0.35, rattle: 0.5, sistrum: 0.5, clap: -0.3, wood: 0.35, frame: 0.1, spark: -0.4, piston: 0.3, anvil: -0.35, tick: 0.4 };
 
 /** 작곡기가 지은 음표를 구운 악기 소리로 연주한다. */
 export class Band {
@@ -71,7 +71,7 @@ export class Band {
     } else {
       const found = this.bank.near(n.inst, slotOf(n.inst, n.midi));
       if (!found) return;
-      const rate = hz(n.midi) / hz(found[1]), whole = found[0].duration / rate, end = blown(n.inst) ? Math.min(n.len, whole) : Math.min(whole, Math.max(n.len * 1.6, 0.7)), fade = n.inst === 'hum' ? 0.8 : blown(n.inst) ? 0.05 : 0.14;
+      const rate = hz(n.midi) / hz(found[1]), whole = found[0].duration / rate, end = blown(n.inst) ? Math.min(n.len, whole) : Math.min(whole, Math.max(n.len * 1.6, 0.7)), fade = n.inst === 'hum' ? 0.8 : n.inst === 'bellows' || n.inst === 'glass' ? 0.4 : blown(n.inst) ? 0.05 : 0.14;
       src.buffer = found[0]; src.playbackRate.value = rate; dur = end;
       g.gain.setValueAtTime(n.gain, t);
       if (end < whole - 0.02) { g.gain.setTargetAtTime(0, t + Math.max(0.04, end - fade * 1.5), fade); src.start(t); src.stop(t + end + fade * 5); } else src.start(t);

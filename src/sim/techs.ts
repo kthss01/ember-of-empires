@@ -1,3 +1,4 @@
+import { insightOff } from './civs';
 import type { Civ, Era, GameState, TechId, WonderId } from './types';
 
 export const WONDER_IDS: WonderId[] = ['lighthouse', 'garden', 'archive', 'greatgate', 'glasshall', 'irontower', 'skyear', 'shellhouse'];
@@ -6,7 +7,7 @@ export interface TechSpec {
   name: string; era: Era; cost: number;
   /** 배우면 달라지는 것 */
   desc: string;
-  /** 이 일을 해내면 지식이 40% 덜 든다. */
+  /** 이 일을 해내면 지식이 40% 덜 든다. 중국은 돌터부터 절반만 든다. */
   hint: string;
   met(s: GameState, c: Civ): boolean;
 }
@@ -55,6 +56,6 @@ export const SPREAD = { each: 0.12, max: 0.36, floor: 0.4 };
 /** 지금 배우는 데 드는 지식. 깨달음을 얻었거나 다른 문명이 이미 아는 기술은 싸다. */
 export function techCost(c: Civ, t: TechId, civs: Civ[] = []): number {
   const known = civs.reduce((n, x) => n + (x.id !== c.id && !x.wild && x.techs.includes(t) ? 1 : 0), 0);
-  return Math.round(TECHS[t].cost * Math.max(SPREAD.floor, (c.insights.includes(t) ? 0.6 : 1) * (1 - Math.min(SPREAD.max, known * SPREAD.each))));
+  return Math.round(TECHS[t].cost * Math.max(SPREAD.floor, (c.insights.includes(t) ? 1 - insightOff(c) : 1) * (1 - Math.min(SPREAD.max, known * SPREAD.each))));
 }
 export const techsOf = (c: Civ, era: Era): number => c.techs.filter(t => TECHS[t].era === era).length;

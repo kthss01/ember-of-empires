@@ -1,7 +1,8 @@
-import { JOBS, LAST_ERA } from '../sim/config';
+import { JOBS } from '../sim/config';
 import { ITEMS } from '../sim/items';
 import type { Building, BuildingType, GameState, Unit, Vec2 } from '../sim/types';
 import { dist, nearest } from '../sim/util';
+import { nextEra } from './flow';
 
 export interface GoalView { n: number; total: number; title: string; html: string; progress: number; at: Vec2 | null }
 
@@ -59,7 +60,7 @@ export class Guide {
       case 6: return this.blows >= BLOWS && this.dodged;
       case 7: return c.techs.length > this.techs;
       case 8: return this.mine(state, u.civId, 'outpost').some(b => b.progress >= 1);
-      default: return c.era > this.era || c.era >= LAST_ERA;
+      default: return c.era > this.era || nextEra(c) === null;
     }
   }
   private owns(u: Unit, slots: string[]): boolean { return slots.some(s => u.gear[s as 'axe']) || u.bag.some(g => slots.includes(ITEMS[g.item].slot)); }

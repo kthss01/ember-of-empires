@@ -1,25 +1,45 @@
-import { TICK } from '../src/sim/config';
-import { ITEMS, SKILLS, WEAPONS } from '../src/sim/items';
+import { armsOf } from '../src/sim/arms';
+import { TICK, TRAITS } from '../src/sim/config';
+import { ITEMS, SKILLS, WEAPONS, type ItemSpec } from '../src/sim/items';
 import { skillAt, skillProblem } from '../src/sim/skills';
 import { weaponOf } from '../src/sim/stats';
 import { applyCommand, step } from '../src/sim/step';
-import type { GameState, Gear, ItemId, SkillId, Unit, Vec2, WeaponKind } from '../src/sim/types';
+import type { FactionId, GameState, Gear, Grade, ItemId, SkillId, StyleId, Unit, Vec2, WeaponKind } from '../src/sim/types';
 import { createGame } from '../src/sim/world';
 import { dist, random } from '../src/sim/util';
 import { input } from './helpers';
 
 // 두 사람을 빈 들판에 세워 코드로 싸움을 붙인다. 사람처럼 반응이 늦고 가끔 헛손질한다.
 export const gear = (item: ItemId): Gear => ({ item, plus: 0, grade: 0 });
-export function dress(u: Unit, weapon: WeaponKind, tier: 1 | 2 | 3, armour = true): void {
-  u.gear.weapon = gear(`${weapon}${tier}` as ItemId);
-  if (armour) { u.gear.head = gear(`head${tier}` as ItemId); u.gear.body = gear(`body${tier}` as ItemId); u.gear.feet = gear(`feet${tier}` as ItemId); }
+/** 새 종류의 물건은 인벤토리 세션이 넣는다. 그 전에는 여기의 피해로 잰다. */
+export const NEW: Record<StyleId, { like: WeaponKind; damage: [number, number, number] }> = {
+  dagger: { like: 'blade', damage: [16, 24, 36] }, flail: { like: 'cleaver', damage: [25, 38, 56] }, crossbow: { like: 'bow', damage: [22, 34, 50] }, scatter: { like: 'gun', damage: [0, 0, 170] },
+};
+for (const [style, x] of Object.entries(NEW)) for (const t of [1, 2, 3] as const) (ITEMS as Record<string, ItemSpec>)[`${style}${t}`] ??= { name: style, slot: 'weapon', tier: t, weapon: x.like, style: style as StyleId, damage: x.damage[t - 1], cost: {}, desc: '' };
+/** 굴뚝과 번갯불의 4, 5단계. 한 단계마다 무기 1.1배, 체력 1.15배이고 피해 감소는 3단계 그대로다. 이래야 시대 차이의 승률이 약속(65%, 80%)에 맞는다. 진짜 물건이 생기면 그것을 쓴다. */
+for (const [t, k] of [[4, 1], [5, 2]] as const) for (const id of ['blade', 'spear', 'cleaver', 'maul', 'bow', 'gun', 'head', 'body', 'feet']) {
+  const x: ItemSpec = ITEMS[`${id}3` as ItemId]; (ITEMS as Record<string, ItemSpec>)[`${id}${t}`] ??= { ...x, damage: x.damage && x.damage * 1.1 ** k, hp: x.hp && x.hp * 1.15 ** k };
+}
+/** 한 사람의 차림. 무기와 옷의 등급을 따로 준다. */
+export interface Kit { tier: 1 | 2 | 3 | 4 | 5; arm?: Grade; wear?: Grade; plus?: number }
+/** 무기 종류, 새 종류, 또는 '문명:종류' */
+export type Arm = WeaponKind | StyleId | `${FactionId}:${WeaponKind}`;
+export function dress(u: Unit, arm: Arm, as: Kit['tier'] | Kit, armour = true): void {
+  const kit: Kit = typeof as === 'number' ? { tier: as } : as, tier = kit.tier, worn = (item: string): Gear => ({ item: item as ItemId, plus: kit.plus ?? 0, grade: kit.wear ?? 0 });
+  const [own, weapon] = arm.includes(':') ? arm.split(':') : [undefined, arm];
+  u.gear.weapon = { ...worn(`${weapon}${tier}`), grade: kit.arm ?? 0, ...(own && { own: own as FactionId }) };
+  if (armour) { u.gear.head = worn(`head${tier}`); u.gear.body = worn(`body${tier}`); u.gear.feet = worn(`feet${tier}`); }
   u.job = 'soldier'; u.ammo = 40;
 }
+/** 능력이 하나도 없는 시험용 문명. 문명의 능력을 고쳐도 무기의 균형 시험이 흔들리지 않게 한다. */
+const PLAIN = 'plain' as FactionId;
+TRAITS[PLAIN] = { name: '시험', desc: '', perks: [] };
 /** 자원도 건물도 없는 싸움터 */
 export function field(seed = 1): { s: GameState; a: Unit; b: Unit } {
   const s = createGame({ seed: 1, mode: 'duel', civs: [{ factionId: 'neoul', heroes: 1 }, { factionId: 'neoul', heroes: 1 }] });
   delete s.landSeed; // 평평한 빈 땅. 싸움의 씨앗은 아래 s.rng다. 판마다 땅을 새로 만들지 않게 createGame의 씨앗은 하나로 둔다.
   s.nodes = []; s.camps = []; s.relics = []; s.buildings = []; s.units.length = 2; s.rng = seed; s.tiles.fill(-1);
+  for (const c of s.civs) c.factionId = PLAIN;
   const [a, b] = s.units;
   a.pos = { x: 0, z: -5 }; b.pos = { x: 0, z: 5 };
   return { s, a, b };
@@ -28,7 +48,7 @@ interface Mind { block: number; until: number; seen: number; act: number; strafe
 const mind = (): Mind => ({ block: 0, until: 0, seen: -1, act: 0, strafe: 1, held: 0 });
 
 function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, skills: boolean): void {
-  const w = weaponOf(u), spec = WEAPONS[w], d = dist(u.pos, foe.pos) || 1, to: Vec2 = { x: (foe.pos.x - u.pos.x) / d, z: (foe.pos.z - u.pos.z) / d };
+  const w = weaponOf(u), spec = armsOf(u), d = dist(u.pos, foe.pos) || 1, to: Vec2 = { x: (foe.pos.x - u.pos.x) / d, z: (foe.pos.z - u.pos.z) / d };
   const range = !!spec.range, side = { x: -to.z * m.strafe, z: to.x * m.strafe };
   if (random(rng) < 0.03) m.strafe = -m.strafe;
   // 상대가 휘두르기 시작한 것을 보고 0.15초쯤 뒤에 열에 셋은 막거나 피한다.
@@ -48,10 +68,10 @@ function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, 
   if (range) {
     // 거리를 벌리며 쏜다. 멀면 끝까지 당기고, 붙으면 짧게 당겨 쏘거나 구르고 달려서 빠져나간다.
     if (u.draw <= 0) m.held = d < 6 ? 0.5 + random(rng) * 0.25 : 0.8 + random(rng) * 0.2;
-    const melee = !WEAPONS[weaponOf(foe)].range;
+    const melee = !armsOf(foe).range;
     if (melee && d < 2.6 && !u.act && u.stamina > 45 && random(rng) < 0.12) { applyCommand(s, { type: 'dodge', unitId: u.id, dir: { x: -to.x * 0.8 + side.x * 0.6, z: -to.z * 0.8 + side.z * 0.6 } }); return; }
     if (melee && d < 5 && w === 'bow' && u.draw <= 0 && u.stamina > 35 && random(rng) < 0.25) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ sprint: true, dir: { x: -to.x + side.x * 0.5, z: -to.z + side.z * 0.5 } }) }); return; }
-    const far = WEAPONS[weaponOf(foe)].range && w === 'bow' ? 5 : 9, back = d < far ? -0.8 : d > far + 4 ? 0.8 : 0, attack = w === 'bow' ? u.draw < m.held : true;
+    const far = armsOf(foe).range && w === 'bow' ? 5 : spec.pellets ? 4 : 9, back = d < far ? -0.8 : d > far + 4 ? 0.8 : 0, attack = spec.draw ? u.draw < m.held : true;
     applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ attack, dir: { x: to.x * back + side.x * 0.6, z: to.z * back + side.z * 0.6 } }) });
     return;
   }
@@ -62,9 +82,10 @@ function think(s: GameState, u: Unit, foe: Unit, m: Mind, rng: { rng: number }, 
 }
 export interface Result { winner: 0 | 1 | -1; seconds: number }
 /** 한 판. 처음 거리는 10m이고 먼저 쓰러지면 진다. */
-export function duel(wa: WeaponKind, wb: WeaponKind, tier: 1 | 2 | 3, seed: number, skills = false, armour = true, watch?: (s: GameState) => void): Result {
+/** tier에 [왼쪽, 오른쪽]을 주면 서로 다른 차림으로 싸운다. */
+export function duel(wa: Arm, wb: Arm, tier: Kit['tier'] | [Kit, Kit], seed: number, skills = false, armour = true, watch?: (s: GameState) => void): Result {
   const { s, a, b } = field(seed), ma = mind(), mb = mind(), rng = { rng: seed * 7919 };
-  dress(a, wa, tier, armour); dress(b, wb, tier, armour);
+  dress(a, wa, Array.isArray(tier) ? tier[0] : tier, armour); dress(b, wb, Array.isArray(tier) ? tier[1] : tier, armour);
   if (skills) a.mastery.soldier = b.mastery.soldier = 400;
   step(s, TICK); a.hp = a.maxHp; b.hp = b.maxHp;
   // 싸우는 시간은 처음 피해가 난 때부터 센다.
@@ -78,12 +99,12 @@ export function duel(wa: WeaponKind, wb: WeaponKind, tier: 1 | 2 | 3, seed: numb
   }
   return { winner: -1, seconds: 60 };
 }
-export function series(wa: WeaponKind, wb: WeaponKind, tier: 1 | 2 | 3, n: number, skills = false): { win: number; mean: number; lo: number; hi: number } {
+export function series(wa: Arm, wb: Arm, tier: Kit['tier'] | [Kit, Kit], n: number, skills = false): { win: number; mean: number; lo: number; hi: number } {
   const times: number[] = [];
   let win = 0;
   for (let i = 0; i < n; i++) {
     // 자리와 순서의 이득이 없게 번갈아 바꾼다.
-    const swap = i % 2 === 1, r = swap ? duel(wb, wa, tier, i + 1, skills) : duel(wa, wb, tier, i + 1, skills);
+    const swap = i % 2 === 1, r = swap ? duel(wb, wa, Array.isArray(tier) ? [tier[1], tier[0]] : tier, i + 1, skills) : duel(wa, wb, tier, i + 1, skills);
     win += r.winner === -1 ? 0.5 : (r.winner === 0) !== swap ? 1 : 0; times.push(r.seconds);
   }
   times.sort((x, y) => x - y);

@@ -45,7 +45,7 @@ export class StartScreen {
     this.choice = { rival: null, mode: 'match', ...last() };
     // 제목
     const menu = el('nav', 'menu');
-    this.first = button(`${uiIcon('auto')}<b>문명 한 판</b><small>AI 문명과 겨루는 ${MATCH_SECONDS / 60}분</small>`, () => this.open('match'), 'big-go');
+    this.first = button(`${uiIcon('auto')}<b>문명 한 판</b><small>AI 문명과 겨루는 ${Math.round(MATCH_SECONDS / 60)}분</small>`, () => this.open('match'), 'big-go');
     menu.append(this.first, button(`${uiIcon('attack')}<b>전투 연습</b><small>한 명과 겨루며 손에 익히기</small>`, () => this.open('duel')), button(`${uiIcon('gear')}<b>설정과 조작</b><small>소리, 화면, 키 안내</small>`, () => hook.settings()));
     this.title.append(el('div', 'name', `${titleHtml()}<p>작은 불씨 하나로 시작해 문명을 키웁니다.<br>직접 캐고, 만들고, 짓고, 싸우세요.</p>`), menu);
     // 화면 아래에서 피어오르는 불티. 자리와 때는 번호로 흩어 놓는다.

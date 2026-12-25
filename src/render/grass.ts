@@ -27,7 +27,7 @@ const away = (p: { x: number; z: number; half: number }, look: THREE.Vector3) =>
 interface Spot { x: number; z: number; turn: number; size: number; tone: THREE.Color | null }
 /** 칸의 종류마다 풀이 자라는 정도 */
 const LUSH: number[] = [];
-LUSH[G.field] = 1; LUSH[G.forest] = 0.2; LUSH[G.rock] = 0.13; LUSH[G.hill] = 0.22; LUSH[G.shore] = 0.06; LUSH[G.road] = 0.05; LUSH[G.bridge] = LUSH[G.ford] = LUSH[G.water] = LUSH[G.cliff] = 0;
+LUSH[G.field] = 1; LUSH[G.forest] = 0.13; LUSH[G.rock] = 0.13; LUSH[G.hill] = 0.22; LUSH[G.shore] = 0.06; LUSH[G.road] = 0.05; LUSH[G.bridge] = LUSH[G.ford] = LUSH[G.water] = LUSH[G.cliff] = 0;
 const lushAt = (x: number, z: number): number => LUSH[groundAt(shownLand(), { x, z })];
 
 export class Grass {

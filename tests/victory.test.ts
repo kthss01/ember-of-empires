@@ -7,7 +7,7 @@ import { WORLD_FEAST, ROCKET } from '../src/sim/finale';
 import { TECHS } from '../src/sim/techs';
 import { tileShare } from '../src/sim/territory';
 import { holdFor } from '../src/sim/finale';
-import { CULTURE, cultureGoal, cultureRate, FINALE, landGoal, OBSERVE, standingOf, victories, type VictoryKind } from '../src/sim/victory';
+import { CULTURE, cultureGoal, cultureRate, FINALE, landGoal, OBSERVE, standingOf, victories, type VictoryKind, starProblem } from '../src/sim/victory';
 import type { BuildingType, GameState } from '../src/sim/types';
 import { workProblem } from '../src/sim/work';
 import { arena, done, hall, hero, input, rich, run, startSiege } from './helpers';
@@ -49,6 +49,12 @@ describe('과학 승리', () => {
     stock.bronze = 0; run(s, OBSERVE[0].seconds); expect(civ.observation).toBeCloseTo(0.25); expect(civ.starStage).toBe(1);
     expect(workProblem(s, lookup(s), u)).toMatch('청동'); expect(view(s, 'science').need).toMatch('청동');
     stock.bronze = 50; run(s, 1); expect(civ.starStage).toBe(2);
+  });
+  it('셈의 끝자리가 아주 조금 모자라도 별을 읽는다', () => {
+    const { s, u, civ } = late('observatory'); civ.starStage = 2; civ.observation = 0.5; civ.stock.steel = 9.9999999; civ.stock.gem = 3.9999999;
+    applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ work: true }) }); run(s, 0.5);
+    expect(civ.starStage).toBe(3); expect(civ.stock.gem).toBeGreaterThanOrEqual(0);
+    civ.stock.gem = 3.9; civ.starStage = 2; expect(starProblem(s, 0)).toMatch('별돌');
   });
   it('직접 읽으면 더 빠르고 배움터도 돕는다', () => {
     const read = (help: boolean, school: boolean) => { const { s, u, civ } = late('observatory'); civ.starStage = 1; if (school) done(s, 0, 'academy', { x: -48, z: 66 }); if (help) applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ work: true }) }); else u.pos = { x: 0, z: 0 }; run(s, 30); return civ.observation; };

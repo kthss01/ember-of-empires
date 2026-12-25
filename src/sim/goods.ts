@@ -49,8 +49,8 @@ export const RECIPES: Record<Material, Recipe> = {
   circuit: { good: 'circuit', cost: { copper: 4, coal: 1, gold: 2 }, seconds: 6, tech: 'electric', era: 4 },
 };
 
-/** 우리 영토 안의 자원 하나마다 1분에 저절로 모이는 양. 자원은 줄지 않는다. */
-export const TITHE: Record<ResourceKind, number> = { wood: 0.8, stone: 1, food: 0.3, fiber: 0.2, meat: 0, hide: 0, herb: 0.3, copper: 0.6, iron: 0.6, gem: 0.05, gold: 0.4, coal: 0.4, oil: 0.4 };
+/** 우리 영토 안의 자원 하나마다 1분에 저절로 모이는 양. 자원은 줄지 않는다. 직접 캐는 양을 넘지 않게 두고, 멀리 넓혀야 얻는 광석을 후하게 준다. */
+export const TITHE: Record<ResourceKind, number> = { wood: 0.2, stone: 0.45, food: 0.15, fiber: 0.1, meat: 0, hide: 0, herb: 0.15, copper: 0.9, iron: 0.9, gem: 0.08, gold: 0.7, coal: 0.6, oil: 0.6 };
 
 /** 밭이 1분에 거두는 것과, 채굴장이 range 안의 돌과 광석에서 1분에 캐는 양. use는 캔 양에 비해 자원이 줄어드는 비율 */
 export const PRODUCE = { farm: { food: 11, fiber: 3 } as Cost, mine: { rate: 16, range: 14, use: 0.5, kinds: ['iron', 'copper', 'coal', 'oil', 'gold', 'gem', 'stone'] as ResourceKind[] } };
