@@ -102,7 +102,7 @@ describe('충차', () => {
   it('성벽과 성문을 들이받고, 탄 사람은 화살과 칼에서 안전하다', () => {
     const { s, a, b, v } = war('ram'), wall = done(s, 1, 'gate', { x: 0, z: 6 }); act(s, a, { dir: { x: 0, z: 1 } }); run(s, 5); expect(ramTarget(lookup(s), v)?.id).toBe(wall.id);
     act(s, a, { attack: true }); run(s, 0.3); expect(wall.hp).toBe(wall.maxHp); expect(v.strikeAt).toBeDefined(); run(s, 0.5); expect(wall.maxHp - wall.hp).toBeCloseTo(VEHICLES.ram.damage); expect(v.strikeAt).toBeUndefined();
-    run(s, 12); expect(s.buildings.includes(wall)).toBe(false);
+    run(s, 18); expect(s.buildings.includes(wall)).toBe(false);
     const hp = a.hp; hurtUnit(s, a, { damage: 50, civId: 1, by: b, from: b.pos }); expect(a.hp).toBe(hp); expect(v.hp).toBeLessThan(v.maxHp);
   });
   it.each([[1, true], [-1, false]])('평화 때 주인의 땅에 선 성벽은 다치지 않고, 땅 밖에 선 성벽은 다친다 (땅 %i)', (owner, safe) => { const { s, a } = war('ram'); s.siege.phase = 'peace'; s.siege.until = 1e9; const wall = done(s, 1, 'wall', { x: 0, z: 4 }); s.tiles[tileIndex(wall.pos)] = owner; act(s, a, { dir: { x: 0, z: 1 } }); run(s, 3); act(s, a, { attack: true }); run(s, 2); expect(wall.hp === wall.maxHp).toBe(safe); });
@@ -115,7 +115,7 @@ describe('투석기', () => {
     const near = throwAt(0.5), far = throwAt(2); expect(near.s.shots[0].kind).toBe('boulder'); expect(far.s.dangers[0].at.z).toBeGreaterThan(near.s.dangers[0].at.z + 15); expect(dist(far.s.dangers[0].at, far.spot)).toBeLessThan(1);
   });
   it('건물을 크게 부수고 뭉친 적도 다친다', () => {
-    let b!: ReturnType<typeof done>; const { s, spot } = throwAt(1.5, (st, at) => { b = done(st, 1, 'house', at); }); const u = makeUnit(s, 1, 'bulwark', { x: spot.x + 3, z: spot.z }); u.act = { kind: 'stagger', skill: null, step: 0, at: 0, hitAt: 0, until: 1e9, dir: { x: 0, z: 1 }, done: true, hit: [] };
+    let b!: ReturnType<typeof done>; const { s, spot } = throwAt(1.5, (st, at) => { b = done(st, 1, 'house', at); }); const u = makeUnit(s, 1, 'bulwark', { x: spot.x, z: spot.z - 4 }); u.act = { kind: 'stagger', skill: null, step: 0, at: 0, hitAt: 0, until: 1e9, dir: { x: 0, z: 1 }, done: true, hit: [] };
     run(s, 3); expect(b.maxHp - b.hp).toBeGreaterThan(VEHICLES.catapult.damage * 0.9); expect(u.hp).toBeLessThan(u.maxHp);
   });
   it('노리는 쪽으로 천천히 돌고, 다시 던지려면 기다려야 한다', () => {

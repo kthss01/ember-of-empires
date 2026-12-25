@@ -15,7 +15,7 @@ import { stepSiege } from './siege';
 import { stepShots } from './shots';
 import { maxHpOf, regenOf, speedOf, staminaRegen } from './stats';
 import { stepSurvival } from './survival';
-import { placementProblem } from './territory';
+import { placementProblem, wallLine } from './territory';
 import type { Command, GameState, Unit } from './types';
 import { clamp, dist, length } from './util';
 import { drive, stepVehicles, vehicleCommand } from './vehicle';
@@ -64,6 +64,14 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       if (problem) return problem;
       makeBuilding(state, cmd.civId, cmd.building, cmd.at, false, isBarrier(cmd.building) ? rot : 0);
       return null;
+    }
+    case 'placeLine': {
+      let put = 0, why: string | null = null;
+      for (const l of wallLine(state, cmd.civId, cmd.from, cmd.to)) { // 앞 칸을 놓은 뒤의 땅에서 다시 본다.
+        const problem = placementProblem(state, cmd.civId, 'wall', l.at, l.rot);
+        if (problem) why ??= problem; else { makeBuilding(state, cmd.civId, 'wall', l.at, false, l.rot); put++; }
+      }
+      return put ? null : why ?? '성벽을 이을 만큼 끌어 주세요';
     }
   }
   for (const run of [eraCommand, buildCommand, folkCommand, (s: GameState, c: Command) => finaleCommand(s, c, cultureGoal(s.time))]) { const r = run(state, cmd); if (r !== undefined) return r; }

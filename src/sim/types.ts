@@ -194,7 +194,7 @@ export interface Bot {
   /** 일이 나아가는지 살피는 값과 마지막으로 나아간 시각 */
   mark?: number; markAt?: number;
   /** 노리는 승리와 싸움에 나설지 다시 정할 시각 */
-  aim?: 'conquest' | 'land' | 'culture' | 'science'; warAt?: number;
+  aim?: 'conquest' | 'land' | 'culture' | 'science'; warAt?: number; /** 가장 큰 건축을 세우려고 비워 둔 터의 가운데 */ plot?: Vec2;
   /** 싸우는 상대, 물러나는 중인 끝 시각, 맴도는 방향, 다음 박자를 누를 때 */
   foeId?: number | null; fleeUntil?: number; side?: 1 | -1; beatAt?: number;
   /** 지금 일을 시작한 때와 이루려는 것, 같은 일이 헛돈 횟수 */
@@ -383,6 +383,8 @@ export interface Building {
   delivered: Cost;
   /** 0~1. 1이면 완성 */
   progress: number;
+  /** 지금 단계의 일감마다 0~1. 아직 손대지 않았거나 단계가 바뀌면 없다. progress는 여기서 셈한다. */
+  tasks?: number[];
   /** 1~3. 올려 짓는 동안에는 upgrade가 0~1로 찬다. */
   level: number;
   upgrade: number | null;
@@ -601,5 +603,7 @@ export type Command =
   /** 전쟁 때 주민이 할 일을 정한다. 따라오기는 누구를 따를지 함께 보낸다. */
   | { type: 'folkWar'; civId: number; war: FolkWar; leadId?: number }
   | { type: 'place'; civId: number; building: BuildingType; at: Vec2; rot?: number }
+  /** from에서 to까지 성벽을 한 줄로 놓는다. 걸리는 칸은 건너뛰고, 한 칸도 못 놓으면 까닭을 돌려준다. */
+  | { type: 'placeLine'; civId: number; from: Vec2; to: Vec2 }
   /** 우리 건물을 허물고 자재 절반을 돌려받는다. */
   | { type: 'demolish'; civId: number; buildingId: number };

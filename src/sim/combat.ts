@@ -8,9 +8,9 @@ import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke, type WeaponSpec } 
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
-import { lowCover, aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, regain, throwBomb, toss } from './shots';
+import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, lowCover, regain, throwBomb, toss } from './shots';
+import { gap, isBarrier, pushOut, pushPosts } from './shape';
 import { perkOf, perkSum } from './perks';
-import { gap, isBarrier, pushOut } from './shape';
 import { skillPose, stepSkill, useSkill } from './skills';
 import { charmPower, damageOf, guardOf, maxHpOf, train, weaponOf, wreckPower } from './stats';
 import { bigFell } from './wonders';
@@ -193,7 +193,10 @@ export function hurtBuilding(state: GameState, b: Building, damage: number, civI
 
 /** 겹친 건물 밖으로 밀어낸다. 자기 편 성문과, NPC가 넘는 자기 편 성벽은 지나간다. */
 export function settle(L: Lookup, u: Unit): void {
-  for (const b of nearBuildings(L, u.pos)) if (!(isBarrier(b.type) && b.civId === u.civId && (b.type === 'gate' || !u.hero))) pushOut(b, u.pos, BODY.radius);
+  for (const b of nearBuildings(L, u.pos)) {
+    const ours = isBarrier(b.type) && b.civId === u.civId;
+    if (!ours) pushOut(b, u.pos, BODY.radius); else if (u.hero) (b.type === 'gate' ? pushPosts : pushOut)(b, u.pos, BODY.radius);
+  }
   keepOff(L.land, u.pos, BODY.radius);
   const limit = WORLD / 2 - 1.5;
   u.pos.x = clamp(u.pos.x, -limit, limit); u.pos.z = clamp(u.pos.z, -limit, limit);
@@ -599,8 +602,8 @@ export function stepDefence(state: GameState, L: Lookup, b: Building, dt: number
   if (!foe) return;
   const d = dist(b.pos, foe.pos) || 1, edge = BUILDINGS[b.type].radius + 0.15, out = { x: (foe.pos.x - b.pos.x) / d, z: (foe.pos.z - b.pos.z) / d };
   const from = { x: b.pos.x + out.x * edge, z: b.pos.z + out.z * edge };
-  if (b.type === 'slingtower') { launchLob(state, from, 5, foe.pos, 1.1 + d * 0.035, { civId: b.civId, by: b.id, damage: TOWER.slingDamage * power, kind: 'boulder', splash: TOWER.slingSplash, stagger: 3 }); return; }
-  const y = b.type === 'hall' ? 4.5 : 5.4, speed = 36, a = lead(state, from, y, foe, speed, 0.8);
+  if (b.type === 'slingtower') { launchLob(state, from, 9, foe.pos, 1.1 + d * 0.035, { civId: b.civId, by: b.id, damage: TOWER.slingDamage * power, kind: 'boulder', splash: TOWER.slingSplash, stagger: 3 }); return; }
+  const y = 10, speed = 36, a = lead(state, from, y, foe, speed, 0.8);
   launch(state, { from, y, speed, ...a }, { civId: b.civId, by: b.id, damage: (b.type === 'tower' ? TOWER.damage : TOWER.hallDamage) * power, kind: 'arrow', left: range * 1.6, stagger: 0.4 });
 }
 /** 투석탑은 가장 많이 뭉친 적을 노린다. 너무 가까운 적은 맞히지 못한다. */

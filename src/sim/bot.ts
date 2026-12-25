@@ -30,7 +30,8 @@ export function thinkBot(state: GameState, L: Lookup, u: Unit): Command[] {
     if ((!atWar(state) && !marching(c)) || !war(c)) getOff(c);
     return c.out;
   }
-  const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, camping || shot || bot.goal === 'defend' ? 24 : 12);
+  // 지키러 와서 잡은 상대는 큰 건물을 돌아가느라 조금 멀어져도 잊지 않는다. 잊으면 돌아가다 되돌아오기를 되풀이한다.
+  const camping = bot.goal === 'camp', hunting = bot.goal === 'hunt', shot = state.time - u.foughtAt < 2.5 && state.time - u.hurtAt < 2.5, foe = findFoe(c, bot.goal === 'defend' && bot.foeId ? 38 : camping || shot || bot.goal === 'defend' ? 24 : 12);
   if (state.time < (bot.fleeUntil ?? 0) || (foe && shouldFlee(c, foe))) { command(c, { type: 'follow', unitId: u.id }); flee(c); shun(c); drop(c); return c.out; }
   if (foe) { command(c, camping || dist(u.pos, hall.pos) > 30 ? { type: 'follow', unitId: u.id } : { type: 'auto' }); duel(c, foe); bot.markAt = state.time; return c.out; }
   bot.foeId = null;

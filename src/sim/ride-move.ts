@@ -1,8 +1,8 @@
-import { BUILDINGS, WORLD } from './config';
+import { SIZE, WORLD } from './config';
 import { heightOf, keepOff, landOf, paceAt, groundAt } from './land';
 import { nearBuildings, type Lookup } from './lookup';
 import { CLIMB, CRASH, FOOTING, HORSE, LIMP, RIDES, VEHICLES } from './rides';
-import { isBarrier, pushOut } from './shape';
+import { gap, isOpen, pushOut, pushPosts, toLocal, toWorld } from './shape';
 import { firstWall } from './shots';
 import type { Building, Cost, GameState, HeroInput, ResourceKind, ResourceNode, Vec2, Vehicle } from './types';
 import { clamp, dist, length } from './util';
@@ -56,7 +56,7 @@ export function steerRide(state: GameState, L: Lookup, v: Vehicle, h: Pick<HeroI
     const d = head(v), aimed = length(h.aim.x, h.aim.z) > 0.01;
     // 보고 있는 쪽의 반대로 가려 하고 탈것도 그쪽을 등지고 있으면, 돌지 않고 뒤로 물러난다.
     const away = (h.dir.x * d.x + h.dir.z * d.z) / want, back = aimed && away < -0.35 && h.dir.x * h.aim.x + h.dir.z * h.aim.z < -0.5 * want;
-    const to = Math.atan2(h.dir.x, h.dir.z) + (back ? Math.PI : dodgeTrunks(state, v, h.dir));
+    const to = Math.atan2(h.dir.x, h.dir.z) + (back ? Math.PI : (alongWall(L, v, h.dir) || dodgeTrunks(state, v, h.dir)));
     off = wrap(to - v.facing);
     const top = topSpeed(state, v, sprint && !back) * Math.min(1, want);
     // 크게 돌아야 하면 속도를 줄이고 돈다. 바퀴는 나아가야 돌 수 있어 조금은 간다.
@@ -97,9 +97,22 @@ function dodgeTrunks(state: GameState, v: Vehicle, dir: Vec2): number {
   }
   return clamp(turn, -0.9, 0.9);
 }
+/** 비스듬히 다가간 벽을 따라가려면 틀어야 하는 각도. 거의 똑바로 다가가면 틀지 않고, 충차는 들이받아야 하므로 틀지 않는다. */
+function alongWall(L: Lookup, v: Vehicle, dir: Vec2): number {
+  if (v.type === 'ram') return 0;
+  const l = length(dir.x, dir.z), x = dir.x / l, z = dir.z / l, r = VEHICLES[v.type].radius, far = r + clamp(Math.abs(v.speed) * 0.6, 1.5, 6);
+  const hit = firstWall(L, v.pos, x * far, z * far, (b, t) => (passes(v, b) || isOpen(b.type) || t < 0 ? null : t));
+  if (!hit) return 0;
+  const { b, t } = hit, { w, d, round } = SIZE[b.type], p = toLocal(b.pos, b.rot, { x: v.pos.x + x * far * t, z: v.pos.z + z * far * t });
+  const side = Math.abs(p.a) - w / 2 > Math.abs(p.c) - d / 2, out = toWorld({ x: 0, z: 0 }, b.rot, round ? p.a / (w / 2) : side ? Math.sign(p.a) : 0, round ? p.c / (w / 2) : side ? 0 : Math.sign(p.c));
+  const into = x * out.x + z * out.z;
+  if (into > -0.02 || into < -0.9) return 0;
+  const near = clamp(1 - (t * far - r - 0.3) / (far - r), 0, 1);
+  return wrap(Math.atan2(x - out.x * into, z - out.z * into) - Math.atan2(x, z)) * near;
+}
 /** 말은 벽 앞에서 스스로 선다. 부딪히지 않고 멈출 수 있는 빠르기 */
 function balk(L: Lookup, v: Vehicle): number {
-  const d = head(v), far = (v.speed * v.speed) / (2 * RIDES[v.type].stop) + 2.5, r = VEHICLES[v.type].radius, wall = firstWall(L, v.pos, d.x * far, d.z * far, (b, t) => (passes(v, b) ? null : t));
+  const d = head(v), far = (v.speed * v.speed) / (2 * RIDES[v.type].stop) + 2.5, r = VEHICLES[v.type].radius, wall = firstWall(L, v.pos, d.x * far, d.z * far, (b, t) => (passes(v, b) || isOpen(b.type) ? null : t));
   return wall ? Math.max(0.6, Math.sqrt(2 * RIDES[v.type].stop * 0.85 * Math.max(0, wall.t * far - r - 0.15))) : Infinity;
 }
 
@@ -125,7 +138,7 @@ export function moveRide(state: GameState, L: Lookup, v: Vehicle, dt: number): v
 }
 function settleRide(L: Lookup, v: Vehicle): void {
   const r = VEHICLES[v.type].radius;
-  for (const b of nearBuildings(L, v.pos)) if (!passes(v, b)) pushOut(b, v.pos, r);
+  for (const b of nearBuildings(L, v.pos)) (passes(v, b) ? pushPosts : pushOut)(b, v.pos, r); // 우리 성문도 양옆 문루에는 부딪힌다.
   keepOff(L.land, v.pos, r);
 }
 /** 겹친 탈것을 무게대로 밀어낸다. 빈 탈것은 더 쉽게 밀린다. */
@@ -147,4 +160,4 @@ export function jostle(state: GameState, L: Lookup): void {
 }
 /** 이 자리에 탈것을 놓을 수 있을 만큼 비었는가. 나무와 바위도 본다. */
 export const roomFor = (state: GameState, at: Vec2, r: number): boolean =>
-  trunks(state, at, r + 1).every(n => dist(n.pos, at) > r + TRUNK[n.kind]!) && state.vehicles.every(v => dist(v.pos, at) >= VEHICLES[v.type].radius + r) && state.buildings.every(b => isBarrier(b.type) || dist(b.pos, at) >= BUILDINGS[b.type].radius + r);
+  trunks(state, at, r + 1).every(n => dist(n.pos, at) > r + TRUNK[n.kind]!) && state.vehicles.every(v => dist(v.pos, at) >= VEHICLES[v.type].radius + r) && state.buildings.every(b => isOpen(b.type) || gap(b, at) >= r);

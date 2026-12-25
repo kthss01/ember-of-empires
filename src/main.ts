@@ -7,11 +7,12 @@ import type { NetGame } from './net/client';
 import { Online } from './net/online';
 import type { AimMode, Look, Shot } from './render/camera';
 import { ramView } from './render/engineAim';
+import type { PlaceSpot, TaskView } from './render/placing';
 import { GameView } from './render/scene';
 import { weatherOf } from './render/weather';
+import { buildNear, buildProblem, stageOf, taskFor, tasksOf } from './sim/build';
+import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, JOBS, SPACING, TICK } from './sim/config';
 import { armsOf, braced, reloading, spreadOf, spearsOf } from './sim/arms';
-import { buildNear, stageOf } from './sim/build';
-import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, JOBS, TICK } from './sim/config';
 import { costEntries, GOOD_NAMES } from './sim/goods';
 import { BELT, dropNear } from './sim/bag';
 import { GRADES, ITEMS, VEHICLES, WEAPONS } from './sim/items';
@@ -20,8 +21,9 @@ import { groundAt, landOf } from './sim/land';
 import { lookup } from './sim/lookup';
 import { carryMax, weaponOf } from './sim/stats';
 import { applyCommand, step } from './sim/step';
-import { placementProblem, snapBarrier } from './sim/territory';
-import type { Building, BuildingType, Command, Cost, DishId, GameState, Good, Mode, Order, ResourceKind, SkillId, StyleId, Unit, Vec2, VehicleType, WeaponKind } from './sim/types';
+import { gap, reachOf } from './sim/shape';
+import { clearedBy, placementIssue, snapBarrier, wallLine } from './sim/territory';
+import type { Building, BuildingType, Command, Cost, GameState, Mode, Order, ResourceKind, ResourceNode, SkillId, Unit, Vec2, VehicleType, WeaponKind, DishId, Good, StyleId } from './sim/types';
 import { clamp, dist } from './sim/util';
 import { mountNear, seizable } from './sim/vehicle';
 import { mendable } from './sim/ride-care';
@@ -152,15 +154,45 @@ const TURN = Math.PI / 12;
 function pickBuilding(t: BuildingType): void {
   // 성벽은 처음에 보고 있는 방향을 가로막도록 놓는다.
   if (canTurn(t)) turn = Math.round(rig.yaw / TURN) * TURN;
-  placing = t;
+  placing = t; lineFrom = null;
   sound.play('select');
   windows.close();
 }
 /** 가리킨 곳. 너무 멀거나 하늘이면 몸 앞을 건설 위치로 삼는다. */
-function placeSpot(): Vec2 {
+function groundSpot(): Vec2 {
   const h = hero(), free = !pointer.steering && pointer.inside, at = view.groundAt(free ? pointer.x : innerWidth / 2, free ? pointer.y : innerHeight / 2), f = rig.toWorld(0, 1);
-  const spot = at && dist(at, h.pos) < 45 ? at : { x: h.pos.x + f.x * 8, z: h.pos.z + f.z * 8 };
-  return canTurn(placing) ? snapBarrier(state, h.civId, spot, turn) : spot; // 성벽은 가까운 성벽 끝에 맞붙인다.
+  const far = placing ? Math.max(8, reachOf(placing) + 2) : 8; // 큰 건물이 몸과 겹치지 않을 만큼 앞에 놓는다.
+  return at && dist(at, h.pos) < 45 ? at : { x: h.pos.x + f.x * far, z: h.pos.z + f.z * far };
+}
+/** 성벽은 가까운 성벽 끝에 맞붙인다. */
+const placeSpot = (): Vec2 => (canTurn(placing) ? snapBarrier(state, hero().civId, groundSpot(), turn, placing!) : groundSpot());
+/** 성벽을 끌기 시작한 자리. 3m 넘게 끌면 한 줄로 잇는다. */
+let lineFrom: Vec2 | null = null;
+const lineTo = (): Vec2 | null => { const to = lineFrom && groundSpot(); return to && dist(lineFrom!, to) > 3 ? to : null; };
+/** 지금 놓일 자리들 */
+function placeSpots(): PlaceSpot[] {
+  if (!placing) return [];
+  const civId = hero().civId, to = lineTo();
+  if (to) return wallLine(state, civId, lineFrom!, to);
+  const at = placeSpot(), rot = canTurn(placing) ? turn : 0;
+  return [{ at, rot, issue: placementIssue(state, civId, placing, at, rot) }];
+}
+/** 끌던 단추를 놓았을 때 */
+function endLine(): void {
+  const from = lineFrom, to = lineTo();
+  if (!from || !to || !document.hasFocus()) { lineFrom = null; if (document.hasFocus()) confirmPlace(); return; }
+  lineFrom = null;
+  if (send({ type: 'placeLine', civId: hero().civId, from, to })) sound.play('place');
+}
+/** 놓기 전에 알려 줄 말: 이을 칸 수와, 치우며 얻을 것 */
+function placeNote(spots: PlaceSpot[], clears: ResourceNode[]): string {
+  const bad = spots.filter(s => s.issue), gain: Cost = {};
+  for (const n of clears) gain[n.kind] = (gain[n.kind] ?? 0) + n.amount * SPACING.clear;
+  return [
+    lineTo() ? `성벽 ${spots.length - bad.length}칸 잇기` : placing === 'wall' ? '끌면 한 줄로 이어집니다' : '',
+    bad.length && bad.length < spots.length ? `${bad.length}칸은 못 놓음: ${bad[0].issue!.text}` : '',
+    clears.length ? `터를 닦으며 ${costEntries(gain).map(([g, n]) => `${GOOD_NAMES[g]} ${Math.round(n)}`).join(', ')} 얻음` : '',
+  ].filter(Boolean).join(' · ');
 }
 function confirmPlace(): void {
   if (!placing) return;
@@ -347,7 +379,8 @@ const pointer: Pointer = new Pointer(canvas, {
     rig.cut();
     if (!handsOn()) return;
     const h = hero();
-    if (placing) { if (button === 0) confirmPlace(); else if (button === 2) placing = null; pointer.clear(); return; }
+    if (placing === 'wall' && button === 0) { lineFrom = groundSpot(); return; } // 놓을 때까지 끌어 잇는다.
+    if (placing) { if (button === 0) confirmPlace(); else if (button === 2) { if (lineFrom) lineFrom = null; else placing = null; } pointer.clear(); return; }
     if (button !== 0 || h.activity === 'down') return;
     boarding = 0;
     if (working(h)) send({ type: 'beat', unitId: heroId }); else tapped = true;
@@ -370,7 +403,7 @@ const keys: Keys = new Keys((code, e) => {
   if (code === 'KeyP') return togglePause(!paused);
   if (code === 'KeyN') { change({ sound: !settings.sound }); return hud.notify(settings.sound ? '소리를 켰습니다' : '소리를 껐습니다', false); }
   if (paused) { if (code === 'Escape') togglePause(false); return; }
-  if (code === 'Escape') { if (map) toggleMap(false); else if (placing) placing = null; else if (selected.size) selected = new Set(); else togglePause(true); return; }
+  if (code === 'Escape') { if (map) toggleMap(false); else if (lineFrom) lineFrom = null; else if (placing) placing = null; else if (selected.size) selected = new Set(); else togglePause(true); return; }
   const screen = SCREENS[code];
   if (screen) return toggleWindow(screen);
   switch (code) {
@@ -609,8 +642,8 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
   if (lost) out.push({ html: `${k('E')} 떨어진 ${GOOD_NAMES[lost.kind as Good]} ${Math.floor(lost.amount)}개 줍기` });
   else if (busy && h.activity === 'gather' && !full) out.push({ html: `${k('클릭')} 막대 끝에서 박자 맞추기` });
   else if (site) {
-    const short = site.progress < 1 ? costEntries(BUILDINGS[site.type].cost).find(([g, n]) => (site.delivered[g] ?? 0) < n && state.civs[h.civId].stock[g] < 1) : undefined;
-    if (short && busy) out.push({ html: `${josa(GOOD_NAMES[short[0]], '이가')} 모자랍니다`, bad: true });
+    const short = site.progress < 1 ? buildProblem(state, site, h) : null;
+    if (short && busy) out.push({ html: short, bad: true });
     else out.push({ html: busy ? `${k('클릭')} 막대 끝에서 박자 맞추기` : `${k('E')} ${press} ${site.progress < 1 || site.upgrade !== null ? '짓습니다' : '고칩니다'}` });
   } else if (node) {
     const problem = nodeProblem(state, h, node), other = h.carry && h.carry.kind !== node.kind;
@@ -658,9 +691,18 @@ function updatePlans(now: number, live: boolean): void {
   const at = !live || !selected.size || placing || windows.open ? null : map ? mapPoint?.at ?? null : pointAt();
   plans = at ? planAt(state, picked(), at) : [];
 }
+/** 곁에 있는 공사장의 일감. 조금 떨어져서도 어디로 갈지 보인다. */
+function taskView(h: Unit, now: number): TaskView | null {
+  if (h.activity === 'down' || h.vehicleId !== null) return null;
+  let site: Building | null = null, near = 9;
+  for (const b of state.buildings) if (b.civId === h.civId && b.progress < 1) { const d = gap(b, h.pos); if (d < near) { near = d; site = b; } }
+  if (!site) return null;
+  const tasks = tasksOf(site);
+  return { tasks, mine: taskFor(tasks, h.pos)?.index ?? -1, now };
+}
 /** 지으려는 것과 앞으로 더 들 자재. 이미 현장에 나른 것은 뺀다. */
-function pinnedCost(site: Building | null): { name: string; cost: Cost } | null {
-  if (placing) return { name: BUILDINGS[placing].name, cost: BUILDINGS[placing].cost };
+function pinnedCost(site: Building | null, count = 1): { name: string; cost: Cost } | null {
+  if (placing) return { name: BUILDINGS[placing].name, cost: Object.fromEntries(costEntries(BUILDINGS[placing].cost).map(([g, n]) => [g, n * Math.max(1, count)])) };
   if (!site || site.progress >= 1) return null;
   const cost: Cost = {};
   for (const [g, n] of costEntries(BUILDINGS[site.type].cost)) { const left = n - (site.delivered[g] ?? 0); if (left > 0.01) cost[g] = left; }
@@ -704,9 +746,10 @@ function frame(now: number): void {
 
   if (!live) sound.motors([]);
 
-  const at = placing && placeSpot(), rot = canTurn(placing) ? turn : 0, problem = placing && at ? placementProblem(state, h.civId, placing, at, rot) : null;
+  if (!placing) lineFrom = null; else if (lineFrom && !pointer.left) endLine();
+  const spots = placeSpots(), clears = placing ? [...new Set(spots.filter(s => !s.issue).flatMap(s => clearedBy(state, placing!, s.at, s.rot)))] : [], at = spots[0]?.at ?? null, problem = spots.length && spots.every(s => s.issue) ? spots[0].issue!.text : null;
   updatePlans(now, live);
-  view.setGhost(placing, state, h.civId, at ?? undefined, !problem, rot);
+  view.setGhost(placing, state, h.civId, spots, clears, placing || !handsOn() ? null : taskView(h, now));
   // 멈칫은 규칙을 멈추지 않고 보이는 것만 잠깐 늦춘다.
   const stalled = now < stallUntil, drawn = (paused && !net) || curtain ? 0 : stalled ? dt * 0.08 : dt;
   // 몸과 무기는 규칙의 시각을 읽어 움직이므로 보이는 시각도 함께 늦췄다가 천천히 따라잡는다.
@@ -724,7 +767,7 @@ function frame(now: number): void {
   canvas.style.cursor = pointer.steering ? 'none' : placing || selected.size ? 'crosshair' : '';
   windows.update(state, h, now);
   if (running) hud.update(state, h, {
-    selected, squads: mySquads().map(s => squadReader.read(state, s)), placing, placeProblem: problem, pinned: pinnedCost(site), claim: claimAt(h.civId, at), window: windows.open, news: windows.news, map, paused, prompts: promptsFor(h, site),
+    selected, squads: mySquads().map(s => squadReader.read(state, s)), placing, placeProblem: problem, placeNote: placeNote(spots, clears), pinned: pinnedCost(site, spots.length), claim: claimAt(h.civId, at), window: windows.open, news: windows.news, map, paused, prompts: promptsFor(h, site),
     site, target, goal, goalsDone: goalsDoneUntil > now, look: rig.toWorld(0, 1), aims: map ? plans.map(p => p.at) : [], loose: handsOn() && settings.lock && !pointer.locked && !pointer.broken,
   });
   if (state.winner !== null && !ended) {

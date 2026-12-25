@@ -3,9 +3,9 @@ import { isBig } from '../sim/wonders';
 import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FACTIONS, HERO, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
 import { extraLimit } from '../sim/civs';
 import { landOf } from '../sim/land';
-import { stageOf, upgradeCost } from '../sim/build';
+import { stageNeeds, stageOf, upgradeCost } from '../sim/build';
 import { eraCost, eraProblem, studyRate } from '../sim/era';
-import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES } from '../sim/goods';
+import { costEntries, GOOD_NAMES, MATERIALS, PRICES, RAW, RECIPES, startCost } from '../sim/goods';
 import { DISHES, HIRABLE, NPCS, VEHICLES, WEAPONS } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap } from '../sim/shape';
@@ -269,9 +269,9 @@ export class Windows {
   private build(c: Ctx): string {
     const tabs = BUILD_GROUPS.map(g => ({ id: g.id, name: g.name })), tab = this.tab('build', tabs), land = landTiles(c.state, c.civ.id);
     return this.head(TITLES.build, uiIcon('auto'), tabs, tab, 'build') + `<div class="grid four">${BUILD_GROUPS.find(g => g.id === tab)!.list.map((t, i) => {
-      const s = BUILDINGS[t], lock = buildingLock(c.state, c.civ.id, t), n = ownCount(c.state, c.civ.id, t), max = buildingLimit(t, c.civ.era, land) + extraLimit(c.civ, t), start = Object.fromEntries(costEntries(s.cost).map(([g, v]) => [g, v * STAGES[0].mats]));
-      return this.btn(`${buildingIcon(t)}<span><b>${s.name}</b> <small>${max === Infinity ? n || '' : `${n}/${max}`}</small></span><small class="dim">${s.desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${shortLock(lock)}</span>` : this.cost(c, s.cost)}`, () => this.hook.pick(t), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, start), n: i + 1 });
-    }).join('')}</div><p class="dim">자재가 처음 ${Math.round(STAGES[0].mats * 100)}%만 있어도 터를 닦을 수 있습니다. 나머지는 단계마다 들어갑니다.</p>`;
+      const s = BUILDINGS[t], lock = buildingLock(c.state, c.civ.id, t), n = ownCount(c.state, c.civ.id, t), max = buildingLimit(t, c.civ.era, land) + extraLimit(c.civ, t);
+      return this.btn(`${buildingIcon(t)}<span><b>${s.name}</b> <small>${max === Infinity ? n || '' : `${n}/${max}`}</small></span><small class="dim">${s.desc}</small>${lock ? `<span class="why">${uiIcon('lock')}${shortLock(lock)}</span>` : this.cost(c, s.cost)}`, () => this.hook.pick(t), { cls: 'tile', off: !!lock || !canAfford(c.civ.stock, startCost(t)), n: i + 1 });
+    }).join('')}</div><p class="dim">터를 닦을 자재만 있으면 시작할 수 있습니다. 나무는 뼈대와 지붕에, 돌은 터와 벽에 들어갑니다.</p>`;
   }
 }
 
@@ -287,9 +287,9 @@ export const meter = (name: string, part: number, text: string): string => `<div
 /** 네 단계 공사 상태와 모자란 자재 */
 export function stageHtml(b: Building, civ: Civ): string {
   if (b.progress >= 1) return b.upgrade === null ? '' : meter('올려 짓기', b.upgrade, `${Math.round(b.upgrade * 100)}%`);
-  const now = stageOf(b), spec = BUILDINGS[b.type], s = STAGES[now];
+  const now = stageOf(b);
   const track = STAGES.map((x, i) => { const from = i ? STAGES[i - 1].upto : 0, part = Math.min(1, Math.max(0, (b.progress - from) / (x.upto - from))); return `<li class="${i < now ? 'done' : i === now ? 'now' : ''}"><div><i style="width:${(part * 100).toFixed(0)}%"></i></div><span>${x.name}</span></li>`; }).join('');
-  const wait = costEntries(spec.cost).map(([g, n]) => ({ g: g as Good, left: Math.ceil(n * s.mats - (b.delivered[g] ?? 0) - 1e-6), have: civ.stock[g] })).filter(x => x.left > 0);
+  const wait = costEntries(stageNeeds(b)).map(([g, n]) => ({ g: g as Good, left: Math.ceil(n - 1e-6), have: civ.stock[g] }));
   const short = wait.filter(x => x.have < x.left);
   return `<ol class="stages">${track}</ol>${short.length ? `<p class="bad">이 단계에 ${short.map(x => `${GOOD_NAMES[x.g]} ${Math.ceil(x.left - x.have)}`).join(', ')} 더 필요</p>` : ''}`;
 }

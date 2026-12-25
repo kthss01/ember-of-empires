@@ -49,8 +49,9 @@ describe('AI끼리 한 판', () => {
       if (level === 'normal' && s.time > 60 * 60) expect(c.era, `${note} 한 시간 뒤의 시대`).toBeGreaterThanOrEqual(3);
       // 건강한 판은 가장 길어야 54초, 막힌 공사터를 오가며 헛돌던 판은 163초였다(씨앗 1~6).
       expect(empty[i], `${note} 자원이 모자란데 빈손으로 보낸 초`).toBeLessThan(100);
-      // 주민이 거들어도 손으로 캐기를 잊지 않는다.
-      for (let k = 1; k < spans.length; k++) expect(spans[k][i].mined, `${note} ${k * 10}~${k * 10 + 10}분에 손으로 캔 양. 일하거나 싸운 초 ${spans[k][i].work}`).toBeGreaterThan(spans[k - 1][i].mined);
+      // 위의 기준은 손이 노는 시간만 센다. 짓고 가공하느라 바쁜 채 한 번도 캐지 않는 것(철 3개로 10분)은 놓치므로 이것을 따로 본다.
+      // 주민이 거들어도 손으로 캐기를 잊지 않는다. 곳간이 다 찬 채 공방전이 끼면 10분을 넘기기도 해서 20분씩 본다.
+      for (let k = 2; k < spans.length; k++) expect(spans[k][i].mined, `${note} ${k * 10 - 10}~${k * 10 + 10}분에 손으로 캔 양. 일하거나 싸운 초 ${spans[k - 1][i].work + spans[k][i].work}`).toBeGreaterThan(spans[k - 2][i].mined);
       for (const n of Object.values(c.stock)) expect(n).toBeGreaterThanOrEqual(-1e-6);
     }
   }, 240_000);

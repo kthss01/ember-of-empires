@@ -148,8 +148,8 @@ describe('건설', () => {
     const s = arena(), stock = s.civs[0].stock; done(s, 0, 'farm', { x: -30, z: 48 });
     const food = stock.food; run(s, 60); expect(stock.food).toBeCloseTo(food + PRODUCE.farm.food!, 0);
     s.civs[0].era = 1; s.civs[0].techs.push('mining'); for (const g of ['plank', 'stone'] as Good[]) stock[g] = 500;
-    const at = { x: -30, z: 38 }; expect(placementProblem(s, 0, 'mine', at)).toMatch('광석');
-    const n = node(s, 'copper', { x: -26, z: 32 }, 70); expect(placementProblem(s, 0, 'mine', at)).toBeNull();
+    const at = { x: -30, z: 36 }; expect(placementProblem(s, 0, 'mine', at)).toMatch('광석');
+    const n = node(s, 'copper', { x: -26, z: 31 }, 70); expect(placementProblem(s, 0, 'mine', at)).toBeNull();
     done(s, 0, 'mine', at); run(s, 60);
     expect(stock.copper).toBeCloseTo(PRODUCE.mine.rate + TITHE.copper, 0); expect(n.amount).toBeCloseTo(62, 0);
   });
