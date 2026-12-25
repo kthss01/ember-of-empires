@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { TICK } from '../sim/config';
 import { FINISH, ITEMS, SKILLS, WEAPONS } from '../sim/items';
 import { weaponOf } from '../sim/stats';
 import type { Era, FactionId, GameState, ItemId, Job, ResourceKind, SkillId, Unit } from '../sim/types';
 import { createGame, makeUnit } from '../sim/world';
 import { SPAN } from '../sim/land';
+import { follow, FOLLOW, type Followed } from './follow';
 import { cadence } from './gait';
 import { Heroes, lookOf } from './hero';
 import { heroModel } from './heroDress';
@@ -32,7 +34,7 @@ const ORDER: FactionId[] = ['neoul', 'moru', 'irang', 'seori'];
 const state: GameState = createGame({ seed: 7, civs: ORDER.map(factionId => ({ factionId, heroes: 1 })) });
 state.units.length = 0; state.buildings.length = 0; state.nodes.length = 0;
 const HOME = { x: 0, z: 0 };
-const shown = new Map<number, { x: number; z: number; f: number }>();
+const shown = new Map<number, Followed & { f: number }>();
 const failed = new Set<number>();
 /** 걸음을 볼 때 까는 땅과, 이 화면의 땅이 처음에 있던 높이 */
 let floor: THREE.Group | null = null;
@@ -46,7 +48,9 @@ const S = {
   cam: { yaw: 0.5, pitch: 0.12, dist: 4.2, x: 0, y: 1, z: 0 },
   /** 프레임마다 유닛의 상태를 바꾸는 함수 */
   tick: null as null | ((time: number, dt: number) => void),
-  clear(): void { state.units.length = 0; S.units = []; shown.clear(); failed.clear(); state.civs.forEach((c, i) => (c.factionId = ORDER[i])); },
+  /** 규칙이 마지막으로 돈 시각. 게임처럼 규칙이 1초에 20번만 사람을 옮기는 장면(play.path)이 쓴다. null이면 프레임마다 규칙이 도는 것으로 친다. */
+  rule: null as number | null,
+  clear(): void { state.units.length = 0; S.units = []; S.rule = null; shown.clear(); failed.clear(); state.civs.forEach((c, i) => (c.factionId = ORDER[i])); },
   /** 사람을 하나 세운다. gear는 아이템 이름들. */
   spawn(civ: number, x: number, z: number, o: { job?: Job; era?: Era; gear?: ItemId[]; grade?: number; facing?: number } = {}): Unit {
     const u = makeUnit(state, civ, 'hero', { x: HOME.x + x, z: HOME.z + z });
@@ -227,23 +231,28 @@ const play = {
   },
   /**
    * 한 사람을 fn(t)가 준 빠르기로 움직인다. vx와 vz는 세계 기준 빠르기(m/s), face는 몸이 볼 쪽이다(없으면 가는 쪽을 본다).
-   * 게임에서처럼 보이는 자리와 방향이 참 자리를 부드럽게 따라간다. 멈춤과 출발, 방향 바꾸기, 비탈을 볼 때 쓴다.
+   * 게임에서처럼 규칙이 1초에 20번 사람을 옮기고, 보이는 자리와 방향이 그것을 부드럽게 따라간다. 멈춤과 출발, 방향 바꾸기, 비탈을 볼 때 쓴다.
+   * ticks: false를 주면 프레임마다 옮긴다.
    * 예: __play.path(t => ({ vx: t > 1 && t < 3 ? 5.6 : 0, vz: 0 }))
    */
-  path(fn: (t: number) => { vx: number; vz: number; face?: number }, o: Going & { follow?: boolean; facing?: number; x?: number; z?: number } = {}): Unit {
+  path(fn: (t: number) => { vx: number; vz: number; face?: number }, o: Going & { follow?: boolean; facing?: number; x?: number; z?: number; ticks?: boolean } = {}): Unit {
     const u = cast({ yaw: 0, n: 1, ...o }, () => {})[0];
     u.pos.x += o.x ?? 0; u.pos.z += o.z ?? 0; u.facing = o.facing ?? Math.PI / 2;
-    const p = { x: u.pos.x, z: u.pos.z, f: u.facing };
     S.cam.x = u.pos.x - HOME.x; S.cam.z = u.pos.z - HOME.z;
-    S.tick = (t, dt) => {
-      const c = fn(t), k = 1 - Math.exp(-dt * 16), moving = Math.hypot(c.vx, c.vz) > 0.01;
-      p.x += c.vx * dt; p.z += c.vz * dt; p.f = c.face ?? (moving ? Math.atan2(c.vx, c.vz) : p.f);
-      u.pos.x += (p.x - u.pos.x) * k; u.pos.z += (p.z - u.pos.z) * k; u.facing += Math.atan2(Math.sin(p.f - u.facing), Math.cos(p.f - u.facing)) * k;
+    const move = (at: number, dt: number) => {
+      const c = fn(at), moving = Math.hypot(c.vx, c.vz) > 0.01;
+      u.pos.x += c.vx * dt; u.pos.z += c.vz * dt; u.facing = c.face ?? (moving ? Math.atan2(c.vx, c.vz) : u.facing);
       u.activity = moving ? 'walk' : 'idle';
+    };
+    let debt = 0;
+    if (o.ticks !== false) S.rule = 0;
+    S.tick = (t, dt) => {
+      if (S.rule === null) move(t, dt);
+      else for (debt += dt; debt >= TICK - 1e-9; debt -= TICK) { S.rule += TICK; move(S.rule, TICK); }
       if (o.carry) u.carry = { kind: o.carry, amount: 30 };
       if (o.fought) u.foughtAt = t;
       o.each?.(u, t);
-      if (o.follow !== false) { S.cam.x = u.pos.x - HOME.x; S.cam.z = u.pos.z - HOME.z; }
+      if (o.follow !== false) { const s = shown.get(u.id) ?? u.pos; S.cam.x = s.x - HOME.x; S.cam.z = s.z - HOME.z; }
     };
     return u;
   },
@@ -327,15 +336,19 @@ addEventListener('resize', resize); resize();
 /** 한 프레임만큼 시간을 보내고 그린다. dt가 0이면 그대로 두고 카메라만 다시 잡는다. */
 function update(dt: number): void {
   S.time += dt;
-  state.time = S.time;
+  state.time = S.rule ?? S.time;
   if (dt > 0) {
     S.tick?.(S.time, dt);
+    state.time = S.rule ?? S.time;
+    const k = 1 - Math.exp(-dt * FOLLOW);
     const alive = new Set<number>();
     for (const u of state.units) {
       alive.add(u.id);
       let s = shown.get(u.id);
       if (!s) shown.set(u.id, (s = { x: u.pos.x, z: u.pos.z, f: u.facing }));
-      s.x = u.pos.x; s.z = u.pos.z; s.f = u.facing;
+      // 게임(people.ts)과 같은 식으로, 보이는 자리와 방향이 규칙의 자리를 늦게 따라간다
+      follow(s, u.pos.x, u.pos.z, state.time, S.time - state.time, dt);
+      s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       // 한 문명의 차림이 고쳐지는 중이라 오류가 나도 다른 사람은 그대로 보이게 한다.
       try { heroes.show(state, u, s, true, dt, S.time); } catch (e) { if (!failed.has(u.id)) { failed.add(u.id); console.error(`사람 ${u.id}(${state.civs[u.civId].factionId})을 그리지 못했다`, e); } }
     }

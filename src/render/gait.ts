@@ -10,3 +10,6 @@ export const cadence = (v: number): number => (v < 1 ? 0.7 + 0.365 * v : 0.95 + 
  * leg는 엉덩이에서 발바닥까지의 길이(m)다.
  */
 export const swingOf = (v: number, leg: number): number => Math.min(0.8, v / (2 * Math.PI * cadence(v) * leg));
+
+/** 보이는 몸이 규칙의 자리를 따라가는 빠르기(1/초)와 내다보는 시간의 한도(초). 걸음은 이 값으로 조금 뒤에 몸이 있을 자리를 헤아려 발을 딛는다. */
+export { FOLLOW, LEAD } from './follow';
