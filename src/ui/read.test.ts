@@ -48,8 +48,8 @@ describe('장비와 숙련', () => {
   });
   it('바꿔 들 무기는 지금과 다른 종류에서 고른다', () => {
     const { me } = start(); me.gear.weapon = gear('blade1');
-    me.bag = [gear('blade2')]; expect(otherWeapon(me)).toBe(-1);
-    me.bag.push(gear('bow1'), gear('bow2')); expect(otherWeapon(me)).toBe(2);
+    me.bag = [gear('blade2')]; expect(otherWeapon(me)).toBeNull();
+    me.bag.push(gear('bow1'), gear('bow2')); expect(otherWeapon(me)!.item).toBe('bow2');
   });
   it('다쳤을 때는 낫게 하는 요리부터 먹는다', () => {
     const { me } = start(); me.dishes = { stew: 1, tea: 1 };

@@ -1,4 +1,4 @@
-import type { BuildingType, DishId, Good, ItemId, Job, SkillId, TechId, UnitKind, VehicleType } from '../sim/types';
+import type { BuildingType, DishId, Good, Job, SkillId, TechId, UnitKind, VehicleType } from '../sim/types';
 
 // 24x24 칸에 선으로 그린 이 게임만의 그림들. 채운 부분은 class="f"로 표시한다.
 const G: Record<Good, string> = {
@@ -69,8 +69,8 @@ export const jobIcon = (j: Job) => wrap(JOB[j]);
 export const buildingIcon = (b: BuildingType) => wrap(HOUSE[b]);
 export const techIcon = (t: TechId) => wrap(TECH[t]);
 export const dishIcon = (d: DishId) => wrap(DISH[d]);
-export const itemIcon = (i: ItemId | 'potion' | 'ammo') => wrap(ITEM[i.replace(/\d$/, '')]);
-export const slotIcon = (s: string) => wrap(ITEM[s === 'weapon' ? 'blade' : s === 'charm' ? 'ember' : s], 'empty');
+/** 장비 그림은 item-art.ts에 있다. */
+export { itemArt as itemIcon } from './item-art';
 export const unitIcon = (u: UnitKind) => wrap(UNIT[u] ?? UI.skull);
 export const vehicleIcon = (v: VehicleType) => wrap(RIDE[v]);
 export const uiIcon = (n: IconName) => wrap(UI[n]);

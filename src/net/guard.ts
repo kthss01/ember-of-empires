@@ -1,9 +1,12 @@
 import { CARDS } from '../sim/card-list';
 import { BUILDINGS, FACTIONS, FOLK_WARS, FOLK_WORKS, JOBS, POLICIES } from '../sim/config';
 import { GOOD_NAMES, RECIPES } from '../sim/goods';
+import { WEAR_SLOTS } from '../sim/bag';
 import { DISHES, ITEMS, NPCS, SLOT_NAMES, VEHICLES } from '../sim/items';
+import { PERKS } from '../sim/perks';
 import { TECHS } from '../sim/techs';
-import type { CardId, Command, FactionId, Job, Order, Vec2 } from '../sim/types';
+import type { BeltId, CardId, Command, FactionId, Job, Order, Vec2, WearSlot } from '../sim/types';
+import { LOOK_PARTS, LOOKS } from '../sim/wardrobe';
 import { MODES } from './modes';
 import { FRAME_COMMANDS, type Frame, type Pressed, type ToServer } from './protocol';
 
@@ -22,6 +25,10 @@ const num = (v: unknown, max: number): v is number => typeof v === 'number' && N
 const spot = (v: unknown, max: number): Vec2 | null => (isRaw(v) && num(v.x, max) && num(v.z, max) ? { x: v.x, z: v.z } : null);
 const MAP = 400, ID = 1e9;
 type Act = Of<'card'>['act'];
+/** 한 번에 고를 수 있는 장비의 수. 가방과 보관함보다 넉넉하다. */
+const idsOf = (v: unknown): number[] | null => (Array.isArray(v) && v.length > 0 && v.length <= 64 && v.every(x => count(x, ID)) ? [...new Set(v as number[])] : null);
+const wearAt = (v: unknown): v is WearSlot => WEAR_SLOTS.includes(v as WearSlot);
+const belted = (v: unknown): v is BeltId | null => v === null || v === 'potion' || v === 'meal' || named(DISHES, v);
 const ACTS: readonly Act[] = ['pick', 'gold', 'reroll', 'slot', 'clear', 'auto'];
 
 function order(v: unknown, who: Owner): Order | null {
@@ -46,12 +53,29 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   },
   sideJob: (r, w) => (r.job === null || named(JOBS, r.job) ? { type: 'sideJob', unitId: w.unitId, job: r.job } : null),
   swapJob: (_, w) => ({ type: 'swapJob', unitId: w.unitId }),
-  equip: (r, w) => (count(r.index, 99) ? { type: 'equip', unitId: w.unitId, index: r.index } : null),
+  equip: (r, w) => (count(r.index, 99) && (r.id === undefined || count(r.id, ID)) && (r.slot === undefined || wearAt(r.slot)) ? { type: 'equip', unitId: w.unitId, index: r.index, ...(r.id !== undefined && { id: r.id }), ...(r.slot !== undefined && { slot: r.slot }) } : null),
+  unequip: (r, w) => (wearAt(r.slot) && (r.cell === undefined || count(r.cell, 99)) ? { type: 'unequip', unitId: w.unitId, slot: r.slot, ...(r.cell !== undefined && { cell: r.cell }) } : null),
+  swapArms: (_, w) => ({ type: 'swapArms', unitId: w.unitId }),
+  arrange: (r, w) => (count(r.id, ID) && count(r.cell, 99) ? { type: 'arrange', unitId: w.unitId, id: r.id, cell: r.cell } : null),
+  tidy: (_, w) => ({ type: 'tidy', unitId: w.unitId }),
+  melt: (r, w) => { const ids = idsOf(r.ids); return ids && { type: 'melt', unitId: w.unitId, ids }; },
+  keepOld: (r, w) => (typeof r.on === 'boolean' ? { type: 'keepOld', unitId: w.unitId, on: r.on } : null),
+  lock: (r, w) => (count(r.id, ID) && typeof r.on === 'boolean' ? { type: 'lock', unitId: w.unitId, id: r.id, on: r.on } : null),
+  growBag: (_, w) => ({ type: 'growBag', unitId: w.unitId }),
+  belt: (r, w) => (count(r.key, 9) && belted(r.what) ? { type: 'belt', unitId: w.unitId, key: r.key, what: r.what } : null),
+  stash: (r, w) => { const ids = idsOf(r.ids); return ids && { type: 'stash', unitId: w.unitId, ids }; },
+  unstash: (r, w) => (count(r.id, ID) ? { type: 'unstash', unitId: w.unitId, id: r.id } : null),
+  ask: (r, w) => (named(ITEMS, r.item) && typeof r.on === 'boolean' ? { type: 'ask', unitId: w.unitId, item: r.item, on: r.on } : null),
+  sell: (r, w) => (count(r.id, ID) && count(r.price, 9) ? { type: 'sell', unitId: w.unitId, id: r.id, price: r.price } : null),
+  buyGear: (r, w) => (count(r.civ, 9) && count(r.id, ID) ? { type: 'buyGear', unitId: w.unitId, civ: r.civ, id: r.id } : null),
+  reforge: (r, w) => (count(r.id, ID) ? { type: 'reforge', unitId: w.unitId, id: r.id } : null),
+  reroll: (r, w) => (count(r.id, ID) && named(PERKS, r.perk) ? { type: 'reroll', unitId: w.unitId, id: r.id, perk: r.perk } : null),
+  dressUp: (r, w) => (named(LOOK_PARTS, r.part) && (r.look === null || named(LOOKS, r.look)) ? { type: 'dressUp', unitId: w.unitId, part: r.part, look: r.look } : null),
   discard: (r, w) => (count(r.index, 99) ? { type: 'discard', unitId: w.unitId, index: r.index } : null),
-  craft: (r, w) => (r.item === 'potion' || r.item === 'ammo' || named(ITEMS, r.item) ? { type: 'craft', unitId: w.unitId, item: r.item, gem: r.gem === true } : null),
+  craft: (r, w) => (r.item === 'potion' || r.item === 'ammo' || named(ITEMS, r.item) ? { type: 'craft', unitId: w.unitId, item: r.item, gem: r.gem === true, ...(count(r.for, ID) && { for: r.for }) } : null),
   cook: (r, w) => (named(DISHES, r.dish) ? { type: 'cook', unitId: w.unitId, dish: r.dish } : null),
   eat: (r, w) => (named(DISHES, r.dish) ? { type: 'eat', unitId: w.unitId, dish: r.dish } : null),
-  temper: (r, w) => (named(SLOT_NAMES, r.slot) ? { type: 'temper', unitId: w.unitId, slot: r.slot } : null),
+  temper: (r, w) => (named(SLOT_NAMES, r.slot) && (r.id === undefined || count(r.id, ID)) ? { type: 'temper', unitId: w.unitId, slot: r.slot, ...(r.id !== undefined && { id: r.id }) } : null),
   refine: (r, w) => (named(RECIPES, r.good) && count(r.count, 999) ? { type: 'refine', unitId: w.unitId, good: r.good, count: r.count } : null),
   trade: (r, w) => (named(GOOD_NAMES, r.good) && typeof r.buy === 'boolean' ? { type: 'trade', unitId: w.unitId, good: r.good, buy: r.buy } : null),
   hire: (r, w) => (named(NPCS, r.kind) ? { type: 'hire', unitId: w.unitId, kind: r.kind } : null),

@@ -48,7 +48,7 @@ export const ITEMS = {
   feather: { name: '별새 깃', slot: 'charm', tier: 1, cost: { gem: 3, cloth: 4 }, desc: '스킬을 12% 빨리 다시 씀' },
 } as Record<ItemId, ItemSpec>;
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
-export const SLOT_NAMES: Record<Slot, string> = { weapon: '무기', head: '머리', body: '몸', feet: '발', cloak: '겉옷', axe: '도끼', pick: '곡괭이', hammer: '망치', charm: '장신구' };
+export const SLOT_NAMES: Record<Slot, string> = { weapon: '무기', head: '머리', body: '몸', feet: '발', cloak: '겉옷', axe: '도끼', pick: '곡괭이', hammer: '망치', charm: '장신구', charm2: '장신구' };
 export const SLOTS = Object.keys(SLOT_NAMES) as Slot[];
 
 /** 만들 때 정해지는 등급. power는 싸움에 쓰는 수치(피해, 체력, 피해 감소)에, work는 도구의 일 빠르기, 장신구, 추위 막기에 곱한다. */
@@ -58,7 +58,8 @@ export const GRADES: Record<Grade, { name: string; power: number; work: number; 
 /** 숙련 1~5단계 장인이 고급, 희귀, 최고급을 만들 확률. 다른 직업은 1단계로 친다. */
 export const GRADE_ODDS: [number, number, number][] = [[0.18, 0.04, 0], [0.26, 0.07, 0.01], [0.34, 0.12, 0.02], [0.4, 0.18, 0.05], [0.42, 0.26, 0.1]];
 export const GEM_LUCK = 1.8; // 별돌을 하나 더 넣으면 좋은 등급의 확률이 이만큼 커진다.
-export const BAG = 12;
+/** 가방의 처음 칸 수. 늘리는 것은 bag.ts */
+export const BAG = 16;
 export const POTION: Cost = { herb: 5, food: 6 };
 /** 총알과 화약 열 발 */
 export const AMMO = { cost: { powder: 2, bronze: 1 } as Cost, count: 10, max: 40 };

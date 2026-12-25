@@ -154,7 +154,7 @@ export class Player {
       const problem = applyCommand(this.s, { type: 'craft', unitId: this.u.id, item });
       if (problem) { this.mark(`실패 ${item}: ${problem}`); continue; }
       const at = this.u.bag.findIndex(g => g.item === item);
-      if (at >= 0 && (this.u.gear[ITEMS[item].slot] ? ITEMS[this.u.gear[ITEMS[item].slot]!.item].tier : 0) < ITEMS[item].tier) applyCommand(this.s, { type: 'equip', unitId: this.u.id, index: at });
+      if (at >= 0 && (this.u.gear[ITEMS[item].slot] ? ITEMS[this.u.gear[ITEMS[item].slot]!.item].tier : 0) < ITEMS[item].tier) applyCommand(this.s, { type: 'equip', unitId: this.u.id, index: at, slot: ITEMS[item].slot });
       this.wait(1);
     }
   }

@@ -34,7 +34,7 @@ describe('문명 전용 무기', () => {
     expect(applyCommand(s, { type: 'craft', unitId: me.id, item: 'blade3' })).toBeNull();
     expect(me.gear.weapon).toMatchObject({ item: 'blade3', own: 'moru' }); expect(itemOf(me.gear.weapon!).name).toBe('군단검과 큰 방패');
     expect(steel - s.civs[0].stock.steel).toBe(craftCost(me, 'blade3', false, 'moru').steel); expect(s.civs[0].stock.leather).toBeLessThan(leather);
-    expect(applyCommand(s, { type: 'craft', unitId: me.id, item: 'spear3' })).toBeNull(); expect(me.bag.at(-1)).not.toHaveProperty('own');
+    expect(applyCommand(s, { type: 'craft', unitId: me.id, item: 'spear3' })).toBeNull(); expect(me.spare!.weapon).not.toHaveProperty('own');
     expect(itemOf(gear('blade3')).name).toBe('강철검'); expect(armsOf({ ...me, gear: { ...me.gear, weapon: gear('blade3') } } as Unit)).toBe(WEAPONS.blade);
     expect(JSON.parse(JSON.stringify(s.units))).toEqual(s.units);
   });

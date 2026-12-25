@@ -12,7 +12,7 @@ export const SIGHT = { far: 170, near: 60, eyes: 48, /** 숲에 숨은 상대가
 /** 멀리 있는 사람은 몇 번에 한 번만 새로 보낸다. */
 export const SLOW = 4;
 
-const LISTS = ['units', 'buildings', 'vehicles', 'nodes', 'squads', 'camps', 'relics', 'ruins', 'shots', 'hits', 'dangers', 'events'] as const;
+const LISTS = ['units', 'buildings', 'vehicles', 'nodes', 'squads', 'camps', 'relics', 'ruins', 'shots', 'hits', 'dangers', 'events', 'drops'] as const;
 type List = (typeof LISTS)[number];
 const PLAIN = ['mode', 'difficulty', 'siege', 'civs', 'alarms', 'tileVersion', 'nextId', 'winner', 'winReason', 'landSeed'] as const;
 export type View = GameState;
@@ -23,7 +23,7 @@ const NO_READY = Object.freeze({}), NO_MASTERY = Object.freeze({ gatherer: 0, bu
 function outside(u: Unit): Unit {
   const m = u.mind, h = u.hero, c = u.cards;
   return {
-    ...u, bot: null, stamina: 100, ammo: u.ammo > 0 ? 1 : 0, cooldown: 0, poise: 0, combo: 0, comboUntil: 0, mastery: NO_MASTERY, ready: NO_READY, bag: [], potions: 0, fed: 100, warmth: 100, meal: null, dishes: NO_READY,
+    ...u, bot: null, stamina: 100, ammo: u.ammo > 0 ? 1 : 0, cooldown: 0, poise: 0, combo: 0, comboUntil: 0, mastery: NO_MASTERY, ready: NO_READY, bag: [], spare: undefined, bagLevel: undefined, belt: undefined, plain: undefined, kits: undefined, kitDue: undefined, keepOld: undefined, looks: undefined, swapNext: undefined, potions: 0, fed: 100, warmth: 100, meal: null, dishes: NO_READY,
     queued: null, nav: null, target: null, thinkAt: 0, rhythm: 0, struck: false, idleBeats: 0, deaths: 0, kills: 0, push: at0,
     hero: h && { dir: h.dir, sprint: h.sprint, work: h.work, attack: false, block: h.block, aiming: h.aiming, aim: h.aiming ? h.aim : at0, pitch: h.aiming ? h.pitch : 0 },
     // 레벨만 보인다. 무엇을 꽂았는지는 싸워 보고 안다.
@@ -33,7 +33,7 @@ function outside(u: Unit): Unit {
 }
 const own = (u: Unit): Unit => ({ ...u, bot: null });
 /** 상대 문명은 모두에게 알리는 승리 진행만 보인다. 판이 끝나면 결과 화면에서 견줄 수 있게 다 보여 준다. */
-const rival = (c: Civ): Civ => ({ ...c, stock: noStock(), knowledge: 0, research: 0, techs: [], insights: [], policy: 'labour', policyAt: 0, prices: {}, debt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, ...(c.folk && { folk: { work: 'even' as const, war: 'guard' as const, nextAt: 0 } }) });
+const rival = (c: Civ): Civ => ({ ...c, chest: undefined, asks: undefined, stock: noStock(), knowledge: 0, research: 0, techs: [], insights: [], policy: 'labour', policyAt: 0, prices: {}, debt: 0, deeds: { mined: 0, built: 0, crafted: 0, camps: 0, relics: 0, kills: 0, refined: 0, traded: 0, hired: 0 }, ...(c.folk && { folk: { work: 'even' as const, war: 'guard' as const, nextAt: 0 } }) });
 const rivalWork = (b: Building): Building => ({ ...b, cooldown: 0, queue: [], braceUntil: 0 });
 const ownWork = (b: Building): Building => (b.cooldown ? { ...b, cooldown: 0 } : b);
 const rivalRide = (v: Vehicle): Vehicle => ({ ...v, load: {} });
@@ -96,7 +96,7 @@ export class Lens {
       tiles: this.tiles, tileVersion: state.tileVersion,
       events: list(state.events, e => e.civId === null || e.civId === eye.civId), alarms: fresh(last?.alarms, state.alarms.filter(a => a.civId === eye.civId)),
       camps: this.once('camps', () => list(state.camps, () => true)), relics: this.once('relics', () => list(state.relics, () => true)), ruins: this.once('ruins', () => list(state.ruins, () => true)), regrowth: [],
-      shots: list(state.shots, s => near(s.pos, SIGHT.shots)), hits: list(state.hits, h => h.to === me.id || h.by === me.id ? true : h.kind !== 'gain' && h.kind !== 'beat' && near(h.at, SIGHT.hits)), dangers: list(state.dangers, d => near(d.at, SIGHT.shots)),
+      shots: list(state.shots, s => near(s.pos, SIGHT.shots)), hits: list(state.hits, h => h.to === me.id || h.by === me.id ? true : h.kind !== 'gain' && h.kind !== 'beat' && near(h.at, SIGHT.hits)), dangers: list(state.dangers, d => near(d.at, SIGHT.shots)), drops: list(state.drops ?? [], d => near(d.pos, SIGHT.far)),
       winner: state.winner, winReason: state.winReason, ...(state.landSeed !== undefined && { landSeed: state.landSeed }),
     };
   }
@@ -130,7 +130,7 @@ export function diffView(a: View, b: View): ViewPatch {
   // 문명은 목록이지만 수가 변하지 않으므로 번호로 견준다.
   if (y.civs) { const p = Object.assign({}, a.civs), q = Object.assign({}, b.civs); x.civs = p; y.civs = q; }
   const s = diff(x, y); if (s) out.s = s;
-  for (const k of LISTS) { const d = diffList(a[k], b[k]); if (d) (out.l ??= {})[k] = d; }
+  for (const k of LISTS) { const d = diffList(a[k] ?? [], b[k] ?? []); if (d) (out.l ??= {})[k] = d; }
   if (a.tiles !== b.tiles) for (let i = 0; i < b.tiles.length; i++) if (a.tiles[i] !== b.tiles[i]) (out.g ??= []).push(i, b.tiles[i]);
   return out;
 }
@@ -142,7 +142,7 @@ export function patchView(a: View, p: ViewPatch): View {
     Object.assign(out, patch(a, [p.s[0], deep, p.s[2]]));
     if (civs) { const all = patch(Object.assign({}, a.civs) as unknown as Record<string, unknown>, civs); out.civs = a.civs.map((_, i) => all[i] as Civ); }
   }
-  if (p.l) for (const k in p.l) (out as unknown as Record<string, Entity[]>)[k] = patchList(a[k as List] as Entity[], p.l[k as List]!);
+  if (p.l) for (const k in p.l) (out as unknown as Record<string, Entity[]>)[k] = patchList((a[k as List] ?? []) as Entity[], p.l[k as List]!);
   if (p.g) { out.tiles = [...a.tiles]; for (let i = 0; i < p.g.length; i += 2) out.tiles[p.g[i]] = p.g[i + 1]; }
   out.time = p.t;
   return out;

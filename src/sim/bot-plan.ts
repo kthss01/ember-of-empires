@@ -3,6 +3,7 @@ import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAS
 import { cultureGoal, OBSERVE, starNear, starProblem, victories, type VictoryKind } from './victory';
 import { cardChores, swapTo } from './bot-cards';
 import { skillAt } from './skills';
+import { changeWait, spotFor, wornAt } from './bag';
 import { may, mine, press, putOff, ready, walk, walkTo, work, type Ctx } from './bot-body';
 import { isNight } from './clock';
 import { BUILDINGS, ERAS, LAND, LAST_ERA, SIEGE, STAGES, TILE, UPGRADE } from './config';
@@ -15,7 +16,7 @@ import { gap, isBarrier } from './shape';
 import { carryMax, level, weaponOf } from './stats';
 import { knows, TECHS, techCost, techsOf, WONDER_IDS } from './techs';
 import { buildingCount, buildingLock, canAfford, claimedTiles, placementProblem } from './territory';
-import type { Building, BuildingType, Civ, Command, Cost, DishId, FolkWar, FolkWork, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, UnitKind, Vec2, VehicleType, WeaponKind, WonderId } from './types';
+import type { Building, BuildingType, Civ, Command, Cost, DishId, FolkWar, FolkWork, Gear, Good, ItemId, Job, Material, Policy, ResourceKind, ResourceNode, Slot, TechId, Unit, UnitKind, Vec2, VehicleType, WeaponKind, WearSlot, WonderId } from './types';
 import { dist, nearest, random } from './util';
 import { isBig, isWonder } from './wonders';
 import { nodeNear, nodeProblem } from './work';
@@ -102,9 +103,8 @@ function buy(c: Ctx, good: Good): boolean {
 
 interface Want { key: string; cost: Cost; /** 이만큼만 있어도 시작한다 */ part?: number; act(): void }
 const item = (c: Ctx, id: ItemId): Want | null => {
-  const spec = ITEMS[id], now = c.u.gear[spec.slot];
-  if (now && ITEMS[now.item].tier >= spec.tier) return null;
-  if (c.u.bag.some(g => ITEMS[g.item].slot === spec.slot && ITEMS[g.item].tier >= spec.tier)) return null;
+  const spec = ITEMS[id];
+  if ([c.u.gear[spec.slot], spec.slot === 'weapon' ? wornAt(c.u, 'spare') : null, ...c.u.bag].some(g => g && ITEMS[g.item].slot === spec.slot && ITEMS[g.item].tier >= spec.tier)) return null;
   if (!has(c, 'workshop') || c.civ.era < spec.tier - 1 || (spec.tech && !knows(c.civ, spec.tech)) || !may(c, { type: 'craft', unitId: c.u.id, item: id })) return null;
   return { key: id, cost: spec.cost, act: () => setGoal(c, 'craft', id) };
 };
@@ -528,11 +528,16 @@ export function chores(c: Ctx): void {
   if (policy !== civ.policy && state.time >= civ.policyAt) send({ type: 'setPolicy', civId: civ.id, policy });
   villageOrders(c, send);
   if (u.fed < 55 && state.time - u.foughtAt > 7) { const d = (['feast', 'stew', 'bread', 'roast', 'tea'] as DishId[]).find(x => (u.dishes[x] ?? 0) > 0 && ready(c, `eat:${x}`)); if (d) send({ type: 'eat', unitId: u.id, dish: d }); }
-  if (u.act || !u.bag.length || !ready(c, '*equip')) return;
-  const better = u.bag.findIndex(g => { const old = u.gear[ITEMS[g.item].slot]; return ITEMS[g.item].weapon !== 'gun' && (!old || gearWorth(g) > gearWorth(old)); });
-  if (better >= 0) send({ type: 'equip', unitId: u.id, index: better });
+  if (u.act || !ready(c, '*equip')) return;
+  const spare = wornAt(u, 'spare'), hand = u.gear.weapon;
+  if (spare && ITEMS[spare.item].weapon !== 'gun' && gearWorth(spare) > (hand ? gearWorth(hand) : 0)) { send({ type: 'swapArms', unitId: u.id }); return; }
+  if (!u.bag.length || changeWait(state, u) > 0) return;
+  const better = u.bag.findIndex(g => { const old = wornAt(u, botSpot(u, g)); return ITEMS[g.item].weapon !== 'gun' && (!old || gearWorth(g) > gearWorth(old)); });
+  if (better >= 0) send({ type: 'equip', unitId: u.id, index: better, slot: botSpot(u, u.bag[better]) });
   else if (u.bag.length > 8) send({ type: 'discard', unitId: u.id, index: 0 });
 }
+/** 상대 AI는 좋은 무기를 곧바로 손에 든다. */
+const botSpot = (u: Unit, g: Gear): WearSlot => (ITEMS[g.item].slot === 'weapon' ? 'weapon' : spotFor(u, g));
 /** 주민에게 내리는 명령 둘. 정복을 노리면 무기를 든 주민을 데리고 나선다. */
 function villageOrders(c: Ctx, send: (cmd: Command) => void): void {
   const { state, u, civ, bot } = c, folk = civ.folk;
