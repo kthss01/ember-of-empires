@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "server": "node server/main.mjs",
+    "server:lan": "vite build && node server/main.mjs --lan",
     "build:server": "node server/build.mjs",
     "check:server": "node server/smoke.mjs",
     "load:server": "node server/load.mjs",

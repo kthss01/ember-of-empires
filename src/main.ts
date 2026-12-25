@@ -642,6 +642,7 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
     const wreck = ridden.type === 'ram' ? ramView(state, ridden) : null, name = wreck && BUILDINGS[wreck.building.type].name;
     if (wreck && !wreck.legal) out.push({ html: `${josa(name!, '은는')} 공방전 때만 부술 수 있습니다`, bad: true });
     else if (wreck) out.push({ html: !wreck.ready ? `앞에 ${josa(name!, '이가')} 있습니다. 더 다가가세요` : ridden.cooldown > 0 ? '통나무를 다시 당기는 중' : `${k('클릭')} ${name} 들이받기` });
+    else if (GUNS[ridden.type] && gunnerOf(ridden) !== h.id) out.push({ html: `몰기만 합니다. 포는 ${josa(state.units.find(u => u.id === gunnerOf(ridden))?.name || '함께 탄 사람', '이가')} 쏩니다` });
     else out.push({ html: RIDE_HINT[ridden.type].replace(/\[(.+?)\]/g, (_, key: string) => k(key)) });
     if (ridden.rider === h.id && ridden.tow !== undefined) out.push({ html: `${k('F')} 대포 떼기` });
     else if (ridden.rider === h.id && hitchNear(state, ridden)) out.push({ html: `${k('F')} 대포 걸기` });

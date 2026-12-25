@@ -1,14 +1,17 @@
 // 멀티 서버. 아무것도 정하지 않으면 내 컴퓨터에서만 열린다: npm run server
+// 같은 공유기의 다른 컴퓨터도 들어오게 하려면: npm run server:lan (화면까지 함께 내준다)
 // 인터넷에 올릴 때의 설정(환경 변수)과 방법은 docs/20-server.md에 있다.
 import { randomBytes, randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { join } from 'node:path';
+import { networkInterfaces } from 'node:os';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 // 꾸러미(server/build.mjs)에는 묶어 둔 rules.mjs가 곁에 있고, 개발 때는 그때그때 묶는다.
 const packed = new URL('./rules.mjs', import.meta.url);
-const { addressOf, Gate, Lobby, PROTOCOL, readSettings, STAMP, welcomes } = existsSync(packed) ? await import(packed.href) : await (await import('./bundle.mjs')).load('server/lobby.ts');
+const { addressOf, Gate, isHome, Lobby, mayRead, PROTOCOL, readSettings, STAMP, welcome, welcomes } = existsSync(packed) ? await import(packed.href) : await (await import('./bundle.mjs')).load('server/lobby.ts');
 
 const TICK = 50;
 const say = text => console.log(`${new Date().toISOString().slice(0, 19)}Z ${text}`);
@@ -16,6 +19,17 @@ const set = readSettings(process.env);
 if (Array.isArray(set)) { for (const why of set) console.error(why); process.exit(1); }
 /** 인터넷에 여는 서버인가. 이 컴퓨터에서 혼자 시험할 때는 주소마다의 한도를 두지 않는다. */
 const open = set.pages.length > 0;
+/** 같은 공유기에 여는 것은 이렇게 켤 때만이다. 인터넷에 여는 것과 섞지 않는다. */
+const LAN = process.argv.includes('--lan'), HOST = LAN ? '0.0.0.0' : set.host;
+if (LAN && open) { console.error('--lan은 ALLOW_ORIGINS와 함께 쓸 수 없습니다'); process.exit(1); }
+/** 다른 컴퓨터에 내줄 화면(vite build가 묶은 것). 켤 때 한 번 읽어 두고 여기 있는 것만 내준다. */
+const KINDS = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', ico: 'image/x-icon', md: 'text/plain; charset=utf-8', json: 'application/json', woff2: 'font/woff2' };
+const DIST = fileURLToPath(new URL('../dist', import.meta.url)), files = new Map();
+if (LAN) {
+  if (!existsSync(join(DIST, 'index.html'))) { console.error('묶어 둔 화면이 없습니다. npm run server:lan 으로 켜 주세요'); process.exit(1); }
+  for (const f of readdirSync(DIST, { recursive: true, withFileTypes: true })) if (f.isFile()) { const full = join(f.parentPath, f.name); files.set(`/${relative(DIST, full).replaceAll('\\', '/')}`, { body: readFileSync(full), type: KINDS[f.name.split('.').at(-1)] ?? 'application/octet-stream' }); }
+  files.set('/', files.get('/index.html'));
+}
 
 const lobby = new Lobby({ key: () => randomBytes(18).toString('base64url'), seed: () => randomInt(2 ** 31), pick: n => randomInt(n) }, say, { rooms: set.rooms, stamp: STAMP });
 const gate = new Gate(set.perAddress, () => performance.now() / 1000);
@@ -35,8 +49,11 @@ if (file) {
 // ---------- 문 ----------
 
 const http = createServer((req, res) => {
-  const path = (req.url ?? '/').split('?')[0], state = lobby.count();
-  res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('cache-control', 'no-store');
+  if (!open && !mayRead(req.socket.remoteAddress, LAN)) { res.destroy(); return; }
+  const path = (req.url ?? '/').split('?')[0], state = lobby.count(), page = files.get(path);
+  res.setHeader('x-content-type-options', 'nosniff');
+  if (page) { res.writeHead(200, { 'content-type': page.type, 'cache-control': 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : page.body); return; }
+  res.setHeader('cache-control', 'no-store');
   if (path === '/health') { res.writeHead(lobby.closing ? 503 : 200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: !lobby.closing, protocol: PROTOCOL, stamp: STAMP, ...state })); return; }
   res.writeHead(path === '/' ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8' }); res.end(path === '/' ? `방 ${state.rooms}\n` : '없는 주소입니다\n');
 });
@@ -46,7 +63,7 @@ const wss = new WebSocketServer({
   // 바뀐 것만 보내도 이름이 되풀이되어 압축이 잘 듣는다. 아주 짧은 글은 그대로 보낸다.
   perMessageDeflate: { zlibDeflateOptions: { level: 1, memLevel: 7 }, threshold: 128, concurrencyLimit: 4 },
   verifyClient: ({ origin, req }, answer) => {
-    if (!welcomes(set, origin)) return answer(false, 403);
+    if (!(open ? welcomes(set, origin) : welcome({ origin, host: req.headers.host, from: req.socket.remoteAddress }, LAN))) return answer(false, 403);
     if (lobby.closing || wss.clients.size >= set.people) return answer(false, 503);
     if (open && !gate.spend(homeOf(req), 'come')) return answer(false, 429);
     answer(true);
@@ -107,4 +124,12 @@ for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, stop);
 process.on('message', m => { if (m === 'stop') void stop(); else if (m === 'usage') process.send({ cpu: process.cpuUsage(), rss: process.memoryUsage().rss, busy, longest, skipped }); });
 
 http.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `${set.port}번을 이미 쓰고 있습니다` : e); process.exit(1); });
-http.listen(set.port, set.host, () => { say(`멀티 서버가 ws://${set.host}:${http.address().port}/play 에서 기다립니다`); if (open) say(`들이는 화면: ${set.pages.join(', ')}, 방 ${set.rooms}개까지, 판 도장 ${STAMP || '없음'}`); loop(); });
+http.listen(set.port, HOST, () => {
+  const { port } = http.address();
+  if (LAN) {
+    say('같은 공유기의 컴퓨터에 열었습니다. 끝나면 Ctrl+C로 꺼 주세요. 모두 이 주소로 들어옵니다:');
+    for (const list of Object.values(networkInterfaces())) for (const n of list ?? []) if (isHome(n.address)) say(`  http://${n.address}:${port}`);
+  } else say(`멀티 서버가 ws://${HOST}:${port}/play 에서 기다립니다`);
+  if (open) say(`들이는 화면: ${set.pages.join(', ')}, 방 ${set.rooms}개까지, 판 도장 ${STAMP || '없음'}`);
+  loop();
+});

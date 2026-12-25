@@ -8,6 +8,8 @@ export { readSettings, welcomes } from './settings';
 export const STAMP = (import.meta.env.VITE_STAMP as string | undefined) ?? '';
 export { PROTOCOL };
 
+export { isHome, mayRead, welcome } from './door';
+
 /** 헷갈리는 글자(0과 O, 1과 I)를 뺀 방 이름의 글자 */
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const LIMIT = { rooms: 20, /** 초당 받는 말. 넘으면 끊는다. */ messages: 60, /** 초당 받는 글자. 네 배까지는 몰려와도 된다. */ letters: 16_000, /** 말이 틀린 횟수. 넘으면 끊는다. */ wrong: 20, /** 방에 들어가지 않고 머물 수 있는 초 */ outside: 30, /** 시작하지 않은 방에서 아무도 아무것도 누르지 않아도 되는 틱 */ idle: ticks(1200) };

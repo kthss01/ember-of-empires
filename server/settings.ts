@@ -2,7 +2,7 @@
 
 export interface Settings {
   host: string; port: number;
-  /** 들일 웹 주소. 비어 있으면 이 컴퓨터에서 연 화면만 들인다. */
+  /** 들일 웹 주소. 비어 있으면 인터넷에 여는 서버가 아니고, 누구를 들일지는 door.ts가 정한다. */
   pages: string[];
   /** 방과 사람의 한도, 한 인터넷 주소에서 함께 이을 수 있는 수 */
   rooms: number; people: number; perAddress: number;
@@ -41,6 +41,5 @@ export function readSettings(env: Env): Settings | string[] {
   return wrong.length ? wrong : s;
 }
 
-const HERE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
-/** 이 웹 주소에서 연 화면을 들일까. 다른 누리집이 몰래 붙는 것을 막는다. */
-export const welcomes = (s: Pick<Settings, 'pages'>, origin: string | undefined): boolean => (s.pages.length ? s.pages.includes(origin ?? '') : HERE.test(origin ?? ''));
+/** 인터넷에 연 서버가 이 웹 주소의 화면을 들일까. 다른 누리집이 몰래 붙는 것을 막는다. */
+export const welcomes = (s: Pick<Settings, 'pages'>, origin: string | undefined): boolean => s.pages.includes(origin ?? '');

@@ -15,7 +15,6 @@ const enter = (l: Lobby, m: object, pass?: Pass) => { const ear = new Ear(), who
 describe('서버의 설정', () => {
   it('아무것도 정하지 않으면 이 컴퓨터 안에서만 열린다', () => {
     const s = readSettings({}) as Settings; expect(s).toMatchObject({ host: '127.0.0.1', port: 5190, pages: [], saveDir: null });
-    expect(welcomes(s, 'http://localhost:5173')).toBe(true); for (const o of [undefined, 'null', 'https://example.com', 'http://localhost.example.com', 'http://192.168.0.2']) expect(welcomes(s, o)).toBe(false);
   });
   it('바깥에 열려면 허용할 주소가 있어야 하고, 잘못 적으면 켜지 않는다', () => {
     for (const bad of [{ HOST: '0.0.0.0' }, { HOST: '::' }, { ALLOW_ORIGINS: '*' }, { ALLOW_ORIGINS: 'https://*.example.com' }, { ALLOW_ORIGINS: 'http://example.com' }, { ALLOW_ORIGINS: 'example.com' }, { PORT: '9e9' }, { PORT: '-1' }, { MAX_ROOMS: '0' }, { MAX_ROOMS: '많이' }, { CLIENT_IP_HEADER: 'x forwarded' }]) expect(Array.isArray(readSettings(bad)), JSON.stringify(bad)).toBe(true);

@@ -5,7 +5,7 @@ import { round } from './pack';
 import type { View, ViewPatch } from './view';
 
 /** 서로 다른 판본끼리 붙지 않게 하는 번호. 주고받는 모양이나 규칙의 수치를 바꾸면 올린다. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 /** 서버가 규칙 몇 틱마다 한 번 보내는가. 1이면 초당 20번 */
 export const SEND_EVERY = 1;
 /** 한 틱에 함께 보낼 수 있는 명령의 수 */

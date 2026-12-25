@@ -7,11 +7,10 @@ import { playAddress } from './address';
 import { NetGame } from './client';
 import { MODES, SEATS, type ModeId } from './modes';
 import { PROTOCOL, type RoomView, type ToClient, type ToServer } from './protocol';
-import { badFrom, Line } from './socket';
+import { badFrom, Line, serverFor } from './socket';
 
-/** 서버의 주소. 빌드할 때 VITE_PLAY_URL로 넣는다. 넣지 않은 공개판에서는 null이고, 잇지 않고 안내만 한다. */
-const URL_ = playAddress(import.meta.env.VITE_PLAY_URL as string | undefined, location.protocol)
-  ?? (import.meta.env.DEV || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ? 'ws://127.0.0.1:5190/play' : null);
+/** 서버의 주소. 인터넷의 서버는 빌드할 때 VITE_PLAY_URL로 넣는다. 넣지 않은 공개판에서는 null이고, 잇지 않고 안내만 한다. */
+const URL_ = playAddress(import.meta.env.VITE_PLAY_URL as string | undefined, location.protocol) ?? serverFor(location, import.meta.env.DEV);
 /** 이 화면의 판 도장. 묶을 때 vite.config.ts가 넣고, 개발 때는 비어 있다. */
 const STAMP = import.meta.env.VITE_STAMP as string | undefined;
 const STORE = 'ember-net', NAME = 'ember-net-name';
