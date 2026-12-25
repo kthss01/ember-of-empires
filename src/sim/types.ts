@@ -225,6 +225,8 @@ export interface Unit {
   bombs?: number;
   /** 탄창을 채우는 중. 끝나는 때는 reloadAt */
   filling?: boolean;
+  /** 낮은 것 뒤에 몸을 숙인 시각. 총을 들고 멈춰 서면 저절로 숙이고, 움직이거나 겨누면 선다. */
+  low?: number;
   /** 마지막으로 총을 쏜 시각과 다음 알을 쏠 수 있는 시각 */
   firedAt?: number;
   fireAt?: number;
@@ -418,7 +420,7 @@ export interface Alarm { civId: number; at: Vec2; until: number }
 /** 날아가는 화살, 돌, 불꽃병 */
 export interface Shot { id: number; civId: number; by: number; pos: Vec2; /** 땅에서 잰 높이와 위로 향한 속도 */ y: number; vy: number; dir: Vec2; speed: number; left: number; damage: number; kind: 'arrow' | 'bullet' | 'stone' | 'flask' | 'boulder' | 'bomb'; /** 떨어진 자리에서 터지는 반경 */ splash: number; pierce: boolean; slow: number; hit: number[]; /** 건물에 주는 피해 배율. 없으면 0 */ siege?: number; /** 비틀거리게 하는 힘 */ stagger?: number; /** 막는 적의 기력을 깎는 배율 */ breaks?: number; /** 터진 자리에 남는 불길이 0.5초마다 주는 피해 */ fire?: number; /** 더 뚫고 갈 힘. 사람은 1, 나무는 1.5를 쓴다. */ power?: number; /** 멀수록 약해진다: out은 날아갈 수 있던 거리, 그 뒤는 온전한 거리, 다 약해지는 거리, 그때의 비율 */ fade?: { out: number; from: number; to: number; least: number }; /** 이때 터진다. 그 전에는 튀고 구른다. */ fuse?: number }
 /** 화면이 숫자와 불꽃을 띄우게 하는 짧은 기록. 1초 남짓 뒤 지워진다. */
-export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat'; amount: number; by: number; to: number; good?: Good }
+export interface Hit { id: number; time: number; at: Vec2; kind: 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'break' | 'kill' | 'building' | 'heal' | 'gain' | 'beat' | 'mark'; amount: number; by: number; to: number; good?: Good; /** 총알이 박힌 자리(kind가 mark일 때): 높이, 날아온 쪽, 박힌 것 */ mark?: { y: number; dir: Vec2; on: 'ground' | 'wood' | 'stone' | 'metal'; /** 자국이 남는 반듯한 겉면 */ sticks?: true } }
 /** 곧 때릴 자리. 피할 수 있게 땅에 표시한다. */
 export interface Danger { id: number; by: number; civId: number; at: Vec2; radius: number; from: number; until: number; /** 그림을 고르는 종류. 없으면 그냥 때릴 자리 */ kind?: 'stone' | 'fire' | 'leap' | 'quake'; /** 타오르는 자리. until까지 0.5초마다 damage만큼 다친다. */ burn?: { damage: number; next: number } }
 

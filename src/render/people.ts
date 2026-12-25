@@ -208,7 +208,8 @@ export class People {
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
       this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);
     }
-    if (u.hp < u.maxHp && !down) {
+    // 겨눌 때 카메라 코앞에 온 내 체력 막대는 화면을 가린다.
+    if (u.hp < u.maxHp && !down && Math.hypot(camera.position.x - s.x, camera.position.z - s.z) > 3.4) {
       const r = Math.max(0.02, u.hp / u.maxHp);
       this.m.compose(this.v.set(s.x, y + (beast ? 1.75 : 2.35 * size), s.z), camera.quaternion, this.one);
       this.put('hpBack', this.m);

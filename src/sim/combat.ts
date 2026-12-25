@@ -7,7 +7,7 @@ import { FINISH, isBeast, NPCS, npcOf, VEHICLES, type Stroke, type WeaponSpec } 
 import { keepOff } from './land';
 import { atWar, mayBreak, mayHurt, mayWreck } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
-import { aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, throwBomb } from './shots';
+import { lowCover, aimShot, bodyOf, fire, firstWall, launch, launchLob, lead, pickTarget, throwBomb } from './shots';
 import { gap, isBarrier, pushOut } from './shape';
 import { skillPose, stepSkill, useSkill } from './skills';
 import { charmPower, damageOf, guardOf, maxHpOf, train, weaponOf, wreckPower } from './stats';
@@ -432,6 +432,7 @@ export function stepGuard(state: GameState, u: Unit, wants: boolean): boolean {
 export function stepHands(state: GameState, L: Lookup, u: Unit, dt: number): boolean {
   const h = u.hero!, w = weaponOf(u), spec = armsOf(u);
   if (u.queued && u.queued.until < state.time) u.queued = null;
+  hide(state, L, u);
   if (spec.reload && h.sprint && state.time < u.reloadAt && (!spec.mag || u.filling) && length(h.dir.x, h.dir.z) > 0.01) u.reloadAt += dt; // 달리면서는 재지 못한다.
   if (u.act) { if (u.act.kind === 'swing' && state.time < u.act.hitAt) track(state, L, u, u.act, dt); return true; }
   const next = u.queued;
@@ -498,6 +499,13 @@ export function startFill(state: GameState, u: Unit): string | null {
   if (u.ammo <= 0) return '총알이 없습니다';
   u.filling = true; u.reloadAt = state.time + (w.each ?? w.reload!);
   return null;
+}
+/** 총을 들고 낮은 것 곁에 멈춰 서면 저절로 숙인다. 겨누거나 쏘거나 움직이거나 일하면 바로 선다. */
+function hide(state: GameState, L: Lookup, u: Unit): void {
+  const h = u.hero!, busy = weaponOf(u) !== 'gun' || !u.gear.weapon || !!u.act || h.aiming || h.attack || !!u.queued || h.work || h.block || length(h.dir.x, h.dir.z) > 0.01;
+  if (busy) { delete u.low; return; }
+  if (u.low !== undefined) return;
+  if (lowCover(state, L, u.pos) && (state.time - u.foughtAt < 10 || nearestFoe(state, L, u.civId, u.pos, 45))) u.low = state.time;
 }
 /** 기관총의 받침. 멈춰서 겨누거나 쏘려 하면 세우고, 걷거나 구르거나 너무 돌면 거둔다. */
 function stand(state: GameState, L: Lookup, u: Unit, want: boolean): void {
