@@ -99,6 +99,8 @@ export class Rig {
   distance = ZOOM.base;
   mode: AimMode = 'none';
   sprint = false;
+  /** 큰 탈것을 탔을 때 더 올라가는 높이. 겨눈 곳이 탈것에 가리지 않게 한다. */
+  tall = 0;
   /** 흔들림의 세기. 0이면 끈다. */
   shakeScale = 1;
   /** 화면 가운데에서 벗어난 조준점 (화면 비율 -1~1) */
@@ -194,7 +196,7 @@ export class Rig {
     this.staged = null; this.slide(camera, 0);
     const aim = this.mode !== 'none', low = this.mode === 'bow' || this.mode === 'gun' ? -0.75 : -0.45;
     this.pitch = clamp(this.pitch, low, 1.3);
-    const want: Pose = aim ? { ...POSES[this.mode as Exclude<AimMode, 'none'>], ...(this.mode === 'gun' && this.scope ? SCOPES[this.scope] : null) } : { ...FREE, fov: FREE.fov + (this.sprint ? 5 : 0), distance: this.distance };
+    const want: Pose = aim ? { ...POSES[this.mode as Exclude<AimMode, 'none'>], ...(this.mode === 'gun' && this.scope ? SCOPES[this.scope] : null) } : { ...FREE, up: FREE.up + this.tall, fov: FREE.fov + (this.sprint ? 5 : 0), distance: this.distance + this.tall * 1.6 };
     // 폭이 좁은 화면에서도 겨눈 몸이 왼쪽 밖으로 잘리지 않게 덜 비켜 선다. 조준경은 몸이 비키는 것이 맞다.
     if (low === -0.75 && want.fov > 20) want.side = Math.min(want.side, 0.6 * Math.tan(THREE.MathUtils.degToRad(want.fov / 2)) * camera.aspect * want.distance);
     const goal = this.mode === 'guard' ? { ...want, distance: Math.min(this.distance, want.distance + 1.5) } : want, k = 1 - Math.exp(-dt * (aim ? 13 : 8));
@@ -259,7 +261,7 @@ export class Rig {
     }
     for (const b of this.blocks) { const h = hitBlock(o, d, b); if (h > start && h < t) { t = h; buildingId = b.id; air = false; } }
     for (const u of state.units) {
-      if (u.id === hero.id || u.activity === 'down' || u.inside !== undefined) continue;
+      if (u.id === hero.id || u.activity === 'down' || u.inside !== undefined || (hero.vehicleId !== null && u.vehicleId === hero.vehicleId)) continue; // 함께 탄 사람은 겨누지 않는다.
       const p = shown.get(u.id) ?? u.pos, base = heightAt(p.x, p.z);
       if (o.y + d.y * t > base + 40) continue;
       const h = hitBlock(o, d, { id: u.id, pos: p, top: base + BODY.height, radius: BODY.radius + 0.12, rot: null });

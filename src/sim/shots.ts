@@ -10,7 +10,9 @@ import { damageOf, speedOf, weaponOf } from './stats';
 import type { Building, BuildingType, GameState, ResourceKind, ResourceNode, Shot, Unit, Vec2, Vehicle } from './types';
 import { clamp, dist, length, random } from './util';
 import { RIDES } from './rides';
-import { hurtVehicle } from './vehicle';
+import { aboard, seated, sheltered, vehicleOf } from './ride-crew';
+import { hurtVehicle, snag } from './vehicle';
+import { isBig } from './wonders';
 
 // 날아가는 것들. 화살과 총알, 돌은 모두 같은 중력을 받고, 한 틱 동안 지나간 구간 전체로 부딪힘을 본다.
 const G = BODY.gravity;
@@ -106,7 +108,7 @@ function contact(state: GameState, L: Lookup, s: Shot, dt: number): Contact | nu
   let t = 2, unit: Unit | null = null, vehicle: Vehicle | null = null, node: ResourceNode | null = null;
   const x0 = Math.min(s.pos.x, s.pos.x + dx) - 2, x1 = Math.max(s.pos.x, s.pos.x + dx) + 2, z0 = Math.min(s.pos.z, s.pos.z + dz) - 2, z1 = Math.max(s.pos.z, s.pos.z + dz) + 2;
   for (let c = 0; c < L.units.length; c++) if (c !== s.civId) for (const u of L.units[c]) {
-    if (u.pos.x < x0 || u.pos.x > x1 || u.pos.z < z0 || u.pos.z > z1 || u.activity === 'down' || s.hit.includes(u.id)) continue;
+    if (u.pos.x < x0 || u.pos.x > x1 || u.pos.z < z0 || u.pos.z > z1 || u.activity === 'down' || s.hit.includes(u.id) || seated(state, u)) continue;
     const body = bodyOf(state, u), hit = crossCircle(s.pos.x, s.pos.z, dx, dz, u.pos, body.r);
     if (!hit || hit[0] > 1 || hit[1] < 0) continue;
     const at = dip(s.y, y1, Math.max(0, hit[0]), Math.min(1, hit[1]), body.h);
@@ -204,7 +206,7 @@ export function previewShot(state: GameState, L: Lookup, u: Unit, draw = 1): { p
 
 // ---------- 쏘기 ----------
 
-type Load = Pick<Shot, 'civId' | 'by' | 'damage' | 'kind' | 'left'> & Partial<Pick<Shot, 'splash' | 'pierce' | 'slow' | 'siege' | 'stagger' | 'breaks' | 'fire' | 'power' | 'fade' | 'fuse'>>;
+type Load = Pick<Shot, 'civId' | 'by' | 'damage' | 'kind' | 'left'> & Partial<Pick<Shot, 'splash' | 'pierce' | 'slow' | 'siege' | 'stagger' | 'breaks' | 'fire' | 'power' | 'fade' | 'fuse' | 'hall'>>;
 const shotFrom = (a: Aim, load: Load): Shot => ({
   id: 0, pos: { ...a.from }, y: a.y, vy: Math.sin(a.pitch) * a.speed, dir: { ...a.dir }, speed: Math.cos(a.pitch) * a.speed, splash: 0, pierce: false, slow: 0, hit: [], ...load,
 });
@@ -247,12 +249,12 @@ function burst(state: GameState, L: Lookup, s: Shot, at: Vec2): void {
   const by = state.units.find(u => u.id === s.by) ?? null;
   for (let c = 0; c < L.units.length; c++) if (c !== s.civId) for (const u of L.units[c]) {
     const d = dist(u.pos, at) - bodyOf(state, u).r;
-    if (d < s.splash) hurtUnit(state, u, { damage: s.damage * (1 - 0.5 * clamp(d / s.splash, 0, 1)), civId: s.civId, by, from: at, stagger: s.stagger ?? 2, push: 5, breaks: 1.6, harm: 'blast' });
+    if (d < s.splash && !sheltered(state, u)) hurtUnit(state, u, { damage: s.damage * (1 - 0.5 * clamp(d / s.splash, 0, 1)), civId: s.civId, by, from: at, stagger: s.stagger ?? 2, push: 5, breaks: 1.6, harm: 'blast' });
   }
   for (const v of [...state.vehicles]) if (v.rider === null && dist(v.pos, at) < s.splash + VEHICLES[v.type].radius) hurtVehicle(state, v, s.damage, s.civId, by, { from: at, harm: 'blast' });
   if (s.siege) for (let c = 0; c < L.buildings.length; c++) if (c !== s.civId) for (const b of L.buildings[c]) {
     const g = gap(b, at);
-    if (g < s.splash * 0.6) hurtBuilding(state, b, s.damage * s.siege * (g < 0.5 ? 1 : 0.5), s.civId, by, at);
+    if (g < s.splash * 0.6) hurtBuilding(state, b, s.damage * s.siege * (b.type === 'hall' || isBig(b.type) ? s.hall ?? 1 : 1) * (g < 0.5 ? 1 : 0.5), s.civId, by, at);
   }
 }
 /** 불꽃병이 깨진 자리에 불길이 남는다. */
@@ -270,11 +272,18 @@ function through(s: Shot, cost: number, id: number): boolean {
   s.power! -= cost; s.damage *= 0.7; if (!s.hit.includes(id)) s.hit.push(id);
   return true;
 }
+/** 트인 짐칸을 맞힌 것은 탄 사람 가운데 하나에게 간다. */
+function hitAboard(state: GameState, u: Unit): Unit {
+  const v = vehicleOf(state, u);
+  if (!v?.crew || RIDES[v.type].cover[1] >= 1) return u;
+  const all = aboard(v), id = all[Math.floor(random(state) * all.length)];
+  return state.units.find(x => x.id === id && x.activity !== 'down') ?? u;
+}
 function land(state: GameState, L: Lookup, s: Shot, c: Contact): boolean {
   if (s.splash > 0) { if (s.kind === 'flask') ignite(state, s, c.at); else burst(state, L, s, c.at); if (s.fire) ignite(state, s, c.at, s.fire); return true; }
   const by = state.units.find(u => u.id === s.by) ?? null, from = { x: c.at.x - s.dir.x, z: c.at.z - s.dir.z };
   if ('unit' in c) {
-    const u = c.unit, head = u.vehicleId === null && c.y > HEAD && (u.kind === 'hero' || !['deer', 'boar', 'wolf'].includes(u.kind));
+    const u = hitAboard(state, c.unit), head = u.vehicleId === null && c.y > HEAD && (u.kind === 'hero' || !['deer', 'boar', 'wolf'].includes(u.kind));
     s.hit.push(u.id);
     const got = hurtUnit(state, u, { damage: hurtOf(s), civId: s.civId, by, from, stagger: s.stagger ?? 0.5, push: s.kind === 'bullet' ? Math.min(1.5, 2 * (s.stagger ?? 1)) : 1.5, head, shot: true, bullet: s.kind === 'bullet', breaks: s.breaks });
     if (got === 'dodge') return false;
@@ -333,7 +342,8 @@ function stepFires(state: GameState, L: Lookup): void {
     if (!d.burn || state.time < d.burn.next) continue;
     d.burn.next += 0.5;
     const by = state.units.find(u => u.id === d.by) ?? null;
-    for (let c = 0; c < L.units.length; c++) if (c !== d.civId) for (const u of L.units[c]) if (dist(u.pos, d.at) < d.radius + BODY.radius) hurtUnit(state, u, { damage: d.burn.damage, civId: d.civId, by, from: d.at, stagger: 0, push: 0, sure: true, harm: 'fire' });
+    for (let c = 0; c < L.units.length; c++) if (c !== d.civId) for (const u of L.units[c]) if (dist(u.pos, d.at) < d.radius + BODY.radius && !sheltered(state, u)) hurtUnit(state, u, { damage: d.burn.damage, civId: d.civId, by, from: d.at, stagger: 0, push: 0, sure: true, harm: 'fire' });
+    for (const v of state.vehicles) if (v.civId !== d.civId && dist(v.pos, d.at) < d.radius + VEHICLES[v.type].radius * 0.5 && mayWreck(state, d.civId, v)) snag(state, v);
     for (const v of [...state.vehicles]) if (v.rider === null && v.civId !== d.civId && dist(v.pos, d.at) < d.radius + VEHICLES[v.type].radius * 0.7) hurtVehicle(state, v, d.burn.damage, d.civId, by, { from: d.at, harm: 'fire' });
   }
 }
@@ -341,9 +351,9 @@ function stepFires(state: GameState, L: Lookup): void {
 // ---------- 터지는 것 ----------
 
 /** core까지는 온전히, edge에서는 least만큼 다친다. ride와 siege는 탈것과 건물의 배율 */
-export interface Blast { damage: number; core: number; edge: number; least: number; ride: number; siege: number; push: number; stagger: number }
+export interface Blast { damage: number; core: number; edge: number; least: number; ride: number; siege: number; push: number; stagger: number; /** 쇠로 된 탈것에 붙어 터질 때의 배율. 궤도와 바퀴도 이때 걸린다. */ iron?: number }
 /** 수류탄. 던지고 fuse초 뒤에 터진다. */
-export const BOMB: Blast & { fuse: number; speed: number } = { damage: 68, core: 1.5, edge: 4.5, least: 0.28, ride: 0.6, siege: 0.8, push: 8, stagger: 3, fuse: 1.6, speed: 15 };
+export const BOMB: Blast & { fuse: number; speed: number } = { damage: 68, core: 1.5, edge: 4.5, least: 0.28, ride: 0.6, iron: 1.6, siege: 0.8, push: 8, stagger: 3, fuse: 1.6, speed: 15 };
 /** 몸이 터진 자리에서 얼마나 드러나 있는가. 벽이나 건물 뒤면 0, 바위나 낮은 것 뒤면 0.4 */
 function bared(state: GameState, L: Lookup, at: Vec2, y: number, u: Unit): number {
   const dx = u.pos.x - at.x, dz = u.pos.z - at.z;
@@ -357,15 +367,17 @@ function bared(state: GameState, L: Lookup, at: Vec2, y: number, u: Unit): numbe
   }
   return k;
 }
+const ironed = (v: Vehicle): boolean => ['iron', 'armour', 'hull'].includes(RIDES[v.type].stuff);
 /** 한 자리에서 터진다. 가려진 사람은 덜 다치고, 벽 뒤는 안전하다. */
 export function explode(state: GameState, L: Lookup, at: Vec2, y: number, x: Blast, by: Unit | null, civId: number): void {
   const part = (d: number): number => (d >= x.edge ? 0 : 1 - (1 - x.least) * clamp((d - x.core) / (x.edge - x.core), 0, 1));
   for (let c = 0; c < L.units.length; c++) if (c !== civId) for (const u of L.units[c]) {
-    if (u.activity === 'down') continue;
-    const k = part(Math.max(0, dist(u.pos, at) - bodyOf(state, u).r)), open = k && bared(state, L, at, y, u);
-    if (k && open) hurtUnit(state, u, { damage: x.damage * k * open, civId, by, from: at, stagger: x.stagger * k * open, push: x.push * k * open, breaks: 1.6, harm: 'blast' });
+    if (u.activity === 'down' || sheltered(state, u)) continue;
+    const v = vehicleOf(state, u), k = part(Math.max(0, dist(u.pos, at) - bodyOf(state, u).r)), open = k && bared(state, L, at, y, u);
+    if (k && open) hurtUnit(state, u, { damage: x.damage * k * open, civId, by, from: at, stagger: x.stagger * k * open, push: x.push * k * open, breaks: 1.6, harm: 'blast', ...(v && ironed(v) && { ride: x.iron ?? 1 }) });
   }
-  for (const v of [...state.vehicles]) if (v.rider === null && v.civId !== civId && mayWreck(state, civId, v)) { const k = part(Math.max(0, dist(v.pos, at) - VEHICLES[v.type].radius)); if (k) hurtVehicle(state, v, x.damage * x.ride * k, civId, by, { from: at, harm: 'blast' }); }
+  if (x.iron) for (const v of state.vehicles) if (v.civId !== civId && ironed(v) && mayWreck(state, civId, v) && dist(v.pos, at) < VEHICLES[v.type].radius + x.core * 0.8) snag(state, v);
+  for (const v of [...state.vehicles]) if (v.rider === null && v.civId !== civId && mayWreck(state, civId, v)) { const k = part(Math.max(0, dist(v.pos, at) - VEHICLES[v.type].radius)); if (k) hurtVehicle(state, v, x.damage * (ironed(v) ? x.iron ?? 1 : x.ride) * k, civId, by, { from: at, harm: 'blast' }); }
   for (let c = 0; c < L.buildings.length; c++) if (c !== civId) for (const b of L.buildings[c]) { const g = gap(b, at); if (g < x.edge * 0.5) hurtBuilding(state, b, x.damage * x.siege * (g < 1 ? 1 : 0.5), civId, by, at); }
 }
 /** 수류탄을 던진다. 겨누는 중이면 높이 들수록 멀리 가고, 아니면 앞의 적 발밑으로 던진다. 처음 떨어질 자리를 미리 알린다. */

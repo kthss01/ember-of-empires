@@ -46,6 +46,8 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   drink: (_, w) => ({ type: 'drink', unitId: w.unitId }),
   beat: (_, w) => ({ type: 'beat', unitId: w.unitId }),
   ride: (_, w) => ({ type: 'ride', unitId: w.unitId }),
+  seat: (_, w) => ({ type: 'seat', unitId: w.unitId }),
+  hitch: (_, w) => ({ type: 'hitch', unitId: w.unitId }),
   setJob: (r, w) => (named(JOBS, r.job) ? { type: 'setJob', unitId: w.unitId, job: r.job } : null),
   card: (r, w) => {
     if (!ACTS.includes(r.act as Act) || (r.index !== undefined && !count(r.index, 9)) || (r.card !== undefined && !named(CARDS, r.card)) || (r.job !== undefined && !named(JOBS, r.job))) return null;

@@ -30,7 +30,8 @@ import { PauseSheet } from './pause-sheet';
 import { dayView, gradeColor, landView, masteryView, otherWeapon, quickDish, usefulGoods } from './read';
 import type { Settings } from './settings';
 import type { WinId } from './windows';
-import { stageHtml } from './windows';
+import { meter, stageHtml } from './windows';
+import { RIDES } from '../sim/rides';
 
 export interface HudActions {
   /** add면 이미 고른 조에 더하거나 뺀다. */
@@ -56,6 +57,8 @@ export interface HudActions {
 /** 화면 가운데가 가리키는 것 */
 export type Target = { kind: 'unit'; unit: Unit; safe: boolean } | { kind: 'building'; building: Building; safe: boolean };
 export interface Prompt { html: string; bad?: boolean }
+/** 탈것을 짜 맞추거나 고치거나 빼앗는 일의 진행 */
+export interface RideJob { name: string; what: string; part: number; text: string }
 export interface HudView {
   selected: Set<number>;
   squads: SquadView[];
@@ -73,6 +76,7 @@ export interface HudView {
   map: boolean;
   paused: boolean;
   prompts: Prompt[];
+  rideJob?: RideJob | null;
   site: Building | null;
   target: Target | null;
   goal: GoalView | null;
@@ -243,7 +247,9 @@ export class Hud {
 
     this.scout.hidden = !v.claim;
     if (v.claim) set(this.scout, claimHtml(v.claim));
-    this.site.hidden = !v.site || !!v.window || !!v.claim;
+    const job = v.site ? null : v.rideJob;
+    this.site.hidden = (!v.site && !job) || !!v.window || !!v.claim;
+    if (job && !this.site.hidden) patch(this.site, `<div class="row"><b>${job.name}</b></div>${meter(job.what, job.part, job.text)}`);
     if (v.site && !this.site.hidden) patch(this.site, `<div class="row"><b>${BUILDINGS[v.site.type].name}</b><span>${v.site.progress < 1 ? `${Math.round(v.site.progress * 100)}%` : v.site.upgrade !== null ? '올려 짓는 중' : `체력 ${Math.round((v.site.hp / v.site.maxHp) * 100)}%`}</span></div>${stageHtml(v.site, civ)}`);
     const live = now < this.toast.until ? this.toast : null;
     const place = v.placing && (v.placeProblem ?? `<kbd>클릭</kbd> ${BUILDINGS[v.placing].name} 놓기${canTurn(v.placing) ? ' <kbd>R</kbd> 돌리기' : ''} <kbd>Esc</kbd> 그만두기${v.placeNote ? ` · ${v.placeNote}` : ''}`);
@@ -401,7 +407,10 @@ export class Hud {
       ${this.effects(state, u)}`);
   }
   private effects(state: GameState, u: Unit): string {
-    const t = state.time, out: string[] = [];
+    const t = state.time, out: string[] = [], ride = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), burn = ride && RIDES[ride.type].burn;
+    if (ride && burn) { const left = state.civs[u.civId].stock[burn[0]]; out.push(`<span class="${left > burn[1] ? '' : 'bad'}">${GOOD_NAMES[burn[0]]} ${left <= 0 ? '떨어짐' : Math.floor(left)}</span>`); }
+    if (ride?.stuckUntil && ride.stuckUntil > t) out.push(`<span class="bad">${ride.type === 'tank' ? '궤도' : '바퀴'} 걸림 ${Math.ceil(ride.stuckUntil - t)}</span>`);
+    if (ride?.heat && ride.heat > 0.5) out.push(`<span class="${ride.heat > 0.8 ? 'bad' : ''}">총열 ${Math.round(ride.heat * 100)}%</span>`);
     if (u.haste.until > t) out.push(`<span class="good">빨라짐 ${Math.ceil(u.haste.until - t)}</span>`);
     // 전투 규칙이 더하는 효과. 아직 없는 판에서도 그대로 돌아간다.
     const { tough, focus } = u as Unit & { tough?: Unit['haste']; focus?: Unit['haste'] };

@@ -51,7 +51,7 @@ export class Predictor {
     const L = lookup(s);
     stepUnit(s, L, u, TICK);
     separate(s, L, Math.floor(s.time) !== second);
-    if (s.vehicles.length) stepVehicles(s, TICK);
+    if (s.vehicles.length) stepVehicles(s, TICK, u.vehicleId);
     s.shots.length = 0; s.dangers.length = 0; s.hits.length = 0;
   }
 }

@@ -4,6 +4,8 @@ import { armsOf } from '../sim/arms';
 import { ITEMS, WEAPONS, type WeaponSpec } from '../sim/items';
 import { weaponOf } from '../sim/stats';
 import type { Danger, GameState, Hit, Shot, SkillId, Unit, Vec2, WeaponKind } from '../sim/types';
+import { barrelOf } from '../sim/ride-gun';
+import { GUNS } from '../sim/rides';
 import { length } from '../sim/util';
 import { merge, paint } from './kit';
 import { isBeast } from './beasts';
@@ -109,6 +111,7 @@ export class Effects {
   /** 조금 뒤에 이어질 것 */
   private later: { at: number; run: () => void }[] = [];
   private loads = new Map<number, number>();
+  private booms = new Map<number, number>();
   private marks = new Map<number, Danger>();
   private flameAt = 0;
   private dustAt = 0;
@@ -301,7 +304,25 @@ export class Effects {
     }
   }
 
+  /** 대포와 탱크, 장갑차가 불을 뿜는다. */
+  private cannonade(state: GameState, hero: Unit): void {
+    for (const v of state.vehicles) {
+      const g = GUNS[v.type], was = this.booms.get(v.id), at = v.firedAt;
+      if (!g || at === undefined || at === was) continue;
+      this.booms.set(v.id, at);
+      if (state.time - at > 0.3 || length(v.pos.x - hero.pos.x, v.pos.z - hero.pos.z) > 120) continue;
+      const w = barrelOf(v), dx = Math.sin(w), dz = Math.cos(w), l = g.ahead + 0.5, x = v.pos.x + dx * l, z = v.pos.z + dz * l, y = heightAt(v.pos.x, v.pos.z) + g.high, on = { exact: true } as const, k = g.shell ? 1 : 0.3;
+      this.burst(x, y, z, 1, { color: '#fff3cf', shape: SPARK, speed: 0, size: 1.9 * k, life: 0.07, spread: 0, ...on });
+      for (let i = 0; i < 4; i++) this.burst(x + dx * i * 0.3 * k, y, z + dz * i * 0.3 * k, 1, { color: i < 2 ? '#ffd27a' : '#ff9a3c', shape: FLAME, speed: 2, size: (1.1 - i * 0.18) * k, life: 0.09, spread: 0.02, dir: [dx, 0, dz], ...on });
+      if (!g.shell) { this.burst(x, y, z, 1, { color: '#dcd9d1', shape: SMOKE, speed: 1.6, size: 0.22, grow: 0.9, life: 0.4, fall: -0.4, alpha: 0.3, dir: [dx, 0.2, dz], ...on }); continue; }
+      this.burst(x, y, z, 14, { color: '#ffc46e', shape: SPARK, speed: 11, size: 0.07, life: 0.28, fall: 7, dir: [dx * 1.4, 0.05, dz * 1.4], ...on });
+      // 연기는 양옆으로 갈라져 조준을 오래 가리지 않고, 땅의 먼지가 함께 인다.
+      for (const s of [-1, 1]) for (let i = 0; i < 5; i++) this.burst(x + dx * i * 0.2, y, z + dz * i * 0.2, 1, { color: '#dedad0', shape: SMOKE, speed: 3.4 - i * 0.4, size: 0.6, grow: 1.7, life: 1.1, fall: -0.4, alpha: 0.5, dir: [dx * 0.5 - dz * s, 0.12, dz * 0.5 + dx * s], ...on });
+      this.burst(v.pos.x + dx * 1.5, 0.2, v.pos.z + dz * 1.5, 10, { color: '#cbb892', shape: SMOKE, speed: 1.8, size: 0.6, grow: 1.3, life: 0.9, alpha: 0.35, spread: 1.6 });
+    }
+  }
   private readActs(state: GameState, hero: Unit, shown: Map<number, { x: number; z: number; f: number }>, now: number): void {
+    this.cannonade(state, hero);
     for (const u of state.units) {
       const a = u.act, at = u.firedAt ?? u.reloadAt, was = this.loads.get(u.id) ?? (u.firedAt === undefined ? u.reloadAt : 0);
       if (u.firedAt !== undefined ? at > was && state.time - at < 0.2 : at > was + 0.5 && at > state.time + 0.5) this.muzzle(state, u, shown.get(u.id) ?? u.pos, now);
@@ -376,9 +397,9 @@ export class Effects {
         if (gone > 1) this.trails.streak(`b${s.id}`, state.time + ahead, this.s.set(x - s.dir.x * tail, y - (s.vy / s.speed) * tail, z - s.dir.z * tail), this.v, BALL);
       }
       else if (nb < SHOTS) {
-        const r = s.kind === 'boulder' ? 0.55 : s.kind === 'flask' ? 0.16 : s.kind === 'bomb' ? 0.09 : 0.11;
+        const r = s.kind === 'boulder' ? 0.55 : s.kind === 'shell' ? 0.13 : s.kind === 'flask' ? 0.16 : s.kind === 'bomb' ? 0.09 : 0.11;
         this.q.setFromAxisAngle(this.s.set(s.dir.z, 0, -s.dir.x), this.clock * 9);
-        this.balls.setMatrixAt(nb, this.m.compose(this.v, this.q, this.s.set(r, r, r))); this.balls.setColorAt(nb++, this.c.set(s.kind === 'flask' ? '#e0702c' : s.kind === 'bomb' ? '#3d443c' : '#8f8b83'));
+        this.balls.setMatrixAt(nb, this.m.compose(this.v, this.q, this.s.set(r, r, r))); this.balls.setColorAt(nb++, this.c.set(s.kind === 'flask' ? '#e0702c' : s.kind === 'bomb' || s.kind === 'shell' ? '#3d443c' : '#8f8b83'));
       }
       if (this.clock > f.puffAt && s.kind !== 'bullet' && s.kind !== 'bomb') {
         f.puffAt = this.clock + (s.kind === 'flask' ? 0.03 : 0.045);

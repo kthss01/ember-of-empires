@@ -196,8 +196,8 @@ export const BUILDINGS: Record<BuildingType, BuildingSpec> = {
   farm: { name: '밭', desc: '식량과 섬유가 저절로 모임', cost: { wood: 30, fiber: 15 }, hp: 300, work: 16, radius: 5, claim: 0, era: 0, limit: per(1, 3, 5, 6, 7) },
   trap: { name: '가시덫', desc: '밟은 적을 다치게 하고 느리게 함', cost: { wood: 18, stone: 8 }, hp: 150, work: 5, radius: 1, claim: 0, era: 0, limit: per(4, 8, 14, 18, 22) },
   mine: { name: '채굴장', desc: '가까운 돌과 광석 가운데 모자란 것부터 저절로 캠', cost: { plank: 10, stone: 40 }, hp: 500, work: 26, radius: 3.5, claim: 0, era: 1, limit: per(0, 2, 4, 5, 6) },
-  stable: { name: '마구간', desc: '말과 짐수레를 마련', cost: { plank: 14, fiber: 30 }, hp: 550, work: 28, radius: 4, claim: 0, era: 1, limit: per(0, 1, 1) },
-  siegeyard: { name: '공성터', desc: '충차와 투석기를 만듦', cost: { plank: 18, bronze: 6, stone: 40 }, hp: 650, work: 34, radius: 6, claim: 0, era: 1, limit: per(0, 1, 2) },
+  stable: { name: '마구간', desc: '말과 짐수레, 나중에는 증기차와 트럭을 마련', cost: { plank: 14, fiber: 30 }, hp: 550, work: 28, radius: 4, claim: 0, era: 1, limit: per(0, 1, 1) },
+  siegeyard: { name: '공성터', desc: '충차와 투석기, 나중에는 대포와 탱크를 만듦', cost: { plank: 18, bronze: 6, stone: 40 }, hp: 650, work: 34, radius: 6, claim: 0, era: 1, limit: per(0, 1, 2) },
   slingtower: { name: '투석탑', desc: '느리지만 넓은 자리를 때림', cost: { brick: 20, plank: 14, steel: 4 }, hp: 950, work: 38, radius: 3.25, claim: 0, era: 2, limit: per(0, 0, 4, 6, 8) },
   stage: { name: '놀이마당', desc: '문화가 쌓이고 용병 유지비가 줄어듦', cost: { plank: 20, cloth: 10, brick: 10 }, hp: 600, work: 50, radius: 6.5, claim: 0, era: 2, limit: per(0, 0, 2, 3, 3) },
   tower: { name: '화살탑', desc: '가까운 적에게 화살을 쏨', cost: { brick: 14, plank: 8 }, hp: 700, work: 26, radius: 2.5, claim: 0, era: 1, limit: per(0, 4, 8, 10, 12) },
@@ -268,6 +268,8 @@ export const NPC = {
 export const MERC = {
   gap: 1.5, discount: 0.8, warn: 30, leave: 60, every: 15,
   /** 명령마다 적을 쫓아가는 한계 거리 */
+  /** 우리 탈것을 지키는 거리: 이 안의 용병이, 탈것에서 이만큼 가까운 적을 먼저 막는다. */
+  escort: { from: 16, foe: 7, hit: 4.5 },
   leash: { auto: 16, guard: 9, attack: 20, follow: 13, /** 지키는 민병이 화톳마루에서 벗어나지 않는 거리 */ folk: 34 },
 };
 

@@ -125,7 +125,9 @@ export class NetGame {
     };
     const riders = new Map<number, Vec2>();
     const vehicles = v.vehicles.map(x => {
-      if (ride && x.id === ride.id) { riders.set(x.id, pos); return { ...x, pos: { ...pos }, facing: ride.facing, speed: ride.speed, cooldown: ride.cooldown, strikeAt: ride.strikeAt, steer: ride.steer, breath: ride.breath }; }
+      const gun = ride && x.id === ride.id ? { turret: ride.turret, heat: ride.heat, cooldown: ride.cooldown } : null;
+      if (ride && gun && ride.rider !== this.heroId) { const p = this.place(x.id, x.pos, x.facing); riders.set(x.id, p.pos); hero.pos = p.pos; return { ...x, ...p, ...gun }; } // 남이 모는 차에서는 포탑만 먼저 돌린다.
+      if (ride && x.id === ride.id) { riders.set(x.id, pos); return { ...x, pos: { ...pos }, facing: ride.facing, speed: ride.speed, cooldown: ride.cooldown, strikeAt: ride.strikeAt, steer: ride.steer, breath: ride.breath, turret: ride.turret, heat: ride.heat }; }
       const p = this.place(x.id, x.pos, x.facing); riders.set(x.id, p.pos); return { ...x, ...p };
     });
     const units = v.units.map(u => {

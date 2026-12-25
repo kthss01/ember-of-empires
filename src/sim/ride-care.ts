@@ -25,8 +25,10 @@ export function mendProblem(state: GameState, v: Vehicle): string | null {
   if (RIDES[v.type].body === 'beast') return '말은 쉬게 두면 낫습니다';
   if (v.hp >= v.maxHp) return '다친 곳이 없습니다';
   if (state.time - (v.hurtAt ?? -99) < CARE.calm) return '맞은 지 얼마 되지 않아 고칠 수 없습니다';
-  return state.civs[v.civId].stock.wood > 0 ? null : '나무가 있어야 고칩니다';
+  return state.civs[v.civId].stock[patchOf(v)] > 0 ? null : patchOf(v) === 'steel' ? '강철이 있어야 고칩니다' : '나무가 있어야 고칩니다';
 }
+/** 들에서 고칠 때 드는 것 */
+export const patchOf = (v: Vehicle): 'wood' | 'steel' => (RIDES[v.type].stuff === 'timber' ? 'wood' : 'steel');
 /** 빈 적의 탈것 가운데 지금 빼앗을 수 있는 것. 법은 부술 때와 같다. */
 export const seizable = (state: GameState, u: Unit): Vehicle | null =>
   nearest(state.vehicles, u.pos, 4, v => v.civId !== u.civId && v.rider === null && readyOf(state, v) && beside(u, v) && mayWreck(state, u.civId, v));
@@ -37,7 +39,7 @@ export function careFor(state: GameState, L: Lookup, v: Vehicle, dt: number): vo
   const ready = readyOf(state, v);
   if (ready && v.readyAt !== undefined) { delete v.readyAt; pushEvent(state, `${VEHICLES[v.type].name}을(를) 다 짜 맞췄습니다`, v.civId, v.pos); }
   if (v.seize) seize(state, v, dt);
-  if (v.type === 'cart') haul(state, L, v, dt);
+  if (VEHICLES[v.type].load) haul(state, L, v, dt);
   if (ready && v.hp >= v.maxHp) return;
   const calm = state.time - (v.hurtAt ?? -99) > CARE.calm, yard = calm && ready && L.buildings[v.civId].some(b => b.type === VEHICLES[v.type].at && b.progress >= 1 && gap(b, v.pos) < 7);
   if (yard) v.hp = Math.min(v.maxHp, v.hp + v.maxHp * CARE.yard * dt);
@@ -47,8 +49,8 @@ export function careFor(state: GameState, L: Lookup, v: Vehicle, dt: number): vo
   for (const u of L.heroes) if (u.civId === v.civId && u.hero!.work && !u.act && u.activity === 'idle' && beside(u, v) && !mendProblem(state, v)) {
     face(u, v.pos); u.activity = 'build'; u.workedAt = state.time;
     if (!ready) { v.readyAt = v.readyAt! - dt; continue; } // 둘이 하면 두 배로 빠르다.
-    const stock = state.civs[v.civId].stock, more = Math.min(v.maxHp - v.hp, v.maxHp * CARE.field * (1 + 0.5 * jobShare(u, 'builder')) * dt, stock.wood * CARE.perWood);
-    v.hp += more; stock.wood = Math.max(0, stock.wood - more / CARE.perWood);
+    const stock = state.civs[v.civId].stock, patch = patchOf(v), each = patch === 'steel' ? CARE.perSteel : CARE.perWood, more = Math.min(v.maxHp - v.hp, v.maxHp * CARE.field * (1 + 0.5 * jobShare(u, 'builder')) * dt, stock[patch] * each);
+    v.hp += more; stock[patch] = Math.max(0, stock[patch] - more / each);
   }
 }
 /** 곁을 지키고 서서 3초. 맞거나 자리를 뜨거나 누가 타면 처음부터다. */
@@ -74,10 +76,10 @@ function siteFor(L: Lookup, v: Vehicle): { b: Building; short: [ResourceKind, nu
 }
 /** 가까운 우리 편이 캔 것을 싣고, 멈추면 짓는 곳이나 곳간에 차례로 내린다. */
 function haul(state: GameState, L: Lookup, v: Vehicle, dt: number): void {
-  const near = VEHICLES.cart.radius + 2.6, gain = (n: number, to: number, by: number, good: Good) => { if (n >= 0.5) note(state, { at: v.pos, kind: 'gain', amount: Math.round(n), by, to, good }); };
+  const near = VEHICLES[v.type].radius + 2.6, gain = (n: number, to: number, by: number, good: Good) => { if (n >= 0.5) note(state, { at: v.pos, kind: 'gain', amount: Math.round(n), by, to, good }); };
   if (readyOf(state, v)) for (const u of L.units[v.civId]) {
     if (!u.carry || u.activity === 'down' || dist(u.pos, v.pos) > near || (u.activity === 'gather' && u.carry.amount < 8)) continue;
-    const n = Math.min(VEHICLES.cart.load - loadOf(v), u.carry.amount), kind = u.carry.kind;
+    const n = Math.min(VEHICLES[v.type].load - loadOf(v), u.carry.amount), kind = u.carry.kind;
     if (n <= 0.01) continue;
     v.load[kind] = (v.load[kind] ?? 0) + n; u.carry.amount -= n;
     if (u.carry.amount <= 0.01) u.carry = null;
