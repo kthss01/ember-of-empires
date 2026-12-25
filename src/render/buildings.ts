@@ -462,7 +462,7 @@ export class Buildings {
       if (!done) this.showSite(v, b); else if (b.upgrade !== null) this.showRaise(v, b, b.upgrade); else this.showWhole(v, b, state.time);
       this.showExtra(v, b, civ, done, state.time);
       if (done && v.life) this.life.add(v.life, v.root.position.x, v.root.position.y, v.root.position.z, b.rot, b.id);
-      v.bar.visible = !done || b.hp < b.maxHp * 0.98;
+      v.bar.visible = !b.plan && (!done || b.hp < b.maxHp * 0.98); // 밑그림에는 막대를 띄우지 않는다
       if (v.bar.visible) {
         v.bar.quaternion.copy(camera.quaternion);
         const total = costEntries(BUILDINGS[b.type].cost).reduce((n, [, a]) => n + a, 0), got = costEntries(b.delivered).reduce((n, [, a]) => n + a, 0);
@@ -595,7 +595,8 @@ export class Buildings {
       if (pose(s, i, lo, hi, lift)) moved = true;
     }
     if (moved) s.pos.needsUpdate = true;
-    const from = framed < 0.15 ? 0 : plan.ends[STAKE], to = plan.ends[p < GROUND ? PILE : p < FRAMED ? FRAME : SCAFFOLD];
+    // 밑그림은 말뚝과 줄만 보인다. 첫 자재가 닿으면 흙바닥과 자재 더미가 놓인다.
+    const from = framed < 0.15 ? 0 : plan.ends[STAKE], to = plan.ends[b.plan ? STAKE : p < GROUND ? PILE : p < FRAMED ? FRAME : SCAFFOLD];
     s.geo.setDrawRange(from, to - from);
   }
 

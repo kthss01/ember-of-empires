@@ -45,8 +45,8 @@ const kinds = Object.fromEntries(([
   ['twin2', '청동 쌍칼', 2, 'blade', 25, { bronze: 10, plank: 5 }], ['twin3', '강철 쌍칼', 3, 'blade', 28, { steel: 13, plank: 6, cloth: 4 }],
   ['longblade2', '청동 큰칼', 2, 'cleaver', 43, { bronze: 11, plank: 5 }], ['longblade3', '강철 큰칼', 3, 'cleaver', 49, { steel: 14, plank: 6, leather: 3 }],
   ['flail1', '나무 도리깨', 1, 'cleaver', 36, { wood: 16, fiber: 10 }], ['flail2', '청동 도리깨', 2, 'cleaver', 40, { bronze: 7, plank: 5 }], ['flail3', '강철 도리깨', 3, 'cleaver', 45, { steel: 9, plank: 6, leather: 1 }],
-  ['javelin1', '돌촉 투창', 1, 'spear', 28, { wood: 16, stone: 6 }, 'cord'], ['javelin2', '청동 투창', 2, 'spear', 33, { bronze: 5, plank: 5 }], ['javelin3', '강철 투창', 3, 'spear', 38, { steel: 6, plank: 7, cloth: 2 }],
-  ['sling1', '돌팔매', 1, 'bow', 34, { fiber: 14, hide: 2 }, 'cord'],
+  ['javelin1', '돌촉 투창', 1, 'spear', 28, { wood: 16, stone: 6 }], ['javelin2', '청동 투창', 2, 'spear', 33, { bronze: 5, plank: 5 }], ['javelin3', '강철 투창', 3, 'spear', 38, { steel: 6, plank: 7, cloth: 2 }],
+  ['sling1', '돌팔매', 1, 'bow', 34, { fiber: 14, hide: 2 }],
   ['crossbow2', '나무 쇠뇌', 2, 'bow', 34, { bronze: 5, plank: 10, fiber: 10 }], ['crossbow3', '강철 쇠뇌', 3, 'bow', 38, { steel: 8, plank: 10, cloth: 4 }],
   ['handgun3', '손총', 3, 'gun', 44, { steel: 7, plank: 5, bronze: 2 }, 'gunpowder'], ['scatter3', '나팔총', 3, 'gun', 128, { steel: 11, plank: 8, bronze: 4 }, 'gunpowder'],
 ] as [ItemId, string, Tier, WeaponKind, number, Cost, TechId?][]).map(([id, name, tier, weapon, damage, cost, tech]) => { const style = id.slice(0, -1) as StyleId; return [id, { name, slot: 'weapon', tier, weapon, style, damage, tech: tech ?? TECH[tier], cost, desc: STYLE_DESC[style] }]; }));
@@ -298,7 +298,33 @@ const MILITIA: Pick<NpcSpec, 'hp' | 'damage' | 'weapon' | 'windup' | 'total'>[] 
   { hp: 46, damage: 11, weapon: 'gun', windup: 1.1, total: 5.4 }, { hp: 50, damage: 13, weapon: 'gun', windup: 1, total: 5 },
 ];
 const VILLAGERS: NpcSpec[] = MILITIA.map(m => ({ ...NPCS.villager, ...m }));
-/** NPC 하나의 능력. 주민은 시대에 따라 달라지므로 NPCS를 바로 읽지 않고 이것으로 읽는다. */
-export const npcOf = (u: { kind: UnitKind; garb?: Era }): NpcSpec => (u.kind === 'villager' ? VILLAGERS[u.garb ?? 0] : NPCS[u.kind as Exclude<UnitKind, 'hero'>]);
+type WildKind = 'raider' | 'slinger' | 'chief';
+/** 시대마다 달라지는 야만인. 무리의 세기는 야영지(campPower)가 따로 키우므로 여기서는 무기와 싸우는 결을 바꾸고 조금만 세진다. */
+const WILDS: Record<WildKind, NpcSpec[]> = {
+  raider: ([
+    { name: '몽둥이 떠돌이' },
+    { name: '창 든 떠돌이', hp: 74, damage: 12, weapon: 'spear', windup: 0.55, total: 1.5 },
+    { name: '방패 든 도적', hp: 74, damage: 12, weapon: 'blade', windup: 0.5, total: 1.45, speed: 4.4 },
+    { name: '도끼 든 도적', hp: 78, damage: 14, weapon: 'cleaver', windup: 0.55, total: 1.55, speed: 4.8 },
+    { name: '철판 방패 무법자', hp: 84, damage: 13, weapon: 'blade', windup: 0.5, total: 1.45, speed: 4.3 },
+  ] as Partial<NpcSpec>[]).map(x => ({ ...NPCS.raider, ...x })),
+  slinger: ([
+    {},
+    { name: '활 든 떠돌이', hp: 52, damage: 11, windup: 0.75, total: 2 },
+    { name: '활 든 도적', hp: 56, damage: 13, windup: 0.75, total: 2 },
+    { name: '화승총 든 도적', hp: 54, damage: 16, weapon: 'gun', windup: 1.1, total: 4.2 },
+    { name: '총 든 무법자', hp: 56, damage: 12, weapon: 'gun', windup: 0.85, total: 3 },
+  ] as Partial<NpcSpec>[]).map(x => ({ ...NPCS.slinger, ...x })),
+  chief: ([
+    {},
+    { name: '떠돌이 우두머리', hp: 300, damage: 25, weapon: 'cleaver' },
+    { name: '도적 두목', hp: 300, damage: 25, weapon: 'maul', windup: 0.8, total: 2 },
+    { name: '화약 두목', hp: 305, damage: 25, weapon: 'cleaver' },
+    { name: '무법자 두목', hp: 300, damage: 25, weapon: 'maul', windup: 0.8, total: 2 },
+  ] as Partial<NpcSpec>[]).map(x => ({ ...NPCS.chief, ...x })),
+};
+const isWildKind = (k: UnitKind): k is WildKind => k === 'raider' || k === 'slinger' || k === 'chief';
+/** NPC 하나의 능력. 주민과 야만인은 시대(garb)에 따라 달라지므로 NPCS를 바로 읽지 않고 이것으로 읽는다. */
+export const npcOf = (u: { kind: UnitKind; garb?: Era }): NpcSpec => (u.kind === 'villager' ? VILLAGERS[u.garb ?? 0] : isWildKind(u.kind) ? WILDS[u.kind][u.garb ?? 0] : NPCS[u.kind as Exclude<UnitKind, 'hero'>]);
 /** 짐승도 유닛으로 다룬다. 쓰러뜨리면 그 자리에 고기(meat) 자원이 남는다. */
 export const isBeast = (k: UnitKind): boolean => k === 'deer' || k === 'boar' || k === 'wolf';

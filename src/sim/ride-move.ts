@@ -1,7 +1,8 @@
 import { SIZE, WORLD } from './config';
-import { heightOf, keepOff, landOf, paceAt, groundAt } from './land';
+import { G, groundAt, heightOf, isWater, keepOff, keepOffCliff, landOf, paceAt } from './land';
 import { nearBuildings, type Lookup } from './lookup';
-import { CLIMB, CRASH, FOOTING, HORSE, LIMP, RIDES, SNAG, VEHICLES } from './rides';
+import { mates } from './ride-crew';
+import { baseOf, BOAT, CLIMB, CRASH, FOOTING, HORSE, LIMP, RIDES, ROOF, SNAG, VEHICLES } from './rides';
 import { gap, isOpen, pushOut, pushPosts, toLocal, toWorld } from './shape';
 import { firstWall } from './shots';
 import type { Building, Cost, GameState, HeroInput, ResourceKind, ResourceNode, Vec2, Vehicle } from './types';
@@ -12,6 +13,8 @@ import { clamp, dist, length } from './util';
 
 export const head = (v: Vehicle): Vec2 => ({ x: Math.sin(v.facing), z: Math.cos(v.facing) });
 export const loadOf = (v: Vehicle): number => { let n = 0; for (const k in v.load) n += v.load[k as keyof Cost] ?? 0; return n; };
+/** 배가 물에 떠 있는가 */
+export const floating = (state: Pick<GameState, 'landSeed'>, v: Vehicle): boolean => RIDES[v.type].body === 'boat' && isWater(landOf(state), v.pos);
 export const breathOf = (v: Vehicle): number => v.breath ?? 100;
 const passes = (v: Vehicle, b: Building): boolean => b.type === 'gate' && b.civId === v.civId;
 /** -π~π로 접은 각도 */
@@ -29,17 +32,21 @@ function trunks(state: GameState, at: Vec2, r: number): ResourceNode[] {
 /** 향하는 쪽으로 1m 가면 오르는 높이. 뒤로 가는 중이면 뒤쪽을 본다. */
 export function slopeOf(state: GameState, v: Vehicle): number {
   const land = landOf(state);
-  if (land.flat) return 0;
+  if (land.flat || floating(state, v)) return 0;
   const d = head(v), way = v.speed < -0.05 ? -1 : 1, x = d.x * way, z = d.z * way;
   return (heightOf(land, v.pos.x + x, v.pos.z + z) - heightOf(land, v.pos.x - x, v.pos.z - z)) / 2;
 }
 /** 지금 낼 수 있는 가장 빠른 빠르기. 땅, 비탈, 짐, 다친 정도를 모두 센다. */
 export function topSpeed(state: GameState, v: Vehicle, sprint: boolean): number {
   const spec = VEHICLES[v.type], ride = RIDES[v.type], land = landOf(state), g = slopeOf(state, v), full = spec.load ? loadOf(v) / spec.load : 0;
+  const heavy = 1 - 0.35 * full;
+  if (floating(state, v)) return BOAT.speed * heavy * (v.hp < v.maxHp * LIMP.under ? LIMP.pace : 1);
   let top = spec.speed;
+  if (v.type === 'tortoise') top += ROOF.push * mates(v);
   // 숨이 찰수록 달리기가 속보에 가까워진다.
-  if (v.type === 'horse') top *= HORSE.trot + (1 - HORSE.trot) * (sprint ? clamp(breathOf(v) / 15, 0, 1) : 0);
-  top *= (1 - 0.35 * full) * paceAt(land, v.pos, true) * (land.flat ? 1 : FOOTING[ride.body][groundAt(land, v.pos)]);
+  if (ride.body === 'beast') top *= HORSE.trot + (1 - HORSE.trot) * (sprint ? clamp(breathOf(v) / 15, 0, 1) : 0);
+  if (v.type === 'chariot' && (groundAt(land, v.pos) === G.forest || groundAt(land, v.pos) === G.rock)) top *= 0.8; // 바퀴가 걸린다.
+  top *= heavy * paceAt(land, v.pos, true) * (land.flat ? 1 : FOOTING[ride.body][groundAt(land, v.pos)]);
   top *= g > 0 ? Math.max(0.35, 1 - CLIMB[ride.body] * (1 + 0.5 * full) * g) : 1 + Math.min(0.15, -g * 0.4);
   if (v.tow !== undefined) top *= ride.pull ?? 1;
   if (v.hp < v.maxHp * LIMP.under) top *= LIMP.pace;
@@ -59,8 +66,8 @@ export function snag(state: GameState, v: Vehicle): boolean {
 /** 탄 사람의 입력으로 몸을 움직인다. halt면 가려는 뜻이 없는 것으로 본다(치는 중, 비틀거림). */
 export function steerRide(state: GameState, L: Lookup, v: Vehicle, h: Pick<HeroInput, 'dir' | 'aim' | 'sprint'>, halt: boolean, dt: number): void {
   const ride = RIDES[v.type], want = halt || stuck(state, v) ? 0 : length(h.dir.x, h.dir.z), sprint = h.sprint && want > 0.01;
-  if (v.type === 'horse') {
-    const b = clamp(breathOf(v) + (sprint && v.speed > VEHICLES.horse.speed * HORSE.trot ? -100 / HORSE.gallop : sprint ? 0 : 100 / HORSE.rest) * dt, 0, 100);
+  if (ride.body === 'beast') {
+    const b = clamp(breathOf(v) + (sprint && v.speed > VEHICLES[v.type].speed * HORSE.trot ? -100 / HORSE.gallop : sprint ? 0 : 100 / HORSE.rest) * dt, 0, 100);
     if (b >= 100) delete v.breath; else v.breath = b;
   }
   let goal = 0, off = 0;
@@ -81,9 +88,9 @@ export function steerRide(state: GameState, L: Lookup, v: Vehicle, h: Pick<HeroI
 }
 /** 핸들을 꺾고, 그만큼 돈다. 빠를수록 크게 돈다. */
 function helm(v: Vehicle, off: number, dt: number): void {
-  const ride = RIDES[v.type], s = Math.abs(v.speed), goal = clamp(off * 2.5, -1, 1), was = v.steer ?? 0, now = was + clamp(goal - was, -ride.helm * dt, ride.helm * dt);
+  const ride = RIDES[v.type], s = Math.abs(v.speed), nimble = ride.body === 'beast' || ride.body === 'track' || (ride.body === 'boat' && s < 4), goal = clamp(off * 2.5, -1, 1), was = v.steer ?? 0, now = was + clamp(goal - was, -ride.helm * dt, ride.helm * dt);
   // 반지름은 가장 작은 반지름과, 옆으로 버틸 수 있는 반지름 가운데 큰 쪽이다.
-  const bend = s / Math.max(ride.tight, (s * s) / ride.grip), rate = ride.body === 'beast' || ride.body === 'track' ? Math.min(ride.pivot, ride.grip / Math.max(s, 1)) : Math.max(ride.pivot * (1 - Math.min(1, s / 1.5)), bend);
+  const bend = s / Math.max(ride.tight, (s * s) / ride.grip), rate = nimble ? Math.min(ride.pivot, ride.grip / Math.max(s, 1)) : Math.max(ride.pivot * (1 - Math.min(1, s / 1.5)), bend);
   const by = now * rate * dt;
   v.facing = wrap(v.facing + (Math.abs(by) > Math.abs(off) && by * off > 0 ? off : by));
   if (Math.abs(now) < 1e-3) delete v.steer; else v.steer = now;
@@ -95,7 +102,7 @@ export function accelerate(state: GameState, v: Vehicle, goal: number, dt: numbe
   const p = RIDES[v.type], s = v.speed, heavy = 1 - 0.35 * (VEHICLES[v.type].load ? loadOf(v) / VEHICLES[v.type].load : 0);
   if (goal !== 0 && (s === 0 || s * goal > 0) && Math.abs(goal) > Math.abs(s)) { v.speed = s + Math.sign(goal) * Math.min(Math.abs(goal - s), p.go * heavy * dt); return; }
   // 내리막에서는 덜 듣고 오르막에서는 더 듣는다. 방향을 바꾸려면 먼저 선다.
-  const stop = p.stop * heavy * (s ? clamp(1 + slopeOf(state, v), 0.6, 1.4) : 1) * dt, to = s * goal < 0 ? 0 : goal;
+  const stop = p.stop * heavy * (s ? clamp(1 + slopeOf(state, v), 0.6, 1.4) : 1) * dt * (floating(state, v) ? BOAT.stop / p.stop : 1), to = s * goal < 0 ? 0 : goal;
   v.speed = Math.abs(to - s) <= stop ? to : s + Math.sign(to - s) * stop;
 }
 /** 앞의 나무를 비켜 가려면 틀어야 하는 각도. 짐승도 사람도 뻔히 보이는 나무에는 박지 않는다. */
@@ -111,7 +118,7 @@ function dodgeTrunks(state: GameState, v: Vehicle, dir: Vec2): number {
 }
 /** 비스듬히 다가간 벽을 따라가려면 틀어야 하는 각도. 거의 똑바로 다가가면 틀지 않고, 충차는 들이받아야 하므로 틀지 않는다. */
 function alongWall(L: Lookup, v: Vehicle, dir: Vec2): number {
-  if (v.type === 'ram') return 0;
+  if (baseOf(v.type) === 'ram') return 0;
   const l = length(dir.x, dir.z), x = dir.x / l, z = dir.z / l, r = VEHICLES[v.type].radius, far = r + clamp(Math.abs(v.speed) * 0.6, 1.5, 6);
   const hit = firstWall(L, v.pos, x * far, z * far, (b, t) => (passes(v, b) || isOpen(b.type) || t < 0 ? null : t));
   if (!hit) return 0;
@@ -152,7 +159,7 @@ export function moveRide(state: GameState, L: Lookup, v: Vehicle, dt: number): v
 export function settleRide(L: Lookup, v: Vehicle): void {
   const r = VEHICLES[v.type].radius;
   for (const b of nearBuildings(L, v.pos)) (passes(v, b) ? pushPosts : pushOut)(b, v.pos, r); // 우리 성문도 양옆 문루에는 부딪힌다.
-  keepOff(L.land, v.pos, r);
+  if (RIDES[v.type].body === 'boat') keepOffCliff(L.land, v.pos, r); else keepOff(L.land, v.pos, r);
 }
 /** 겹친 탈것을 무게대로 밀어낸다. 빈 탈것은 더 쉽게 밀린다. */
 export function jostle(state: GameState, L: Lookup): void {

@@ -44,7 +44,7 @@
 .deckbox, .ownbox { display: grid; gap: .5rem; border-top: 1px solid var(--line); padding-top: .6rem; }
 .jobseg .ico { width: 1.1rem; height: 1.1rem; } #ui .jobseg button { display: flex; align-items: center; gap: .3rem; } .jobseg small { color: var(--ember); font-size: var(--t1); }
 #ui .auto { border-color: var(--ember); }
-.seats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; } .seats h4 { margin: 0 0 .3rem; font-size: var(--t2); } .seats > div > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+.win .seats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; } .win .seats h4 { margin: 0 0 .3rem; font-size: var(--t2); } .win .seats > div > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
 .seat { position: relative; display: grid; min-width: 0; }
 .seat .face .art { height: 4rem; aspect-ratio: auto; }
 .seat .hole { display: grid; place-items: center; align-content: center; gap: .2rem; height: 100%; min-height: 6.4rem; border: 1px dashed var(--line); background: var(--well); text-align: center; padding: .2rem; } .hole small, .locked small { color: var(--dim); font-size: var(--t1); line-height: 1.2; } .hole .ico { width: 1.7rem; height: 1.7rem; }

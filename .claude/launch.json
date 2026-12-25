@@ -14,6 +14,7 @@
     {"name":"game-map","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5179","--strictPort"],"port":5179},
     {"name":"game-net","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5189","--strictPort"],"port":5189},
     {"name":"game-server","runtimeExecutable":"npm","runtimeArgs":["run","server"],"port":5190},
+    {"name":"game-sandbox","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5191","--strictPort"],"port":5191},
     {"name":"game-cards","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5186","--strictPort"],"port":5186},
     {"name":"game-bag","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5187","--strictPort"],"port":5187},
     {"name":"game-vehicles","runtimeExecutable":"npm","runtimeArgs":["run","dev","--","--port","5188","--strictPort"],"port":5188},

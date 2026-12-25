@@ -1,0 +1,29 @@
+# 빌린 리눅스 서버 하나에서 게임 서버와 문지기(Caddy)를 함께 켠다.
+#   cd deploy && cp .env.example .env   (주소를 고친 뒤)   docker compose up -d --build
+services:
+  game:
+    build: ..
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      ALLOW_ORIGINS: ${ALLOW_ORIGINS:?.env에 ALLOW_ORIGINS를 적어 주세요}
+      MAX_ROOMS: ${MAX_ROOMS:-3}
+      # 밖에서는 Caddy를 거쳐야만 닿으므로 Caddy가 적어 준 주소를 믿는다.
+      CLIENT_IP_HEADER: x-forwarded-for
+      SAVE_DIR: /data
+    volumes: [rooms:/data]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    logging: { driver: json-file, options: { max-size: 5m, max-file: '3' } }
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ['80:80', '443:443']
+    environment:
+      PLAY_HOST: ${PLAY_HOST:?.env에 PLAY_HOST를 적어 주세요}
+    volumes: ['./Caddyfile:/etc/caddy/Caddyfile:ro', 'certs:/data']
+    depends_on: [game]
+volumes:
+  rooms:
+  certs:

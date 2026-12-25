@@ -28,7 +28,7 @@ type Act = Of<'card'>['act'];
 /** 한 번에 고를 수 있는 장비의 수. 가방과 보관함보다 넉넉하다. */
 const idsOf = (v: unknown): number[] | null => (Array.isArray(v) && v.length > 0 && v.length <= 64 && v.every(x => count(x, ID)) ? [...new Set(v as number[])] : null);
 const wearAt = (v: unknown): v is WearSlot => WEAR_SLOTS.includes(v as WearSlot);
-const belted = (v: unknown): v is BeltId | null => v === null || v === 'potion' || v === 'meal' || v === 'bomb' || named(DISHES, v);
+const belted = (v: unknown): v is BeltId | null => v === null || v === 'potion' || v === 'meal' || v === 'bomb' || v === 'stone' || named(DISHES, v);
 const ACTS: readonly Act[] = ['pick', 'gold', 'reroll', 'slot', 'clear', 'auto'];
 
 function order(v: unknown, who: Owner): Order | null {
@@ -40,6 +40,7 @@ function order(v: unknown, who: Owner): Order | null {
 }
 /** 명령마다의 확인. 새 명령을 types.ts에 더하면 여기에도 한 줄을 더해야 타입 검사를 지난다. */
 const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = {
+  test: () => null, // 시험 모드의 명령은 서버에서 받지 않는다.
   heroInput: () => null, // 누르고 있는 것은 Frame으로만 받는다.
   dodge: (r, w) => { const dir = spot(r.dir, 2); return dir && { type: 'dodge', unitId: w.unitId, dir }; },
   skill: (r, w) => (count(r.slot, 9) ? { type: 'skill', unitId: w.unitId, slot: r.slot } : null),
@@ -56,6 +57,7 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   sideJob: (r, w) => (r.job === null || named(JOBS, r.job) ? { type: 'sideJob', unitId: w.unitId, job: r.job } : null),
   reload: (_, w) => ({ type: 'reload', unitId: w.unitId }),
   throw: (_, w) => ({ type: 'throw', unitId: w.unitId }),
+  stone: (r, w) => ({ type: 'stone', unitId: w.unitId, aimed: r.aimed === true }),
   swapJob: (_, w) => ({ type: 'swapJob', unitId: w.unitId }),
   equip: (r, w) => (count(r.index, 99) && (r.id === undefined || count(r.id, ID)) && (r.slot === undefined || wearAt(r.slot)) ? { type: 'equip', unitId: w.unitId, index: r.index, ...(r.id !== undefined && { id: r.id }), ...(r.slot !== undefined && { slot: r.slot }) } : null),
   unequip: (r, w) => (wearAt(r.slot) && (r.cell === undefined || count(r.cell, 99)) ? { type: 'unequip', unitId: w.unitId, slot: r.slot, ...(r.cell !== undefined && { cell: r.cell }) } : null),
@@ -92,11 +94,14 @@ const RULES: { [K in Command['type']]: (r: Raw, who: Owner) => Of<K> | null } = 
   worldFeast: (_, w) => ({ type: 'worldFeast', civId: w.civId }),
   squadOrder: (r, w) => { const o = order(r.order, w); return o && count(r.squadId, ID) ? { type: 'squadOrder', civId: w.civId, squadId: r.squadId, order: o } : null; },
   setPolicy: (r, w) => (named(POLICIES, r.policy) ? { type: 'setPolicy', civId: w.civId, policy: r.policy } : null),
-  placeLine: (r, w) => { const from = spot(r.from, MAP), to = spot(r.to, MAP); return from && to ? { type: 'placeLine', civId: w.civId, from, to } : null; },
+  placeLine: (r, w) => { const from = spot(r.from, MAP), to = spot(r.to, MAP); return from && to ? { type: 'placeLine', civId: w.civId, from, to, ...(r.plan === true && { plan: true }) } : null; },
+  move: (r, w) => { const at = spot(r.at, MAP); return at && count(r.buildingId, ID) && num(r.rot, 100) ? { type: 'move', civId: w.civId, buildingId: r.buildingId, at, rot: r.rot } : null; },
   folkWork: (r, w) => (named(FOLK_WORKS, r.work) ? { type: 'folkWork', civId: w.civId, work: r.work } : null),
   folkWar: (r, w) => (!named(FOLK_WARS, r.war) ? null : r.war !== 'follow' ? { type: 'folkWar', civId: w.civId, war: r.war } : w.allies.includes(r.leadId as number) ? { type: 'folkWar', civId: w.civId, war: r.war, leadId: r.leadId as number } : null),
-  place: (r, w) => { const at = spot(r.at, MAP); return at && named(BUILDINGS, r.building) && (r.rot === undefined || num(r.rot, 100)) ? { type: 'place', civId: w.civId, building: r.building, at, ...(r.rot !== undefined && { rot: r.rot }) } : null; },
+  place: (r, w) => { const at = spot(r.at, MAP); return at && named(BUILDINGS, r.building) && (r.rot === undefined || num(r.rot, 100)) ? { type: 'place', civId: w.civId, building: r.building, at, ...(r.rot !== undefined && { rot: r.rot }), ...(r.plan === true && { plan: true }) } : null; },
 };
+/** 받을 수 있는 명령의 이름들. 시험이 하나도 빠뜨리지 않고 넣어 보는 데 쓴다. */
+export const COMMAND_TYPES = Object.keys(RULES) as Command['type'][];
 export function readCommand(v: unknown, who: Owner): Command | null {
   if (!isRaw(v) || !named(RULES, v.type)) return null;
   return RULES[v.type](v, who);
@@ -105,11 +110,12 @@ export function readCommand(v: unknown, who: Owner): Command | null {
 function readPressed(v: unknown): Pressed | null {
   if (!Array.isArray(v) || v.length !== 6) return null;
   const [x, z, keys, ax, az, pitch] = v as unknown[];
-  return num(x, 2) && num(z, 2) && count(keys, 31) && num(ax, 2) && num(az, 2) && num(pitch, 4) ? [x, z, keys, ax, az, pitch] : null;
+  return num(x, 2) && num(z, 2) && count(keys, 63) && num(ax, 2) && num(az, 2) && num(pitch, 4) ? [x, z, keys, ax, az, pitch] : null;
 }
 /** 화면에 그대로 나가는 이름이라 글자와 숫자만 남긴다. */
 export const cleanName = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 60).replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 12) : '') || '이름 없는 불씨';
 
+const stampOf = (v: unknown): { b?: string } => (typeof v === 'string' && /^[0-9a-f]{1,64}$/.test(v) ? { b: v } : {});
 /** 받은 글을 읽는다. 모양이 틀리면 null. 명령은 자리를 알아야 하므로 아직 raw로 둔다. */
 export type Read = Exclude<ToServer, Frame> | (Omit<Frame, 'c'> & { c: unknown[] });
 export function readMessage(text: string): Read | null {
@@ -118,8 +124,8 @@ export function readMessage(text: string): Read | null {
   if (!isRaw(v)) return null;
   switch (v.t) {
     case 'f': { const i = readPressed(v.i), c = v.c ?? []; return i && count(v.n, 1e9) && count(v.s, 1000) && Array.isArray(c) && c.length <= FRAME_COMMANDS ? { t: 'f', n: v.n, i, s: v.s, c } : null; }
-    case 'new': return count(v.v, 1e6) ? { t: 'new', v: v.v, name: cleanName(v.name) } : null;
-    case 'join': return count(v.v, 1e6) && typeof v.code === 'string' && v.code.length <= 12 && (v.key === undefined || (typeof v.key === 'string' && v.key.length <= 64)) ? { t: 'join', v: v.v, name: cleanName(v.name), code: v.code.toUpperCase(), ...(v.key !== undefined && { key: v.key }) } : null;
+    case 'new': return count(v.v, 1e6) ? { t: 'new', v: v.v, name: cleanName(v.name), ...stampOf(v.b) } : null;
+    case 'join': return count(v.v, 1e6) && typeof v.code === 'string' && v.code.length <= 12 && (v.key === undefined || (typeof v.key === 'string' && v.key.length <= 64)) ? { t: 'join', v: v.v, name: cleanName(v.name), code: v.code.toUpperCase(), ...(v.key !== undefined && { key: v.key }), ...stampOf(v.b) } : null;
     case 'set': return { t: 'set', ...(v.name !== undefined && { name: cleanName(v.name) }), ...(named(FACTIONS, v.faction) && { faction: v.faction as FactionId }), ...(typeof v.ready === 'boolean' && { ready: v.ready }) };
     case 'rule': return { t: 'rule', ...((v.difficulty === 'easy' || v.difficulty === 'normal') && { difficulty: v.difficulty }), ...(named(MODES, v.mode) && { mode: v.mode }), ...(typeof v.fill === 'boolean' && { fill: v.fill }) };
     case 'ping': return num(v.at, 1e15) ? { t: 'ping', at: v.at } : null;

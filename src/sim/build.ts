@@ -1,15 +1,16 @@
-import { BEAT, BUILDINGS, ERA_NAMES, SIZE, SPACING, STAGES, TASK, TASKS, UPGRADE } from './config';
+import { BEAT, BUILDINGS, ERA_NAMES, SIZE, SPACING, STAGES, SURVIVAL, TASK, TASKS, UPGRADE } from './config';
 import { jobShare } from './cards';
 import { traitOf } from './civs';
 import { addCost, costEntries, GOOD_NAMES, NODES, partBy, payCost, RECIPES, scaleCost } from './goods';
 import type { Lookup } from './lookup';
 import { atWar } from './law';
-import { gated, hpFor } from './era';
+import { gated, hpFor, refit } from './era';
+import { linkPower } from './links';
 import { bigDone, bigFell, isBig } from './wonders';
 import { gap, isBarrier, toWorld } from './shape';
-import { buildRate, deliverRate, train } from './stats';
-import { canAfford, clearedBy, landGains, recomputeTerritory } from './territory';
-import type { Building, BuildingType, Command, Cost, Era, GameState, Good, Unit, Vec2 } from './types';
+import { buildRate, deliverRate, maxHpOf, train } from './stats';
+import { canAfford, clearedBy, landGains, recomputeTerritory, siteIssue } from './territory';
+import type { Building, BuildingType, Command, Cost, DishId, Era, GameState, Good, Unit, Vec2 } from './types';
 import { dist, length, pushEvent } from './util';
 
 /** 겉면에서 이만큼 안이면 짓고 고칠 수 있다. */
@@ -103,6 +104,7 @@ export function workOn(state: GameState, u: Unit, b: Building, dt: number): void
     const hand = Math.min(held, put);
     if (hand > 0) { u.carry!.amount -= hand; if (u.carry!.amount < 1e-6) u.carry = null; }
     stock[g] = Math.max(0, stock[g] - (put - hand)); b.delivered[g] = have + put; room -= put;
+    if (b.plan) { delete b.plan; b.hp = b.maxHp * 0.1; } // 첫 자재가 닿으면 그때부터 건물이다.
   }
   if (costEntries(stageNeeds(b)).length) return;
   const before = b.progress;
@@ -138,13 +140,36 @@ function clearSite(state: GameState, b: Building): void {
 function finish(state: GameState, b: Building): void {
   const civ = state.civs[b.civId];
   if (!state.buildings.includes(b)) return; // 같은 순간 다른 문명이 먼저 지은 불가사의
-  b.maxHp = b.hp = hpFor(b, civ.era, gated(state, civ.id)); b.doneAt = state.time; civ.deeds.built++;
+  const whole = b.moved ? Math.min(1, b.hp / b.maxHp) : 1;
+  b.maxHp = hpFor(b, civ.era, gated(state, civ.id), linkPower(state, b, 'tough')); b.hp = b.maxHp * whole;
+  if (isBarrier(b.type)) refit(state, civ.id); // 곁의 탑이 단단해진다.
+  if (b.moved) { delete b.moved; b.doneAt ??= state.time; pushEvent(state, `${BUILDINGS[b.type].name}을(를) 옮겨 지었습니다`, b.civId, b.pos); return; }
+  b.doneAt = state.time; civ.deeds.built++;
   const before = landGains(state, b.civId);
   if (BUILDINGS[b.type].claim) { recomputeTerritory(state); state.ruins = state.ruins.filter(r => dist(r.pos, b.pos) > BUILDINGS[b.type].radius * 2); }
   const now = landGains(state, b.civId), more = costEntries(now.goods).map(([g, n]): [Good, number] => [g, n - (before.goods[g] ?? 0)]).filter(([g, n]) => g !== 'gem' && n > 0.1).sort((x, y) => y[1] - x[1]).slice(0, 3);
   if (now.tiles > before.tiles) pushEvent(state, `땅이 ${now.tiles - before.tiles}칸 넓어졌습니다${more.length ? `. 1분마다 ${more.map(([g, n]) => `${GOOD_NAMES[g]} ${Math.round(n * 10) / 10}`).join(', ')}씩 더 모입니다` : ''}`, b.civId, b.pos);
   pushEvent(state, `${BUILDINGS[b.type].name} 완성${b.fine >= 0.7 ? '. 솜씨가 좋아 더 튼튼합니다' : ''}`, b.civId, b.pos);
   bigDone(state, b);
+  firstGift(state, b);
+}
+/** 처음 지은 건물이 바로 주는 것. 허물고 다시 지어도 또 주지 않는다. */
+export const FIRST: Partial<Record<BuildingType, { text: string; goods?: Cost; knowledge?: number; dish?: DishId; heal?: boolean }>> = {
+  cookfire: { text: '구운 요리 하나씩', dish: 'roast' }, workshop: { text: '첫 연장을 만들 나무 15와 돌 15', goods: { wood: 15, stone: 15 } }, storehouse: { text: '나무 15와 섬유 10', goods: { wood: 15, fiber: 10 } },
+  house: { text: '모두의 체력이 가득 참', heal: true }, barracks: { text: '첫 용병에 보탤 금 20', goods: { gold: 20 } }, academy: { text: '지식 25', knowledge: 25 }, market: { text: '금 25', goods: { gold: 25 } }, mine: { text: '돌 25', goods: { stone: 25 } },
+};
+function firstGift(state: GameState, b: Building): void {
+  const civ = state.civs[b.civId], gift = FIRST[b.type];
+  if (civ.firsts?.includes(b.type)) return;
+  (civ.firsts ??= []).push(b.type);
+  if (!gift) return;
+  if (gift.goods) payCost(civ.stock, gift.goods, -1);
+  civ.knowledge += gift.knowledge ?? 0;
+  for (const u of state.units) if (u.hero && u.civId === b.civId && u.activity !== 'down') {
+    if (gift.dish) u.dishes[gift.dish] = Math.min(SURVIVAL.dishes, (u.dishes[gift.dish] ?? 0) + 1);
+    if (gift.heal) { u.maxHp = maxHpOf(state, u); u.hp = u.maxHp; }
+  }
+  pushEvent(state, `첫 ${BUILDINGS[b.type].name}: ${gift.text}`, b.civId, b.pos, 'reward');
 }
 
 // ---------- 올려 짓기와 허물기 ----------
@@ -167,7 +192,7 @@ export function upgradeProblem(state: GameState, b: Building): string | null {
 }
 function raise(state: GameState, b: Building): void {
   const old = b.maxHp;
-  b.level++; b.upgrade = null; b.maxHp = hpFor(b, state.civs[b.civId].era, gated(state, b.civId)); b.hp = Math.min(b.maxHp, b.hp + b.maxHp - old);
+  b.level++; b.upgrade = null; b.maxHp = hpFor(b, state.civs[b.civId].era, gated(state, b.civId), linkPower(state, b, 'tough')); b.hp = Math.min(b.maxHp, b.hp + b.maxHp - old);
   if (BUILDINGS[b.type].claim) recomputeTerritory(state);
   pushEvent(state, `${BUILDINGS[b.type].name} ${b.level}단계 완성`, b.civId, b.pos);
 }
@@ -179,10 +204,35 @@ export function refundOf(b: Building): Cost {
   for (let to = 2; to <= b.level + (b.upgrade === null ? 0 : 1); to++) spent = addCost(spent, upgradeCost(b.type, to));
   return scaleCost(spent, 0.5, Math.floor);
 }
+/** 다 지은 건물을 옮기는 값: 처음 자재의 4분의 1. 벽부터 다시 세우므로 일은 40%가 든다. */
+export const MOVE = { cost: 0.25, from: 0.6 };
+export const moveCost = (b: Building): Cost => (b.progress < STAGES[0].upto ? {} : scaleCost(BUILDINGS[b.type].cost, MOVE.cost));
+/** 자리와 상관없이 지금 옮길 수 없는 까닭 */
+export function moveProblem(state: GameState, b: Building): string | null {
+  if (b.type === 'hall' || BUILDINGS[b.type].claim > 0 || isBig(b.type) || isBarrier(b.type)) return `${BUILDINGS[b.type].name}은(는) 옮길 수 없습니다`;
+  if (state.siege.phase !== 'peace') return '공방전이 끝나야 옮길 수 있습니다';
+  if (b.progress >= STAGES[0].upto && b.progress < 1) return '다 지은 뒤에 옮길 수 있습니다';
+  if (b.upgrade !== null) return '올려 짓기를 마치고 옮길 수 있습니다';
+  return canAfford(state.civs[b.civId].stock, moveCost(b)) ? null : '옮길 자재가 부족합니다';
+}
+function move(state: GameState, b: Building, at: Vec2, rot: number): string | null {
+  const problem = moveProblem(state, b) ?? siteIssue(state, b.civId, b.type, at, rot, b.id)?.text ?? null;
+  if (problem) return problem;
+  const built = b.progress >= 1;
+  payCost(state.civs[b.civId].stock, moveCost(b));
+  b.pos = { ...at }; b.rot = rot;
+  if (built) {
+    b.progress = MOVE.from; b.delivered = { ...BUILDINGS[b.type].cost }; b.moved = true; delete b.tasks;
+    for (const u of state.units) if (u.inside === b.id) delete u.inside;
+    clearSite(state, b);
+  }
+  return null;
+}
 export function buildCommand(state: GameState, cmd: Command): string | null | undefined {
-  if (cmd.type !== 'upgrade' && cmd.type !== 'demolish') return undefined;
+  if (cmd.type !== 'upgrade' && cmd.type !== 'demolish' && cmd.type !== 'move') return undefined;
   const civ = state.civs[cmd.civId], b = state.buildings.find(x => x.id === cmd.buildingId && x.civId === cmd.civId);
   if (!civ || !b) return '우리 건물이 아닙니다';
+  if (cmd.type === 'move') return move(state, b, cmd.at, cmd.rot);
   if (cmd.type === 'upgrade') {
     const problem = upgradeProblem(state, b);
     if (problem) return problem;

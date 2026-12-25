@@ -39,6 +39,8 @@ jobs:
       - name: 빌드
         env:
           BASE: /${{ github.event.repository.name }}/
+          # 멀티 서버의 주소. 저장소 설정의 Variables에 PLAY_URL로 넣는다. 없으면 화면은 안내만 보여 준다.
+          VITE_PLAY_URL: ${{ vars.PLAY_URL }}
         run: npx vite build --base="$BASE"
 
       # 깃허브 컴퓨터는 빠르기가 그때그때 달라, 느려도 합치기를 막지 않고 알리기만 한다.

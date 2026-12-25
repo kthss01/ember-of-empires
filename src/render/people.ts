@@ -1,8 +1,12 @@
 import * as THREE from 'three';
-import { FACTIONS, WILD } from '../sim/config';
+import { FACTIONS } from '../sim/config';
 import type { GameState, ResourceKind, Unit } from '../sim/types';
+import { bandOf, BANDS, type Band } from './bands';
 import { isBeast } from './beasts';
 import { ENGINES, seatSpot } from './engines';
+import { ownSeat, OWN_RIDES } from './own-rides';
+import { floating } from '../sim/ride-move';
+import { floorOf } from './vehicles';
 import { Heroes } from './hero';
 import { sendInstances } from './instances';
 import { paint } from './kit';
@@ -58,6 +62,7 @@ export class People {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
     const simple = (name: string, geo: THREE.BufferGeometry) => { this.add(name, geo, mat, true); this.add(SHADE + name, geo, mat, true); shadowOnly(this.parts.get(SHADE + name)!); };
     for (const [name, make] of Object.entries(PERSON)) simple(name, make());
+    for (const [name, make] of Object.entries(BANDS)) simple(name, make());
     const fine = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
     const cloth = fine.clone(); cloth.side = THREE.DoubleSide; // 자락 안쪽도 보인다
     for (const [name, make] of Object.entries(DETAIL)) {
@@ -95,6 +100,13 @@ export class People {
     this.put(name, this.m, color);
   }
 
+  /** 어깨에서 rx만큼 돌린 팔 끝에 쥔 것 */
+  private held(name: string, x: number, rx: number, y: number, z: number): void {
+    this.q.setFromEuler(this.e.set(rx, 0, 0));
+    this.m.compose(this.v.set(x, 1.3, 0), this.q, this.one).multiply(this.a.makeTranslation(0, y, z)).premultiply(this.root);
+    this.put(name, this.m);
+  }
+
   /** ahead는 마지막 규칙 계산 뒤로 흐른 초. 동작을 규칙 계산 사이에도 매끄럽게 잇는다. mine은 보고 있는 사람의 문명 번호다. */
   update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>, ahead = 0, mine = 0): void {
     this.lift.clear();
@@ -112,11 +124,11 @@ export class People {
       s.x += (u.pos.x - s.x) * k; s.z += (u.pos.z - s.z) * k;
       s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
       s.phase += dt * (u.activity === 'walk' ? (u.hero ? 11 : 9) : 7);
-      const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), seat = on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
+      const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), seat = on && on.type in OWN_RIDES ? ownSeat(on, u.id, floating(state, on)) : on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
       if (seat === null) continue; // 쇠 안에 들어앉아 보이지 않는다.
       if (seat) { // 차에 탄 사람은 제 자리에 선다.
         const [x, y, z] = seat, sin = Math.sin(on!.facing), cos = Math.cos(on!.facing), at = { ...s, x: s.x + x * cos + z * sin, z: s.z - x * sin + z * cos };
-        this.lift.set(u.id, y + heightAt(s.x, s.z) - heightAt(at.x, at.z));
+        this.lift.set(u.id, y + floorOf(on!.type, s.x, s.z) - heightAt(at.x, at.z));
         if (Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < 170) this.person(state, u, at, camera, selected);
         continue;
       }
@@ -146,7 +158,7 @@ export class People {
     return out.compose(this.v.set(x, y, z), this.q, this.one).premultiply(parent);
   }
 
-  private fine(u: Unit, phase: number, faction: string, color: string): void {
+  private fine(u: Unit, phase: number, faction: string, color: string, band: Band | null): void {
     const act = u.activity, walk = act === 'walk', down = act === 'down', fight = act === 'fight';
     const work = act === 'gather' || act === 'build', guard = u.job === 'soldier' && !u.hero;
     const load = u.carry && u.carry.amount >= 1 && !work && !fight ? u.carry.kind : null;
@@ -170,14 +182,15 @@ export class People {
     this.put('dTorso', this.upper, color); this.put('dTrim', this.upper); this.put('dHead', this.upper, skin);
     const part = walk ? Math.abs(wave) * stride * 0.78 : work || fight ? 0.16 : 0;
     this.bone(this.a, this.upper, 0, 0.97, 0, -part - lean * 0.5); this.a.multiply(this.b.makeTranslation(0, -0.97, 0));
-    this.put('dSkirtF', this.a, color); this.put('dHemF', this.a); if (!u.hero && u.job !== 'gatherer') this.put('lap_' + u.job, this.a);
+    this.put('dSkirtF', this.a, color); this.put('dHemF', this.a); if (!u.hero && !band && u.job !== 'gatherer') this.put('lap_' + u.job, this.a);
     this.bone(this.a, this.upper, 0, 0.97, 0, part * 0.8 - lean * 0.5); this.a.multiply(this.b.makeTranslation(0, -0.97, 0));
     this.put('dSkirtB', this.a, color); this.put('dHemB', this.a);
     if (!down && (this.clock + u.id * 1.37) % 4.1 > 0.13) this.put('dEyes', this.upper);
     this.put('dBrows', this.upper, hair);
     this.put(u.hero ? 'hair1' : pick(['hair0', 'hair2', 'hair3', 'hair4'], u.id, 3), this.upper, hair);
     if (!guard) this.put('gear_' + faction, this.upper); // 병사는 갑옷이 대신한다
-    this.put(u.hero ? 'job_hero' : 'job_' + u.job, this.upper);
+    if (band) { this.put(band.wear, this.upper); if (band.chief) this.put('b_chief', this.upper); }
+    else this.put(u.hero ? 'job_hero' : 'job_' + u.job, this.upper);
 
     // 팔: [어깨, 팔꿈치, 손목]
     let right = [walk ? wave * 0.55 : 0.04 + breath, walk ? -0.55 : -0.24, 0.42];
@@ -192,13 +205,13 @@ export class People {
       this.bone(this.b, this.a, 0, -0.25, 0, e);
       this.put(q < 0 ? 'dForearm' : 'dForearmL', this.b, skin); this.put(q < 0 ? 'dBracer' : 'dBracerL', this.b);
       if (q > 0 || down || load || (u.hero && !work && !fight)) continue; // 주인공은 평소에 빈손이다
-      const tool = act === 'gather' ? 't_pick' : act === 'build' ? 't_hammer' : guard || fight ? 't_spear' : u.job === 'builder' ? 't_hammer' : 't_pick';
+      const tool = band ? band.tool : act === 'gather' ? 't_pick' : act === 'build' ? 't_hammer' : guard || fight ? 't_spear' : u.job === 'builder' ? 't_hammer' : 't_pick';
       this.bone(this.a, this.b, 0.022, -0.305, 0, right[2]); this.put(tool, this.a);
     }
     if (load) { const as = CARGO_MODEL[load]; this.bone(this.a, this.upper, 0, as === 'stone' ? 1.17 : 1.15, 0.43, 0); this.put('c_' + as, this.a); }
-    else if (guard && !down) {
+    else if (guard && !down && (!band || band.shield)) {
       if (fight) this.bone(this.a, this.upper, 0.2, 1.16, 0.46, 0, 0.25); else this.bone(this.a, this.upper, 0.4, 1.0, 0.1, 0, 1.15);
-      this.put('dShield', this.a, color);
+      this.put(band?.shield ?? 'dShield', this.a, band ? undefined : color);
     }
   }
 
@@ -207,18 +220,18 @@ export class People {
     const work = u.activity === 'gather' || u.activity === 'build' || u.activity === 'fight';
     const swing = walk ? Math.sin(s.phase) * 0.75 : 0;
     const strike = work ? -1.5 + Math.max(0, Math.sin(s.phase)) * 1.4 : -swing;
-    const size = u.hero ? 1.02 : 0.88;
+    const band = bandOf(u), size = u.hero ? 1.02 : band?.chief ? 1.04 : 0.88;
     this.q.setFromEuler(this.e.set(down ? -Math.PI / 2 : 0, s.f, 0, 'YXZ'));
     this.e.order = 'XYZ';
     this.root.compose(this.v.set(s.x, y + (down ? 0.25 : walk ? Math.abs(Math.sin(s.phase)) * 0.05 : 0), s.z), this.q, new THREE.Vector3(size, size, size));
-    const color = state.civs[u.civId].wild ? WILD.color : FACTIONS[state.civs[u.civId].factionId].color;
+    const color = band ? band.cloth : FACTIONS[state.civs[u.civId].factionId].color;
     this.ball.center.set(s.x, y + 1, s.z);
     const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id);
     const rigged = near && this.rigs.has(u.id), beast = isBeast(u.kind); // 짐승은 beasts.ts가 그린다. 여기서는 체력만 보여 준다.
     if (rigged) this.heroes.show(state, u, s, seen, this.dt, this.now, this.lift.get(u.id) ?? 0);
-    else if (!beast) this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE);
+    else if (!beast) this.simple(u, swing, strike, work, down, color, seen && !near ? '' : SHADE, band);
     if (!seen) return; // 화면 밖에 있으면 그림자만 남긴다
-    if (near && !rigged && !beast) this.fine(u, s.phase, state.civs[u.civId].factionId, color);
+    if (near && !rigged && !beast) this.fine(u, s.phase, state.civs[u.civId].factionId, color, band);
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
       this.m.makeTranslation(s.x, y + 0.14, s.z); this.put('ring', this.m);
     }
@@ -233,17 +246,20 @@ export class People {
   }
 
   /** 멀리 있는 사람. 가까운 사람의 그림자도 이 모습으로 만든다. */
-  private simple(u: Unit, swing: number, strike: number, work: boolean, down: boolean, color: string, to: string): void {
+  private simple(u: Unit, swing: number, strike: number, work: boolean, down: boolean, color: string, to: string, band: Band | null): void {
     this.put(to + 'body', this.root, color);
     this.put(to + 'trim', this.root); this.put(to + 'head', this.root);
-    this.put(to + (u.hero ? 'hero' : u.job), this.root);
+    this.put(to + (band ? band.wear : u.hero ? 'hero' : u.job), this.root); if (band?.chief) this.put(to + 'b_chief', this.root);
     this.joint(to + 'leg', -0.12, 0.73, 0, swing); this.joint(to + 'leg', 0.12, 0.73, 0, -swing);
     const carrying = !!u.carry && u.carry.amount >= 1 && !work;
     this.joint(to + 'arm', 0.32, 1.3, 0, carrying ? -1.15 : swing);
-    if (u.job === 'soldier' && !u.hero && !carrying) this.joint(to + 'shield', 0.32, 1.3, 0, u.activity === 'fight' ? -0.5 : swing * 0.5);
+    if (band) {
+      if (band.shield) this.held(to + band.shield, 0.32, u.activity === 'fight' ? -0.5 : swing * 0.5, -0.34, 0.2);
+      if (!down) this.held(to + band.tool, -0.32, strike, -0.53, 0);
+    } else if (u.job === 'soldier' && !u.hero && !carrying) this.joint(to + 'shield', 0.32, 1.3, 0, u.activity === 'fight' ? -0.5 : swing * 0.5);
     this.joint(to + 'arm', -0.32, 1.3, 0, carrying ? -1.15 : strike);
     if (carrying) this.joint(to + 'cargo', 0, 1.06, 0.45, 0, CARGO[u.carry!.kind]);
-    else if (!down) {
+    else if (!down && !band) {
       const tool = u.activity === 'gather' ? 'pick' : u.activity === 'build' ? 'hammer' : u.job === 'soldier' || u.activity === 'fight' ? 'spear' : u.job === 'builder' ? 'hammer' : 'pick';
       this.joint(to + tool, -0.32, 1.3, 0, strike);
     }
