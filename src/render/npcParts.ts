@@ -36,7 +36,9 @@ export function tintMaterial(): THREE.MeshStandardMaterial {
  * 새 차림에 새 모양이 필요하면 여기에 이름을 보태고, 그 부품을 만드는 곳에서 `on(이름)` 뒤에 도형을 더한다.
  */
 export const OPTIONS = {
-  merc: ['hair', 'long', 'knot', 'band', 'helm', 'hat', 'jaws', 'crest', 'plume', 'fan', 'quill', 'tuft', 'pads', 'cloak', 'pelt', 'collar', 'sash', 'plate', 'hoops', 'quiver', 'scarf', 'belt', 'girdle', 'apron', 'robe', 'spots'],
+  merc: ['hair', 'long', 'knot', 'band', 'helm', 'hat', 'jaws', 'crest', 'plume', 'fan', 'quill', 'tuft', 'pads', 'cloak', 'pelt', 'collar', 'sash', 'plate', 'hoops', 'quiver', 'scarf', 'belt', 'girdle', 'apron', 'robe', 'spots',
+    // 굴뚝과 번갯불의 차림: 자락(옛 차림의 바탕)과 바지, 모자와 쇠 투구, 어깨 망토, 단추와 주머니, 멜빵과 배낭
+    'skirt', 'slim', 'crown', 'brim', 'cap', 'peak', 'pot', 'kettle', 'feather', 'goggles', 'capelet', 'buttons', 'pockets', 'straps', 'pack'],
   band: ['hair', 'mop', 'hood', 'mantle', 'cap', 'brim', 'peak', 'fur', 'vest', 'studs', 'pockets', 'scarf', 'strap', 'pouch', 'quiver', 'jar', 'cape'],
   spear: ['leaf', 'ji', 'broad', 'tuft', 'flag'],
   blade: ['steel', 'khopesh', 'paddle'],
@@ -239,9 +241,12 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
     k.add(tube([[hem, w * 1.2, 0.06, z - 0.085], [(top + hem) / 2, w * 1.12, 0.075, z - 0.04], [top, w, 0.085, z]], F ? 8 : 6, false, true), color, tone);
 
   switch (kind) {
-    case 'merc': { // 용병: 바탕은 아랫도리, 윗도리, 머리뿐이고 나머지는 문명과 시대의 차림에 따라 골라 켠다
+    case 'merc': { // 용병: 바탕은 윗도리와 머리뿐이고 나머지는 문명과 시대의 차림에 따라 골라 켠다
       const GREEN = ['#3f9a52', '#2f7f46'];
-      skirt(0.62, '#ffffff', LOWER, 1, F); chest('#f4f4f4', CLOTH); head(false, F ? 10 : 6, F ? 6 : 3, F ? 1 : 1.1);
+      chest('#f4f4f4', CLOTH); head(false, F ? 10 : 6, F ? 6 : 3, F ? 1 : 1.1);
+      // 아랫도리: 무릎 위까지 내려오는 자락(큰길까지의 차림과 새 시대의 긴 겉옷), 또는 바지 위로 짧은 웃옷의 끝단만 내려온 것(번갯불)
+      k.on('skirt'); skirt(0.62, '#ffffff', LOWER, 1, F);
+      k.on('slim').add(tube(R([[0.8, 0.172, 0.13], [0.9, 0.18, 0.136], [0.985, 0.168, 0.125]]), S, false, true, T), '#ffffff', LOWER).add(tube([[0.9, 0.189, 0.142], [0.99, 0.172, 0.128]], S, false, true, T), '#e6e6e6', CLOTH);
       // 머리: 짧은 머리털, 어깨까지 내려온 머리털(가발, 목 가리개), 상투, 고깔, 부리나 턱 모양의 투구 앞
       k.on('hair'); hair(F ? 1.12 : 1.17, 0.56, -0.55, F ? 10 : 5, F ? 4 : 2);
       k.on('long').add(F ? tube([[1.42, 0.15, 0.1, -0.072], [1.56, 0.175, 0.14, -0.052], [1.76, 0.15, 0.15, -0.012]], 10) : tube([[1.42, 0.2, 0.15, -0.075], [1.74, 0.235, 0.2, -0.045]], 4, false, false, 0.125), '#ededed', HAIR);
@@ -288,6 +293,47 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
         k.on('girdle').add(tube([[0.93, 0.196, 0.15], [1.035, 0.188, 0.143]], S, false, false, T), '#ffffff', TRIM);
         k.on('apron').add(slab(0.1, 0.27, 0.014, 0, 0.83, 0.168, -0.13), '#f2f2f2', TRIM);
         k.on('robe').add(tube([[0.46, 0.262, 0.205], [0.74, 0.224, 0.172], [0.995, 0.177, 0.133]], S, false, true, T), '#f0f0f0', LOWER);
+        // 굴뚝과 번갯불의 머리쓰개. 머리털과 따로 칠하도록 장비 색으로 그린다: 위가 판판한 모자와 넓은 챙, 둥근 천 모자와 앞챙, 쇠 투구와 철모의 챙
+        /** 머리에 쓴 둥근 것의 높이 y에서 잰 반지름 [가로, 앞뒤]. sx, sy는 머리에 견준 크기 */
+        const capAt = (sx: number, sy: number, y: number, m = 0): [number, number] => { const f = Math.sqrt(Math.max(0, 1 - ((y - HEAD_Y) / (HEAD[1] * sy)) ** 2)); return [HEAD[0] * sx * f + m, HEAD[2] * sx * f + m]; };
+        k.on('crown').add(tube([[1.782, 0.166, 0.176, 0.006], [1.86, 0.158, 0.168, 0.004], [1.925, 0.146, 0.156, 0.002]], 10, true), '#ffffff', GEAR)
+          .add(tube([[1.786, 0.1695, 0.1795, 0.006], [1.824, 0.1655, 0.1755, 0.005]], 10), '#ffffff', TRIM);
+        k.on('brim').add(tube([[1.778, 0.16, 0.17, 0.006], [1.785, 0.262, 0.278, 0.006], [1.8, 0.16, 0.17, 0.006]], 10), '#dcdcdc', GEAR);
+        { const sx = 1.15, sy = 1.15 * 1.06, to = 0.38 * Math.PI, cy = HEAD_Y + HEAD[1] * sy * Math.cos(to), [cx, cz2] = capAt(sx, sy, cy);
+          k.on('cap').add(dome(0, HEAD_Y, 0.002, HEAD[0] * sx, HEAD[1] * sy, HEAD[2] * sx, 10, 3, 0, to), '#ffffff', GEAR)
+            .add(tube([[cy - 0.004, cx + 0.006, cz2 + 0.006, 0.002], [cy + 0.03, ...capAt(sx, sy, cy + 0.03, 0.006), 0.002]], 10), '#ffffff', TRIM);
+          k.on('peak').add(fin([-0.105, cy + 0.006, cz2 - 0.03], [0.105, cy + 0.006, cz2 - 0.03], [0.07, cy - 0.018, cz2 + 0.11], [-0.07, cy - 0.018, cz2 + 0.11]), '#8f8f8f', GEAR); }
+        { const s = 1.17, to = 0.37 * Math.PI, py = HEAD_Y + HEAD[1] * s * Math.cos(to), [px, pz] = capAt(s, s, py);
+          k.on('pot').add(dome(0, HEAD_Y, 0.002, HEAD[0] * s, HEAD[1] * s, HEAD[2] * s, 10, 3, 0, to), '#ffffff', GEAR)
+            .add(tube([[py - 0.022, px + 0.024, pz + 0.024, 0.002], [py + 0.004, px + 0.004, pz + 0.004, 0.002]], 10), '#d4d4d4', GEAR)
+            .add(tube([[py + 0.006, ...capAt(s, s, py + 0.006, 0.005), 0.002], [py + 0.032, ...capAt(s, s, py + 0.032, 0.005), 0.002]], 10), '#ffffff', TRIM);
+          k.on('kettle').add(tube([[py - 0.012, px + 0.004, pz + 0.004, 0.002], [py - 0.02, px + 0.07, pz + 0.07, 0.002], [py - 0.004, px + 0.004, pz + 0.004, 0.002]], 10), '#e2e2e2', GEAR); }
+        // 모자 띠 왼쪽에 꽂은 깃 둘, 모자 앞에 올려 쓴 금테 보안경
+        k.on('feather').add(feather([0.15, 1.79, -0.02], 0.38, 0.32, 0.27, 0.042), GREEN[0]).add(feather([0.152, 1.79, 0.035], 0.6, 0.05, 0.18, 0.034), '#c23b34');
+        k.on('goggles').add(tube([[1.816, 0.1515, 0.166, 0.002], [1.84, 0.134, 0.1465, 0.002]], 10), '#6b4a30');
+        for (const q of [-1, 1]) {
+          const lens = (r: number, out: number) => new THREE.CircleGeometry(r, 6).translate(0, 0, out).rotateX(-0.5).rotateY(q * 0.34).translate(q * 0.056, 1.83, 0.158);
+          k.add(lens(0.034, 0), '#e2b23c').add(lens(0.021, 0.0025), '#5f7f8c');
+        }
+        // 어깨를 덮는 짧은 망토와 끝단의 밝은 줄, 놋쇠 단추 두 줄, 가슴 주머니 둘
+        k.on('capelet').add(tube([[1.25, 0.335, 0.2, 0.002], [1.33, 0.328, 0.19, 0.004], [1.41, 0.236, 0.142, 0.002], [1.456, 0.128, 0.102]], S, false, false, T), '#ffffff', TRIM)
+          .add(tube([[1.248, 0.338, 0.203, 0.002], [1.276, 0.335, 0.199, 0.003]], S, false, false, T), '#e6dcc0');
+        k.on('buttons');
+        for (const y of [1.07, 1.16, 1.25, 1.34]) for (const q of [-1, 1]) { const [, rx, rz, cz3 = 0] = torsoAt(y, 0.006), a = q * 0.24; k.add(new THREE.CircleGeometry(0.014, 5).rotateY(a).translate(Math.sin(a) * rx, y, cz3 + Math.cos(a) * rz), '#d9ab4a'); }
+        k.on('pockets');
+        for (const q of [-1, 1]) k.add(patch(1.17, 1.27, q * 0.52 - 0.17, q * 0.52 + 0.17, 0.007), '#d2d2d2', CLOTH).add(patch(1.25, 1.282, q * 0.52 - 0.185, q * 0.52 + 0.185, 0.011), '#b4b4b4', CLOTH);
+        // 가죽 멜빵: 가슴과 등을 내려와 허리띠에 닿고, 위에서 내려다봐도 끊기지 않게 어깨 위를 잇는다. 허리 앞에는 주머니 둘
+        k.on('straps');
+        { const over: [number, number][] = [[0.104, 1.394], [0.08, 1.424], [0.042, 1.449], [0, 1.458], [-0.042, 1.449], [-0.08, 1.424], [-0.104, 1.394]];
+          for (const q of [-1, 1]) {
+            k.add(patch(1.0, 1.392, q * 0.7 - 0.07, q * 0.7 + 0.07, 0.016, 1, 4), '#5d3d2a').add(patch(1.0, 1.392, Math.PI + q * 0.7 - 0.07, Math.PI + q * 0.7 + 0.07, 0.016, 1, 4), '#553726');
+            for (let i = 0; i < over.length - 1; i++) { const [z0, y0] = over[i], [z1, y1] = over[i + 1]; k.add(fin([q * 0.105, y0, z0], [q * 0.155, y0, z0], [q * 0.155, y1, z1], [q * 0.105, y1, z1]), '#5d3d2a'); }
+            k.add(slab(0.075, 0.07, 0.04, q * 0.1, 0.96, 0.158), '#6a4a34');
+          } }
+        // 배낭: 덮개와 꾸밈 색 띠, 위에 얹은 담요
+        k.on('pack').add(tube([[1.03, 0.125, 0.07, -0.212], [1.2, 0.138, 0.082, -0.222], [1.35, 0.122, 0.07, -0.208]], 8, true, true), '#c6c6c6', CLOTH)
+          .add(slab(0.2, 0.11, 0.014, 0, 1.3, -0.288, 0.12), '#a9a9a9', CLOTH).add(slab(0.205, 0.028, 0.016, 0, 1.262, -0.297, 0.12), '#ffffff', TRIM)
+          .add(stick([-0.125, 1.395, -0.205], [0.125, 1.395, -0.205], 0.042, 0.042, 6), '#8f8468');
         k.on('spots');
         for (const [a, y] of [[0.5, 1.08], [-0.6, 1.21], [0.15, 1.3], [-0.2, 1.04], [1.0, 1.24], [-1.1, 1.3], [1.5, 1.12], [-1.6, 1.1], [2.6, 1.1], [-2.7, 1.25], [3.2, 1.32], [-2.2, 1.05]]) k.add(patch(y - 0.028, y + 0.028, a - 0.11, a + 0.11, 0.007), '#2a2420');
       } else { // 멀리서는 윤곽과 색을 바꾸는 것만 남긴다. 투구는 머리털 자리에 머리쓰개의 색을 입혀 대신한다.
@@ -304,6 +350,14 @@ export function body(kind: BodyKind, F: boolean): THREE.BufferGeometry {
         k.on('girdle').add(tube([[0.93, 0.2, 0.154], [1.035, 0.19, 0.146]], 6), '#ffffff', TRIM);
         k.on('apron').add(plain([-0.05, 0.7, 0.185, 0.05, 0.7, 0.185, 0.05, 0.965, 0.152, -0.05, 0.7, 0.185, 0.05, 0.965, 0.152, -0.05, 0.965, 0.152]), '#f2f2f2', TRIM);
         k.on('robe').add(tube([[0.46, 0.262, 0.205], [0.995, 0.18, 0.136]], 6), '#f0f0f0', LOWER);
+        // 새 시대의 머리쓰개와 망토, 배낭. 멀리 볼 머리털(1.17배)보다 크게 둔다
+        k.on('crown').add(tube([[1.782, 0.17, 0.18], [1.925, 0.15, 0.16]], 5, true), '#ffffff', GEAR);
+        k.on('brim').add(new THREE.ConeGeometry(0.275, 0.03, 6, 1, true).translate(0, 1.795, 0), '#dcdcdc', GEAR);
+        k.on('cap').add(dome(0, HEAD_Y, 0.002, 0.185, 0.215, 0.2, 6, 2, 0, 0.4 * Math.PI), '#ffffff', GEAR);
+        k.on('pot').add(dome(0, HEAD_Y, 0.002, 0.19, 0.21, 0.205, 6, 2, 0, 0.42 * Math.PI), '#ffffff', GEAR);
+        k.on('kettle').add(new THREE.ConeGeometry(0.25, 0.03, 6, 1, true).translate(0, 1.775, 0), '#e2e2e2', GEAR);
+        k.on('capelet').add(tube([[1.25, 0.335, 0.2], [1.45, 0.14, 0.11]], 6), '#ffffff', TRIM);
+        k.on('pack').add(slab(0.27, 0.34, 0.15, 0, 1.2, -0.215), '#c6c6c6', CLOTH);
       }
       break;
     }

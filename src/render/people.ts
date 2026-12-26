@@ -148,6 +148,8 @@ function wear(feats: string, colors: string, held: keyof typeof ARMS = 'none', s
   if (list.length !== 11) throw new Error(`색은 열한 가지여야 한다: ${colors}`);
   const [top, bottom, trim, gear, head, sleeve, fore, cuff, thigh, shin, boot] = list.map(c => tint(c === 't' ? list[0] : c));
   const plain = body === 'hero';
+  // 용병과 주민의 자락은 바지 차림(slim)이 아니면 늘 켠다. 큰길까지의 차림은 자락을 따로 적지 않는다.
+  if (body === 'merc' && !feats.split(' ').includes('slim')) feats += ' skirt';
   return { body, feats: plain ? NONE : mask(body, feats), far: plain ? NONE : mask(body, feats, true), top, bottom, trim, gear, head, sleeve, fore, cuff, thigh, shin, boot, arm: ARMS[held], guard: shield, skins: skins ? skins.split(' ').map(c => color(c)) : null };
 }
 /** 멀리 보이는 주인공의 차림. 장비 갈래는 직업을 알려 주는 목도리다. */
@@ -195,7 +197,7 @@ type Merc = 'pikeman' | 'archer' | 'bulwark' | 'musketeer';
 /** 문명마다 차림이 다른 사람: 용병 넷과 주민 */
 type Folk = Merc | 'villager';
 /**
- * 시대마다 한 칸씩 적는 표: 첫불, 돌터, 큰길. 굴뚝과 번갯불의 칸은 그 모습을 만든 것만 넷째, 다섯째로 보탠다.
+ * 시대마다 한 칸씩 적는 표: 첫불, 돌터, 큰길, 굴뚝, 번갯불. 뒤의 두 칸이 없는 표는 큰길의 칸으로 그린다.
  * 주인공의 옷 색 표(looks의 tones)와 같은 방식이라, 종류 하나의 차림만 먼저 늘려도 되고 다른 문명을 기다릴 것이 없다.
  */
 type Ages<T> = [T, T, T, ...T[]];
@@ -218,23 +220,36 @@ const CIVS: Record<FactionId, CivLook> = {
       wear('hair pelt girdle', 'l l c #e3d8c0 #d9cdb4 | s s s s s #8a6a4a', 'spear'),
       wear('helm plume plate scarf belt', 'l l c g g | t s s s s #7a5236', 'spear'),
       wear('helm crest scarf belt', '#8d949a m c g g | m s s s s #5a3524', 'spear'),
+      // 굴뚝: 잿빛 모직 긴 겉옷과 붉은 짧은 망토, 놋쇠 단추, 긴 장화. 번갯불: 돌빛 웃옷과 바지, 붉은 목수건, 어깨의 판
+      wear('hair pot kettle capelet buttons straps belt', '#6f6157 t c #59616a h | t t #3f363a #cfc5ad #4d3229 #4d3229', 'spear'),
+      wear('hair pot scarf pads slim pockets straps pack belt', '#8f8875 #665e50 c #59616a h | t t #57524a #665e50 #665e50 #3d322c', 'spear'),
     ],
     archer: [
       wear('hair long pelt girdle quiver', 'l l c #e3d8c0 h | s s s s s #8a6a4a', 'bow'),
       wear('hair cloak quiver belt', 'l l #c98a48 c h | t s s s s #7a5236', 'bow'),
       wear('helm scarf quiver belt', 'm m c g g | t s s s s #5a3524', 'bow'),
+      wear('hair crown scarf buttons quiver belt', '#6f6157 t c #564a43 h | t t #3f363a #cfc5ad #cfc5ad #4d3229', 'bow'),
+      wear('hair cap peak scarf slim pockets quiver belt', '#8f8875 #665e50 c #756e5e h | t t #57524a #665e50 #665e50 #3d322c', 'bow'),
     ],
     bulwark: [
       wear('hair pelt girdle', 'l l c #e3d8c0 #d9cdb4 | s s s s s #8a6a4a', 'blade', guard('tRound bRound', 0.55, 0.8, 1, '#a07a54', '#8a6a4a')),
       wear('helm plume plate scarf belt', 'l l c g g | t s s s g #7a5236', 'short', guard('tRound bRound spine boss', 0.7, 1.15, 1.2, 'c', 'g')),
       wear('helm crest pads hoops belt', '#9aa3aa m c g g | m s s s s #5a3524', 'short', guard('tFlat bFlat boss', 0.78, 1.02, 2, 'c', '#d9ab4a')),
+      // 굴뚝은 철판 방패, 번갯불은 내다보는 틈이 있는 방탄 방패
+      wear('hair pot kettle hoops straps belt', '#6f6157 t c #59616a h | t t #3f363a #cfc5ad #4d3229 #4d3229', 'saber', guard('tFlat bFlat boss', 0.62, 0.95, 1, '#5f666b', 'c')),
+      wear('hair pot scarf pads hoops slim straps belt', '#8f8875 #665e50 c #59616a h | t t #57524a #665e50 #665e50 #3d322c', 'short', guard('tFlat bFlat slit', 0.56, 1, 0.5, '#4b5157', 'c')),
     ],
-    musketeer: always(wear('helm sash scarf belt', 'm m c g g | t s s s s #5a3524', 'gun')),
+    musketeer: [...always(wear('helm sash scarf belt', 'm m c g g | t s s s s #5a3524', 'gun')),
+      wear('hair pot kettle scarf buttons straps belt', '#6f6157 t c #59616a h | t t #3f363a #cfc5ad #4d3229 #4d3229', 'gun'),
+      wear('hair pot scarf pads slim pockets straps pack belt', '#8f8875 #665e50 c #59616a h | t t #57524a #665e50 #665e50 #3d322c', 'repeater'),
+    ],
     // 주민: 양가죽을 걸친 양털 통옷 → 허리를 묶은 통옷 → 소매 달린 통옷과 일할 때 두르는 앞자락
     villager: [
       wear('hair pelt girdle', 'l l c #e3d8c0 h | s s s s s #8a6a4a'),
       wear('hair girdle', 'l l c g h | t s s s s #7a5236'),
       wear('hair belt apron', 'l l c g h | t s s s s #5a3524'),
+      wear('hair crown scarf buttons belt', '#6f6157 t c #564a43 h | t t #3f363a #cfc5ad #cfc5ad #4d3229'),
+      wear('hair cap peak scarf slim pockets belt', '#8f8875 #665e50 c #756e5e h | t t #57524a #665e50 #665e50 #3d322c'),
     ],
   }),
   // 이집트: 맨가슴에 아마포 치마, 문명 색 허리띠와 넓은 목걸이. 활잡이는 어느 시대나 누비아 활잡이다. 머리쓰개에 줄무늬는 넣지 않는다.
@@ -243,23 +258,35 @@ const CIVS: Record<FactionId, CivLook> = {
       wear('hair pelt girdle', 's l c #d9cba6 h | s s s s s s', 'lance'),
       wear('hair band sash girdle apron', 's l c g l | s s s s s s', 'lance'),
       wear('helm tuft girdle apron', '#c9a05a l c g #c9a05a | s s c s s s', 'lance'),
+      // 굴뚝: 흰 아마 겉옷과 넓은 구슬 깃, 챙 넓은 모자. 번갯불: 모래빛 웃옷과 걷은 소매, 청금석 깃 띠, 금테 보안경. 꾸밈 색은 청금석 빛, 누비아 활잡이만 붉다
+      wear('hair pot kettle collar straps belt', '#d8d0b6 t #27508c #8a7c5c h | t t #b5ad94 #d2c9ae #d2c9ae #9a7650', 'lance'),
+      wear('hair pot goggles scarf slim pockets straps pack belt', '#c4ab7c #927c57 #27508c #8a7c5c h | t s s #927c57 #927c57 #8a6a48', 'lance'),
     ],
     archer: [
       wear('hair band girdle quiver', 's #b5432c c g h | s s s s s s', 'bow', null, '#6b4029 #54301f'),
       wear('hair band girdle quiver', 's #b5432c c g h | s s s s s s', 'bow', null, '#6b4029 #54301f'),
       wear('hair band girdle collar quiver', 's #b5432c c g h | s s c s s s', 'bow', null, '#6b4029 #54301f'),
+      wear('hair crown brim collar quiver belt', '#d8d0b6 t #b5432c #d9cfae h | t t #b5ad94 #d2c9ae #d2c9ae #9a7650', 'bow', null, '#6b4029 #54301f'),
+      wear('hair cap peak scarf slim pockets quiver belt', '#c4ab7c #927c57 #b5432c #bfa878 h | t s s #927c57 #927c57 #8a6a48', 'bow', null, '#6b4029 #54301f'),
     ],
     bulwark: [
       wear('hair pelt girdle', 's l c #d9cba6 h | s s s s s s', 'short', guard('tRound bFlat patch', 0.5, 0.75, 1, '#d8c7a4', '#a98358')),
       wear('hair band hoops girdle apron', 's l c #7a5233 l | s s s s s s', 'short', guard('tRound bFlat patch', 0.6, 1, 1, 'l', '#c9b79a')),
       wear('helm tuft girdle apron', '#c9a05a l c g #c9a05a | s s c s s s', 'khopesh', guard('tRound bFlat boss', 0.55, 0.95, 1, 'c', 'g')),
+      wear('hair pot kettle collar hoops straps belt', '#d8d0b6 t #27508c #8a7c5c h | t t #b5ad94 #d2c9ae #d2c9ae #9a7650', 'saber', guard('tFlat bFlat boss', 0.6, 0.95, 1, '#8a7c5c', '#e2b23c')),
+      wear('hair pot goggles scarf hoops slim straps belt', '#c4ab7c #927c57 #27508c #8a7c5c h | t s s #927c57 #927c57 #8a6a48', 'short', guard('tFlat bFlat slit', 0.56, 1, 0.5, '#6f6650', '#e2b23c')),
     ],
-    musketeer: always(wear('hair long collar girdle apron', 'l l c g h | t s c s s s', 'gun')),
+    musketeer: [...always(wear('hair long collar girdle apron', 'l l c g h | t s c s s s', 'gun')),
+      wear('hair crown brim collar straps belt', '#d8d0b6 t #27508c #d9cfae h | t t #b5ad94 #d2c9ae #d2c9ae #9a7650', 'gun'),
+      wear('hair cap peak goggles scarf slim pockets straps pack belt', '#c4ab7c #927c57 #27508c #bfa878 h | t s s #927c57 #927c57 #8a6a48', 'repeater'),
+    ],
     // 주민: 맨가슴에 아마포 치마 → 앞자락을 늘어뜨린 치마 → 소매 없는 아마포 통옷
     villager: [
       wear('hair girdle', 's l c #d9cba6 h | s s s s s s'),
       wear('hair girdle apron', 's l c g h | s s s s s s'),
       wear('hair girdle apron', 'l l c g h | s s s s s s'),
+      wear('hair crown brim collar belt', '#d8d0b6 t #27508c #d9cfae h | t t #b5ad94 #d2c9ae #d2c9ae #9a7650'),
+      wear('hair cap peak goggles scarf slim pockets belt', '#c4ab7c #927c57 #27508c #bfa878 h | t s s #927c57 #927c57 #8a6a48'),
     ],
   }),
   // 중국: 거친 통옷과 풀 고깔 → 엇갈려 여민 웃옷과 옻칠 가죽 갑옷 → 긴 웃옷과 쇠 조각 갑옷. 돌터부터 창은 극, 활잡이는 쇠뇌잡이다.
@@ -268,49 +295,73 @@ const CIVS: Record<FactionId, CivLook> = {
       wear('hair knot hat girdle', 'l l c g h | t s s s s #b9a57a', 'spear'),
       wear('helm knot pads hoops girdle', '#4a1f1c m #b23a2e #4a1f1c #4a1f1c | m m c #5c5648 #5c5648 #362e2a', 'ji'),
       wear('helm long tuft pads hoops', '#4b5058 m #b23a2e #4b5058 #4b5058 | m m #b23a2e #3d4150 #3d4150 #343032', 'ji'),
+      // 굴뚝: 엇갈려 여민 쪽빛 긴 겉옷(흰 깃 단), 둥근 모자, 흰 정강이 감개. 번갯불: 쪽빛 짧은 웃옷과 바지. 모자를 쓰므로 상투는 뺀다
+      wear('hair pot kettle sash straps belt', '#40508c t #b23a2e #434a58 h | t t #e0d7c2 #5c5648 #d6cdb8 #2b2624', 'ji'),
+      wear('hair pot sash slim straps pack belt', '#4a62a4 #434a61 #b23a2e #434a58 h | t t t #434a61 #cfc7b3 #2b2624', 'ji'),
     ],
     archer: [
       wear('hair knot girdle quiver', 'l l c g h | t s s s s #b9a57a', 'bow'),
       wear('hair knot sash belt quiver', 'm m #b23a2e g h | t t t #5c5648 #5c5648 #362e2a', 'crossbow'),
       wear('hair knot sash belt quiver robe', 'm m #b23a2e g #343032 | t t #b23a2e #3d4150 #3d4150 #343032', 'crossbow'),
+      wear('hair cap sash quiver belt', '#40508c t #b23a2e #2c2b36 h | t t #e0d7c2 #5c5648 #d6cdb8 #2b2624', 'crossbow'),
+      wear('hair cap sash slim pockets quiver belt', '#4a62a4 #434a61 #b23a2e #3b4568 h | t t t #434a61 #cfc7b3 #2b2624', 'crossbow'),
     ],
     bulwark: [
       wear('hair knot girdle', 'l l c g h | t s s s s #b9a57a', 'blade', guard('tFlat bFlat', 0.45, 0.8, 1, '#98774f', '#6d5a48')),
       wear('helm knot pads hoops girdle', '#4a1f1c m #b23a2e #4a1f1c #4a1f1c | m m c #5c5648 #5c5648 #362e2a', 'blade', guard('tLobed bFlat', 0.5, 0.75, 1.2, '#4a1f1c', '#343032')),
       wear('helm long tuft pads hoops', '#4b5058 m #b23a2e #4b5058 #4b5058 | m m #b23a2e #3d4150 #3d4150 #343032', 'saber', guard('tLobed bFlat boss', 0.5, 0.85, 1.2, 'c', '#4b5058')),
+      wear('hair pot kettle sash hoops straps belt', '#40508c t #b23a2e #434a58 h | t t #e0d7c2 #5c5648 #d6cdb8 #2b2624', 'saber', guard('tFlat bFlat boss', 0.58, 0.92, 1, '#434a58', '#b23a2e')),
+      wear('hair pot sash hoops slim straps belt', '#4a62a4 #434a61 #b23a2e #434a58 h | t t t #434a61 #cfc7b3 #2b2624', 'short', guard('tFlat bFlat slit', 0.56, 1, 0.5, '#3c4460', '#b23a2e')),
     ],
-    musketeer: always(wear('hair knot sash belt robe', 'm m #b23a2e g #343032 | t t #b23a2e #3d4150 #3d4150 #343032', 'gun')),
+    musketeer: [...always(wear('hair knot sash belt robe', 'm m #b23a2e g #343032 | t t #b23a2e #3d4150 #3d4150 #343032', 'gun')),
+      wear('hair cap sash straps belt', '#40508c t #b23a2e #2c2b36 h | t t #e0d7c2 #5c5648 #d6cdb8 #2b2624', 'gun'),
+      wear('hair pot sash slim pockets straps pack belt', '#4a62a4 #434a61 #b23a2e #434a58 h | t t t #434a61 #cfc7b3 #2b2624', 'repeater'),
+    ],
     // 주민: 풀 고깔과 거친 통옷 → 엇갈려 여민 짧은 웃옷과 바지 → 긴 웃옷
     villager: [
       wear('hair knot hat girdle', 'l l c g h | t s s s s #b9a57a'),
       wear('hair knot sash belt', 'l l c g h | t t t #5c5648 #5c5648 #362e2a'),
       wear('hair knot sash belt robe', 'l l c g h | t t t #3d4150 #3d4150 #343032'),
+      wear('hair cap sash belt', '#40508c t #b23a2e #2c2b36 h | t t #e0d7c2 #5c5648 #d6cdb8 #2b2624'),
+      wear('hair cap sash slim pockets belt', '#4a62a4 #434a61 #b23a2e #3b4568 h | t t t #434a61 #cfc7b3 #2b2624'),
     ],
   }),
   // 아즈텍: 가죽 어깨걸이와 허리옷 → 누빈 무명 갑옷과 둥근 투구 → 깃털 옷과 부리 모양 투구. 쇠 대신 검은 돌날을 쓴다. 돌터부터 방패잡이는 재규어 전사다.
-  neoul: people('#c08660 #b5764a #9c6240 #83502f', '#16110f #241a17', '#96918a #1d2226 #1d2226', {
+  neoul: people('#c08660 #b5764a #9c6240 #83502f', '#16110f #241a17', '#96918a #1d2226 #1d2226 #9aa3ab #9aa3ab', {
     pikeman: [
       wear('hair long band pelt girdle', 's #a9794c c #a9794c h | s s s s s s', 'lance'),
       wear('helm band fan girdle', '#e2d7ba l #e0b34a g c | s s s s s s', 'edged'),
       wear('helm jaws fan girdle', 'm m #e6b83f g #7b5a3c | m m #e6b83f m m s', 'edged'),
+      // 굴뚝: 청록 겉옷과 문명 색 어깨 망토, 깃 꽂은 챙 모자. 번갯불: 비취색 웃옷과 넓은 흰 배띠, 깃 꽂은 투구. 날붙이는 강철이다
+      wear('hair pot kettle feather capelet straps belt', '#3a7f70 t c #3f5d56 h | t t #e2d6b4 #d3c5a0 #d3c5a0 #74502f', 'spear'),
+      wear('hair pot feather girdle slim straps pack', '#3a9a84 #b5a47c #e7dcc0 #3f5d56 h | t t t #b5a47c #b5a47c #6b4a2f', 'spear'),
     ],
     archer: [
       wear('hair long band pelt girdle quiver', 's #a9794c c #a9794c h | s s s s s s', 'bow'),
       wear('hair long cloak girdle quiver', 's l c #d8c8a0 h | s s s s s s', 'bow'),
       wear('hair knot quill cloak girdle quiver', 's l c l h | s s #e6b83f s s s', 'bow'),
+      wear('hair crown brim feather girdle quiver', '#3a7f70 t c #3b302a h | t t #e2d6b4 #d3c5a0 #d3c5a0 #74502f', 'bow'),
+      wear('hair cap peak feather girdle slim pockets quiver', '#3a9a84 #b5a47c #e7dcc0 #2f6f62 h | t t t #b5a47c #b5a47c #6b4a2f', 'bow'),
     ],
     bulwark: [
       wear('hair long band pelt girdle', 's #a9794c c #a9794c h | s s s s s s', 'blade', guard('tRound bRound', 0.55, 0.55, 0.6, '#b9a06a', '#8c6239')),
       // 재규어 전사: 노란 바탕에 검은 얼룩을 넣은 천과 깃털의 옷. 턱 모양 투구 사이로 얼굴이 다 보인다.
       wear('helm jaws fan spots', '#d9a441 c #f0d9a0 g #d9a441 | t t t t t s', 'paddle', guard('tRound bRound', 0.65, 0.65, 0.6, 'c', '#e0b34a')),
       wear('helm jaws fan spots girdle', '#d9a441 c #f0d9a0 g #d9a441 | t t #e6b83f t t s', 'paddle', guard('tRound bRound fringe', 0.72, 0.72, 0.6, 'c', '#e6b83f')),
+      wear('hair pot kettle feather hoops straps belt', '#3a7f70 t c #3f5d56 h | t t #e2d6b4 #d3c5a0 #d3c5a0 #74502f', 'saber', guard('tFlat bFlat boss', 0.6, 0.9, 1, '#3f5d56', '#e6b83f')),
+      wear('hair pot feather pads girdle slim straps', '#3a9a84 #b5a47c #e7dcc0 #3f5d56 h | t t t #b5a47c #b5a47c #6b4a2f', 'short', guard('tFlat bFlat slit', 0.56, 1, 0.5, '#33504a', '#e6b83f')),
     ],
-    musketeer: always(wear('hair knot quill cloak girdle', 's l c l h | s s #e6b83f s s s', 'gun')),
+    musketeer: [...always(wear('hair knot quill cloak girdle', 's l c l h | s s #e6b83f s s s', 'gun')),
+      wear('hair crown brim feather capelet straps belt', '#3a7f70 t c #3b302a h | t t #e2d6b4 #d3c5a0 #d3c5a0 #74502f', 'gun'),
+      wear('hair pot feather girdle slim pockets straps pack', '#3a9a84 #b5a47c #e7dcc0 #3f5d56 h | t t t #b5a47c #b5a47c #6b4a2f', 'repeater'),
+    ],
     // 주민: 가죽 허리옷 → 어깨에서 여민 무명 망토 → 머리를 묶어 올리고 두른 망토
     villager: [
       wear('hair long girdle', 's #a9794c c #a9794c h | s s s s s s'),
       wear('hair long cloak girdle', 's l c #d8c8a0 h | s s s s s s'),
       wear('hair knot cloak girdle', 's l c l h | s s s s s s'),
+      wear('hair crown brim feather capelet belt', '#3a7f70 t c #3b302a h | t t #e2d6b4 #d3c5a0 #d3c5a0 #74502f'),
+      wear('hair cap peak girdle slim pockets', '#3a9a84 #b5a47c #e7dcc0 #2f6f62 h | t t t #b5a47c #b5a47c #6b4a2f'),
     ],
   }),
 };
