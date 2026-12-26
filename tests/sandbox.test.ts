@@ -4,11 +4,11 @@ import { CARD_IDS } from '../src/sim/card-list';
 import { dayPart, isNight } from '../src/sim/clock';
 import { hurtUnit } from '../src/sim/combat';
 import { MATCH_SECONDS } from '../src/sim/config';
-import { ITEM_IDS, ITEMS } from '../src/sim/items';
+import { ITEM_IDS, ITEMS, NPCS } from '../src/sim/items';
 import { RIDE_IDS, SANDBOX_SEED, setUpSandbox } from '../src/sim/sandbox';
 import { SITE, TEST_BUILDINGS, testIssue, topLevel } from '../src/sim/sandbox-build';
 import { guestCount, GUESTS } from '../src/sim/sandbox-folk';
-import { level } from '../src/sim/stats';
+import { level, weaponOf } from '../src/sim/stats';
 import { applyCommand, step } from '../src/sim/step';
 import { TECHS } from '../src/sim/techs';
 import type { Era, GameState, Guest, ItemId, Job, Mode, TestAct, Unit, Vec2 } from '../src/sim/types';
@@ -98,6 +98,16 @@ describe('시험 모드', () => {
       { act: 'level', buildingId: h.id, level: 99 }, { act: 'spawn', who: 'dummy', count: 1e9, era: 0 }, { act: 'spawn', who: 'hero' as Guest, count: 1, era: 0 }, { act: 'spawn', who: 'dummy', count: 1, era: 7 as Era }, { act: 'gear', item: 'nope' as ItemId, grade: 0, plus: 0 }, { act: 'job', job: 'king' as Job }, { act: 'sky', part: NaN }, { act: 'set', speed: -1 }, { act: 'heroLevel', level: 1e6 }];
     for (const t of bad) expect(test(s, t), JSON.stringify(t)).not.toBeNull();
     expect(s.buildings.length).toBe(before);
+  });
+  it('불러낸 야만인은 고른 시대의 무기와 규칙을 갖추고, 세기는 한 번만 곱한다', () => {
+    const power = [1, 1.25, 1.5, 1.8, 2.2], arms = { raider: ['blade', 'spear', 'blade', 'cleaver', 'blade'], slinger: ['bow', 'bow', 'bow', 'gun', 'gun'], chief: ['blade', 'cleaver', 'maul', 'cleaver', 'maul'] };
+    for (const who of ['raider', 'slinger', 'chief'] as const) for (const era of [0, 1, 2, 3, 4] as const) {
+      const s = fresh(); test(s, { act: 'razeAll', foe: true }); test(s, { act: 'sweep' }); expect(test(s, { act: 'spawn', who, count: 2, era })).toBeNull();
+      for (const u of guests(s)) {
+        expect([u.garb, weaponOf(u)], `${who} ${era}`).toEqual([era, arms[who][era]]); expect(u.hp).toBe(u.maxHp);
+        expect(Math.abs(u.maxHp / (NPCS[who].hp * power[era]) - 1), `${who} ${era}`).toBeLessThan(0.02);
+      }
+    }
   });
   it('어떤 상대든 원하는 수만큼 불러내고 보낸다', () => {
     const s = fresh(); test(s, { act: 'razeAll', foe: true });
