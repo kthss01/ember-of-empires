@@ -3,7 +3,7 @@ import { G, groundAt, heightOf, isWater, keepOff, keepOffCliff, landOf, paceAt }
 import { nearBuildings, type Lookup } from './lookup';
 import { mates } from './ride-crew';
 import { baseOf, BOAT, CLIMB, CRASH, FOOTING, HORSE, LIMP, RIDES, ROOF, SNAG, VEHICLES } from './rides';
-import { gap, isOpen, pushOut, pushPosts, toLocal, toWorld } from './shape';
+import { gap, isOpen, pushOut, pushPosts, pushRound, toLocal, toWorld, wallsNear } from './shape';
 import { firstWall } from './shots';
 import type { Building, Cost, GameState, HeroInput, ResourceKind, ResourceNode, Vec2, Vehicle } from './types';
 import { clamp, dist, length } from './util';
@@ -114,6 +114,12 @@ function dodgeTrunks(state: GameState, v: Vehicle, dir: Vec2): number {
     if (ahead <= 0 || ahead >= best || Math.abs(side) >= need) continue;
     best = ahead; turn = (side >= 0 ? -1 : 1) * Math.atan2(need - Math.abs(side), Math.max(ahead, 0.8));
   }
+  // 이웃 마을의 오두막도 돌아간다. 굵어서 겉면까지의 거리로 잰다.
+  for (const w of wallsNear(state.hamlet?.pos, v.pos, far + VEHICLES[v.type].radius)) {
+    const dx = w.x - v.pos.x, dz = w.z - v.pos.z, ahead = dx * x + dz * z, side = dx * z - dz * x, need = VEHICLES[v.type].radius + w.r + 0.2, face = ahead - w.r;
+    if (ahead <= 0 || face >= best || Math.abs(side) >= need) continue;
+    best = face; turn = (side >= 0 ? -1 : 1) * Math.atan2(need - Math.abs(side), Math.max(face, 0.8));
+  }
   return clamp(turn, -0.9, 0.9);
 }
 /** 비스듬히 다가간 벽을 따라가려면 틀어야 하는 각도. 거의 똑바로 다가가면 틀지 않고, 충차는 들이받아야 하므로 틀지 않는다. */
@@ -149,16 +155,17 @@ export function moveRide(state: GameState, L: Lookup, v: Vehicle, dt: number): v
       const side = dx * d.z - dz * d.x, slip = Math.abs(side) < 0.12 ? (side < 0 ? -0.06 : 0.06) : 0, nx = away > 0.01 ? dx / away : -d.x, nz = away > 0.01 ? dz / away : -d.z;
       v.pos.x = t.pos.x + nx * min + d.z * slip; v.pos.z = t.pos.z + nz * min - d.x * slip;
     }
-    settleRide(L, v);
+    settleRide(state, L, v);
   }
   const went = (v.pos.x - x0) * d.x + (v.pos.z - z0) * d.z, was = v.speed;
   if (Math.abs(went) < Math.abs(total) * 0.9 || went * total < 0) v.speed = went * total > 0 ? went / dt : 0;
   const lost = Math.abs(was) - Math.abs(v.speed);
   if (lost > CRASH.from) { v.crashAt = state.time; if (ride.body !== 'beast') v.hp = Math.max(1, v.hp - v.maxHp * CRASH.hurt * lost); }
 }
-export function settleRide(L: Lookup, v: Vehicle): void {
+export function settleRide(state: GameState, L: Lookup, v: Vehicle): void {
   const r = VEHICLES[v.type].radius;
   for (const b of nearBuildings(L, v.pos)) (passes(v, b) ? pushPosts : pushOut)(b, v.pos, r); // 우리 성문도 양옆 문루에는 부딪힌다.
+  for (const w of wallsNear(state.hamlet?.pos, v.pos, r)) pushRound(w, v.pos, r);
   if (RIDES[v.type].body === 'boat') keepOffCliff(L.land, v.pos, r); else keepOff(L.land, v.pos, r);
 }
 /** 겹친 탈것을 무게대로 밀어낸다. 빈 탈것은 더 쉽게 밀린다. */
@@ -175,9 +182,9 @@ export function jostle(state: GameState, L: Lookup): void {
     const ha = head(a), hb = head(b);
     if ((ha.x * nx + ha.z * nz) * a.speed > 0) a.speed *= 1 - 0.25 * share;
     if ((hb.x * nx + hb.z * nz) * b.speed < 0) b.speed *= 1 - 0.25 * (1 - share);
-    settleRide(L, a); settleRide(L, b);
+    settleRide(state, L, a); settleRide(state, L, b);
   }
 }
 /** 이 자리에 탈것을 놓을 수 있을 만큼 비었는가. 나무와 바위도 본다. */
 export const roomFor = (state: GameState, at: Vec2, r: number): boolean =>
-  trunks(state, at, r + 1).every(n => dist(n.pos, at) > r + TRUNK[n.kind]!) && state.vehicles.every(v => dist(v.pos, at) >= VEHICLES[v.type].radius + r) && state.buildings.every(b => isOpen(b.type) || gap(b, at) >= r);
+  trunks(state, at, r + 1).every(n => dist(n.pos, at) > r + TRUNK[n.kind]!) && state.vehicles.every(v => dist(v.pos, at) >= VEHICLES[v.type].radius + r) && state.buildings.every(b => isOpen(b.type) || gap(b, at) >= r) && !wallsNear(state.hamlet?.pos, at, r).length;

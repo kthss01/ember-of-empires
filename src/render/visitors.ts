@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HAMLET } from '../sim/config';
-import { hamletWalls } from '../sim/move';
+import { hamletWalls } from '../sim/shape';
 import { OWN } from '../sim/rides';
 import type { FactionId, GameState, Unit, Vec2 } from '../sim/types';
 import { traderHere } from '../sim/visit';

@@ -1,7 +1,7 @@
 import { SPACING, WORLD } from './config';
 import { G, landOf, nearOpen, type Land } from './land';
 import { buildingKey } from './lookup';
-import { gap, isBarrier, isOpen, reachOf, toLocal } from './shape';
+import { gap, hamletWalls, isBarrier, isOpen, reachOf, toLocal } from './shape';
 import type { GameState, Vec2 } from './types';
 import { length } from './util';
 
@@ -89,6 +89,13 @@ export function navGrid(state: GameState, key = buildingKey(state)): Grid {
       if (away >= 0.4) continue;
       g.kind[i] = kind; g.owner[i] = b.civId;
     }
+  }
+  // 이웃 마을의 오두막과 우물도 건물처럼 돌아간다.
+  if (state.hamlet) for (const w of hamletWalls(state.hamlet.pos)) for (let z = cell(w.z - w.r - 2); z <= cell(w.z + w.r + 2); z++) for (let x = cell(w.x - w.r - 2); x <= cell(w.x + w.r + 2); x++) {
+    if (x < 0 || z < 0 || x >= N || z >= N) continue;
+    const away = length(x + 0.5 - N / 2 - w.x, z + 0.5 - N / 2 - w.z) - w.r;
+    if (away < 1.8) g.tight[z * N + x] = 1;
+    if (away < 0.4) g.kind[z * N + x] = SOLID;
   }
   cache.set(state, g);
   return g;

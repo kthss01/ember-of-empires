@@ -5,7 +5,7 @@ import { linkPower } from './links';
 import { landOf, nearOpen, sample } from './land';
 import { mayWreck, unharmed } from './law';
 import { lookup, nearBuildings, type Lookup } from './lookup';
-import { gap, isBarrier, isOpen, reachOf } from './shape';
+import { gap, isBarrier, isOpen, reachOf, wallsNear } from './shape';
 import { careFor, readyOf, seizable, startSeize } from './ride-care';
 import { aboard, freeSeat, gunnerOf, mates, sit, swapSeats, towedBy, vacate, vehicleOf } from './ride-crew';
 import { shaken, workGun } from './ride-gun';
@@ -132,7 +132,7 @@ function drag(state: GameState, L: Lookup, v: Vehicle): void {
   const way = l > 0.05 ? { x: dx / l, z: dz / l } : { x: -d.x, z: -d.z }, to = { x: hook.x + way.x * long, z: hook.z + way.z * long }, gap = dist(to, gun.pos), step = Math.min(1, 0.9 / Math.max(gap, 0.9));
   gun.pos.x += (to.x - gun.pos.x) * step; gun.pos.z += (to.z - gun.pos.z) * step; gun.facing = Math.atan2(way.x, way.z); gun.speed = 0;
   // 벽에 걸려 너무 벌어지면 고리가 벗겨진다.
-  settleRide(L, gun);
+  settleRide(state, L, gun);
   if (dist(gun.pos, hook) > long + HITCH.reach * 1.4) unhitch(state, v);
 }
 /** 배에서 내려 설 물가. 땅 위이거나 물가가 가까워야 한다. 사이에 성벽이 있으면 내리지 못한다. */
@@ -159,7 +159,7 @@ export function dismount(state: GameState, u: Unit): void {
   const r = VEHICLES[v.type].radius + BODY.radius + 0.15, edge = WORLD / 2 - 1.5;
   const spots = [1, -1, 2, 0].map(k => ({ x: v.pos.x + Math.sin(v.facing + (k * Math.PI) / 2) * r, z: v.pos.z + Math.cos(v.facing + (k * Math.PI) / 2) * r }));
   // 성벽 너머로 내려 벽을 넘는 일이 없게 가는 길도 본다.
-  const free = spots.find(p => Math.abs(p.x) < edge && Math.abs(p.z) < edge && sample(landOf(state), p) >= BODY.radius && state.buildings.every(b => isOpen(b.type) || (gap(b, p) >= BODY.radius && !cuts(b, v.pos, p))));
+  const free = spots.find(p => Math.abs(p.x) < edge && Math.abs(p.z) < edge && sample(landOf(state), p) >= BODY.radius && state.buildings.every(b => isOpen(b.type) || (gap(b, p) >= BODY.radius && !cuts(b, v.pos, p))) && !wallsNear(state.hamlet?.pos, p, BODY.radius).length);
   u.pos = free ? { ...free } : floating(state, v) ? { ...nearOpen(landOf(state), v.pos, BODY.radius) } : { ...v.pos };
   reseat(state, v);
 }

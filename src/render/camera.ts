@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BARRIER, BODY, BUILDINGS } from '../sim/config';
-import { hamletWalls } from '../sim/move';
+import { hamletWalls } from '../sim/shape';
 import { isBarrier, toLocal } from '../sim/shape';
 import type { StyleId, Building, GameState, Unit, Vec2 } from '../sim/types';
 import { clamp, length } from '../sim/util';

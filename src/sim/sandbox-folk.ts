@@ -1,6 +1,6 @@
 import { wearNew } from './sandbox-gear';
 import { MASTERY } from './config';
-import { HIRABLE, NPCS } from './items';
+import { HIRABLE, NPCS, npcOf } from './items';
 import { landOf, sample } from './land';
 import { makeNpc } from './npc';
 import { roomFor } from './ride-move';
@@ -17,13 +17,13 @@ const WILD: UnitKind[] = ['raider', 'slinger', 'chief'];
 export const GUESTS: { id: Guest; name: string; desc: string; side: 'both' | 'wild' }[] = [
   { id: 'dummy', name: '허수아비', desc: '가만히 서서 맞습니다. 쓰러지면 제자리에 다시 섭니다', side: 'both' },
   { id: 'fighter', name: '싸우는 상대', desc: '사람처럼 싸우고, 쓰러지면 다시 옵니다', side: 'both' },
-  ...WILD.map(k => ({ id: k as Guest, name: NPCS[k as 'raider'].name, desc: k === 'chief' ? '크게 휘두르는 야만인의 우두머리' : k === 'slinger' ? '멀리서 돌을 던지는 야만인' : '떼를 지어 덤비는 야만인', side: 'wild' as const })),
+  ...WILD.map(k => ({ id: k as Guest, name: NPCS[k as 'raider'].name, desc: k === 'chief' ? '크게 휘두르는 야만인의 우두머리' : k === 'slinger' ? '멀리서 돌, 활, 총을 쏘는 야만인. 시대에 따라 바뀝니다' : '떼를 지어 덤비는 야만인', side: 'wild' as const })),
   ...HIRABLE.map(k => ({ id: k as Guest, name: NPCS[k].name, desc: NPCS[k].desc, side: 'both' as const })),
   { id: 'villager', name: '주민', desc: '공방전을 끄면 일하고, 켜면 무기를 듭니다', side: 'both' },
 ];
 /** 한 번에, 그리고 모두 합쳐 불러낼 수 있는 수 */
 export const CROWD = { once: 20, most: 60 };
-/** 시대마다 야만인의 체력과 피해에 곱하는 값 */
+/** 시대마다 첫불 야만인의 몇 배로 튼튼한가. 시대의 차림(npcOf)이 이미 올려 준 몫은 나누어, 두 번 세지지 않게 한다. */
 const POWER = [1, 1.25, 1.5, 1.8, 2.2];
 const ARMS = [['blade', 'spear', 'bow'], ['blade', 'spear', 'cleaver', 'maul', 'bow'], ['blade', 'gun3', 'spear', 'cleaver', 'maul', 'bow'], ['rifle4', 'blade', 'pistol4', 'spear', 'maul'], ['auto5', 'shotgun5', 'blade', 'sniper5', 'spear']];
 
@@ -52,7 +52,8 @@ const free = (state: GameState, p: Vec2): boolean => sample(landOf(state), p) >=
 /** 한 명을 그 자리에 세운다. i는 함께 온 차례로, 무기를 고루 나누는 데 쓴다. */
 export function summon(state: GameState, civ: number, who: Guest, at: Vec2, era: Era, i = 0): Unit {
   if (who === 'dummy' || who === 'fighter') return stand(state, civ, who, at, era, i);
-  const wild = state.civs[civ].wild, u = makeNpc(state, civ, who, at, wild ? POWER[era] : 1);
+  const wild = state.civs[civ].wild, u = makeNpc(state, civ, who, at, wild ? (POWER[era] * npcOf({ kind: who, garb: 0 }).hp) / npcOf({ kind: who, garb: era }).hp : 1);
+  if (wild) { u.garb = era; u.maxHp = u.hp = maxHpOf(state, u); } // 야영지의 무리처럼 그 시대의 옷과 무기, 싸우는 법을 갖춘다(wild.ts의 fillCamp)
   if (who === 'villager') {
     u.job = 'gatherer'; u.garb = state.civs[civ].era; u.maxHp = u.hp = maxHpOf(state, u);
     state.civs[civ].folk ??= { work: 'even', war: 'guard', nextAt: 1e9 };
