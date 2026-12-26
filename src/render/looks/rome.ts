@@ -6,6 +6,8 @@ import { ball, band, CELLS, ease, facet, lerp, lid, surface, sweep, TAU, type Ce
 import { shield, tool } from './romeArms';
 import { armor, cloak, drape, fleece, hat, pin, ringPin, shawl, SHAWL, SHORT, shoes } from './romeGear';
 import { job } from './romeJobs';
+import { outfit } from './lateWear';
+import { CHIMNEY, LATE_TONES, LIGHTNING, STYLE } from './romeLate';
 import { inlay, MADDER, MEANDER, mount, rough, sheet, streak, STRIPES, tape, type At } from './romeKit';
 import type { CivLook, Part } from './types';
 
@@ -179,6 +181,7 @@ function tunic(k: SkinKit, l: Look, p: Pal): void {
 
 const clothes: Part = (k, l, p) => { if (l.era === 0) fleeceWrap(k, l, p); else tunic(k, l, p); };
 
+
 export const rome: CivLook = {
   name: '로마',
   tones: [
@@ -186,10 +189,13 @@ export const rome: CivLook = {
     // 양털 빛은 문명 설계 글의 값보다 조금 어둡다. 넓은 면이 햇빛에 하얗게 날아가지 않게 밝기를 0.85에 맞췄다
     { main: '#a8282c', accent: '#c98a48', accent2: '#d8cdb3', linen: '#d8cdb3', hide: '#8b6443' },
     { main: '#a8282c', accent: '#d9ab4a', accent2: '#d8ceb5', linen: '#d8ceb5', hide: '#5a3524', scarf: '#7d1f22' },
+    ...LATE_TONES,
   ],
   skins: ['#e6b48c', '#d79e74', '#c08660', '#a66f4d'],
   hairs: ['#33241d', '#5a3a26', '#211c1e', '#7b4f2e'],
   hem: [0.6, 0.58, 0.57],
   cell: era => (era === 2 ? MEANDER : STRIPES),
-  hair, sleeves, clothes, shoes, job, hat, armor, cloak, shield, tool,
+  late: STYLE,
+  // 굴뚝과 번갯불(l.late)에서는 새 차림(romeLate.ts)으로 갈아입는다. 머리카락과 옛 장비(1~3등급)는 큰길 모습 그대로 쓴다
+  hair, ...outfit({ sleeves, clothes, shoes, job }, { shoes, cell: STRIPES }, [CHIMNEY, LIGHTNING]), hat, armor, cloak, shield, tool,
 };

@@ -24,16 +24,20 @@ import { heightAt } from './terrain';
 // 주인공을 뼈대가 있는 모델로 그린다. 화면 한가운데 늘 보이는 사람이라 따로 공을 들인다.
 /** 가까운 수도 멀리 흩어 놓는다. */
 const mix = (n: number): number => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return (n ^ (n >>> 16)) >>> 0; };
-/** 모습이 마련된 마지막 장비 단계. 그보다 높은 단계의 장비는 이 단계의 모습으로 그린다. 옷과 연장은 3단계까지, 무기와 방패는 5단계까지 있다. 새 단계의 모델이 들어오면 올린다. */
-const LOOK_TIER = 3, ARM_TIER = 5;
-const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? Math.min(slot === 'weapon' ? ARM_TIER : LOOK_TIER, ITEMS[u.gear[slot]!.item].tier) : 0);
+/**
+ * 모습이 마련된 마지막 장비 단계. 그보다 높은 단계의 장비는 이 단계의 모습으로 그린다. 연장은 3단계까지, 무기와 방패는 5단계까지 있다.
+ * 옷(머리, 몸, 발, 겉옷)은 큰길까지의 차림에서는 3단계까지, 굴뚝과 번갯불의 차림을 만든 문명(looks의 late)은 그 시대에 5단계까지 그린다.
+ */
+const LOOK_TIER = 3, LATE_TIER = 5, ARM_TIER = 5;
+const tierOf = (u: Unit, slot: Slot, cap = LOOK_TIER): number => (u.gear[slot] ? Math.min(slot === 'weapon' ? ARM_TIER : cap, ITEMS[u.gear[slot]!.item].tier) : 0);
 
 /** 유닛의 겉모습. 진영, 직업, 시대, 입은 장비가 모두 드러난다. */
 export function lookOf(state: GameState, u: Unit): Look {
   const civ = state.civs[u.civId], c = CIVS[civ.factionId], worn = shown(u); // 갈아입은 의상이 있으면 그 모습이 앞선다.
   // 같은 문명이라도 사람마다, 판마다 살빛과 머리색이 갈린다
   const who = mix(mix(u.id * 31 + u.civId * 7 + civ.factionId.charCodeAt(0)) ^ (state.landSeed ?? 0));
-  return { faction: civ.factionId, job: worn.job ?? u.job, era: worn.era ?? lookEra(civ.era), late: worn.era === undefined ? (Math.max(0, Math.min(civ.era, c.tones.length - 1) - 2) as 0 | 1 | 2) : 0, skin: c.skins[who % c.skins.length], hair: c.hairs[(who >>> 9) % c.hairs.length], head: worn.head ?? tierOf(u, 'head'), body: worn.body ?? tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: worn.cloak ?? tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '', ...(worn.dye ? { dye: worn.dye } : {}) };
+  const late = (worn.era === undefined ? Math.max(0, Math.min(civ.era, c.tones.length - 1) - 2) : 0) as 0 | 1 | 2, cap = late && c.late ? LATE_TIER : LOOK_TIER;
+  return { faction: civ.factionId, job: worn.job ?? u.job, era: worn.era ?? lookEra(civ.era), late, skin: c.skins[who % c.skins.length], hair: c.hairs[(who >>> 9) % c.hairs.length], head: worn.head ?? tierOf(u, 'head', cap), body: worn.body ?? tierOf(u, 'body', cap), feet: tierOf(u, 'feet', cap), cloak: worn.cloak ?? tierOf(u, 'cloak', cap), charm: u.gear.charm?.item ?? '', ...(worn.dye ? { dye: worn.dye } : {}) };
 }
 
 /** 쇠붙이에 비치는 하늘. 해가 있는 쪽이 밝다. */
@@ -255,6 +259,7 @@ export class Heroes {
     const toolKind = workTool ?? (own && gear[own as Slot] ? own : null), inHand = !!workTool && !drinking;
     let support: number | null = null, held = false, reach = 0, butt = 0, stood: ToolModel['prop'];
     const lengthOf = (geo: THREE.BufferGeometry) => boxOf(geo).max.z, pack = u.job === 'gatherer'; // 채집꾼은 늘 바구니를 지고 있다
+    const ruck = pack ? 0 : CIVS[faction].ruck?.(look) ?? 0; // 번갯불의 배낭이나 새 시대 겉옷의 깊이. 등에 멘 것은 그만큼 뒤로 물린다
     if (toolKind) {
       const m = toolModel(toolKind, tierOf(u, toolKind as Slot), gear[toolKind as Slot]?.grade ?? 0, faction);
       h.tool.geometry = m.geo;
@@ -281,6 +286,7 @@ export class Heroes {
         if (up > 0) { h.arm.matrix.elements[12] -= 0.399 * up; h.arm.matrix.elements[13] += 0.917 * up; }
       }
       if (!drawn && pack && onBack) h.arm.matrix.elements[14] = PACK - 0.03;
+      else if (!drawn && onBack) h.arm.matrix.elements[14] -= ruck;
       if (drawn && !bow) { support = m.support; held = true; reach = lengthOf(m.geo) * deep; butt = -boxOf(m.geo).min.z; if (m.muzzle && !act?.club) h.muzzle = m.muzzle; }
     }
     h.arm.visible = armed && !(arms.toss && (act?.toss ? now >= act.hitAt : !spearsOf(u)));
@@ -289,16 +295,16 @@ export class Heroes {
     h.spare.visible = spares > 0;
     if (spares > 0) {
       h.spare.geometry = sparesModel(tierOf(u, 'weapon'), maker, spares); place(h.spare, by.back, STOW.long, SIZE.spear);
-      h.spare.matrix.elements[12] -= 0.055; h.spare.matrix.elements[13] -= 0.024; if (pack) h.spare.matrix.elements[14] = PACK - 0.03;
+      h.spare.matrix.elements[12] -= 0.055; h.spare.matrix.elements[13] -= 0.024; if (pack) h.spare.matrix.elements[14] = PACK - 0.03; else h.spare.matrix.elements[14] -= ruck;
     }
     const twin = kindOf === 'twin', shield = weapon === 'blade' && armed && kindOf !== 'dagger'; // 쌍칼은 방패 자리에 칼 하나를 더 쥔다.
-    let push = 0; // 등에 멘 방패 위에 자루를 얹느라 뒤로 물리는 거리
+    let push = ruck; // 등에 멘 방패나 배낭 위에 자루를 얹느라 뒤로 물리는 거리
     if (shield && twin) { h.shield.geometry = h.arm.geometry; place(h.shield, drawn ? by.gripL : by.hangL, drawn ? null : STOW.blade, SIZE.blade); }
     else if (shield) {
       const geo = shieldModel(tierOf(u, 'weapon'), maker), box = boxOf(geo);
       h.shield.geometry = geo; place(h.shield, drawn ? by.foreArmL : by.back, drawn ? STOW.arm : STOW.shield);
       // 방패의 바깥은 x+다. 바구니를 졌으면 바구니 바깥에 걸고, 아니면 자루가 방패 바깥에 얹힌다.
-      if (!drawn) { if (pack) h.shield.matrix.elements[14] = PACK - 0.03; else push = 0.035 + box.max.x; } // 손잡이는 바구니 안으로 숨는다
+      if (!drawn) { if (pack) h.shield.matrix.elements[14] = PACK - 0.03; else { h.shield.matrix.elements[14] -= ruck; push = ruck + 0.035 + box.max.x; } } // 손잡이는 바구니 안으로 숨는다
     }
     h.shield.visible = shield;
     // 탄창이나 총알 한 발. 가는 동안에만 왼손이나 총에 붙여, 손이 무엇을 하는지 보이게 한다.

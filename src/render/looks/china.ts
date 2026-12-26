@@ -6,7 +6,9 @@ import { armBind, legBind, shaded, TORSO, type Bind, type SkinKit } from '../rig
 import { ball, band, CELLS, clamp, ease, lid, shell, sweep, TAU, type P3, type Surface } from '../sculpt';
 import { shield, tool } from './chinaArms';
 import { armor, cloak, hat } from './chinaGear';
+import { CHIMNEY, LATE_TONES, LIGHTNING, STYLE } from './chinaLate';
 import { cellOf, CLOUD, DIAMOND, drape, HEMS, HERRING, INK, JADE, ribbon, ring, ROBE, ROBE2, tie, TRI, TROUSERS } from './chinaKit';
+import { outfit } from './lateWear';
 import type { CivLook, Part } from './types';
 
 // 중국 (안쪽 아이디 `seori`). 모습의 기준은 문명 설계 글의 "5. 중국"이다.
@@ -121,7 +123,7 @@ const hair: Part = (k, l, p) => {
   const paint = hairPaint(l);
   scalp(k, paint);
   for (const q of [-1, 1]) k.add(sweep([onHead(q * 1.02, 0.42, 0.176), onHead(q * 1, 0.02, 0.184), onHead(q * 0.96, -0.28, 0.18)], t => [0.017 * (1 - t * 0.7), 0.009 * (1 - t * 0.6)], 6, 6, outward), paint, 'head'); // 귀 앞의 짧은 옆머리
-  if (l.head) return; // 모자와 투구 아래에는 상투가 숨는다
+  if (l.head || l.late) return; // 모자와 투구 아래에는 상투가 숨는다. 굴뚝부터는 맨머리에도 늘 모자를 쓴다
   if (l.era === 0) {
     k.add(ball(0.06, 0, 1.912, -0.03, 1.05, 0.78, 1.05, 10), paint, 'head');
     k.add(sweep([[-0.105, 1.925, -0.045], [0, 1.918, -0.03], [0.1, 1.905, -0.02]], t => 0.0065 * (1 - 0.55 * t), 5, 4), BONE, 'head');
@@ -202,10 +204,13 @@ export const china: CivLook = {
     { main: '#6f7596', accent: '#a24a30', accent2: '#2c2522', linen: '#c7b58e', hide: '#98774f' },
     { main: '#3a55b4', accent: '#b23a2e', accent2: '#c9973f', linen: '#ece4d2', hide: '#4a3528' },
     { main: '#3a55b4', accent: '#b23a2e', accent2: '#d9b24c', linen: '#f2ecdf', hide: '#2f2523' },
+    ...LATE_TONES,
   ],
   skins: ['#f0c6a2', '#e6b48c', '#d79e74', '#c08660'],
   hairs: ['#1a1616', '#2a211e'],
   hem: HEMS,
   cell: cellOf,
-  hair, sleeves, clothes, shoes, job, hat, armor, cloak, shield, tool,
+  late: STYLE,
+  // 굴뚝과 번갯불(l.late)에서는 새 차림(chinaLate.ts)으로 갈아입는다. 머리카락과 옛 장비(1~3등급)는 큰길 모습 그대로 쓴다
+  hair, ...outfit({ sleeves, clothes, shoes, job }, { shoes, cell: CLOUD }, [CHIMNEY, LIGHTNING]), hat, armor, cloak, shield, tool,
 };

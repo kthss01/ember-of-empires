@@ -4,6 +4,7 @@ import type { Look, Pal } from '../heroBody';
 import type { SkinKit } from '../rig';
 import type { Cell } from '../sculpt';
 import type { ToolKind, ToolModel } from '../toolKit';
+import type { LateStyle } from './lateGear';
 
 /** 사람 모델에 부품 한 벌을 보탠다. k에 도형을 더하고, l에서 시대와 장비 단계를 읽고, p에서 색을 고른다. false를 돌려주면 공통 모습으로 대신 그린다. */
 export type Part = (k: SkinKit, l: Look, p: Pal) => void | false;
@@ -19,6 +20,15 @@ export interface CivLook {
    * 칸이 없는 시대는 l.late가 0이라 큰길 모습 그대로 그려진다. 문명마다 따로 늘리면 되고 다른 문명을 기다릴 것이 없다.
    */
   tones: [Tones, Tones, Tones, ...Tones[]];
+  /**
+   * 굴뚝과 번갯불의 장비(4, 5등급)에 입히는 빛깔과 장식. 옷본은 모든 문명이 함께 쓴다(lateGear.ts).
+   * 이것이 있고 그 시대의 차림(tones의 넷째, 다섯째 칸)도 있어야 4, 5등급 장비가 제 모습으로 그려진다. 없으면 3등급 모습으로 그린다.
+   */
+  late?: LateStyle;
+  /** 등에 진 배낭이나 새 시대 겉옷(4, 5등급)의 깊이(없으면 0). 등에 멘 무기와 방패, 짐 자루를 그만큼 뒤로 물린다. 새 시대의 차림(lateWear.ts)이 정한다. */
+  ruck?: (l: Look) => number;
+  /** 새 시대 차림의 자락 끝 높이. 바지 차림이면 null, 새 시대 차림이 아니면 undefined. 그림자를 맞추는 데 쓴다. */
+  lateHem?: (l: Look) => number | null | undefined;
   skins: string[];
   hairs: string[];
   /** 시대별 자락 끝의 높이. 없으면 공통 값(HEM) */
