@@ -47,15 +47,20 @@ function apron(k: SkinKit, hem: number, half: number, cols: number, paint: Paint
 /** 버들 바구니의 벽: 칸마다 밝은 가지와 어두운 가지가 엇갈리고, 맨 아래와 위쪽에는 굵은 가지로 테를 둘렀다. */
 const WALL = 7, weave = (i: number, j: number) => (j === 0 || j === WALL - 2 ? dark(REED, 0.18) : (i + j) % 2 ? STRAW : blend(STRAW, REED, 0.8));
 
-/** 채집가: 버들로 엮은 등바구니와 허리 주머니, 이삭을 꽂은 풀 띠 */
-function gatherer(k: SkinKit, l: Look, p: Pal): void {
+/** 버들로 엮은 등바구니와 어깨끈, 허리 주머니. o만큼 끈을 옷 위로 띄운다(판갑옷과 두꺼운 겉옷 위). 굴뚝과 번갯불의 차림(romeLate.ts)도 함께 쓴다. */
+export function wicker(k: SkinKit, l: Look, p: Pal, o = l.body === 3 ? 0.02 : 0): void {
   // 공통 바구니와 같은 자리여서 딴 것이 그 안에 담긴다
   k.add(tiles(Array.from({ length: WALL + 1 }, (_, j) => Array.from({ length: 13 }, (_, i) => BASKET((i / 12) * TAU, lerp(0.99, 1.365, j / WALL), 0))), weave), null, 'back').add(lid(BASKET, 0.99, 12, false, 0.012), REED, 'back').add(lid(BASKET, 1.335, 12, true, 0, -0.012), dark(REED, 0.6), 'back');
   k.add(sweep(loop(BASKET, 1.365, 0.006, 12), () => 0.012, 4, 12), REED, 'back');
   // 어깨끈: 어깨를 넘어 가슴을 타고 내려와 겨드랑이 밑으로 돌아간다. 어깨 위에서는 위를, 가슴과 등에서는 앞뒤를 보게 눕힌다
-  const o = l.body === 3 ? 0.02 : 0; // 판갑옷 위로는 끈을 띄운다
+  // 판갑옷 위로는 끈을 띄운다(o)
   for (const q of [-1, 1]) k.add(lace(([[q * 0.1, 1.3, -0.2], [q * 0.152, 1.468, -0.06], [q * 0.172, 1.425, 0.1], [q * 0.2, 1.31, 0.126], [q * 0.228, 1.2, 0.068], [q * 0.215, 1.08, -0.04], [q * 0.13, 1.04, -0.17]] as P3[]).map(([x, y, z], i): P3 => (i ? [x + q * o * 0.5, y + (y > 1.4 ? o : 0), z + Math.sign(z) * o] : [x, y, z])), 0.017, 18, v => new THREE.Vector3((v.x - q * 0.08) * 0.35, Math.max(0, v.y - 1.36) * 1.5, v.z + (v.z < 0 ? -0.05 : 0.05))), soft(p.strap, 0.4), TORSO);
   k.add(ball(0.05, 0.2, 0.925, 0.085, 0.8, 1.1, 0.75, 6), soft(p.leather, 0.3), 'pelvis').add(ball(0.02, 0.2, 0.962, 0.118, 1.6, 0.6, 0.5, 6), p.strap, 'pelvis');
+}
+
+/** 채집가: 버들로 엮은 등바구니와 허리 주머니, 이삭을 꽂은 풀 띠 */
+function gatherer(k: SkinKit, l: Look, p: Pal): void {
+  wicker(k, l, p);
   if (l.head) return;
   fillet(k, l, STRAW, 1.786, 0.012, false);
   k.add(sweep([[-0.168, 1.775, -0.01], [-0.186, 1.85, -0.06], [-0.196, 1.925, -0.125]], t => 0.004 + 0.011 * Math.sin(Math.max(0, t * 1.9 - 0.9) * Math.PI) ** 0.7, 4, 6), shaded(STRAW, v => ease(v.y, 1.86, 1.8), '#7f8a4a'), 'head');
@@ -109,7 +114,7 @@ function soldier(k: SkinKit, l: Look, p: Pal): void {
     for (const y of [0.25, 0.4]) k.add(sheet(leg, 5, 1, (u, v) => [lerp(W, TAU - W, u), y + (v - 0.5) * 0.02, 0.008]), p.strap, 'shinL');
   }
   // 칼띠: 허리 가까이에서는 부풀린 옷 위로 뜬다. 판갑옷을 입으면 어깨판 밑을 지나도록 어깨 위를 조금 낮춘다
-  const rise = (y: number) => 0.021 + OVER[l.body] + (l.era === 2 ? 0.02 : 0.006) * ease(y, 1.17, 1.07), top = l.body === 3 ? 1.438 : 1.455;
+  const rise = (y: number) => 0.021 + OVER[Math.min(3, l.body)] + (l.era === 2 ? 0.02 : 0.006) * ease(y, 1.17, 1.07), top = l.body === 3 ? 1.438 : 1.455;
   k.add(lace(Array.from({ length: 21 }, (_, i) => { const a = Math.PI + (i / 20) * TAU, y = (top + 1.025) / 2 - ((top - 1.025) / 2) * Math.sin(a); return pt(BODY(a, y, rise(y))); }), 0.017, 20, radial), dark(p.leather, 0.2), TORSO);
   if (!l.head) fillet(k, l, l.era === 0 ? p.main : p.scarf, 1.786, 0.012);
 }

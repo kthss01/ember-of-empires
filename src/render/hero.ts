@@ -24,16 +24,20 @@ import { heightAt } from './terrain';
 // 주인공을 뼈대가 있는 모델로 그린다. 화면 한가운데 늘 보이는 사람이라 따로 공을 들인다.
 /** 가까운 수도 멀리 흩어 놓는다. */
 const mix = (n: number): number => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return (n ^ (n >>> 16)) >>> 0; };
-/** 모습이 마련된 마지막 장비 단계. 그보다 높은 단계의 장비는 이 단계의 모습으로 그린다. 옷과 연장은 3단계까지, 무기와 방패는 5단계까지 있다. 새 단계의 모델이 들어오면 올린다. */
-const LOOK_TIER = 3, ARM_TIER = 5;
-const tierOf = (u: Unit, slot: Slot): number => (u.gear[slot] ? Math.min(slot === 'weapon' ? ARM_TIER : LOOK_TIER, ITEMS[u.gear[slot]!.item].tier) : 0);
+/**
+ * 모습이 마련된 마지막 장비 단계. 그보다 높은 단계의 장비는 이 단계의 모습으로 그린다. 연장은 3단계까지, 무기와 방패는 5단계까지 있다.
+ * 옷(머리, 몸, 발, 겉옷)은 큰길까지의 차림에서는 3단계까지, 굴뚝과 번갯불의 차림을 만든 문명(looks의 late)은 그 시대에 5단계까지 그린다.
+ */
+const LOOK_TIER = 3, LATE_TIER = 5, ARM_TIER = 5;
+const tierOf = (u: Unit, slot: Slot, cap = LOOK_TIER): number => (u.gear[slot] ? Math.min(slot === 'weapon' ? ARM_TIER : cap, ITEMS[u.gear[slot]!.item].tier) : 0);
 
 /** 유닛의 겉모습. 진영, 직업, 시대, 입은 장비가 모두 드러난다. */
 export function lookOf(state: GameState, u: Unit): Look {
   const civ = state.civs[u.civId], c = CIVS[civ.factionId], worn = shown(u); // 갈아입은 의상이 있으면 그 모습이 앞선다.
   // 같은 문명이라도 사람마다, 판마다 살빛과 머리색이 갈린다
   const who = mix(mix(u.id * 31 + u.civId * 7 + civ.factionId.charCodeAt(0)) ^ (state.landSeed ?? 0));
-  return { faction: civ.factionId, job: worn.job ?? u.job, era: worn.era ?? lookEra(civ.era), late: worn.era === undefined ? (Math.max(0, Math.min(civ.era, c.tones.length - 1) - 2) as 0 | 1 | 2) : 0, skin: c.skins[who % c.skins.length], hair: c.hairs[(who >>> 9) % c.hairs.length], head: worn.head ?? tierOf(u, 'head'), body: worn.body ?? tierOf(u, 'body'), feet: tierOf(u, 'feet'), cloak: worn.cloak ?? tierOf(u, 'cloak'), charm: u.gear.charm?.item ?? '', ...(worn.dye ? { dye: worn.dye } : {}) };
+  const late = (worn.era === undefined ? Math.max(0, Math.min(civ.era, c.tones.length - 1) - 2) : 0) as 0 | 1 | 2, cap = late && c.late ? LATE_TIER : LOOK_TIER;
+  return { faction: civ.factionId, job: worn.job ?? u.job, era: worn.era ?? lookEra(civ.era), late, skin: c.skins[who % c.skins.length], hair: c.hairs[(who >>> 9) % c.hairs.length], head: worn.head ?? tierOf(u, 'head', cap), body: worn.body ?? tierOf(u, 'body', cap), feet: tierOf(u, 'feet', cap), cloak: worn.cloak ?? tierOf(u, 'cloak', cap), charm: u.gear.charm?.item ?? '', ...(worn.dye ? { dye: worn.dye } : {}) };
 }
 
 /** 쇠붙이에 비치는 하늘. 해가 있는 쪽이 밝다. */

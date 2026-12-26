@@ -10,8 +10,8 @@ import type { Part } from './types';
 
 // ---------- 신 ----------
 
-const footZ = (u: number) => -0.064 + u * 0.235, footWide = (t: number) => 0.045 + 0.014 * Math.sin(Math.min(1, t * 1.15) * Math.PI);
-const STATIONS = [0, 0.25, 0.5, 0.78, 1];
+export const footZ = (u: number) => -0.064 + u * 0.235, footWide = (t: number) => 0.045 + 0.014 * Math.sin(Math.min(1, t * 1.15) * Math.PI);
+export const STATIONS = [0, 0.25, 0.5, 0.78, 1];
 /** 발 위의 한 자리(앞뒤 z)에서 발의 단면: 가운데 높이, 반 높이, 반 너비. 공통 발과 같은 값이라 걸음이 그대로 맞는다. */
 function footAt(z: number): { cy: number; h: number; w: number } {
   const u = (z + 0.064) / 0.235, t = u <= 0.5 ? u : u <= 0.78 ? 0.5 + (u - 0.5) / 1.12 : 0.75 + (u - 0.78) / 0.88;
@@ -77,7 +77,7 @@ export const shoes: Part = (k, l, p) => {
 
 const BRONZE = '#c98a48', BRONZE_DEEP = '#8a5a2c', BRONZE_LIGHT = '#e0b06a', BRASS = '#d9ab4a', RED = '#a8282c';
 /** 앞에서 뒤로 돌아간 각 (0이 앞, π가 뒤) */
-const turn = (a: number) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+export const turn = (a: number) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
 /** 어깨를 덮은 것이 팔을 따라 들리는 몫. 어깨 천과 어깨 갑옷이 함께 써서 같이 움직인다. */
 const armShare = (v: THREE.Vector3) => ease(Math.abs(v.x), 0.16, 0.3) * (0.3 + 0.5 * ease(v.y, 1.45, 1.3));
 
@@ -244,9 +244,10 @@ const over = (l: Look): [number, number] => (l.body === 3 ? [0.034, 0.015] : l.b
 /**
  * 어깨에 두른 천 한 장. 오른어깨에서 여민다.
  * trim을 주면 아래 끝을 따라 좁은 줄을 짜 넣는다. 줄은 from에서 to까지의 칸에만 넣는다(등 뒤로 자락이 이어지는 겉옷은 앞쪽에만).
+ * more만큼 더 띄운다(굴뚝 시대의 두꺼운 겉옷 위).
  */
-export function shawl(k: SkinKit, l: Look, s: Surface, cols: number, paint: Paint | null, low: (a: number) => number, trim?: Paint, from = -2, to = cols * 0.67): At {
-  const [lift, raise] = over(l);
+export function shawl(k: SkinKit, l: Look, s: Surface, cols: number, paint: Paint | null, low: (a: number) => number, trim?: Paint, from = -2, to = cols * 0.67, more = 0): At {
+  const [base, raise] = over(l), lift = base + more;
   // 판갑옷 위에서는 오른어깨의 좁은 띠가 어깨판 밑으로 파고들지 않게 목 가까이로 걷어 올린다
   const edge = l.body === 3 ? (a: number) => lerp(low(a), Math.max(low(a), 1.482), ease(a, 4.2, 4.4) * ease(a, 5.45, 5.25)) : low;
   const at = drape(edge, lift, 0, TAU, raise);
@@ -276,9 +277,9 @@ export function fleece(k: SkinKit, s: Surface, cols: number, at: At, tone: strin
   });
 }
 /** 오른어깨의 여밈 자리에 장식을 놓는다. */
-export function pin(k: SkinKit, l: Look, s: Surface, make: () => void): void {
+export function pin(k: SkinKit, l: Look, s: Surface, make: () => void, more = 0): void {
   const [lift, raise] = over(l);
-  mount(k, s, 5.5, 1.425 + raise, lift + 0.008, make, 0.7);
+  mount(k, s, 5.5, 1.425 + raise, lift + more + 0.008, make, 0.7);
 }
 /** 둥근 고리에 바늘을 지른 여밈 장식 */
 export const ringPin = (k: SkinKit, color: string, mat: number): SkinKit => k.add(new THREE.TorusGeometry(0.024, 0.0065, 4, 10), color, 'chest', mat).add(facet(new THREE.BoxGeometry(0.07, 0.008, 0.008)), color, 'chest', mat);
