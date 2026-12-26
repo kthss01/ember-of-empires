@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Desk, LIMIT, type Note, type Seat } from '../meet/desk';
 import { open } from '../meet/local.mjs';
 import { playAddress } from '../src/net/address';
 import { PROTOCOL, type ToClient } from '../src/net/protocol';
 import { guest } from '../server/smoke.mjs';
 import { cut, Joiner } from '../src/p2p/pieces';
+import { GuestLine } from '../src/p2p/guest-line';
 import { RoomHost, type FromRoom } from '../src/p2p/room-host';
 import { isCode, type FromDesk } from '../src/p2p/words';
 
@@ -71,6 +72,29 @@ describe('방장의 창이 돌리는 방', () => {
     const b = make(); b.room.hear({ k: 'open', code, stamp: 'abc123', saved }); [0, 3].forEach((id, i) => { b.room.hear({ k: 'come', id }); b.hear(id, { t: 'join', v: PROTOCOL, name: '', code, key: keys[i], b: 'abc123' }); }); b.pass(200);
     expect([0, 3].map(id => b.to(id).filter(m => m.t === 'full').length)).toEqual([1, 1]);
     b.hear(0, { t: 'quit' }); b.hear(3, { t: 'quit' }); b.pass(190_000); expect(b.out).toContainEqual({ k: 'end' });
+  });
+});
+
+describe('손님의 길', () => {
+  /** 가짜 소켓과 가짜 바로 가는 길. 언제 무엇이 닿는지를 시험이 정한다. */
+  class Socket { static OPEN = 1; static last: Socket; readyState = 0; sent: string[] = []; onopen?: () => void; onmessage?: (e: { data: string }) => void; onclose?: () => void; constructor() { Socket.last = this; } send(t: string) { this.sent.push(t); } close() { this.readyState = 3; } open() { this.readyState = 1; this.onopen!(); } hear(m: FromDesk) { this.onmessage!({ data: JSON.stringify(m) }); } }
+  class Channel { readyState = 'connecting'; bufferedAmount = 0; sent: string[] = []; onopen?: () => void; onmessage?: (e: { data: string }) => void; onclose?: () => void; send(t: string) { this.sent.push(t); } close() {} open() { this.readyState = 'open'; this.onopen!(); } }
+  class Pc { static last: Pc; channel = new Channel(); connectionState = 'new'; remoteDescription = null; constructor() { Pc.last = this; } createDataChannel() { return this.channel; } createOffer() { return Promise.resolve({ type: 'offer', sdp: 'v=0' }); } setLocalDescription() { return Promise.resolve(); } close() {} }
+  beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('window', globalThis); vi.stubGlobal('WebSocket', Socket); vi.stubGlobal('RTCPeerConnection', Pc); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const call = () => { const seen: string[] = [], line = new GuestLine('ws://x', 'ABCDE', { open: () => { seen.push('open'); line.send({ t: 'join', v: PROTOCOL, name: '손님', code: 'ABCDE' }); }, say: m => seen.push(m.t), lost: found => seen.push(found ? '방장과 끊김' : '만남 서버에 못 닿음'), wait: () => seen.push('wait') }); return { seen, line, desk: Socket.last }; };
+  it('방장의 답을 바로 가는 길로 들은 뒤에야 만남 서버를 떠난다', () => {
+    const { seen, desk } = call(); desk.open(); desk.hear({ t: 'here', ice: [] });
+    const { channel } = Pc.last; channel.open();
+    // 방장 쪽 길은 아직 열리지 않았을 수 있다. 지금 나가면 방장은 손님이 떠난 줄 알고 길을 닫는다.
+    expect(seen).toEqual(['open']); expect(channel.sent.length).toBeGreaterThan(0); expect(desk.readyState).toBe(1);
+    channel.onmessage!({ data: cut('{"t":"pong","at":1}')[0] }); expect(seen).toEqual(['open', 'pong']); expect(desk.readyState).toBe(3);
+  });
+  it('이어지지 못하면 방을 찾았는지에 따라 까닭을 다르게 알리고, 답이 없으면 끝없이 기다리지 않는다', () => {
+    const a = call(); a.desk.open(); a.desk.hear({ t: 'here', ice: [] }); Pc.last.channel.open(); Pc.last.channel.onclose!(); expect(a.seen).toEqual(['open', '방장과 끊김']);
+    const b = call(); b.desk.onclose!(); expect(b.seen).toEqual(['만남 서버에 못 닿음']);
+    const c = call(); vi.advanceTimersByTime(14_000); expect(c.seen).toEqual([]); vi.advanceTimersByTime(2000); expect(c.seen).toEqual(['만남 서버에 못 닿음']);
+    const d = call(); d.desk.open(); d.desk.hear({ t: 'wait' }); vi.advanceTimersByTime(20_000); expect(d.seen).toEqual(['wait']);
   });
 });
 

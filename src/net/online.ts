@@ -42,6 +42,8 @@ export class Online {
   private strip = el('div', 'panel net-strip');
   private say = '';
   private busy = false;
+  /** 들어가다가 길이 끊겼다. 적은 방 이름 그대로 다시 해 볼 수 있다. */
+  private again = false;
   private menu_ = false;
   private rtt = 0; private pinger = 0; private retry = 0; private tries = 0;
   /** 첫 말. 길이 열리면 보낸다. */
@@ -75,13 +77,13 @@ export class Online {
 
   private connect(first: ToServer): void {
     if (!READY) return;
-    this.line?.close(); this.hello = STAMP && (first.t === 'new' || first.t === 'join') ? { ...first, b: STAMP } : first; this.busy = true;
+    this.line?.close(); this.hello = STAMP && (first.t === 'new' || first.t === 'join') ? { ...first, b: STAMP } : first; this.busy = true; this.again = false;
     const on = {
       open: () => {
         // 거쳐 가던 길에서 바로 가는 길로 옮기면 자리 열쇠로 다시 들어간다.
         if (this.ticket && this.hello?.t === 'join') this.hello = { ...this.hello, code: this.ticket.code, key: this.ticket.key };
         this.send(this.hello!); clearInterval(this.pinger); this.pinger = window.setInterval(() => this.send({ t: 'ping', at: Math.round(performance.now()) }), 2000); },
-      say: (m: ToClient) => this.hear(m), lost: () => this.lost(),
+      say: (m: ToClient) => this.hear(m), lost: (found?: boolean) => this.lost(found),
     };
     this.line = !MEET ? new Line(URL_!, on, import.meta.env.DEV ? badFrom(location.search) : null)
       : first.t === 'new' || this.ticket?.host ? this.hosting(MEET, on)
@@ -99,16 +101,17 @@ export class Online {
   private hosted: HostTicket | null = null;
   private send(m: ToServer): void { this.line?.send(m); }
   private back(): void { const t = this.ticket; if (t) this.connect({ t: 'join', v: PROTOCOL, name: this.name, code: t.code, key: t.key }); }
-  private lost(): void {
-    clearInterval(this.pinger); this.line = null; this.busy = false;
+  private lost(found = false): void {
+    clearInterval(this.pinger); this.line = null; this.busy = false; this.again = !this.ticket && this.hello?.t === 'join';
     if (this.ticket) { this.say = '연결이 끊겼습니다. 다시 잇고 있습니다'; clearTimeout(this.retry); this.retry = window.setTimeout(() => this.back(), this.tries++ ? (MEET ? Math.min(SLOWEST, RETRY * 2 ** Math.min(this.tries - 2, 5)) : RETRY) : FIRST); }
+    else if (found) this.say = '방은 찾았는데 방장의 창과 이어지지 못했습니다. 다시 해 보고, 그래도 안 되면 방장이 창을 열어 두었는지 물어봐 주세요';
     else if (MEET) this.say = '만남 서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요. 하루에 쓸 수 있는 만큼을 다 썼다면 아침 9시에 다시 열립니다';
     else this.say = URL_?.startsWith('wss:') ? '서버에 닿지 못했습니다. 잠시 뒤에 다시 해 주세요' : '서버에 닿지 못했습니다. 멀티 서버가 켜져 있는지 확인해 주세요';
     this.draw();
   }
-  private forget(): void { this.ticket = this.hosted = null; sessionStorage.removeItem(STORE); sessionStorage.removeItem(ROOM); clearTimeout(this.retry); clearInterval(this.pinger); this.line?.close(); this.line = null; this.busy = false; }
+  private forget(): void { this.ticket = this.hosted = null; sessionStorage.removeItem(STORE); sessionStorage.removeItem(ROOM); clearTimeout(this.retry); clearInterval(this.pinger); this.line?.close(); this.line = null; this.busy = this.again = false; }
   /** 판이나 방에서 나간다. 하던 판의 자리는 AI가 맡는다. */
-  leave(): void { this.send({ t: 'quit' }); const inGame = !!this.game; window.setTimeout(() => { this.forget(); this.room = null; this.say = ''; if (inGame) location.reload(); else this.draw(); }, 60); }
+  leave(): void { const { line } = this, inGame = !!this.game; this.send({ t: 'quit' }); window.setTimeout(() => { /* 그사이 다른 방에 들어가고 있으면 건드리지 않는다. */ if (this.line && this.line !== line) return; this.forget(); this.room = null; this.say = ''; if (inGame) location.reload(); else this.draw(); }, 60); }
 
   private hear(m: ToClient): void {
     this.busy = false;
@@ -179,7 +182,7 @@ export class Online {
     const off = this.busy ? ' disabled' : '';
     return `<div class="intro"><h2>함께 하기</h2><p>최대 네 명이 한 판을 함께 합니다. 같은 문명을 고르면 한편입니다.</p>${MEET ? '<p class="dim">방을 만든 사람의 창이 판을 돌리고 친구들은 그 창에 바로 이어집니다. 그래서 서로의 인터넷 주소가 상대에게 보일 수 있습니다. 아는 사람과 해 주세요.</p>' : ''}</div>
       <label class="field"><span>내 이름</span><input type="text" name="name" maxlength="12" autocomplete="off" value="${safe(localStorage.getItem(NAME) ?? '')}"></label>
-      <label class="field"><span>방 이름</span><input type="text" name="code" maxlength="5" autocomplete="off" spellcheck="false" placeholder="받은 다섯 글자"><button type="button" data-do="join"${off}>들어가기</button></label>
+      <label class="field"><span>방 이름</span><input type="text" name="code" maxlength="5" autocomplete="off" spellcheck="false" placeholder="받은 다섯 글자"><button type="button" data-do="join"${off}>${this.again ? '다시 해 보기' : '들어가기'}</button></label>
       <p class="say" role="status">${safe(this.say || (this.busy ? '잇고 있습니다' : ''))}</p>
       <div class="row"><button type="button" data-do="close">뒤로</button><button type="button" class="go" data-do="new"${off}>새 방 만들기</button></div>`;
   }
