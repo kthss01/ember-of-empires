@@ -10,7 +10,7 @@ import { maxHpOf } from './stats';
 import { recomputeTerritory } from './territory';
 import { fillBeasts, fillCamp } from './wild';
 import type { Building, BuildingType, Civ, Difficulty, FactionId, GameState, Mode, ResourceKind, Unit, UnitKind, Vec2 } from './types';
-import { hamletWalls } from './move';
+import { hamletWalls } from './shape';
 import { dist, pushEvent } from './util';
 
 export interface CivSetup { factionId: FactionId; /** 사람이 조종하는 캐릭터 수. 0이면 AI가 하나를 조종한다. */ heroes: number }

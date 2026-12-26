@@ -1,4 +1,4 @@
-import { SIZE, SPACING } from './config';
+import { HAMLET, SIZE, SPACING } from './config';
 import type { Building, BuildingType, Vec2 } from './types';
 import { length } from './util';
 
@@ -73,4 +73,27 @@ function pushBox(b: Building, p: Vec2, body: number, off: number, L: number, T: 
   else nc = (c < 0 ? -1 : 1) * (T + body);
   const to = toWorld(b.pos, b.rot, na + off, nc);
   p.x = to.x; p.z = to.z;
+}
+
+// ---------- 이웃 마을 ----------
+
+/** 둥근 벽. r은 반지름, turn은 등진 방향 */
+export interface Round extends Vec2 { r: number; turn: number }
+/** 이웃 마을의 오두막 셋과 우물. 들어갈 수 없는 둥근 자리로 본다. */
+export function hamletWalls(at: Vec2): Round[] {
+  const back = Math.atan2(at.x, at.z), put = (turn: number, away: number, r: number) => ({ x: at.x + Math.sin(back + turn) * away, z: at.z + Math.cos(back + turn) * away, r, turn: back + turn });
+  return [...HAMLET.huts.map(h => put(h.turn, h.away, 2.4)), put(HAMLET.well.turn, HAMLET.well.away, 1.1)];
+}
+const NONE: Round[] = [];
+/** p에 선 반지름 body의 몸이 닿을 만한 오두막과 우물. 마을이 없거나 멀면 비어 있다. */
+export function wallsNear(town: Vec2 | undefined, p: Vec2, body: number): Round[] {
+  if (!town || Math.abs(p.x - town.x) > 16 + body || Math.abs(p.z - town.z) > 16 + body) return NONE;
+  return hamletWalls(town).filter(w => length(p.x - w.x, p.z - w.z) < w.r + body);
+}
+/** 둥근 벽 밖으로 밀어낸다. */
+export function pushRound(w: Round, p: Vec2, body: number): void {
+  const dx = p.x - w.x, dz = p.z - w.z, d = length(dx, dz), min = w.r + body;
+  if (d >= min) return;
+  const k = d > 0.01 ? min / d : 0;
+  p.x = k ? w.x + dx * k : w.x + min; p.z = w.z + dz * k;
 }
