@@ -18,6 +18,10 @@ describe('화톳마루의 상처', () => {
     expect(h.maxHp).toBeCloseTo(full * (1 - 0.5 * SIEGE.scar.share));
     expect(victories(s, 0).find(v => v.kind === 'conquest')!.share).toBeCloseTo(0.5 * SIEGE.scar.share);
   });
+  it('넷째 공방전부터 화톳마루만 더 크게 다친다', () => {
+    const dealt = (round: number, type: 'hall' | 'house') => { const s = arena(); startSiege(s); s.siege.round = round; const b = type === 'hall' ? hall(s, 1) : makeBuilding(s, 1, 'house', { x: 0, z: 0 }, true), was = b.hp; hurtBuilding(s, b, 100, 0); return was - b.hp; };
+    expect(dealt(3, 'hall')).toBeCloseTo(dealt(1, 'hall')); expect(dealt(4, 'hall')).toBeCloseTo(dealt(1, 'hall') * SIEGE.breach[3]); expect(dealt(5, 'hall')).toBeGreaterThan(dealt(4, 'hall')); expect(dealt(5, 'house')).toBeCloseTo(dealt(1, 'house'));
+  });
   it('상처에는 한도가 있고, 다른 건물에는 남지 않는다', () => {
     const s = arena(); startSiege(s); s.civs[0].techs = [];
     const h = hall(s, 1), full = h.maxHp, b = makeBuilding(s, 1, 'house', { x: 0, z: 0 }, true), max = b.maxHp;

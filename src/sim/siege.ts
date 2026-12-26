@@ -13,7 +13,7 @@ export function stepSiege(state: GameState): void {
     pushEvent(state, '1분 뒤 공방전이 시작됩니다. 용병을 모으고 건물을 고치세요.', null, undefined, 'siege');
   } else if (s.phase === 'warning') {
     state.siege = { phase: 'active', until: s.until + SIEGE.length, round: s.round, ...(s.called && { called: true }) };
-    pushEvent(state, `${s.round}번째 공방전이 시작됐습니다. 이제 건물도 무너집니다.`, null, undefined, 'siege');
+    pushEvent(state, `${s.round}번째 공방전이 시작됐습니다. 이제 건물도 무너집니다.${SIEGE.breach[Math.min(SIEGE.breach.length, s.round) - 1] > 1 ? ' 화톳마루가 전보다 크게 다칩니다.' : ''}`, null, undefined, 'siege');
   } else {
     const next = SIEGE.starts[s.round];
     state.siege = { phase: 'peace', until: next === undefined ? MATCH_SECONDS : Math.max(next - SIEGE.warning, state.time), round: s.round, ...(s.called && { rest: state.time + SIEGE.rest }) };

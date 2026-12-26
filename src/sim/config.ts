@@ -6,9 +6,12 @@ export const TILE = 16;
 export const GRID = 20;
 export const WORLD = TILE * GRID;
 export const MATCH_SECONDS = 75 * 60;
-export const TERRITORY_WIN = 0.55;
-/** 막바지: from부터 to까지 승리의 문턱이 고르게 낮아진다. 땅, 문화, 버티는 초에 곱하는 마지막 값과 화톳마루에 남는 상처의 한도에 더하는 값 */
-export const LATE = { from: 60 * 60, to: 70 * 60, land: 0.8, culture: 0.75, hold: 2 / 3, scar: 0.2 };
+/** 터전 승리에 필요한 땅의 비율. 문명이 둘, 셋, 넷일 때. 여럿이 나눠 가질수록 낮다. */
+export const TERRITORY_WIN = [0.55, 0.45, 0.36];
+/** 정복에 필요한 상대 화톳마루의 수. 문명이 둘, 셋, 넷일 때. 우리 손으로 무너뜨린 것만 센다. 끝까지 홀로 남아도 이긴다. */
+export const HALLS_WIN = [1, 2, 2];
+/** 막바지: from부터 to까지 승리의 문턱이 고르게 낮아진다. 땅, 문화, 버티는 초에 곱하는 마지막 값과 화톳마루에 남는 상처의 한도에 더하는 값. halls는 막바지에 무너뜨린 화톳마루 한 곳을 몇 곳으로 치는가 */
+export const LATE = { from: 60 * 60, to: 70 * 60, land: 0.8, culture: 0.75, hold: 2 / 3, scar: 0.2, halls: 2 };
 
 export const FACTIONS: Record<FactionId, { name: string; color: string; roof: string; motto: string }> = {
   // 아이디는 옛 이름 그대로다. moru 로마, irang 이집트, seori 중국, neoul 아즈텍 (docs/08-civilizations.md)
@@ -40,8 +43,8 @@ export interface Trait {
   spade?: { builder: number; reach: number };
   /** near 안에 모인 용병이 count명 이상이면 받는 피해가 cut만큼 준다. */
   shields?: { near: number; count: number; cut: number };
-  /** 밤에 빨라지는 짓기, 새벽에 밭마다 거두는 양, 더 지을 수 있는 밭 */
-  flood?: { build: number; crop: Cost; farms: number };
+  /** 밤에 빨라지는 짓기, 새벽에 밭마다 거두는 양과 얻는 지식(fields채까지), 더 지을 수 있는 밭 */
+  flood?: { build: number; crop: Cost; lore: { each: number; fields: number }; farms: number };
   /** 금 1을 갚는 곡식과 남겨 두는 곡식 */
   grainPay?: { rate: number; keep: number };
   /** 기념비와 걸작이 every초를 견딜 때마다 문화가 gain씩, max까지 */
@@ -70,11 +73,11 @@ export const TRAITS: Record<FactionId, Trait> = {
   irang: {
     name: '넘침과 거둠', desc: '밤에 빨리 짓고 새벽에 한꺼번에 거둡니다. 용병에게 곡식을 주고, 오래된 기념비가 문화를 더 냅니다',
     perks: [
-      { name: '넘침과 거둠', desc: '밤에는 밭이 쉬는 대신 50% 빨리 짓습니다. 새벽에 밭마다 곡식 100과 섬유 40을 한 번에 거둡니다. 밭을 하나 더 짓습니다' },
+      { name: '넘침과 거둠', desc: '밤에는 밭이 쉬는 대신 50% 빨리 짓습니다. 새벽에 밭마다 곡식 50을 거두고, 강물의 높이를 적어 지식 35를 얻습니다(지식은 밭 넷까지). 밭을 하나 더 짓습니다' },
       { name: '곡식 품삯', desc: '용병 유지비를 금 대신 곡식으로 냅니다. 금 2에 곡식 3. 곡식이 150 아래면 금으로 냅니다' },
       { name: '오래가는 돌', desc: '기념비와 걸작은 5분마다 문화를 10%씩 더 냅니다. 50%까지' },
     ],
-    flood: { build: 0.5, crop: { food: 100, fiber: 40 }, farms: 1 }, grainPay: { rate: 1.5, keep: 150 }, lasting: { every: 300, gain: 0.1, max: 0.5 },
+    flood: { build: 0.5, crop: { food: 50 }, lore: { each: 35, fields: 4 }, farms: 1 }, grainPay: { rate: 1.5, keep: 150 }, lasting: { every: 300, gain: 0.1, max: 0.5 },
   },
   seori: {
     name: '틀과 글', desc: '재료를 나눠 맡겨 빨리 가공하고, 장비를 만들수록 용병이 강해지고, 깨달음의 이득이 큽니다',
@@ -136,6 +139,8 @@ export const SIEGE = {
   rest: 120,
   /** 화톳마루가 입은 피해 가운데 고쳐지지 않는 비율과 그 한도. 공방전이 거듭될수록 정복에 가까워진다. */
   scar: { share: 0.85, max: 0.75 },
+  /** 공방전의 차례마다 화톳마루가 받는 피해에 곱하는 값. 끝을 볼 때가 된 넷째부터 크게 다친다. */
+  breach: [1, 1, 1, 1.35, 1.6],
 };
 
 /** 봉화대가 하나 무너지면 남은 봉화대에 불이 올라, 그 공방전 동안 하나마다 이만큼 배로 더 단단해진다. 한 번에 쓸어 가지 못하고 어디를 칠지 골라야 한다. */

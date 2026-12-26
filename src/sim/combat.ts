@@ -183,13 +183,15 @@ function fell(state: GameState, foe: Unit, blow: Blow): void {
 }
 /** 봉화대가 지금 몇 배로 단단한가. 화면도 이것으로 불이 오른 정도를 그린다. */
 export const rousedOf = (state: GameState, b: Building): number => (b.type === 'outpost' && b.progress >= 1 ? 1 + (state.siege.lost?.[b.civId] ?? 0) * BEACON.rouse : 1);
+/** 지금 공방전에서 화톳마루가 몇 배로 다치는가 */
+export const breachOf = (state: GameState): number => SIEGE.breach[Math.min(SIEGE.breach.length, Math.max(1, state.siege.round)) - 1];
 /** 건물이 다치는 유일한 길 */
 export function hurtBuilding(state: GameState, b: Building, damage: number, civId: number, by: Unit | null = null, at: Vec2 = b.pos): void {
   if (!mayBreak(state, civId, b.civId, b) || (state.civs[civId].wild && b.type === 'hall')) return;
   alarm(state, b.civId, b.pos, `공격받고 있습니다: ${BUILDINGS[b.type].name}`);
   damage /= rousedOf(state, b);
   damage *= 1 + (by ? cardSum(by, 'siege') + (by.vehicleId === null ? perkOf(by.gear.weapon, 'breaker') : 0) : 0);
-  const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * wreckPower(state.civs[civId]);
+  const dealt = damage * (state.time < b.braceUntil ? 0.5 : 1) * wreckPower(state.civs[civId]) * (b.type === 'hall' ? breachOf(state) : 1);
   b.hp -= dealt; b.hurtBy = civId; b.hurtAt = state.time;
   if (b.type === 'hall') {
     const full = b.maxHp / (1 - (b.scar ?? 0));
@@ -644,6 +646,7 @@ export function clearFallen(state: GameState): void {
     bigFell(state, b, by && !by.wild ? by : null);
     if (by && !by.wild && !by.insights.includes('siegecraft')) by.insights.push('siegecraft');
     if (b.type === 'hall') { // 중심을 잃은 문명은 물러나고 땅이 빈다.
+      if (by && !by.wild) by.razed = (by.razed ?? 0) + (state.time >= LATE.from ? LATE.halls : 1);
       for (const x of state.buildings) if (x.civId === b.civId) x.hp = 0;
       for (const u of state.units) if (u.civId === b.civId && u.activity !== 'down') { u.hp = 0; u.activity = 'down'; u.act = null; u.reviveAt = state.time; }
     } else if (b.type === 'outpost' && b.progress >= 1 && by && !by.wild) {

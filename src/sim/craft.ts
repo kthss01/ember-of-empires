@@ -1,7 +1,7 @@
 import { cardSum, jobShare } from './cards';
 import { itemOf, ownMark, specOfItem } from './arms';
 import { BEAT, ERA_NAMES, HERO } from './config';
-import { farmYield, stepTribute, tellFlood, traitOf } from './civs';
+import { farmYield, stepTribute, traitOf, turnFlood } from './civs';
 import { autoSpot, chestSize, deliver, findGear, giveGear, askedFor, bagSize } from './bag';
 import { note } from './combat';
 import { costEntries, GOOD_NAMES, MATERIALS, NODES, payCost, PRODUCE, RECIPES, scaleCost } from './goods';
@@ -209,11 +209,11 @@ export function stepCraft(state: GameState, L: Lookup): void {
   stepTribute(state);
   for (const c of state.civs) if (!c.wild && L.halls[c.id]) {
     c.stock.gold += goldRate(state, c.id) / 60;
-    const crop = farmYield(state, c), garden = powerOf(state, c.id, 'garden') ? 1.6 : 1, got: Cost = {};
+    const crop = farmYield(state, c), garden = powerOf(state, c.id, 'garden') ? 1.6 : 1, got: Cost = {}; let fields = 0;
     for (const [g, n] of costEntries(landYield(state, c.id))) c.stock[g] += n / 60;
     for (const b of L.buildings[c.id]) if (b.progress >= 1) {
       if (b.type === 'workshop') hastenRefine(state, b, refineRate(state, b));
-      else if (b.type === 'farm') for (const [g, n] of costEntries(crop)) { const more = n * levelPower(b) * garden * (1 + linkPower(state, b, 'crop')); c.stock[g] += more; got[g] = (got[g] ?? 0) + more; }
+      else if (b.type === 'farm') { fields++; for (const [g, n] of costEntries(crop)) { const more = n * levelPower(b) * garden * (1 + linkPower(state, b, 'crop')); c.stock[g] += more; got[g] = (got[g] ?? 0) + more; } }
       else if (b.type === 'mine') {
         const node = oreFor(state, b);
         if (!node) continue;
@@ -222,7 +222,7 @@ export function stepCraft(state: GameState, L: Lookup): void {
         if (node.amount < 1e-9) node.amount = 0;
       }
     }
-    tellFlood(state, c, got);
+    turnFlood(state, c, got, fields);
     for (const [g, p] of Object.entries(c.prices) as [Good, number][]) c.prices[g] = settle(g, p);
   }
 }
