@@ -4,13 +4,19 @@ import { PRICES } from '../src/sim/goods';
 import { G, groundAt, landOf } from '../src/sim/land';
 import { mercLimit, tileShare, goldRate, hamletTiles, landTotal, placementProblem } from '../src/sim/territory';
 import { applyCommand } from '../src/sim/step';
-import type { Cost, FactionId, GameState, Good } from '../src/sim/types';
+import type { Cost, FactionId, GameState, Good, Vec2, VehicleType } from '../src/sim/types';
+import type { Ctx } from '../src/sim/bot-body';
+import { campReach } from '../src/sim/bot-fight';
+import { detour } from '../src/sim/bot-visit';
 import { dist, tileIndex } from '../src/sim/util';
-import { hamletWalls } from '../src/sim/move';
+import { hamletWalls } from '../src/sim/shape';
 import { step } from '../src/sim/step';
 import { campCleared, stepVisit, traderHere } from '../src/sim/visit';
 import { createGame } from '../src/sim/world';
-import { rich } from './helpers';
+import { input, rich } from './helpers';
+import { findPath } from '../src/sim/nav';
+import { VEHICLES } from '../src/sim/rides';
+import { makeVehicle } from '../src/sim/vehicle';
 
 const FOUR: FactionId[] = ['neoul', 'moru', 'irang', 'seori'];
 const match = (n: number, seed = 7): GameState => { const s = createGame({ seed, difficulty: 'normal', civs: FOUR.slice(0, n).map(factionId => ({ factionId, heroes: 1 })) }); rich(s); return s; };
@@ -67,6 +73,30 @@ describe('이웃 마을', () => {
     u.pos = { x: w.x - dir.x * 5, z: w.z - dir.z * 5 }; applyCommand(s, { type: 'heroInput', unitId: u.id, input: { dir, sprint: false, work: false, attack: false, block: false, aiming: false, aim: { ...w }, pitch: 0 } });
     for (let i = 0; i < 60; i++) { step(s, 0.05); expect(dist(u.pos, w)).toBeGreaterThan(w.r + 0.2); }
     expect(dist(u.pos, w)).toBeLessThan(4);
+  });
+  it('AI는 가운데 요새를 지나는 곧은 길 대신 다른 길목으로 돌아가고, 요새가 비면 곧장 간다', () => {
+    const s = match(3), at = s.hamlet!.pos, u = heroOf(s, 2), c = { state: s, u } as Ctx, clear = (a: Vec2, b: Vec2) => {
+      let least = Infinity;
+      for (let t = 0; t <= 1; t += 0.01) for (const x of s.camps) if (!x.cleared) least = Math.min(least, dist(x.pos, { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }) - campReach(x));
+      return least;
+    };
+    expect(clear(u.pos, at)).toBeLessThan(0);
+    const via = detour(c, at); expect(via).not.toBe(at); expect(clear(u.pos, via)).toBeGreaterThan(0); expect(clear(via, at)).toBeGreaterThan(0);
+    for (const x of s.camps) x.cleared = true;
+    expect(detour(c, at)).toBe(at);
+  });
+  it('어떤 탈것도 오두막과 우물을 뚫지 못하고, 길찾기도 돌아간다', () => {
+    for (const type of Object.keys(VEHICLES) as VehicleType[]) for (const k of [0, 1, 2, 3]) {
+      const s = match(2); s.units = s.units.filter(u => u.hero); s.nodes = []; s.camps = [];
+      const u = heroOf(s, 0), at = s.hamlet!.pos, w = hamletWalls(at)[k], r = VEHICLES[type].radius, d = dist(w, at), dir = { x: (w.x - at.x) / d, z: (w.z - at.z) / d }, away = w.r + r + 3;
+      const v = makeVehicle(s, 0, type, { x: w.x - dir.x * away, z: w.z - dir.z * away }, Math.atan2(dir.x, dir.z)); v.rider = u.id; u.vehicleId = v.id; u.pos = { ...v.pos };
+      const aim = { x: w.x + dir.x * 30, z: w.z + dir.z * 30 }, from = { ...v.pos };
+      for (let i = 0; i < 120; i++) { applyCommand(s, { type: 'heroInput', unitId: u.id, input: input({ dir, aim }) }); step(s, 0.05); expect(dist(v.pos, w), `${type} ${k}`).toBeGreaterThan(w.r + r - 0.2); }
+      if (type !== 'canoe') expect(dist(v.pos, from), type).toBeGreaterThan(0.5);
+    }
+    const s = match(2), at = s.hamlet!.pos, w = hamletWalls(at)[1], n = dist(w, at), dir = { x: (w.x - at.x) / n, z: (w.z - at.z) / n }, a = { x: w.x - dir.x * 6, z: w.z - dir.z * 6 }, b = { x: w.x + dir.x * 6, z: w.z + dir.z * 6 };
+    const path = [a, ...findPath(s, a, b, 0.5, { civId: 0, breach: false }), b];
+    for (let i = 1; i < path.length; i++) for (let t = 0; t <= 1; t += 0.05) expect(dist(w, { x: path[i - 1].x + (path[i].x - path[i - 1].x) * t, z: path[i - 1].z + (path[i].z - path[i - 1].z) * t })).toBeGreaterThan(w.r);
   });
   it('문명이 둘이나 셋이면 빈 시작 자리 하나에 서고, 그 자리에는 소굴이 없다. 넷이면 없다', () => {
     for (const n of [2, 3]) { const s = match(n), h = s.hamlet!; expect(s.camps.some(c => dist(c.pos, h.pos) < 5)).toBe(false); expect(s.buildings.some(b => dist(b.pos, h.pos) < 20)).toBe(false); }
