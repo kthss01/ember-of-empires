@@ -883,7 +883,7 @@ function frame(now: number): void {
     hear(h, now);
     chronicle.sample(state);
     arriving &&= rig.showing; hud.arriving(arriving);
-  } else if (!running) { demo.tick(dt); rig.stage = demo.stage(now / 1000, innerWidth / innerHeight < 1.5); }
+  } else if (!running) { demo.tick(dt); rig.stage = demo.stage(now / 1000, innerWidth / innerHeight); }
   else if (ended && !calm()) epilogue += dt;
   if (paused) sound.mood({ mode: 'calm', heat: 0, era: state.civs[h.civId].era });
 

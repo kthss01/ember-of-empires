@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SIZE } from '../sim/config';
+import { FACTIONS, SIZE } from '../sim/config';
 import { lookEra, type LookEra } from '../sim/era';
 import { isBlocked } from '../sim/land';
 import { gap, reachOf } from '../sim/shape';
@@ -14,6 +14,8 @@ import { townLook, type Banner, type PropKind, type Road } from './townKit';
 // 소품은 모두 건물의 테두리 밖, 길에서 비켜난 자리에 놓는다. 건물이 들어서면 그 자리의 소품은 사라진다.
 // 시대가 바뀌면 새 모습의 물결(pageant.ts)이 지나간 자리부터 새 마을이 된다. 그래서 놓는 것을 가운데에서 가까운 차례로 늘어놓아 둔다.
 
+/** 문명이 바뀌면(시험 모드) 마을도 다시 놓도록 열쇠에 넣는 차례 */
+const FACTION_IDS = Object.keys(FACTIONS);
 /** 돌을 까는 길이 닿는 건물. 덫이나 망루로 가는 길은 흙길로 둔다. */
 const PAVED = new Set<BuildingType>(['storehouse', 'house', 'workshop', 'barracks', 'market', 'academy', 'stage', 'monument', 'wonder', 'observatory', 'stable', 'siegeyard', 'launchpad', ...WONDER_IDS]);
 /** 길 끝, 건물 앞에 놓는 것. 첫 칸은 첫불, 둘째 칸은 그 뒤 시대 */
@@ -137,7 +139,7 @@ export class Town {
       }
     }
     for (const [civId, sum] of keys) {
-      const civ = state.civs[civId], key = (Math.imul(sum, 31) + lookEra(civ.era) * 7 + (state.landSeed ?? 0)) | 0;
+      const civ = state.civs[civId], key = (Math.imul(sum, 31) + lookEra(civ.era) * 7 + FACTION_IDS.indexOf(civ.factionId) * 101 + (state.landSeed ?? 0)) | 0;
       const v = this.views.get(civId);
       const hall = v ? null : state.buildings.find(b => b.civId === civId && b.type === 'hall');
       if (!v && !hall) continue;
