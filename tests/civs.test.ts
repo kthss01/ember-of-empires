@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDINGS, DAY, FACTIONS, HERO, TICK, TILE, TRAITS } from '../src/sim/config';
-import { ageOf, arsenalOf, divisionOf, farmYield, traitOf, tributeOf, wallOfShields } from '../src/sim/civs';
+import { ageOf, arsenalOf, divisionOf, farmYield, turnFlood, traitOf, tributeOf, wallOfShields } from '../src/sim/civs';
 import { hurtBuilding, hurtUnit } from '../src/sim/combat';
 import { PRODUCE } from '../src/sim/goods';
 import { ownerAt } from '../src/sim/law';
@@ -81,9 +81,11 @@ describe('이집트', () => {
   it('밤에는 밭이 쉬고 짓기가 빨라지며, 새벽에 한꺼번에 거둔다', () => {
     const { s, me, at } = land(EGYPT); done(s, 0, 'farm', { x: at.x + 13, z: at.z }); me.job = 'builder';
     const day = buildRate(s, me); s.time = night; expect(buildRate(s, me)).toBeGreaterThan(day * 1.15);
-    const food = s.civs[0].stock.fiber; run(s, 20); expect(s.civs[0].stock.fiber).toBeCloseTo(food);
-    s.time = dawn - 1.5; run(s, 3); expect(s.civs[0].stock.fiber - food).toBeGreaterThanOrEqual(flood!.crop.fiber!); expect(s.civs[0].stock.fiber - food).toBeLessThan(flood!.crop.fiber! + 1);
-    expect(s.events.some(e => e.civId === 0 && e.text.includes('물이 빠졌습니다'))).toBe(true);
+    const was = { ...s.civs[0].stock }, grain = () => s.civs[0].stock.food; run(s, 20); expect(s.civs[0].stock.fiber).toBeCloseTo(was.fiber);
+    s.time = dawn - 1.5; const before = grain(), wise = s.civs[0].knowledge; run(s, 3); expect(grain() - before).toBeGreaterThan(flood!.crop.food! - 3); expect(grain() - before).toBeLessThan(flood!.crop.food! + 3);
+    expect(s.civs[0].knowledge - wise).toBeGreaterThanOrEqual(flood!.lore.each); expect(s.civs[0].knowledge - wise).toBeLessThan(flood!.lore.each + 5);
+    s.time = dawn; const had = s.civs[0].knowledge; turnFlood(s, s.civs[0], {}, 9); expect(s.civs[0].knowledge - had).toBe(flood!.lore.each * flood!.lore.fields);
+    expect(s.events.find(e => e.civId === 0 && e.text.includes('물이 빠졌습니다'))!.text).not.toMatch('섬유');
     const after = s.civs[0].stock.fiber; run(s, 30); expect(s.civs[0].stock.fiber - after).toBeLessThan(5);
   });
   it('다른 문명의 밭은 밤에도 그대로 낸다', () => {

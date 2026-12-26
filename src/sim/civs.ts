@@ -47,12 +47,15 @@ export function farmYield(s: GameState, c: Civ): Cost {
   if (flood && now > 0 && isNight(now - 1)) for (const [g, n] of costEntries(flood.crop)) out[g] = (out[g] ?? 0) + n;
   return out;
 }
-/** 물이 넘치고 빠지는 때를 알린다 (1초에 한 번). got은 이번에 밭에서 거둔 것 */
-export function tellFlood(s: GameState, c: Civ, got: Cost): void {
-  const now = Math.floor(s.time);
-  if (!traitOf(c).flood || now < 1 || isNight(now) === isNight(now - 1)) return;
+/** 물이 넘치고 빠지는 때를 알리고, 새벽에는 강물의 높이를 적어 지식을 얻는다 (1초에 한 번). got은 이번에 밭에서 거둔 것, fields는 다 지은 밭의 수 */
+export function turnFlood(s: GameState, c: Civ, got: Cost, fields: number): void {
+  const now = Math.floor(s.time), flood = traitOf(c).flood;
+  if (!flood || now < 1 || isNight(now) === isNight(now - 1)) return;
   if (isNight(now)) pushEvent(s, '강물이 넘쳤습니다. 새벽까지 밭이 쉬고 짓기가 빨라집니다', c.id);
-  else if (costEntries(got).length) pushEvent(s, `물이 빠졌습니다. 밭에서 거둔 것: ${costEntries(got).map(([g, n]) => `${GOOD_NAMES[g]} ${Math.round(n)}`).join(', ')}`, c.id, undefined, 'reward');
+  else if (fields > 0) {
+    const lore = flood.lore.each * Math.min(flood.lore.fields, fields); c.knowledge += lore;
+    pushEvent(s, `물이 빠졌습니다. 밭에서 거둔 것: ${costEntries(got).filter(([, n]) => n >= 1).map(([g, n]) => `${GOOD_NAMES[g]} ${Math.round(n)}`).join(', ')}. 강물의 높이를 적어 지식 ${lore}`, c.id, undefined, 'reward');
+  }
 }
 /** 금 due만큼의 품삯을 곡식과 금으로 나눈 것. 남겨 둘 곡식은 건드리지 않는다. */
 export function splitPay(c: Civ, due: number): { food: number; gold: number } {

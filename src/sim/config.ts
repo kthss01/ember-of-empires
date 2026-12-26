@@ -43,8 +43,8 @@ export interface Trait {
   spade?: { builder: number; reach: number };
   /** near 안에 모인 용병이 count명 이상이면 받는 피해가 cut만큼 준다. */
   shields?: { near: number; count: number; cut: number };
-  /** 밤에 빨라지는 짓기, 새벽에 밭마다 거두는 양, 더 지을 수 있는 밭 */
-  flood?: { build: number; crop: Cost; farms: number };
+  /** 밤에 빨라지는 짓기, 새벽에 밭마다 거두는 양과 얻는 지식(fields채까지), 더 지을 수 있는 밭 */
+  flood?: { build: number; crop: Cost; lore: { each: number; fields: number }; farms: number };
   /** 금 1을 갚는 곡식과 남겨 두는 곡식 */
   grainPay?: { rate: number; keep: number };
   /** 기념비와 걸작이 every초를 견딜 때마다 문화가 gain씩, max까지 */
@@ -73,11 +73,11 @@ export const TRAITS: Record<FactionId, Trait> = {
   irang: {
     name: '넘침과 거둠', desc: '밤에 빨리 짓고 새벽에 한꺼번에 거둡니다. 용병에게 곡식을 주고, 오래된 기념비가 문화를 더 냅니다',
     perks: [
-      { name: '넘침과 거둠', desc: '밤에는 밭이 쉬는 대신 50% 빨리 짓습니다. 새벽에 밭마다 곡식 100과 섬유 40을 한 번에 거둡니다. 밭을 하나 더 짓습니다' },
+      { name: '넘침과 거둠', desc: '밤에는 밭이 쉬는 대신 50% 빨리 짓습니다. 새벽에 밭마다 곡식 50을 거두고, 강물의 높이를 적어 지식 35를 얻습니다(지식은 밭 넷까지). 밭을 하나 더 짓습니다' },
       { name: '곡식 품삯', desc: '용병 유지비를 금 대신 곡식으로 냅니다. 금 2에 곡식 3. 곡식이 150 아래면 금으로 냅니다' },
       { name: '오래가는 돌', desc: '기념비와 걸작은 5분마다 문화를 10%씩 더 냅니다. 50%까지' },
     ],
-    flood: { build: 0.5, crop: { food: 100, fiber: 40 }, farms: 1 }, grainPay: { rate: 1.5, keep: 150 }, lasting: { every: 300, gain: 0.1, max: 0.5 },
+    flood: { build: 0.5, crop: { food: 50 }, lore: { each: 35, fields: 4 }, farms: 1 }, grainPay: { rate: 1.5, keep: 150 }, lasting: { every: 300, gain: 0.1, max: 0.5 },
   },
   seori: {
     name: '틀과 글', desc: '재료를 나눠 맡겨 빨리 가공하고, 장비를 만들수록 용병이 강해지고, 깨달음의 이득이 큽니다',
