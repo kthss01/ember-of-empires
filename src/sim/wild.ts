@@ -15,6 +15,7 @@ import { batter, brawl, circle, endTurn, isRanged, leaveDanger, makeNpc, mindOf,
 import { gap, isBarrier } from './shape';
 import { STONE } from './shots';
 import { damageOf, maxHpOf, weaponOf } from './stats';
+import { campCleared } from './visit';
 import type { Building, Camp, Cost, Era, GameState, Grade, ItemId, Mind, Unit, UnitKind, Vec2 } from './types';
 import { clamp, dist, length, nearest, pushEvent, random } from './util';
 
@@ -66,7 +67,7 @@ function reward(state: GameState, camp: Camp, civId: number): void {
   if (camp.level === 1 && random(state) < 0.35) got.gem = 1;
   if (camp.level > 1 || camp.era) for (const [g, n] of costEntries(SPOILS[era])) got[g] = (got[g] ?? 0) + n * camp.level;
   for (const [g, n] of costEntries(got)) civ.stock[g] += n;
-  civ.deeds.camps++;
+  civ.deeds.camps++; campCleared(state, civ.id);
   campCards(state, camp.level, civId, camp.pos);
   const near = people(state).filter(u => u.hero && u.civId === civId && dist(u.pos, camp.pos) < 32);
   let gear = '';

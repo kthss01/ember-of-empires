@@ -1,4 +1,4 @@
-import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FOLK, GRID, LAND, LINE_MAX, RUIN, SIZE, SPACING, TILE, UPGRADE, WORLD } from './config';
+import { BUILDINGS, ERA_IDS, ERA_NAMES, ERAS, FOLK, GRID, HAMLET, LAND, LINE_MAX, RUIN, SIZE, SPACING, TILE, UPGRADE, WORLD } from './config';
 import { extraLimit, mayCamp } from './civs';
 import { heightOf, landOf, sample, siteProblem, type Land } from './land';
 import { along, between, corners, gapTo, isBarrier, toLocal, toWorld } from './shape';
@@ -18,6 +18,7 @@ export function recomputeTerritory(state: GameState): void {
   for (const b of claims) for (const i of claimedTiles(b.type, b.pos, b.level)) if (next[i] === -1) next[i] = b.civId;
   const { livable } = landOf(state); // 거의 물이나 벼랑뿐인 칸은 영토가 되지 않는다.
   for (let i = 0; i < next.length; i++) if (!livable[i]) next[i] = -1;
+  for (const i of hamletTiles(state)) next[i] = -1;
   if (next.some((v, i) => v !== state.tiles[i])) { state.tiles = next; state.tileVersion++; }
 }
 
@@ -33,18 +34,29 @@ export function claimedTiles(type: BuildingType, at: Vec2, level = 1): number[] 
   return out;
 }
 
+/** 이웃 마을과 그 둘레의 칸. 누구의 땅도 되지 않는다. */
+export function hamletTiles(state: Pick<GameState, 'hamlet' | 'landSeed'>): number[] {
+  const at = state.hamlet?.pos;
+  if (!at) return [];
+  const c = tileIndex(at), cx = c % GRID, cz = Math.floor(c / GRID), out: number[] = [], { livable } = landOf(state);
+  for (let z = cz - HAMLET.ring; z <= cz + HAMLET.ring; z++) for (let x = cx - HAMLET.ring; x <= cx + HAMLET.ring; x++) if (x >= 0 && z >= 0 && x < GRID && z < GRID && livable[z * GRID + x]) out.push(z * GRID + x);
+  return out;
+}
+/** 땅의 몫을 셀 때 나누는 칸 수. 아무도 가질 수 없는 칸은 뺀다. */
+export const landTotal = (state: Pick<GameState, 'hamlet' | 'landSeed'>): number => landOf(state).livableCount - hamletTiles(state).length;
+
 export function tileCount(state: GameState, civId: number): number {
   let n = 0;
   for (const t of state.tiles) if (t === civId) n++;
   return n;
 }
-export const tileShare = (state: GameState, civId: number): number => tileCount(state, civId) / landOf(state).livableCount;
+export const tileShare = (state: GameState, civId: number): number => tileCount(state, civId) / landTotal(state);
 
 /** 땅 말고 장터가 1분에 버는 금 (단계마다 절반씩 늘어난다) */
 export const MARKET_GOLD = 4;
-/** 1분에 들어오는 금: 땅에서 걷는 금과 장터 */
+/** 1분에 들어오는 금: 땅에서 걷는 금과 장터, 이웃 마을 */
 export function goldRate(state: GameState, civId: number): number {
-  return (tileCount(state, civId) * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1) + (powerOf(state, civId, 'market') + linkedPower(state, civId, 'market', 'gold')) * MARKET_GOLD) * (powerOf(state, civId, 'lighthouse') ? 1.4 : 1);
+  return (tileCount(state, civId) * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1) + (powerOf(state, civId, 'market') + linkedPower(state, civId, 'market', 'gold')) * MARKET_GOLD) * (powerOf(state, civId, 'lighthouse') ? 1.4 : 1) + (state.hamlet?.friend === civId ? HAMLET.gold : 0);
 }
 /** 땅 안의 자원에서 1분에 저절로 모이는 것. 캘 줄 아는 자원만 모이고, 바닥나 다시 자라는 자리도 그대로 준다. */
 export function landYield(state: GameState, civId: number): Cost {
@@ -58,7 +70,7 @@ export function landYield(state: GameState, civId: number): Cost {
 }
 /** 고용할 수 있는 용병 수: 시대, 살림집, 넓힌 땅, 진법 */
 const mercRoom = (state: GameState, civId: number): number =>
-  ERAS[state.civs[civId].era].mercs + Math.floor(powerOf(state, civId, 'house') + 1e-9) + Math.floor(tileCount(state, civId) / LAND.step) + (knows(state.civs[civId], 'drill') ? 2 : 0);
+  ERAS[state.civs[civId].era].mercs + Math.floor(powerOf(state, civId, 'house') + 1e-9) + Math.floor(tileCount(state, civId) / LAND.step) + (knows(state.civs[civId], 'drill') ? 2 : 0) + (state.hamlet?.friend === civId ? HAMLET.mercs : 0);
 
 const crowd = (state: GameState): number => clamp(state.civs.filter(c => !c.wild).length, 2, 4);
 /** 주민의 수: 처음 몇 명에 다 지은 살림집마다 한 명, 시대마다 정한 한도까지 */
@@ -74,7 +86,7 @@ export const mercFull = (state: GameState, civId: number): boolean => mercRoom(s
 /** 땅이 지금 주는 이득. culture는 문화 배율에 더해지는 값, goods는 1분에 저절로 모이는 자원, next는 건물 한도와 용병 자리가 하나 더 늘 때까지 남은 칸 */
 export interface LandGains { tiles: number; share: number; gold: number; study: number; culture: number; goods: Cost; limit: number; mercs: number; next: number }
 export function landGains(state: GameState, civId: number): LandGains {
-  const tiles = tileCount(state, civId), share = tiles / landOf(state).livableCount, step = Math.floor(tiles / LAND.step);
+  const tiles = tileCount(state, civId), share = tiles / landTotal(state), step = Math.floor(tiles / LAND.step);
   return { tiles, share, gold: tiles * LAND.gold * (state.civs[civId].policy === 'trade' ? 1.6 : 1), study: LAND.study * share, culture: LAND.culture * share, goods: landYield(state, civId), limit: step, mercs: step, next: LAND.step - (tiles % LAND.step) };
 }
 
@@ -155,6 +167,7 @@ export function siteIssue(state: GameState, civId: number, type: BuildingType, a
   const land = landOf(state), rough = siteProblem(land, at, isBarrier(type) ? 0.4 : spec.radius + 0.4), edge = edgeIssue(land, type, at, rot);
   if (rough || edge) return { ...edge, text: rough ?? edge!.text };
   if (!land.livable[i]) return only('살 만한 땅이 아닙니다');
+  if (state.hamlet && hamletTiles(state).includes(i)) return only('이웃 마을의 땅입니다');
   const owner = state.tiles[i];
   if (owner !== civId && !(type === 'outpost' && ruinFor(state, civId, at)) && !mayCamp(state, civId, type, at)) {
     if (owner !== -1) return only('다른 문명의 영토입니다');

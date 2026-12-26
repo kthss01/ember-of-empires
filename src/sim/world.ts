@@ -1,5 +1,5 @@
 import { firstCards, newBook } from './cards';
-import { GRID, HERO, noStock } from './config';
+import { GRID, HAMLET, HERO, noStock, TRADER } from './config';
 import { BUILDINGS } from './config';
 import { buildingHp } from './era';
 import { settle } from './folk';
@@ -10,7 +10,8 @@ import { maxHpOf } from './stats';
 import { recomputeTerritory } from './territory';
 import { fillBeasts, fillCamp } from './wild';
 import type { Building, BuildingType, Civ, Difficulty, FactionId, GameState, Mode, ResourceKind, Unit, UnitKind, Vec2 } from './types';
-import { pushEvent } from './util';
+import { hamletWalls } from './move';
+import { dist, pushEvent } from './util';
 
 export interface CivSetup { factionId: FactionId; /** 사람이 조종하는 캐릭터 수. 0이면 AI가 하나를 조종한다. */ heroes: number }
 export interface GameSetup { seed: number; civs: CivSetup[]; difficulty?: Difficulty; mode?: Mode }
@@ -71,7 +72,13 @@ export function createGame(setup: GameSetup): GameState {
   for (const at of land.relics) state.relics.push({ id: state.nextId++, pos: { ...at }, found: null, progress: 0 });
   for (const n of land.nodes) node(n.kind, n.at);
   // 아무도 시작하지 않은 자리는 소굴이 지키는 빈 터다. 금이 더 있어 가장 좋은 두 번째 터전이 된다.
-  for (const at of STARTS.slice(setup.civs.length)) {
+  // 그 가운데 하나에는 소굴 대신 이웃 마을이 선다. 문명이 둘이면 두 자리가 똑같이 머니 씨앗으로 고른다.
+  const empty = STARTS.slice(setup.civs.length), town = state.mode === 'match' && empty.length ? empty[Math.abs(setup.seed | 0) % empty.length] : null;
+  if (town) state.hamlet = { pos: { ...town }, ask: null, nextAt: HAMLET.every, bond: setup.civs.map(() => 0), friend: null, round: 0 };
+  if (town) state.nodes = state.nodes.filter(n => !hamletWalls(town).some(w => dist(w, n.pos) < w.r + 1)); // 오두막에 깔린 자원은 치운다
+  if (state.mode === 'match') state.trader = { nextAt: TRADER.first, walked: setup.civs.map(() => 0), visit: null };
+  for (const at of empty) {
+    if (at === town) continue;
     camp(2, at, 700);
     for (const [x, z] of [[9, 3], [-4, 9]]) node('gold', { x: at.x + x * Math.sign(at.x), z: at.z + z * Math.sign(at.z) });
   }

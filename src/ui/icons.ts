@@ -65,6 +65,7 @@ const RIDE: Record<VehicleType, string> = {
   truck: '<path d="M2 8h11v8H2zM13 11h5l4 3v3h-9"/><circle cx="6" cy="18" r="2.500"/><circle cx="17" cy="18" r="2.500"/>', armoured: '<path d="M2 15 5 10h13l4 5-2 2H4zM8 10V6h6v4M14 8h8"/><circle cx="7" cy="18" r="2.500"/><circle cx="17" cy="18" r="2.500"/>',
   tank: '<path d="M4 12h15l3 4-3 4H5l-3-4zM7 12V7h8l1 5M15 9h8"/><circle cx="7" cy="16" r="1.500"/><circle cx="12" cy="16" r="1.500"/><circle cx="17" cy="16" r="1.500"/>' };
 const UI = {
+  swap: '<path d="M4 8h15l-4-4M20 16H5l4 4"/>',
   card: '<path d="M8 5h11v15H8zM8 8 4 9l3 11 1-.3M13.5 8.500l2.500 4-2.500 4-2.500-4z"/>',
   bag: '<path d="M5 9h14l1 12H4zM8 9a4 5 0 0 1 8 0M9 14h6"/>', map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/>', trophy: '<path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 5 4 5m10-5h4q0 5-4 5M12 14v4m-4 3h8"/>', gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M18 6l-2 2m-8 8-2 2"/>',
   lock: '<path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"/>', shield: '<path d="M12 3 5 6v6q0 6 7 9 7-3 7-9V6z"/>', skull: '<path d="M5 12a7 8 0 1 1 14 0l-2 4v4H7v-4z"/><circle class="f" cx="9.5" cy="12" r="1.5"/><circle class="f" cx="14.5" cy="12" r="1.5"/>', sun: TECH.calendar, moon: '<path d="M16 3a9 9 0 1 0 5 12Q12 15 16 3z"/>', clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l4 2"/>',

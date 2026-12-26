@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BARRIER, BODY, BUILDINGS } from '../sim/config';
+import { hamletWalls } from '../sim/move';
 import { isBarrier, toLocal } from '../sim/shape';
 import type { StyleId, Building, GameState, Unit, Vec2 } from '../sim/types';
 import { clamp, length } from '../sim/util';
@@ -252,6 +253,7 @@ export class Rig {
   /** 시야 가까이 있는 건물만 추린다. */
   private gather(state: GameState, at: P3): void {
     this.blocks.length = 0;
+    if (state.hamlet) for (const w of hamletWalls(state.hamlet.pos)) if (w.r > 2) this.blocks.push({ id: -1, pos: w, top: heightAt(w.x, w.z) + 3, radius: w.r, rot: null });
     for (const b of state.buildings) {
       if (b.progress < 0.3 || length(b.pos.x - at.x, b.pos.z - at.z) > 70) continue;
       const line = isBarrier(b.type), era = state.civs[b.civId].era, key = `${b.type}${era}${state.civs[b.civId].factionId}${b.level}`;
@@ -275,7 +277,7 @@ export class Rig {
       if (gap <= 0) { t = s; air = false; break; }
       step = Math.max(0.3, Math.min(3, gap * 0.6));
     }
-    for (const b of this.blocks) { const h = hitBlock(o, d, b); if (h > start && h < t) { t = h; buildingId = b.id; air = false; } }
+    for (const b of this.blocks) { const h = hitBlock(o, d, b); if (h > start && h < t) { t = h; buildingId = b.id < 0 ? null : b.id; air = false; } }
     for (const u of state.units) {
       if (u.id === hero.id || u.activity === 'down' || u.inside !== undefined || (hero.vehicleId !== null && u.vehicleId === hero.vehicleId)) continue; // 함께 탄 사람은 겨누지 않는다.
       const p = shown.get(u.id) ?? u.pos, base = heightAt(p.x, p.z);

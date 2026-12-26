@@ -2,7 +2,6 @@ import { feastFor, feastProblem, holdFor, launchProblem, WORLD_FEAST } from '../
 import { isBig } from '../sim/wonders';
 import { BUILDINGS, ERA_NAMES, FACTIONS, HERO, LAST_ERA, POLICIES, STAGES, UPGRADE } from '../sim/config';
 import { extraLimit } from '../sim/civs';
-import { landOf } from '../sim/land';
 import { moveCost, moveProblem, stageNeeds, stageOf, upgradeCost } from '../sim/build';
 import { linksOf } from '../sim/links';
 import { cookCost } from '../sim/survival';
@@ -15,7 +14,7 @@ import { DISHES, HIRABLE, NPCS, VEHICLES, WEAPONS } from '../sim/items';
 import { mercLimit, mercPrice, upkeepOf } from '../sim/merc';
 import { gap, isBarrier } from '../sim/shape';
 import { knows, TECHS } from '../sim/techs';
-import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
+import { buildingLimit, buildingLock, canAfford, landTotal } from '../sim/territory';
 import { baseOf, rideFor } from '../sim/rides';
 import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Good, ItemId, Policy, Unit, VehicleType } from '../sim/types';
 import { cultureGoal, landGoal, victories } from '../sim/victory';
@@ -27,9 +26,10 @@ import { buildingIcon, dishIcon, goodIcon, uiIcon, unitIcon, vehicleIcon } from 
 import { jobsHtml } from './jobs-window';
 import { TechView } from './tech-window';
 import { SandboxView, TEST_TABS, type TestPage, type Trial } from './sandbox-window';
+import { visitHtml, visitNear, visitTitle } from './visit-window';
 import { BUILD_GROUPS, landTiles, marketPrice, mercs, needs, ownCount } from './read';
 
-export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place' | 'test';
+export type WinId = 'bag' | 'card' | 'tech' | 'job' | 'victory' | 'build' | 'place' | 'test' | 'visit';
 export interface WindowHooks {
   send(cmd: Command): boolean;
   /** 지을 건물을 골랐다. */
@@ -44,7 +44,7 @@ export interface WindowHooks {
 interface Ctx { state: GameState; hero: Unit; civ: Civ }
 interface Tab { id: string; name: string }
 
-const TITLES: Record<Exclude<WinId, 'place'>, string> = { bag: '가방과 장비', card: '카드', tech: '문명', job: '직업', victory: '승리', build: '짓기', test: '시험 창' };
+const TITLES: Record<Exclude<WinId, 'place' | 'visit'>, string> = { bag: '가방과 장비', card: '카드', tech: '문명', job: '직업', victory: '승리', build: '짓기', test: '시험 창' };
 
 /** 건물마다 열리는 창의 탭 */
 const PLACE_TABS: Partial<Record<BuildingType, Tab[]>> = {
@@ -139,6 +139,7 @@ export class Windows {
       const b = state.buildings.find(x => x.id === this.placeId);
       if (!b || gap(b, hero.pos) > HERO.near + 1.5) return this.close(); // 멀어지면 저절로 닫힌다.
     }
+    if (this.open === 'visit' && !visitNear(state, hero)) return this.close();
     this.acts = [];
     const html = this.render(c);
     this.root.className = `win card w-${this.open}`;
@@ -177,6 +178,7 @@ export class Windows {
         const tabs = [{ id: 'tech', name: '기술' }, { id: 'policy', name: '정책' }], tab = this.tab('tech', tabs);
         return this.head(`${ERA_NAMES[c.civ.era]} 시대`, uiIcon('book'), tabs, tab, 'tech', `<span class="note">지식 <b>${Math.floor(c.civ.knowledge)}</b> <small>1분에 +${Math.round(studyRate(c.state, c.civ) * 60)}</small></span>`) + (tab === 'tech' ? this.techs.render(c.state, c.civ, this.tools) : this.policy(c));
       }
+      case 'visit': { const kind = visitNear(c.state, c.hero)!; return this.head(visitTitle(kind), uiIcon(kind === 'trader' ? 'swap' : 'follow'), [], '', 'visit') + visitHtml(c.state, c.hero, kind, this.tools); }
       case 'place': return this.place(c, c.state.buildings.find(b => b.id === this.placeId)!);
     }
   }
@@ -280,7 +282,7 @@ export class Windows {
   private jobs(c: Ctx): string { return jobsHtml(c.state, c.hero, this.tools); }
   private victory(c: Ctx): string {
     const civs = c.state.civs.filter(x => !x.wild), views = civs.map(x => victories(c.state, x.id));
-    return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 하나에 가장 가까이 간 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(landOf(c.state).livableCount * landGoal(c.state.time))}칸이 필요합니다.</p>`;
+    return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 하나에 가장 가까이 간 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(landTotal(c.state) * landGoal(c.state.time))}칸이 필요합니다.</p>`;
   }
 
   // ---------- 짓기 ----------

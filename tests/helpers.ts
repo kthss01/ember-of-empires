@@ -17,7 +17,7 @@ export const rich = (s: GameState): void => { for (const c of s.civs) if (!c.wil
 /** 평평한 빈 땅에 두 본진이 가까이 선 판. 자원, 야만인, 주민을 치우고 상대 AI를 멈춘다. 규칙 하나만 볼 때 쓴다. */
 export function arena(): GameState {
   const s = game();
-  s.units = s.units.filter(u => u.kind === 'hero'); s.nodes = []; s.camps = []; s.relics = [];
+  s.units = s.units.filter(u => u.kind === 'hero'); s.nodes = []; s.camps = []; s.relics = []; delete s.trader; delete s.hamlet;
   for (const c of s.civs) delete c.folk;
   for (const u of s.units) u.bot = u.bot && { ...u.bot, thinkAt: 1e9 };
   delete s.landSeed;

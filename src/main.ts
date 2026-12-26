@@ -54,6 +54,8 @@ import { dropAngle, josa, otherWeapon, quickDish, stationNear } from './ui/read'
 import { loadSettings, saveSettings, type Settings } from './ui/settings';
 import { StartScreen, veilFor, type StartChoice } from './ui/start-screen';
 import { doneText, openText, USES } from './ui/uses';
+import { visitNear, visitText } from './ui/visit-window';
+import { favorProblem } from './sim/visit';
 import { dayNews, HORSE_RUN, siegeNews, Watcher, type Signal } from './ui/watch';
 import { levelNews } from './ui/cards-window';
 import { rankNews } from './ui/jobs-window';
@@ -514,7 +516,9 @@ const keys: Keys = new Keys((code, e) => {
     if (working(h)) { send({ type: 'beat', unitId: heroId }); return; }
     const v = steed(h);
     if (v && v.rider === h.id && (v.tow !== undefined || hitchNear(state, v))) { send({ type: 'hitch', unitId: heroId }); return; }
-    const b = stationNear(state, h);
+    const b = stationNear(state, h), visit = visitNear(state, h);
+    if (visit === 'hamlet' && !favorProblem(state, h)) { if (send({ type: 'favor', unitId: heroId })) sound.play('equip'); return; }
+    if (visit) return openWindow('visit');
     if (b) openWindow('place', b.id); else refuse('가까이에 우리 건물이 없습니다');
   }
 });
@@ -757,7 +761,9 @@ function promptsFor(h: Unit, site: Building | null): Prompt[] {
   const nook = busy || site || node || lost ? null : nookNear(state, lookup(state), h);
   if (nook) out.push({ html: nook.wait > 0 ? `${Math.ceil(nook.wait)}초 뒤에 다시 거둘 수 있습니다` : autoWork && nook.kind === 'rest' ? '쉬는 중' : `${k('E')} ${press}${{ reap: '밭 거두기', read: '책 읽기', rest: '문간에서 쉬기' }[nook.kind]}` });
   const b = !busy && stationNear(state, h), ride = !busy && mountNear(state, h);
-  if (b) out.push({ html: `${k('F')} ${openText(b)}` });
+  const visit = busy ? null : visitNear(state, h);
+  if (visit) out.push({ html: `${k('F')} ${visitText(state, h, visit)}` });
+  if (b && !visit) out.push({ html: `${k('F')} ${openText(b)}` });
   if (ride) out.push({ html: `${k('R')} ${VEHICLES[ride.type].name} 타기` });
   else {
     const prey = busy ? null : seizable(state, h), mend = site || node ? null : mendable(state, h);
