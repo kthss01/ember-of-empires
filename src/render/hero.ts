@@ -146,6 +146,8 @@ interface Hero {
 
 export class Heroes {
   readonly group = new THREE.Group();
+  /** 보여 주려고 조용히 세워 둔 사람의 번호(시작 화면). 놀이 중에는 null이다. */
+  posed: number | null = null;
   private list = new Map<number, Hero>();
   private models = new Map<string, ReturnType<typeof heroModel>>();
 
@@ -198,6 +200,8 @@ export class Heroes {
       if (!model) this.models.set(key, (model = heroModel(look)));
       h.key = key; h.body.geometry = model.body; h.shade.geometry = model.shade;
     }
+    // 새 판이나 다른 자리로 한 번에 옮겨졌으면 거기까지 달려온 것으로 치지 않는다
+    if (Math.hypot(s.x - h.x, s.z - h.z) > 3) { h.x = s.x; h.z = s.z; h.f = s.f; h.vf = h.vs = h.turn = 0; }
     // 화면에 보이는 자리의 변화에서 빠르기를 잰다
     const step = Math.max(dt, 1e-3), dx = (s.x - h.x) / step, dz = (s.z - h.z) / step, sin = Math.sin(s.f), cos = Math.cos(s.f), k = 1 - Math.exp(-dt * 10);
     h.vf += (dx * sin + dz * cos - h.vf) * k; h.vs += (dx * cos - dz * sin - h.vs) * k;
@@ -323,7 +327,7 @@ export class Heroes {
       cut: held && !act?.club ? cut : null, tool: reach, slip: drawn && weapon === 'spear' ? SLIP : 0, rest: act ? Math.max(0, act.until - now) : 0,
       held, support, ready: h.ready * (inHand ? 0 : 1), load: full * (working ? 0.3 : 1), draw: weapon === 'bow' && !arms.draw && !reloadingOf(u, now) ? 1 : u.draw, pitch: u.hero?.pitch ?? 0,
       dodge: act?.kind === 'dodge' ? [act.dir.x * sin + act.dir.z * cos, act.dir.x * cos - act.dir.z * sin] : [1, 0],
-      seat: ride?.type === 'horse' ? 0.42 : 0, hurt: clamp(1 - (now - u.hurtAt) / 0.35, 0, 1), dt,
+      seat: ride?.type === 'horse' ? 0.42 : 0, hurt: clamp(1 - (now - u.hurtAt) / 0.35, 0, 1), posed: this.posed === u.id, dt,
       ground: Math.abs(lift) < 0.45 ? heightAt : null, // 탈것의 짐칸에 선 사람은 발을 땅에 맞추지 않는다
     };
     if (ride && ride.type in OWN_RIDES) { // 고삐, 손잡이, 줄, 노를 잡을 자리를 탈것 기준에서 서 있는 사람 기준으로 옮긴다
@@ -343,7 +347,7 @@ export class Heroes {
       by.hangL.updateWorldMatrix(true, false);
       const size = SIZE.blade!, ground = Math.max(h.holder.position.y, heightAt(s.x - sin * 0.8, s.z - cos * 0.8));
       const room = (by.hangL.matrixWorld.elements[13] + 0.03 - ground - CLEAR) / (lengthOf(h.arm.geometry) * size[2] * 1.02);
-      h.hang = Math.min(clamp(room, 0.3, HANG), h.hang + dt * 0.12);
+      h.hang = Math.min(clamp(room, 0.3, HANG), h.hang + (d.posed ? 1 : dt * 0.12));
       hip(h.arm.matrix, h.hang, size);
       if (twin) { h.shield.matrix.copy(h.arm.matrix); h.shield.matrix.elements[12] += 0.012; h.shield.matrix.elements[13] += 0.02; h.shield.matrix.elements[14] -= 0.05; } // 둘째 칼은 그 뒤에 나란히 찬다
     }

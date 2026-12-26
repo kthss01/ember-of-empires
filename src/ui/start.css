@@ -2,6 +2,8 @@
 .opening { position: absolute; inset: 0; z-index: 2; pointer-events: auto; }
 .opening > section { position: absolute; inset: 0; animation: appear .45s ease-out; }
 @keyframes appear { from { opacity: 0; } }
+/* 제목과 문명 고르기를 오갈 때 뒤의 장면이 바뀌는 순간을 덮는다. */
+.dim-out { position: absolute; inset: 0; background: #0c1416; opacity: 0; pointer-events: none; transition: opacity .6s ease-out; } .dim-out.on { opacity: 1; transition: opacity .18s ease-in; }
 .title-page { display: grid; align-content: center; justify-items: start; gap: 2.2rem; padding: 0 6vw; background: linear-gradient(90deg, rgb(12 20 22 / .88), rgb(12 20 22 / .66) 26%, rgb(12 20 22 / .34) 44%, rgb(12 20 22 / .1) 62%, transparent 80%), linear-gradient(0deg, rgb(12 20 22 / .45), transparent 26%); }
 .title-page .name { display: grid; gap: 1.1rem; } .title-page .name p { font-size: var(--t4); line-height: 1.6; color: var(--ink); text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
 .logo { display: flex; align-items: center; gap: 1.2rem; } .logo > span { display: grid; gap: .6rem; } .logo .emblem { height: 10rem; } .logo .wordmark { width: 21rem; }
