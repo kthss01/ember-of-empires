@@ -104,6 +104,20 @@ function buy(c: Ctx, good: Good): boolean {
   return true;
 }
 
+/** 쓰고 남는 금. 승리와 시대의 몫, 늘 두는 몫을 빼고, 공방전이 가까우면 빈 용병 자리를 채울 금도 뺀다. */
+const SPARE = { keep: 150, merc: 32, market: 150, dear: 1.5 };
+function spareGold(c: Ctx): number {
+  const { state, civ } = c, empty = has(c, 'barracks') && warNear(c, 300) ? Math.max(0, mercLimit(state, civ.id) - mercCount(state, civ.id)) : 0;
+  return civ.stock.gold - Math.max(SPARE.keep, c.keep?.gold ?? 0) - empty * SPARE.merc;
+}
+/** 금이 남으면 모자란 것 가운데 값이 가장 많이 나가는 것부터 장터에서 산다. 캐고 굽는 시간을 아낀다. 값이 많이 올랐으면 그만둔다. */
+function shop(c: Ctx, need: Need): boolean {
+  if (c.state.difficulty === 'easy' || !has(c, 'market')) return false;
+  const spare = spareGold(c), list = ([...need.make, ...need.raw] as [Good, number][]).filter(([g]) => g !== 'gold' && LOT[g] && (c.civ.prices[g] ?? PRICES[g]!) <= PRICES[g]! * SPARE.dear);
+  for (const [g] of list.sort((a, b) => b[1] * PRICES[b[0]]! - a[1] * PRICES[a[0]]!)) if (spare >= PRICES[g]! * SPARE.dear * LOT[g]! && buy(c, g)) return true;
+  return false;
+}
+
 // ---------- 갖고 싶은 것 ----------
 
 interface Want { key: string; cost: Cost; /** 승리로 가는 걸음이라 남겨 둔 몫을 써도 된다 */ due?: true; /** 이만큼만 있어도 시작한다 */ start?: Cost; act(): void }
@@ -225,11 +239,13 @@ const rocket = (c: Ctx): Want | null => {
 /** 문화를 노리면 날마다 마당 잔치를, 가득 차면 온누리 잔치를 연다. */
 const yard = (c: Ctx): Want | null => {
   const { state, civ } = c, at = station(c, 'stage'), why = yardProblem(state, civ.id);
-  return !at || (why && civ.yard && why.startsWith('오늘')) ? null : { key: 'yard', ...(civ.culture < cultureGoal(state.time) && { due: true as const }), cost: why ? YARD.cost : {}, act: () => setGoal(c, 'observe', 'yard', at.id) };
+  return !at || (why && civ.yard && why.startsWith('오늘')) ? null : { key: 'yard', ...(civ.culture < cultureGoal(state.time) * FEAST && { due: true as const }), cost: why ? YARD.cost : {}, act: () => setGoal(c, 'observe', 'yard', at.id) };
 };
+/** 문화가 이만큼 차면 온누리 잔치의 천과 회로, 금을 모으기 시작한다. 가득 찬 뒤에 모으면 그 공방전을 놓친다. */
+const FEAST = 0.7;
 const worldFeast = (c: Ctx): Want | null => {
   const { state, civ } = c;
-  if (civ.feastHold !== undefined || !has(c, 'wonder') || !knows(civ, 'broadcast') || civ.culture < cultureGoal(state.time) * 0.85) return null;
+  if (civ.feastHold !== undefined || !has(c, 'wonder') || !knows(civ, 'broadcast') || civ.culture < cultureGoal(state.time) * (state.difficulty === 'easy' ? 0.85 : FEAST)) return null;
   return { key: 'feast', due: true, cost: WORLD_FEAST, act: () => { if (!feastProblem(state, civ.id, cultureGoal(state.time))) c.out.push({ type: 'worldFeast', civId: civ.id }); } };
 };
 /** 몫을 남기기 시작하는 때와, 몫이 있어도 꼭 두는 용병 수. culture는 다음에 쌓일 문화까지 본 비율, stars는 읽은 별의 비율, land는 넓혀야 할 땅의 비율 */
@@ -296,15 +312,16 @@ function weapon(c: Ctx, tier: Tier): Want | null {
 function wants(c: Ctx): (Want | null)[] {
   const { civ, state, bot, u } = c, era = civ.era, easy = state.difficulty === 'easy', aim = bot.aim ?? 'land', food = u.fed < 55 ? dish(c, 2) : null, /** 상대가 걸작이나 별바라기터를 세우면 충차를 마련해 막으러 간다. */ stop = !easy && era > 0 && state.buildings.some(b => b.civId !== civ.id && (b.type === 'wonder' || b.type === 'observatory' || b.type === 'launchpad')), n = (e: number, h: number) => (easy ? e : h);
   const techsDone = era < LAST_ERA && techsOf(civ, era) >= ERAS[era].techs, dawn: Want | null = techsDone && may(c, { type: 'advanceEra', civId: civ.id }) ? { key: 'era', due: true, cost: eraCost(state, civ), act: () => c.out.push({ type: 'advanceEra', civId: civ.id }) } : null;
+  // 수련터는 어느 승리를 노려도 일찍 짓는다. 밭과 큰 건축에 밀리면 용병 없이 금만 쌓인다. 장터는 금이 남을 때 짓는다.
   // 강이 넘치는 문명은 새벽마다 밭 수만큼 거두므로 돌터에서 둘째 밭을 짓는다. 첫불에 지으면 다음 시대가 늦어진다(36판을 견준 값).
-  const fields = traitOf(civ).flood && !easy && era > 0 ? building(c, 'farm', civ.stock.food < 150 ? 3 : 2) : null, stall = traitOf(civ).flood && !easy && era > 0 && civ.stock.food > GRAIN.keep ? building(c, 'market') : null;
+  const camp = era > 0 ? building(c, 'barracks') : null, /** 문화는 날마다 쌓이므로 싸고 빨리 서는 기념비부터 세운다. 걸작 하나를 지을 일이면 기념비 열둘이 선다. */ stone = aim === 'culture' && era > 0 ? building(c, 'monument', n(2, 6)) : null, trade = !easy && era > 0 && spareGold(c) > SPARE.market ? building(c, 'market') : null, fields = traitOf(civ).flood && !easy && era > 0 ? building(c, 'farm', civ.stock.food < 150 ? 3 : 2) : null, stall = traitOf(civ).flood && !easy && era > 0 && civ.stock.food > GRAIN.keep ? building(c, 'market') : null;
   if (era === 0) return [
     building(c, 'workshop'), item(c, 'axe1'), item(c, 'pick1'), food, building(c, 'storehouse'), weapon(c, 1), building(c, 'cookfire'), building(c, 'outpost'), building(c, 'house'), dawn,
     item(c, 'hammer1'), building(c, 'farm'), item(c, 'body1'), building(c, 'outpost', 2), item(c, 'feet1'), item(c, 'head1'), dish(c), item(c, 'cloak1'), building(c, 'barracks'), hire(c, n(1, 2)), potion(c, 1), building(c, 'outpost', 3),
     building(c, 'house', 2), temper(c, 'axe', 1),
   ];
   const base = [
-    food, muster(c, 200), ironNear(c) ? bombs(c) : null, ...arming(c), dawn, stallTrip(c), sellGrain(c), ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), fields, stall, item(c, 'pick2'), building(c, 'barracks'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
+    food, muster(c, 200), ironNear(c) ? bombs(c) : null, ...arming(c), dawn, stallTrip(c), sellGrain(c), ...(stop || easy ? engines(c) : []), building(c, 'workshop'), building(c, 'storehouse'), building(c, 'cookfire'), item(c, 'axe1'), item(c, 'pick1'), weapon(c, 1), building(c, 'outpost', 3), building(c, 'academy'), camp, era === 1 ? stone : null, trade, fields, stall, item(c, 'pick2'), hire(c, n(2, 4)), ...mount(c), item(c, 'cloak2'),
     building(c, 'house', 2), building(c, 'mine', 1, era ? 'copper' : undefined), item(c, 'axe2'), weapon(c, 2), item(c, 'body2'), building(c, 'outpost', 5), dish(c, 2), item(c, 'body1'), item(c, 'head1'), item(c, 'feet1'),
   ];
   if (era === 1) return [
@@ -313,18 +330,20 @@ function wants(c: Ctx): (Want | null)[] {
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 4)]), building(c, 'outpost', 20), raise(c, 'farm', 2), raise(c, 'tower', 2),
   ];
   const army = [weapon(c, 3), item(c, 'body3'), ammo(c), hire(c, n(4, 9)), item(c, 'head3'), item(c, 'feet3'), ...(era >= 3 ? [weapon(c, 4), item(c, 'body4'), item(c, 'head4')] : []), ...(era >= 4 ? [weapon(c, 5), item(c, 'body5'), item(c, 'head5'), bombs(c)] : [])], finish: (Want | null)[] =
-    aim === 'culture' ? [worldFeast(c), building(c, 'stage'), yard(c), building(c, 'wonder'), marvel(c, era - 1), building(c, 'monument', 3), building(c, 'stage', 2), marvel(c, era), building(c, 'monument', 6), building(c, 'stage', 3), building(c, 'academy', 3), marvel(c, 8)]
+    aim === 'culture' ? [worldFeast(c), building(c, 'stage'), yard(c), stone, building(c, 'wonder'), building(c, 'stage', 3), easy ? null : raise(c, 'stage', 2), marvel(c, era - 1), easy ? null : raise(c, 'monument', 2), building(c, 'monument', 6), marvel(c, era), building(c, 'academy', 3), marvel(c, 8)]
       : aim === 'science' ? [rocket(c), building(c, 'launchpad'), building(c, 'observatory'), stars(c), marvel(c, 1), building(c, 'market'), building(c, 'academy', 4), raise(c, 'academy', 2), marvel(c, 1), stars(c, true)]
         : aim === 'conquest' ? [...engines(c), ...army, building(c, 'barracks', 3), building(c, 'house', 5)]
           : [building(c, 'outpost', 13), easy ? null : relocate(c), raise(c, 'outpost', 3), raise(c, 'outpost', 2)];
+  // 평화 때 용병을 채우려고 금을 캐러 다니지는 않는다. 그동안 큰 건축이 멈춘다. 공방전이 가까우면 muster가 채운다.
+  const squad = hire(c, n(2, 4)), guard = squad && (easy || canAfford(civ.stock, squad.cost)) ? squad : null;
   // 새 시대의 재료: 석탄과 석유가 나는 땅에 채굴장을 세운다.
   const modern = [era >= 3 && knows(civ, 'steam') ? building(c, 'mine', 3, 'iron') : null, era >= 4 && knows(civ, 'drilling') ? building(c, 'mine', 4, 'oil') : null, era >= 3 ? building(c, 'academy', 3) : null];
   return [
     ...(overdue(civ) ? [food, dawn] : []),
     // 땅을 노리면 먹을 것과 최소한의 용병만 챙기고 봉화대부터 늘리고 올린다.
-    ...(aim === 'land' && !easy ? [food, muster(c, 200), fields, stall, weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), stallTrip(c), sellGrain(c), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
+    ...(aim === 'land' && !easy ? [food, muster(c, 200), camp, trade, fields, stall, weapon(c, 2), item(c, 'pick2'), item(c, 'axe2'), hire(c, 4), stallTrip(c), sellGrain(c), ...finish.slice(0, 2), building(c, 'academy', 2), dawn, ...finish.slice(2)] : []),
     // 문화와 과학은 큰 건축이 오래 걸리므로 갖출 것만 갖추면 곧바로 시작한다.
-    ...(aim === 'culture' || aim === 'science' ? [food, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, dawn, fields, stall, stallTrip(c), sellGrain(c), item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), hire(c, n(2, 4)), ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), ...(era >= 4 && !easy ? [vehicle(c, 'truck')] : []), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
+    ...(aim === 'culture' || aim === 'science' ? [food, aim === 'culture' && !easy ? worldFeast(c) : null, muster(c, 200), aim === 'science' ? stars(c) : worldFeast(c), aim === 'science' ? rocket(c) : null, camp, dawn, trade, fields, stall, stallTrip(c), sellGrain(c), item(c, 'pick2'), item(c, 'axe2'), building(c, 'academy', 2), building(c, 'mine', 1), guard, ...modern, ...finish.slice(0, 7)] : []), ...base, item(c, 'pick3'), ...modern, ...finish, ...army, ...engines(c), ...(era >= 4 && !easy ? [vehicle(c, 'truck')] : []), building(c, 'tower', n(2, 5)), potion(c, 3), building(c, 'house', 5), building(c, 'farm', 3), building(c, 'mine', 2, 'iron'), building(c, 'outpost', 30), item(c, 'axe3'), item(c, 'cloak3'),
     temper(c, 'weapon', 3), temper(c, 'body', 2), building(c, 'slingtower', n(0, 2)), building(c, 'market'), marvel(c, easy ? 0 : 1), raise(c, 'house', 2), raise(c, 'barracks', 2), raise(c, 'tower', 2), building(c, 'monument', 2), building(c, 'stage'),
     ...(easy ? [] : [building(c, 'gate'), building(c, 'wall', 6)]),
   ];
@@ -405,6 +424,7 @@ function pursue(c: Ctx, cost: Cost): 'ready' | 'going' | 'stuck' {
     setGoal(c, 'store');
     return 'going';
   }
+  if (shop(c, need)) return 'going';
   if (!need.ok) { for (const [g] of need.make) if (buy(c, g)) return 'going'; return 'stuck'; }
   for (const [g, n] of need.raw.sort((a, b) => b[1] - a[1])) if (obtain(c, g, n)) return 'going';
   if (need.raw.length) return 'stuck';
