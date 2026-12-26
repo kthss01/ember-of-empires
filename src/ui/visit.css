@@ -1,0 +1,13 @@
+/* 떠돌이 상인과 이웃 마을의 창 */
+.swaps { display: grid; gap: .45rem; }
+#ui .swap { display: grid; grid-template-columns: 1fr auto 1fr auto; align-items: center; gap: .8rem; padding: .6rem .9rem; text-align: left; }
+.swap > .ico { width: 1.4rem; height: 1.4rem; color: var(--ember); }
+.swap > small { color: var(--dim); white-space: nowrap; }
+.hamlet { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; }
+.hamlet section { display: grid; gap: .5rem; align-content: start; }
+.bond { display: grid; grid-template-columns: 4.5rem auto 1fr; align-items: center; gap: .7rem; }
+.bond i { display: flex; gap: .25rem; }
+.bond u { width: 1rem; height: 1rem; border-radius: 50%; outline: 1.5px solid var(--line); }
+.bond b { color: var(--ember); }
+.legend .trader { background: #d9b0ff; border-radius: 0; rotate: 45deg; scale: .85; }
+.legend .hamlet { display: block; background: #efe3c4; border-radius: 0; clip-path: polygon(50% 0, 100% 45%, 100% 100%, 0 100%, 0 45%); }

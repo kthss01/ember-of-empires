@@ -45,7 +45,7 @@ export class MapSheet extends Sheet {
     row.append(button('<kbd>Z</kbd> 고르기', () => act.selectAll()), button('<kbd>C</kbd> 따라와', () => act.orderSelected('follow')), button('<kbd>V</kbd> 알아서', () => act.orderSelected('auto')));
     command.append(el('p', 'dim', '용병 조를 고르고 지도를 누르세요. 커서 옆에 무엇을 할지 먼저 보입니다.'), list, row);
     const key = (cls: string, name: string, style = '') => `<span><i class="${cls}"${style && ` style="${style}"`}></i>${name}</span>`;
-    side.append(head, command, text, el('div', 'legend', key('us', '우리') + key('foe', '상대') + key('camp', '야영지') + key('relic', '옛터') + key('ruin', '차지할 수 있는 터') + key('news', '최근 사건')), el('div', 'legend', RAW.map(k => key('', RESOURCE_NAMES[k], `background:${RES_COLOR[k]}`)).join('')));
+    side.append(head, command, text, el('div', 'legend', key('us', '우리') + key('foe', '상대') + key('camp', '야영지') + key('relic', '옛터') + key('trader', '상인') + key('hamlet', '이웃 마을') + key('ruin', '차지할 수 있는 터') + key('news', '최근 사건')), el('div', 'legend', RAW.map(k => key('', RESOURCE_NAMES[k], `background:${RES_COLOR[k]}`)).join('')));
     text.setAttribute('role', 'status');
     box.append(canvas, side);
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BARRIER, BODY, BUILDINGS } from '../sim/config';
+import { hamletWalls } from '../sim/move';
 import { isBarrier, toLocal } from '../sim/shape';
 import type { StyleId, Building, GameState, Unit, Vec2 } from '../sim/types';
 import { clamp, length } from '../sim/util';
@@ -56,6 +57,15 @@ export function clearDistance(o: P3, d: P3, max: number, blocks: Block[], ground
   for (const b of blocks) free = Math.min(free, hitBlock(o, d, b, SKIN) - 0.05);
   for (let t = 0.4; t < free; t += 0.4) if (o.y + d.y * t < ground(o.x + d.x * t, o.z + d.z * t) + SKIN) { free = t - 0.4; break; }
   return Math.max(0.6, free);
+}
+
+/** 뒤가 막혀 카메라가 몸에 붙으면 머리 위로 비켜 오른다. 물러설 거리가 from보다 짧으면 오르기 시작해 full에서 height만큼 오른다. */
+export const RISE = { from: 3, full: 1.4, height: 1.2 };
+export const riseFor = (free: number): number => RISE.height * ease((RISE.from - free) / (RISE.from - RISE.full));
+/** rise만큼 오른 자리에서 물러설 수 있는 거리. 언덕은 오른 만큼 더 물러서지만, 벽과 건물은 오르기 전에 닿던 곳을 넘지 않는다. 넘으면 벽 뒤에서 보게 된다. */
+export function risenDistance(o: P3, d: P3, max: number, rise: number, blocks: Block[], ground: (x: number, z: number) => number): number {
+  const wall = clearDistance(o, d, max, blocks, () => -Infinity);
+  return clearDistance({ x: o.x, y: o.y + rise, z: o.z }, d, wall, blocks, ground);
 }
 
 export interface Look {
@@ -115,6 +125,8 @@ export class Rig {
   private matrix = new THREE.Matrix4();
   private pose: Pose = { ...FREE, distance: ZOOM.base };
   private reach: number = ZOOM.base;
+  /** 뒤가 좁아 머리 위로 비켜 오른 높이 */
+  private rise = 0;
   private trauma = 0;
   private kick = 0;
   private twist = 0;
@@ -194,11 +206,11 @@ export class Rig {
     this.clock += dt;
     if (this.stage) return this.onStage(camera, dt);
     this.staged = null; this.slide(camera, 0);
-    const aim = this.mode !== 'none', low = this.mode === 'bow' || this.mode === 'gun' ? -0.75 : -0.45;
+    const aim = this.mode !== 'none', shooting = this.mode === 'bow' || this.mode === 'gun', low = shooting ? -0.75 : -0.45;
     this.pitch = clamp(this.pitch, low, 1.3);
     const want: Pose = aim ? { ...POSES[this.mode as Exclude<AimMode, 'none'>], ...(this.mode === 'gun' && this.scope ? SCOPES[this.scope] : null) } : { ...FREE, up: FREE.up + this.tall, fov: FREE.fov + (this.sprint ? 5 : 0), distance: this.distance + this.tall * 1.6 };
     // 폭이 좁은 화면에서도 겨눈 몸이 왼쪽 밖으로 잘리지 않게 덜 비켜 선다. 조준경은 몸이 비키는 것이 맞다.
-    if (low === -0.75 && want.fov > 20) want.side = Math.min(want.side, 0.6 * Math.tan(THREE.MathUtils.degToRad(want.fov / 2)) * camera.aspect * want.distance);
+    if (shooting && want.fov > 20) want.side = Math.min(want.side, 0.6 * Math.tan(THREE.MathUtils.degToRad(want.fov / 2)) * camera.aspect * want.distance);
     const goal = this.mode === 'guard' ? { ...want, distance: Math.min(this.distance, want.distance + 1.5) } : want, k = 1 - Math.exp(-dt * (aim ? 13 : 8));
     for (const key of ['fov', 'distance', 'side', 'up'] as const) this.pose[key] += (goal[key] - this.pose[key]) * k;
 
@@ -211,7 +223,12 @@ export class Rig {
     this.pivot.set(feet.x, feet.y + this.pose.up, feet.z);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw), side = Math.min(this.pose.side, clearDistance(this.pivot, { x: rx, y: 0, z: rz }, this.pose.side + 0.4, this.blocks, heightAt) - 0.2);
     this.pivot.x += rx * side; this.pivot.z += rz * side;
-    const back = { x: -this.forward.x, y: -this.forward.y, z: -this.forward.z }, free = clearDistance(this.pivot, back, this.pose.distance, this.blocks, heightAt);
+    const back = { x: -this.forward.x, y: -this.forward.y, z: -this.forward.z }, room = clearDistance(this.pivot, back, this.pose.distance, this.blocks, heightAt);
+    // 오를 높이는 오르기 전의 자리로만 정한다. 그러지 않으면 오르내리기를 되풀이한다. 활과 총을 겨눌 때는 조준이 달라지지 않게 오르지 않는다.
+    this.rise += ((shooting ? 0 : riseFor(room)) - this.rise) * (1 - Math.exp(-dt * 12));
+    if (this.rise < 0.005) this.rise = 0;
+    const free = this.rise ? risenDistance(this.pivot, back, this.pose.distance, this.rise, this.blocks, heightAt) : room;
+    this.pivot.y += this.rise;
     // 막히면 바로 다가오고, 트이면 천천히 물러난다.
     this.reach = free < this.reach ? free : this.reach + (free - this.reach) * (1 - Math.exp(-dt * 5));
     camera.position.copy(this.pivot).addScaledVector(this.forward, -this.reach);
@@ -236,6 +253,7 @@ export class Rig {
   /** 시야 가까이 있는 건물만 추린다. */
   private gather(state: GameState, at: P3): void {
     this.blocks.length = 0;
+    if (state.hamlet) for (const w of hamletWalls(state.hamlet.pos)) if (w.r > 2) this.blocks.push({ id: -1, pos: w, top: heightAt(w.x, w.z) + 3, radius: w.r, rot: null });
     for (const b of state.buildings) {
       if (b.progress < 0.3 || length(b.pos.x - at.x, b.pos.z - at.z) > 70) continue;
       const line = isBarrier(b.type), era = state.civs[b.civId].era, key = `${b.type}${era}${state.civs[b.civId].factionId}${b.level}`;
@@ -259,7 +277,7 @@ export class Rig {
       if (gap <= 0) { t = s; air = false; break; }
       step = Math.max(0.3, Math.min(3, gap * 0.6));
     }
-    for (const b of this.blocks) { const h = hitBlock(o, d, b); if (h > start && h < t) { t = h; buildingId = b.id; air = false; } }
+    for (const b of this.blocks) { const h = hitBlock(o, d, b); if (h > start && h < t) { t = h; buildingId = b.id < 0 ? null : b.id; air = false; } }
     for (const u of state.units) {
       if (u.id === hero.id || u.activity === 'down' || u.inside !== undefined || (hero.vehicleId !== null && u.vehicleId === hero.vehicleId)) continue; // 함께 탄 사람은 겨누지 않는다.
       const p = shown.get(u.id) ?? u.pos, base = heightAt(p.x, p.z);

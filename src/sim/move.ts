@@ -1,4 +1,4 @@
-import { BODY, BUILDINGS, NPC, WORLD } from './config';
+import { BODY, BUILDINGS, HAMLET, NPC, WORLD } from './config';
 import { nearBuildings, type Lookup } from './lookup';
 import { findPath } from './nav';
 import { gap, isBarrier, isOpen, pushOut, pushPosts } from './shape';
@@ -139,9 +139,14 @@ function nudge(us: Unit[], i: number, j: number): void {
   xs[i] -= nx * push * share; zs[i] -= nz * push * share; xs[j] += nx * push * (1 - share); zs[j] += nz * push * (1 - share);
   moved[i] = moved[j] = 1;
 }
+/** 이웃 마을의 오두막 셋과 우물. 들어갈 수 없는 둥근 자리로 본다. */
+export function hamletWalls(at: Vec2): (Vec2 & { r: number; turn: number })[] {
+  const back = Math.atan2(at.x, at.z), put = (turn: number, away: number, r: number) => ({ x: at.x + Math.sin(back + turn) * away, z: at.z + Math.cos(back + turn) * away, r, turn: back + turn });
+  return [...HAMLET.huts.map(h => put(h.turn, h.away, 2.4)), put(HAMLET.well.turn, HAMLET.well.away, 1.1)];
+}
 /** 서로 겹친 몸을 떼어 놓고, 건물과 지도 밖으로 밀어낸다. 가만히 선 사람은 everyone일 때만 살핀다. */
 export function separate(state: GameState, L: Lookup, everyone: boolean): void {
-  const us = state.units.filter(u => u.activity !== 'down' && u.inside === undefined), n = us.length, limit = WORLD / 2 - 1.5;
+  const us = state.units.filter(u => u.activity !== 'down' && u.inside === undefined), n = us.length, limit = WORLD / 2 - 1.5, town = state.hamlet?.pos, walls = town ? hamletWalls(town) : [];
   if (xs.length < n) { const f = () => new Float64Array(n * 2); xs = f(); zs = f(); rs = f(); ms = f(); link = new Int32Array(n * 2); moved = new Uint8Array(n * 2); }
   for (let i = 0; i < n; i++) {
     const u = us[i];
@@ -164,6 +169,10 @@ export function separate(state: GameState, L: Lookup, everyone: boolean): void {
     for (const b of nearBuildings(L, p)) {
       const ours = isBarrier(b.type) && b.civId === u.civId;
       if (!ours) pushOut(b, p, body); else if (u.hero) (b.type === 'gate' ? pushPosts : pushOut)(b, p, body);
+    }
+    if (town && Math.abs(p.x - town.x) < 16 && Math.abs(p.z - town.z) < 16) for (const w of walls) {
+      const dx = p.x - w.x, dz = p.z - w.z, d = length(dx, dz), min = w.r + body;
+      if (d < min) { const k = d > 0.01 ? min / d : 0; p.x = k ? w.x + dx * k : w.x + min; p.z = w.z + dz * k; }
     }
     keepOff(L.land, p, body);
     p.x = clamp(p.x, -limit, limit); p.z = clamp(p.z, -limit, limit);

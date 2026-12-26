@@ -1,18 +1,29 @@
 import * as THREE from 'three';
 import { FACTIONS } from '../sim/config';
-import type { FactionId, ResourceKind } from '../sim/types';
+import type { FactionId, ResourceKind, StyleId } from '../sim/types';
+import { grenadeModel, isShooter, magazineModel, restModel, shooterModel } from './arms';
+import { handModel, isHand, sparesModel } from './armsHand';
+import { lateModel, lateShield } from './armsLate';
 import { emblem } from './emblem';
 import { CIVS } from './looks';
 import { GLOW, METAL, shaded, SkinKit, SOFT } from './rig';
 import { ball, ease, facet, sweep, type P3 } from './sculpt';
 import { BOW, EDGES, FLINT, GRADE, Maker, METALS, plate, rock, rod, STONE, WOOD, wrap, type ToolKind, type ToolModel } from './toolKit';
 
-export { BOW, type ToolKind, type ToolModel };
+export { BOW, grenadeModel, magazineModel, restModel, sparesModel, type ToolKind, type ToolModel };
 
 const cache = new Map<string, ToolModel>();
-export function toolModel(kind: ToolKind, tier: number, grade: number, faction: FactionId): ToolModel {
-  const key = `${kind}|${tier}|${grade}|${faction}`, hit = cache.get(key);
+/**
+ * 손에 드는 연장과 무기 하나. style은 쓰는 법이 다른 새 종류(ITEMS[id].style)로, 주면 그 종류의 모습을 돌려준다.
+ * 새 종류와 4, 5단계는 문명마다 따로 만든 모양이 없어 모두 같은 모습이고, 진영은 감아 둔 천의 색으로 드러난다.
+ */
+export function toolModel(kind: ToolKind, tier: number, grade: number, faction: FactionId, style?: StyleId): ToolModel {
+  const key = style ? `${kind}|${tier}|${grade}|${faction}|${style}` : `${kind}|${tier}|${grade}|${faction}`, hit = cache.get(key);
   if (hit) return hit;
+  // 새 종류와 굴뚝, 번갯불의 무기는 따로 만든 모습을 쓴다. 4단계가 넘는 연장은 없으니 3단계의 모습으로 그린다.
+  const made = style && isShooter(style) ? shooterModel(style, tier, grade, faction) : style && isHand(style) ? handModel(style, tier, grade, faction)
+    : tier > 3 ? lateModel(kind, tier, grade, faction) ?? (kind === 'gun' ? shooterModel(tier > 4 ? 'auto' : 'rifle', tier, grade, faction) : toolModel(kind, 3, grade, faction)) : null;
+  if (made) { cache.set(key, made); return made; }
   const own = CIVS[faction].tool?.(kind, tier, grade); // 문명이 따로 만든 모양이 있으면 그것을 쓴다
   if (own) { cache.set(key, own); return own; }
   const m = new Maker(tier, grade), color = FACTIONS[faction].color;
@@ -103,7 +114,7 @@ export function toolModel(kind: ToolKind, tier: number, grade: number, faction: 
 export function shieldModel(tier: number, faction: FactionId): THREE.BufferGeometry {
   const key = `shield|${tier}|${faction}`, hit = cache.get(key);
   if (hit) return hit.geo;
-  const own = CIVS[faction].shield?.(tier);
+  const own = tier > 3 ? lateShield(Math.min(5, tier), faction) : CIVS[faction].shield?.(tier); // 굴뚝과 번갯불의 방패는 문명이 함께 쓴다
   if (own) { cache.set(key, { geo: own, support: null }); return own; }
   const k = new SkinKit(), color = FACTIONS[faction].color, r = tier === 1 ? 0.25 : 0.29, tall = tier === 3 ? 1.28 : 1, mat = tier > 1 ? METAL : SOFT;
   const disc = (rad: number, thick: number, x: number, seg = 18) => new THREE.CylinderGeometry(rad, rad, thick, seg).rotateZ(-Math.PI / 2).scale(1, tall, 1).translate(x, 0, 0);

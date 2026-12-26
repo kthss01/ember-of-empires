@@ -24,6 +24,7 @@ import { finaleCommand } from './finale';
 import { folkCommand, stepFolk } from './folk';
 import { stepSandbox, testCommand } from './sandbox';
 import { checkWinner, cultureGoal } from './victory';
+import { stepVisit, visitCommand } from './visit';
 import { searchRelic, stepWild } from './wild';
 import { beatHit, deposit, heroWork, stepNodes } from './work';
 import { makeBuilding } from './world';
@@ -46,7 +47,7 @@ export function applyCommand(state: GameState, cmd: Command): string | null {
       changeJob(state, u, cmd.job);
       return null;
     }
-    for (const run of [combatCommand, bagCommand, craftCommand, mercCommand, vehicleCommand, cardCommand]) { const r = run(state, u, cmd); if (r !== undefined) return r; }
+    for (const run of [combatCommand, bagCommand, craftCommand, mercCommand, vehicleCommand, cardCommand, visitCommand]) { const r = run(state, u, cmd); if (r !== undefined) return r; }
     return '알 수 없는 명령입니다';
   }
   const civ = state.civs[cmd.civId];
@@ -104,7 +105,7 @@ export function step(state: GameState, dt: number, around?: Around): void {
   if (state.mode === 'match') stepSiege(state);
   for (const u of [...state.units]) if (u.bot && u.activity !== 'down') for (const cmd of thinkBot(state, lookup(state), u)) botHeard(state, u, cmd, applyCommand(state, cmd));
   const L = lookup(state);
-  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepCards(state); stepBag(state); }
+  if (passed) { stepKnowledge(state); stepCraft(state, L); stepSurvival(state, L); stepMercs(state); stepFolk(state); stepWild(state); stepVisit(state); stepCards(state); stepBag(state); }
   if (state.mode === 'sandbox') stepSandbox(state, dt, passed > 0);
   // 틱마다 순서를 뒤집어 먼저 움직이는 이득을 없앤다.
   const n = state.units.length, flip = Math.round(state.time / dt) % 2 === 1;

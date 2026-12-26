@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>첫불 무기 확인</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #222; font: 12px/1.2 sans-serif; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      #names { position: fixed; inset: 0; pointer-events: none; }
+      #names span { position: absolute; transform: translate(-100%, -50%); padding: 1px 4px; color: #2a2320; background: rgba(255, 250, 235, 0.72); border-radius: 3px; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" aria-label="무기 확인 화면"></canvas>
+    <div id="names"></div>
+    <script type="module" src="/src/render/toolsView.ts"></script>
+  </body>
+</html>

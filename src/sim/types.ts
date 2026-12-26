@@ -459,6 +459,14 @@ export interface ResourceNode { id: number; kind: ResourceKind; pos: Vec2; amoun
 export interface Camp { id: number; pos: Vec2; level: number; cleared: boolean; respawnAt: number; raidAt: number; /** 되살아난 횟수. 그만큼 강해진다. */ strength?: number; /** 마지막으로 싸운 문명. 비우면 이 문명이 보상을 받는다. */ foughtBy?: number | null; raid?: Raid | null; /** 몰아낸 뒤 조공을 받는 문명. 야만인이 돌아오면 비운다. */ heldBy?: number | null; /** 지금 있는 무리의 시대. 무리가 새로 올 때만 오른다. */ era?: Era; /** 뒤처진 무리가 떠나고 새 무리가 오는 때 */ shiftAt?: number }
 /** 예고했거나 벌이고 있는 습격. goAt에 떠나서 until까지 싸운다. */
 export interface Raid { civId: number; targetId: number; goAt: number; until: number }
+/** 상인이 바꿔 주는 것 하나. used는 문명마다 바꾼 횟수 */
+export interface Offer { pay: Cost; get: Cost; used: number[] }
+/** 떠돌이 상인. nextAt에 오고(음수면 다음 공방전이 끝나야 정해진다), walked는 문명마다 지금까지 상인에게서 떨어져 있던 거리의 합 */
+export interface Trader { nextAt: number; walked: number[]; visit: { at: Vec2; comeAt: number; leaveAt: number; offers: Offer[] } | null }
+/** 마을의 부탁. carry는 등짐으로 져다 주기, camp는 야영지 비우기. done은 문명마다 해낸 양이고, camp는 비우면 1, 마을에 알리면 2 */
+export interface Favor { kind: 'carry' | 'camp'; good?: ResourceKind; need: number; done: number[] }
+/** 이웃 마을. bond는 문명마다 쌓은 정, friend는 지금의 이웃, round는 정을 줄인 마지막 공방전 */
+export interface Hamlet { pos: Vec2; ask: Favor | null; nextAt: number; bond: number[]; friend: number | null; round: number }
 /** 한 번 살펴볼 수 있는 옛터 */
 export interface Relic { id: number; pos: Vec2; found: number | null; progress: number }
 
@@ -581,6 +589,9 @@ export interface GameState {
   landSeed?: number;
   /** 시험 모드의 판에만 있다. */
   sandbox?: Sandbox;
+  /** 떠돌이 상인과 이웃 마을(visit.ts). 옛 판에는 없다. */
+  trader?: Trader;
+  hamlet?: Hamlet;
 }
 
 /** 상태를 바꾸는 유일한 통로. 멀티에서는 이 명령을 서버로 보낸다. */
@@ -633,6 +644,10 @@ export type Command =
   | { type: 'temper'; unitId: number; slot: Slot; /** 있으면 자리 대신 이 번호의 장비 */ id?: number }
   | { type: 'refine'; unitId: number; good: Material; count: number }
   | { type: 'trade'; unitId: number; good: Good; buy: boolean }
+  /** 떠돌이 상인과 물건을 바꾼다. */
+  | { type: 'swap'; unitId: number; offer: number }
+  /** 이웃 마을의 부탁을 들어준다: 진 짐을 건네거나, 야영지를 비웠다고 알린다. */
+  | { type: 'favor'; unitId: number }
   | { type: 'hire'; unitId: number; kind: UnitKind }
   | { type: 'makeVehicle'; unitId: number; vehicle: VehicleType }
   /** 가까운 탈것에 타거나, 타고 있으면 내린다. */

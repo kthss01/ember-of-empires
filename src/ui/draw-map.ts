@@ -6,6 +6,7 @@ import { knows } from '../sim/techs';
 import type { GameState, ResourceKind, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
 import { orderSpot } from './command';
+import { clock } from './dom';
 
 export const RES_COLOR: Record<ResourceKind, string> = { wood: '#c08a52', stone: '#b9c0c2', food: '#ee7391', meat: '#c8604f', hide: '#a9825c', herb: '#8cc56e', fiber: '#d8cc8a', copper: '#d88a4e', iron: '#8b95a3', gem: '#9be4f5', gold: '#f2c14e', coal: '#3b3d45', oil: '#7a4f8f' };
 
@@ -96,7 +97,21 @@ export function drawMap(g: CanvasRenderingContext2D, state: GameState, v: MapVie
   }
   g.strokeStyle = '#9be4f5';
   for (const q of state.relics) if (q.found === null && known(q.pos)) { const x = px(q.pos.x), y = pz(q.pos.z), r = 5 * k; g.strokeRect(x - r, y - r, r * 2, r * 2); g.strokeRect(x - r * 0.4, y - r * 0.4, r * 0.8, r * 0.8); }
-  g.strokeStyle = '#ffb347';
+  // 이웃 마을과 상인은 모두에게 알려지므로 멀어도 보인다. 오는 중인 상인은 흐리다.
+  const flag = (at: Vec2, color: string, text: string, y = -17) => {
+    if (mini) return;
+    g.font = `600 ${11 * k + 9}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 4; g.strokeStyle = 'rgb(20 28 28 / .8)'; g.fillStyle = color; g.strokeText(text, px(at.x), pz(at.z) + y * k); g.fillText(text, px(at.x), pz(at.z) + y * k);
+  };
+  if (state.hamlet) {
+    const at = state.hamlet.pos, x = px(at.x), y = pz(at.z), r = 7 * k; g.fillStyle = '#efe3c4'; g.strokeStyle = '#2a2015'; g.lineWidth = 2 * k;
+    g.beginPath(); g.moveTo(x - r, y + r); g.lineTo(x - r, y - r * 0.1); g.lineTo(x, y - r); g.lineTo(x + r, y - r * 0.1); g.lineTo(x + r, y + r); g.closePath(); g.fill(); g.stroke(); flag(at, '#efe3c4', '이웃 마을');
+  }
+  const seller = state.trader?.visit;
+  if (seller) {
+    const here = state.time >= seller.comeAt; g.globalAlpha = here ? 1 : 0.6; g.fillStyle = '#d9b0ff'; g.strokeStyle = '#2a1840'; g.lineWidth = 2 * k; diamond(seller.at, 8 * k); g.fill(); g.stroke(); g.globalAlpha = 1;
+    flag(seller.at, '#d9b0ff', here ? `상인 ${clock(seller.leaveAt - state.time)} 남음` : `상인 ${clock(seller.comeAt - state.time)} 뒤`, 20);
+  }
+  g.strokeStyle = '#ffb347'; g.lineWidth = 2.2 * k;
   for (const q of state.ruins) if (q.byCiv === mine && q.until > state.time) { const r = 8 * k; g.setLineDash([4 * k, 3 * k]); dot(q.pos, r); g.stroke(); g.setLineDash([]); }
   for (const q of state.vehicles) { const x = px(q.pos.x), y = pz(q.pos.z), r = 3.4 * k; g.fillStyle = FACTIONS[state.civs[q.civId].factionId].color; g.strokeStyle = '#182628'; g.lineWidth = 1.4 * k; g.beginPath(); g.rect(x - r * 1.4, y - r * 0.7, r * 2.8, r * 1.4); g.fill(); g.stroke(); }
   for (const u of state.units) {

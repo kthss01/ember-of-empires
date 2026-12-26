@@ -334,6 +334,29 @@ export const RAID = {
   rest: { easy: 200, normal: 110 } as Record<Difficulty, number>,
   gold: 20,
 };
+/** 떠돌이 상인. first에 처음 오고, 그 뒤로는 공방전이 끝나고 after초 뒤. notice초 전에 알리고 stay초 머문다. */
+export const TRADER = {
+  first: 7 * 60, after: 120, notice: 60, stay: 180,
+  /** 바꿀 수 있는 거리, 길 가운데에서 비켜 서는 거리 */
+  near: 5, aside: 3.4,
+  /** 제안 하나가 바꾸는 값(금으로), 문명마다 한 제안을 받을 수 있는 횟수 */
+  worth: 20, times: 2,
+};
+/** 이웃 마을. 문명이 둘이나 셋인 판의 빈 시작 자리 하나에 선다. */
+export const HAMLET = {
+  /** 부탁이 나오는 간격(초), 져다 줄 양, 부탁할 자원을 찾아보는 거리 */
+  every: 240, load: 60, fields: 60,
+  /** 시작 자리가 이보다 먼 문명(m)은 져다 줄 양을 이만큼 덜어 준다. 세 문명이면 마을과 대각선에 있는 문명이 여기에 든다. */
+  far: 250, ease: 20,
+  /** 부탁 하나를 들어준 값(금), 정의 끝, 공방전마다 줄어드는 정 */
+  pay: 30, most: 6, fade: 1,
+  /** 이웃이 1분마다 받는 금과 더 거느리는 용병 */
+  gold: 6, mercs: 1,
+  /** 부탁을 들어줄 수 있는 거리, 누구의 땅도 되지 않는 둘레(칸) */
+  near: 9, ring: 1,
+  /** 오두막 셋과 우물: 맵 가운데를 등진 쪽에서 벌어진 각과 거리. 그쪽으로는 길이 지나지 않는다. */
+  huts: [{ turn: -0.62, away: 11.6 }, { turn: 0.02, away: 12.4 }, { turn: 0.63, away: 11.8 }], well: { turn: 0.32, away: 7 },
+};
 /** 살펴보는 데 걸리는 초와 보상 */
 export const RELIC = { seconds: 6, near: 2.8, gold: 25, knowledge: 45, gem: 1 };
 /** 짐승: 다시 나타나는 간격과 사람에게서 떨어질 거리. 무리의 자리는 맵(land.ts)이 정한다. */
