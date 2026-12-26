@@ -222,4 +222,28 @@ describe('승리로 가는 길', () => {
     for (let i = 0; i < 5 && !full; i++) { c.culture = cultureGoal(s.time) + 5; run(s, 1); full = c.feastHold !== undefined; }
     expect(full).toBe(true);
   });
+  /** 큰길까지 연 넉넉한 AI가 차례로 터를 닦은 건물 */
+  const order = (aim: NonNullable<NonNullable<Unit['bot']>['aim']>, seconds: number): string[] => {
+    const { s, b } = duelGround(), c = s.civs[1], h = hall(s, 1).pos, had = new Set<number>(); rich(s); c.factionId = 'irang'; c.era = 2; c.techs = upTo(3); b.bot!.aim = aim; b.bot!.later = { aim: 1e9 };
+    for (const [t, x, z] of [['workshop', 0, 16], ['storehouse', 14, 8], ['cookfire', -14, 8], ['academy', 16, -8]] as const) done(s, 1, t, { x: h.x + x, z: h.z + z });
+    for (const x of s.buildings) had.add(x.id);
+    const out: string[] = [];
+    for (let k = 0; k < seconds; k++) { run(s, 1); for (const x of s.buildings) if (x.civId === 1 && !had.has(x.id)) { had.add(x.id); out.push(x.type); x.progress = 1; } }
+    return out;
+  };
+  it('어느 승리를 노려도 밭과 큰 건축보다 수련터를 먼저 짓는다', () => {
+    for (const aim of ['land', 'culture', 'science'] as const) { const list = order(aim, 60), at = list.indexOf('barracks'); expect(at, `${aim}: ${list}`).toBeGreaterThanOrEqual(0); for (const t of ['farm', 'market', 'wonder', 'observatory']) expect(list.slice(0, at), aim).not.toContain(t); }
+  });
+  it('문화를 노리면 걸작보다 기념비를 먼저 세운다', () => {
+    const list = order('culture', 150), at = list.indexOf('wonder'); expect(at, `${list}`).toBeGreaterThan(0);
+    expect(list.indexOf('monument'), `${list}`).toBeGreaterThan(-1); expect(list.indexOf('monument')).toBeLessThan(at);
+  });
+  it('금이 남으면 모자란 재료를 장터에서 사고, 빠듯하면 사지 않는다', () => {
+    const bought = (gold: number): number => {
+      const { s, b } = duelGround(), c = s.civs[1], h = hall(s, 1).pos; rich(s); c.era = 2; c.techs = upTo(3); b.bot!.aim = 'science'; b.bot!.later = { aim: 1e9, '*hire': 1e9 };
+      for (const [t, x, z] of [['workshop', 0, 16], ['market', 14, 8], ['barracks', -16, 8]] as const) done(s, 1, t, { x: h.x + x, z: h.z + z });
+      Object.assign(c.stock, { brick: 0, plank: 0, gold }); run(s, 40); return c.deeds.traded;
+    };
+    expect(bought(900)).toBeGreaterThan(1); expect(bought(140)).toBe(0);
+  });
 });
