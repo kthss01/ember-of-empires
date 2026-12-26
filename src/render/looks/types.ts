@@ -25,6 +25,10 @@ export interface CivLook {
    * 이것이 있고 그 시대의 차림(tones의 넷째, 다섯째 칸)도 있어야 4, 5등급 장비가 제 모습으로 그려진다. 없으면 3등급 모습으로 그린다.
    */
   late?: LateStyle;
+  /** 등에 진 배낭이나 새 시대 겉옷(4, 5등급)의 깊이(없으면 0). 등에 멘 무기와 방패, 짐 자루를 그만큼 뒤로 물린다. 새 시대의 차림(lateWear.ts)이 정한다. */
+  ruck?: (l: Look) => number;
+  /** 새 시대 차림의 자락 끝 높이. 바지 차림이면 null, 새 시대 차림이 아니면 undefined. 그림자를 맞추는 데 쓴다. */
+  lateHem?: (l: Look) => number | null | undefined;
   skins: string[];
   hairs: string[];
   /** 시대별 자락 끝의 높이. 없으면 공통 값(HEM) */

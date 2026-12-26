@@ -259,6 +259,7 @@ export class Heroes {
     const toolKind = workTool ?? (own && gear[own as Slot] ? own : null), inHand = !!workTool && !drinking;
     let support: number | null = null, held = false, reach = 0, butt = 0, stood: ToolModel['prop'];
     const lengthOf = (geo: THREE.BufferGeometry) => boxOf(geo).max.z, pack = u.job === 'gatherer'; // 채집꾼은 늘 바구니를 지고 있다
+    const ruck = pack ? 0 : CIVS[faction].ruck?.(look) ?? 0; // 번갯불의 배낭이나 새 시대 겉옷의 깊이. 등에 멘 것은 그만큼 뒤로 물린다
     if (toolKind) {
       const m = toolModel(toolKind, tierOf(u, toolKind as Slot), gear[toolKind as Slot]?.grade ?? 0, faction);
       h.tool.geometry = m.geo;
@@ -285,6 +286,7 @@ export class Heroes {
         if (up > 0) { h.arm.matrix.elements[12] -= 0.399 * up; h.arm.matrix.elements[13] += 0.917 * up; }
       }
       if (!drawn && pack && onBack) h.arm.matrix.elements[14] = PACK - 0.03;
+      else if (!drawn && onBack) h.arm.matrix.elements[14] -= ruck;
       if (drawn && !bow) { support = m.support; held = true; reach = lengthOf(m.geo) * deep; butt = -boxOf(m.geo).min.z; if (m.muzzle && !act?.club) h.muzzle = m.muzzle; }
     }
     h.arm.visible = armed && !(arms.toss && (act?.toss ? now >= act.hitAt : !spearsOf(u)));
@@ -293,16 +295,16 @@ export class Heroes {
     h.spare.visible = spares > 0;
     if (spares > 0) {
       h.spare.geometry = sparesModel(tierOf(u, 'weapon'), maker, spares); place(h.spare, by.back, STOW.long, SIZE.spear);
-      h.spare.matrix.elements[12] -= 0.055; h.spare.matrix.elements[13] -= 0.024; if (pack) h.spare.matrix.elements[14] = PACK - 0.03;
+      h.spare.matrix.elements[12] -= 0.055; h.spare.matrix.elements[13] -= 0.024; if (pack) h.spare.matrix.elements[14] = PACK - 0.03; else h.spare.matrix.elements[14] -= ruck;
     }
     const twin = kindOf === 'twin', shield = weapon === 'blade' && armed && kindOf !== 'dagger'; // 쌍칼은 방패 자리에 칼 하나를 더 쥔다.
-    let push = 0; // 등에 멘 방패 위에 자루를 얹느라 뒤로 물리는 거리
+    let push = ruck; // 등에 멘 방패나 배낭 위에 자루를 얹느라 뒤로 물리는 거리
     if (shield && twin) { h.shield.geometry = h.arm.geometry; place(h.shield, drawn ? by.gripL : by.hangL, drawn ? null : STOW.blade, SIZE.blade); }
     else if (shield) {
       const geo = shieldModel(tierOf(u, 'weapon'), maker), box = boxOf(geo);
       h.shield.geometry = geo; place(h.shield, drawn ? by.foreArmL : by.back, drawn ? STOW.arm : STOW.shield);
       // 방패의 바깥은 x+다. 바구니를 졌으면 바구니 바깥에 걸고, 아니면 자루가 방패 바깥에 얹힌다.
-      if (!drawn) { if (pack) h.shield.matrix.elements[14] = PACK - 0.03; else push = 0.035 + box.max.x; } // 손잡이는 바구니 안으로 숨는다
+      if (!drawn) { if (pack) h.shield.matrix.elements[14] = PACK - 0.03; else { h.shield.matrix.elements[14] -= ruck; push = ruck + 0.035 + box.max.x; } } // 손잡이는 바구니 안으로 숨는다
     }
     h.shield.visible = shield;
     // 탄창이나 총알 한 발. 가는 동안에만 왼손이나 총에 붙여, 손이 무엇을 하는지 보이게 한다.

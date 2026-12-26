@@ -6,6 +6,7 @@ import { face, hair, hands, type Look, type Pal } from './heroBody';
 import { ARM, ARM_ROWS, BASKET, BODY, BONE, bump, CLOAK, cloth, cord, CROWN, dark, fur, headband, HELM, HEM, LEG, LEG_ROWS, loop, MANTLE, mantleBind, PLATE, pt, radial, REED, SB, SCALE, sideOf, SKIRT, soft, strap, STRAW, UP, vee } from './heroForm';
 import { CIVS } from './looks';
 import { footwear, helm, overcoat, vest } from './looks/lateGear';
+import { RUCK } from './looks/lateWear';
 import type { Part } from './looks/types';
 import { armBind, blend, CAPE, GLOW, legBind, METAL, shaded, SkinKit, TORSO, type Bind, type Paint } from './rig';
 import { ball, band, CELLS, ease, facet, lerp, lid, shell, sweep, TAU, type Cell, type P3 } from './sculpt';
@@ -283,8 +284,9 @@ const charm: Part = (k, l, p) => {
 function shadow(l: Look): THREE.BufferGeometry {
   const k = new SkinKit(), c = '#000000';
   k.add(ball(0.176, 0, 1.71, -0.012, 1, 1.1, 1.1, 8), c, 'head').add(shell(BODY, 0.98, 1.475, 8, 4), c, TORSO);
-  const open = CIVS[l.faction].shade?.(l);
-  if (open) { // 옆이 트인 옷: 허리를 감은 천과 늘어진 자락만 그늘을 드리운다
+  const open = CIVS[l.faction].shade?.(l), late = CIVS[l.faction].lateHem?.(l);
+  if (late !== undefined) k.add(shell(SKIRT, late ?? 0.9, 1, 10, late === null ? 1 : 2), c, SB); // 새 시대의 긴 겉옷이나 바지
+  else if (open) { // 옆이 트인 옷: 허리를 감은 천과 늘어진 자락만 그늘을 드리운다
     k.add(shell(SKIRT, open.wrap, 1, 10, 1), c, SB);
     for (const [mid, half, low] of open.drops) k.add(shell(SKIRT, low, 1, 2, 2, { a0: mid - half, a1: mid + half }), c, SB);
   } else k.add(shell(SKIRT, hemOf(l), 1, 10, 2), c, SB);
@@ -292,7 +294,8 @@ function shadow(l: Look): THREE.BufferGeometry {
   for (const q of [-1, 1]) { const s = sideOf(q); k.add(shell(ARM(q), 0.79, 1.44, 5, 5, { lift: -0.01 }), c, armBind(s)).add(shell(LEG(q), 0.01, 0.99, 5, 6, { lift: -0.01 }), c, legBind(s)); }
   k.add(ball(0.06, 0, 1.53, -0.24, 0.8, 1.6, 0.8, 5), c, 'tail0');
   if (l.job === 'gatherer') k.add(shell(BASKET, 0.99, 1.365, 6, 1), c, 'back');
-  else if (l.cloak > 1) k.add(shell(CLOAK, l.cloak === 3 || l.cloak === 4 ? 0.44 : 0.8, 1.46, 8, 5, { a0: Math.PI / 2 + 0.3, a1: Math.PI * 1.5 - 0.3 }), c, CAPE);
+  else if (!l.cloak && CIVS[l.faction].ruck?.(l)) k.add(shell(RUCK, 1.03, 1.36, 6, 1), c, 'back');
+  if (l.job !== 'gatherer' && l.cloak > 1) k.add(shell(CLOAK, l.cloak === 3 || l.cloak === 4 ? 0.44 : 0.8, 1.46, 8, 5, { a0: Math.PI / 2 + 0.3, a1: Math.PI * 1.5 - 0.3 }), c, CAPE);
   if (l.head === 1) k.add(new THREE.CylinderGeometry(0.03, 0.258, 0.13, 8).translate(0, 1.86, -0.0145), c, 'head');
   return k.build();
 }

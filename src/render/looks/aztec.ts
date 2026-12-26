@@ -6,7 +6,9 @@ import { armBind, blend, legBind, shaded, TORSO, type Bind, type Paint, type Ski
 import { band, clamp, ease, lerp, lid, shell, sweep, TAU, type P3, type Surface } from '../sculpt';
 import { shield, tool } from './aztecArms';
 import { armor, cloak, hat } from './aztecGear';
+import { CHIMNEY, LATE_TONES, LIGHTNING, STYLE } from './aztecLate';
 import { around, bare, CAPELET, cellOf, coarse, COPPER, DOWN, draped, DROP, fold, FRET, fringe, gilt, grid, HEMS, HIP, LOCKS, NICK, nub, plume, QUETZAL, ragged, RED, ribbon, ring, sym, tame, tape, tiles, TILMA, TURQUOISE, twisted, WRAP, wrap, type At } from './aztecKit';
+import { outfit } from './lateWear';
 import type { CivLook, Part } from './types';
 
 // 아즈텍 (안쪽 아이디 `neoul`). 모습의 기준은 문명 설계 글의 "6. 아즈텍"이다.
@@ -62,7 +64,7 @@ const hair: Part = (k, l) => {
   const e = l.era, tones = locksOf(l.hair), tips = [0.045, 0.02, 0][e];
   if (l.head >= 2) { if (e < 2) mane(k, tones, EDGE[e], 5, tips, true); return; } // 투구 아래로는 뒤로 늘어진 머리만 보인다
   mane(k, tones, EDGE[e], [10, 9, 7][e], tips);
-  if (e === 2) { // 정수리에 묶어 세운 머리와 붉은 끈, 초록 깃 둘
+  if (e === 2 && !(l.late && !l.head)) { // 정수리에 묶어 세운 머리와 붉은 끈, 초록 깃 둘. 굴뚝부터는 맨머리에도 모자를 써서 묶은 머리를 풀어 넣는다
     k.add(sweep([[0, 1.88, -0.03], [0, 1.925, -0.033], [0, 1.97, -0.04], [0, 2.012, -0.052]], t => 0.04 - 0.014 * ease(t, 0, 0.35) + 0.018 * ease(t, 0.35, 0.8) - 0.02 * ease(t, 0.8, 1), 7, 7), shaded(tones[2], v => ease(v.y, 2.0, 1.9), tones[1]), 'head');
     k.add(new THREE.CylinderGeometry(0.03, 0.03, 0.026, 8, 1, true).translate(0, 1.928, -0.034), RED, 'head');
     for (const q of [-1, 1]) {
@@ -371,11 +373,14 @@ export const aztec: CivLook = {
     { main: '#6f8a72', accent: '#b5532f', accent2: '#e7dcc0', linen: '#cdb98f', hide: '#a9794c' },
     { main: '#25a88c', accent: '#c23b34', accent2: '#e0b34a', linen: '#d8c8a0', hide: '#8c6239' },
     { main: '#25a88c', accent: '#c23b34', accent2: '#e6b83f', linen: '#f3ecda', hide: '#74502f' },
+    ...LATE_TONES,
   ],
   skins: ['#c08660', '#b5764a', '#9c6240', '#83502f'],
   hairs: ['#16110f', '#241a17'],
   hem: HEMS,
   shade: l => ({ wrap: l.era === 2 ? 0.8 : 0.88, drops: l.era === 0 ? [[0, 0.42, HEMS[0] + 0.03], [Math.PI, 0.5, HEMS[0] + 0.03]] : [[0, 0.33, HEMS[l.era] + 0.03]] }), // 허리옷은 옆이 트였다
   cell: cellOf,
-  hair, sleeves, clothes, shoes, job, hat, armor, cloak, shield, tool,
+  late: STYLE,
+  // 굴뚝과 번갯불(l.late)에서는 새 차림(aztecLate.ts)으로 갈아입는다. 머리카락과 옛 장비(1~3등급)는 큰길 모습 그대로 쓴다
+  hair, ...outfit({ sleeves, clothes, shoes, job }, { shoes, cell: FRET }, [CHIMNEY, LIGHTNING]), hat, armor, cloak, shield, tool,
 };

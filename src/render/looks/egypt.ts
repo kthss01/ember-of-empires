@@ -7,6 +7,8 @@ import { apron, CARNELIAN, collar, drapery, fold, folded, fringe, HEMS, KILT, LA
 import { shield, tool } from './egyptArms';
 import { armor, cloak, hat } from './egyptGear';
 import { job } from './egyptJobs';
+import { CHIMNEY, LATE_TONES, LIGHTNING, STYLE } from './egyptLate';
+import { outfit } from './lateWear';
 import type { CivLook, Part } from './types';
 
 // 이집트 (안쪽 아이디 `irang`). 모습의 기준은 문명 설계 글의 "4. 이집트"이다.
@@ -207,10 +209,13 @@ export const egypt: CivLook = {
     { main: '#b98f45', accent: '#9c4a2e', accent2: '#d9cba6', linen: '#d9cba6', hide: '#a98358' },
     { main: '#e2b23c', accent: '#2fa39a', accent2: '#b5432c', linen: '#d8cfb2', hide: '#9a7048' },
     { main: '#e2b23c', accent: '#27508c', accent2: '#b5432c', linen: '#d8d0b6', hide: '#7a5233' },
+    ...LATE_TONES,
   ],
   skins: ['#c08660', '#a66f4d', '#8a5a3f', '#704833'],
   hairs: ['#342e2b', '#3b332e'],
   hem: HEMS,
   cell: lotus(1),
-  hair, sleeves, clothes, shoes, job, hat, armor, cloak, shield, tool,
+  late: STYLE,
+  // 굴뚝과 번갯불(l.late)에서는 새 차림(egyptLate.ts)으로 갈아입는다. 머리카락과 옛 장비(1~3등급)는 큰길 모습 그대로 쓴다
+  hair, ...outfit({ sleeves, clothes, shoes, job }, { shoes, cell: lotus(1) }, [CHIMNEY, LIGHTNING]), hat, armor, cloak, shield, tool,
 };

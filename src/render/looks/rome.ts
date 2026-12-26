@@ -6,7 +6,8 @@ import { ball, band, CELLS, ease, facet, lerp, lid, surface, sweep, TAU, type Ce
 import { shield, tool } from './romeArms';
 import { armor, cloak, drape, fleece, hat, pin, ringPin, shawl, SHAWL, SHORT, shoes } from './romeGear';
 import { job } from './romeJobs';
-import { LATE, LATE_TONES, STYLE } from './romeLate';
+import { outfit } from './lateWear';
+import { CHIMNEY, LATE_TONES, LIGHTNING, STYLE } from './romeLate';
 import { inlay, MADDER, MEANDER, mount, rough, sheet, streak, STRIPES, tape, type At } from './romeKit';
 import type { CivLook, Part } from './types';
 
@@ -180,8 +181,6 @@ function tunic(k: SkinKit, l: Look, p: Pal): void {
 
 const clothes: Part = (k, l, p) => { if (l.era === 0) fleeceWrap(k, l, p); else tunic(k, l, p); };
 
-/** 굴뚝과 번갯불(l.late)에서는 새 차림(romeLate.ts)으로 갈아입는다. 머리카락과 장비(머리, 몸, 겉옷)는 큰길 모습 그대로 쓴다. */
-const since = (old: Part, next: Part): Part => (k, l, p) => (l.late ? next(k, l, p) : old(k, l, p));
 
 export const rome: CivLook = {
   name: '로마',
@@ -197,5 +196,6 @@ export const rome: CivLook = {
   hem: [0.6, 0.58, 0.57],
   cell: era => (era === 2 ? MEANDER : STRIPES),
   late: STYLE,
-  hair, sleeves: since(sleeves, LATE.sleeves), clothes: since(clothes, LATE.clothes), shoes: since(shoes, LATE.shoes), job: since(job, LATE.job), hat, armor, cloak, shield, tool,
+  // 굴뚝과 번갯불(l.late)에서는 새 차림(romeLate.ts)으로 갈아입는다. 머리카락과 옛 장비(1~3등급)는 큰길 모습 그대로 쓴다
+  hair, ...outfit({ sleeves, clothes, shoes, job }, { shoes, cell: STRIPES }, [CHIMNEY, LIGHTNING]), hat, armor, cloak, shield, tool,
 };
