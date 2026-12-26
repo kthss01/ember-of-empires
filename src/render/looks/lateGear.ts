@@ -26,6 +26,8 @@ export interface LateStyle {
   deco?: { head?: Part; body?: Part; cloak?: Part; feet?: Part };
 }
 
+/** 겉옷을 걸쳐도 어깨와 가슴이 드러나는가. 5등급 겉옷은 등 뒤로 넘겨 입어 어깨 덮개와 깃 장식을 가리지 않는다. */
+export const bareShoulders = (l: Look): boolean => !l.cloak || l.cloak === 5;
 /** 쇠판의 빛. 하늘빛을 받아 하얗게 뜨지 않게 어둡게 잡는다. */
 export const STEEL = '#7d8790', STEEL_DEEP = '#444d57';
 /** 목을 두르는 깃이 놓이는 자리 */
@@ -93,7 +95,7 @@ export function helm(k: SkinKit, l: Look, p: Pal, s: LateStyle): void {
 
 /** 몸 장비: 4등급은 가슴과 등에 철판을 댄 가죽옷과 가죽 멜빵, 5등급은 두꺼운 앞뒤 판과 주머니가 달린 방탄 조끼 */
 export function vest(k: SkinKit, l: Look, p: Pal, s: LateStyle): void {
-  const caps = !l.cloak; // 겉옷 밑에서는 어깨 덮개를 달지 않는다
+  const caps = bareShoulders(l); // 어깨를 덮는 겉옷 밑에서는 어깨 덮개를 달지 않는다
   if (l.body === 4) {
     const J = 0.027, hide = shaded(s.hide, (v, n) => ease(v.y, 1.2, 1.0) * 0.18 + ease(n.y, 0.1, -0.8) * 0.35, dark(s.hide, 0.5));
     const steel = shaded(STEEL, (_v, n) => ease(n.y, 0.35, -0.7) * 0.45, STEEL_DEEP);
@@ -146,17 +148,24 @@ export function vest(k: SkinKit, l: Look, p: Pal, s: LateStyle): void {
   s.deco?.body?.(k, l, p);
 }
 
-/** 겉옷: 4등급은 어깨 덧깃과 넓은 깃이 달린 모직 긴 겉옷, 5등급은 두건이 달린 물 막는 겉옷. 바구니를 진 채집가는 어깨 부분만 걸친다. */
+/**
+ * 겉옷: 4등급은 어깨 덧깃과 넓은 깃이 달린 모직 긴 겉옷, 5등급은 어깨 뒤로 넘겨 등에 드리운 물 막는 겉옷(세운 깃과 접어 넘긴 두건).
+ * 바구니를 진 채집가는 어깨 부분(5등급은 깃과 두건)만 걸친다.
+ */
 export function overcoat(k: SkinKit, l: Look, p: Pal, s: LateStyle): void {
   const a0 = Math.PI / 2 + 0.3, a1 = Math.PI * 1.5 - 0.3, pack = l.job === 'gatherer';
   if (l.cloak === 4) {
     const tone = s.wool, deep = dark(tone, 0.5), low = 0.42, lining = dark(s.trim, 0.3);
     const wool = shaded(tone, (v, n) => ease(n.y, 0.2, -0.9) * 0.35 + ease(v.y, 1.45, 1.2) * 0.15, deep);
-    // 어깨를 덮는 짧은 덧깃과 그 끝단, 밑으로 비치는 안감
+    // 어깨를 덮는 짧은 덧깃과 그 끝단, 밑으로 비치는 안감. 앞은 깃에서부터 벌어지고 끝단이 앞으로 갈수록 올라가, 속에 입은 옷의 앞섶이 보인다
     const cape = shaded(tone, (v, n) => ease(n.y, 0.3, -0.9) * 0.3 + ease(v.y, 1.42, 1.2) * 0.22 + 0.1 * (0.5 - 0.5 * Math.cos(Math.atan2(v.x, v.z) * 10)) * ease(v.y, 1.4, 1.25), deep);
-    k.add(shell(SHOULDER, 1.2, 1.495, 24, 6, { lift: 0.014 }), cape, mantleBind);
-    k.add(sheet(SHOULDER, 24, 1, (u, v) => [u * TAU, 1.2 + 0.024 * v, 0.017], true), soft(s.trim, 0.35), mantleBind);
-    k.add(sheet(SHOULDER, 24, 1, (u, v) => [u * TAU, 1.2, -0.03 + 0.044 * v], true), lining, mantleBind);
+    const gap = (v: number) => 0.14 + 0.6 * (1 - v) ** 1.6, hem = (a: number) => 1.2 + 0.07 * ease(Math.min(a, TAU - a), 1.5, 0.7);
+    const wing = (lift: number, band = 1): At => (u, v) => { const g = gap(v * band), a = lerp(g, TAU - g, u), y0 = hem(a); return [a, band < 1 ? y0 + 0.024 * v : lerp(y0, 1.495, v), lift]; };
+    k.add(sheet(SHOULDER, 24, 6, wing(0.014)), cape, mantleBind);
+    k.add(sheet(SHOULDER, 24, 1, wing(0.017, 0.1)), soft(s.trim, 0.35), mantleBind);
+    k.add(sheet(SHOULDER, 24, 1, (u, v) => { const a = lerp(gap(0), TAU - gap(0), u); return [a, hem(a), -0.03 + 0.044 * v]; }), lining, mantleBind);
+    // 벌어진 앞단: 안으로 접힌 두께에 안감이 비친다
+    for (const q of [-1, 1]) k.add(sheet(SHOULDER, 1, 6, (u, v) => { const t = q > 0 ? 1 - u : u, g = gap(v) - 0.05 * t; return [q > 0 ? g : TAU - g, lerp(hem(gap(v)), 1.495, v), lerp(0.014, -0.014, t)]; }), lining, mantleBind);
     if (!pack) {
       const folds = shaded(tone, v => (0.5 - 0.5 * Math.sin(Math.atan2(v.x, v.z) * 11)) * ease(v.y, 1.36, 0.9) * 0.45 + 0.05, deep);
       k.add(shell(CLOAK, low, 1.46, 18, 12, { a0, a1 }), folds, CAPE).add(shell(CLOAK, low, 1.46, 18, 6, { a0, a1, lift: -0.008, flip: true }), lining, CAPE);
@@ -169,25 +178,33 @@ export function overcoat(k: SkinKit, l: Look, p: Pal, s: LateStyle): void {
     const COLLAR = surface([[1.44, 0.122, 0.108], [1.5, 0.117, 0.102], [1.58, 0.126, 0.108]]);
     k.add(sheet(COLLAR, 12, 2, (u, v) => [lerp(0.62, TAU - 0.62, u), 1.455 + 0.078 * v, 0.022 + 0.03 * v * v]), wool, 'chest');
     k.add(sheet(COLLAR, 12, 2, (u, v) => [lerp(TAU - 0.62, 0.62, u), 1.46 + 0.073 * v, 0.014 + 0.03 * v * v]), lining, 'chest');
-    for (const q of [-1, 1]) mount(k, SHOULDER, q * 0.11, 1.4, 0.018, () => k.add(new THREE.CircleGeometry(0.014, 6), s.brass, 'chest', METAL));
-    k.add(sweep([pt(SHOULDER(-0.11, 1.4, 0.02)), pt(SHOULDER(0, 1.384, 0.024)), pt(SHOULDER(0.11, 1.4, 0.02))], () => 0.004, 4, 4), s.brass, 'chest', METAL);
-    // 덧깃 앞을 가르는 여밈 줄
-    k.add(sheet(SHOULDER, 1, 3, (u, v) => [(u - 0.5) * 0.05, lerp(1.2, 1.385, v), 0.0165]), dark(tone, 0.4), mantleBind);
+    for (const q of [-1, 1]) mount(k, SHOULDER, q * 0.31, 1.412, 0.018, () => k.add(new THREE.CircleGeometry(0.014, 6), s.brass, 'chest', METAL));
+    k.add(sweep([pt(SHOULDER(-0.31, 1.412, 0.02)), pt(SHOULDER(-0.15, 1.39, 0.012)), pt(SHOULDER(0, 1.38, 0.008)), pt(SHOULDER(0.15, 1.39, 0.012)), pt(SHOULDER(0.31, 1.412, 0.02))], () => 0.004, 4, 8), s.brass, 'chest', METAL);
   } else {
-    const tone = s.oil, deep = dark(tone, 0.5), low = 0.74;
+    // 어깨 뒤로 넘겨 등에만 드리운 짧은 비옷. 어깨와 팔, 윗옷의 앞이 그대로 보여 번갯불의 각진 윤곽이 남는다
+    const tone = s.oil, deep = dark(tone, 0.5), low = 0.9;
     // 기름 먹인 천: 위를 보는 면이 밝게 번들거린다
     const oil = shaded(blend(tone, '#fff4dc', 0.2), (_v, n) => 0.9 * (1 - ease(n.y, -0.35, 0.8)), deep);
-    k.add(shell(SHOULDER, 1.17, 1.495, 24, 6, { lift: 0.016 }), oil, mantleBind);
-    k.add(sheet(SHOULDER, 24, 1, (u, v) => [u * TAU, 1.17, -0.03 + 0.046 * v], true), deep, mantleBind);
-    k.add(sheet(SHOULDER, 24, 1, (u, v) => [u * TAU, 1.17 + 0.02 * v, 0.0185], true), soft(s.trim, 0.3), mantleBind);
     if (!pack) {
-      k.add(shell(CLOAK, low, 1.46, 18, 8, { a0, a1 }), oil, CAPE).add(shell(CLOAK, low, 1.46, 18, 4, { a0, a1, lift: -0.008, flip: true }), deep, CAPE);
-      k.add(shell(CLOAK, low, low + 0.03, 18, 1, { a0, a1, lift: 0.004 }), soft(s.trim, 0.3), CAPE);
+      // 등판: 조끼의 등과 손잡이에 닿지 않게 위쪽을 띄우고, 자락은 덜 벌어지게 당긴다. 어깨 덮개 밑으로 들어가게 위로 갈수록 좁아진다
+      // 자락의 모서리는 둥글게 올라간다
+      const off = (y: number) => 0.008 + 0.03 * ease(y, 1.16, 1.4) - 0.045 * ease(y, 1.2, 0.9), half = (y: number) => 0.95 - 0.25 * ease(y, 1.26, 1.44), R = 8;
+      const end = (d: number) => low + 0.11 * Math.abs(d) ** 3;
+      const back = (side: number, lift: number): At => (u, v) => { const d = u * 2 - 1, y = lerp(end(d), 1.44, v); return [Math.PI + side * d * half(y), y, off(y) + lift]; };
+      k.add(sheet(CLOAK, 12, R, back(1, 0)), oil, CAPE).add(sheet(CLOAK, 12, R, back(-1, -0.008)), deep, CAPE);
+      k.add(sheet(CLOAK, 12, 1, (u, v) => { const d = u * 2 - 1, y = end(d) + 0.012 + 0.03 * v; return [Math.PI + d * half(y), y, off(y) + 0.003]; }), soft(s.trim, 0.3), CAPE);
+      k.add(stamp(l.faction, (x, y) => CLOAK(Math.PI + x * 0.3, 1.15 + y * 0.08, off(1.15) + 0.004), 0.45), soft(s.trim, 0.3), CAPE);
     }
-    // 등 뒤로 넘긴 두건과 조임 끈, 앞을 잠그는 막대 단추 셋
-    k.add(ball(0.09, 0, 1.468, -0.165, 1.45, 0.5, 0.72, 8), oil, 'chest');
-    k.add(sweep([[-0.12, 1.47, -0.11], [0, 1.44, -0.236], [0.12, 1.47, -0.11]], () => 0.006, 4, 6), deep, 'chest');
-    for (const y of [1.22, 1.3, 1.38]) mount(k, SHOULDER, 0, y, 0.021, () => k.add(facet(new THREE.CylinderGeometry(0.0075, 0.0075, 0.036, 5).rotateZ(Math.PI / 2)), p.wood, 'chest'));
+    // 목을 두른 세운 깃. 앞을 터서 속의 목수건과 깃이 보이고, 끈과 막대 단추 하나로 여민다
+    const open = 0.42;
+    k.add(sheet(NECK, 14, 2, (u, v) => [lerp(open, TAU - open, u), 1.446 + 0.078 * v, 0.03 + 0.014 * v * v]), oil, 'chest');
+    k.add(sheet(NECK, 14, 2, (u, v) => [lerp(TAU - open, open, u), 1.45 + 0.074 * v, 0.022 + 0.014 * v * v]), deep, 'chest');
+    k.add(sheet(NECK, 14, 1, (u, v) => [lerp(open, TAU - open, u), 1.524, 0.044 - 0.009 * v]), soft(s.trim, 0.3), 'chest');
+    k.add(sweep([pt(NECK(-open, 1.482, 0.036)), pt(NECK(0, 1.468, 0.04)), pt(NECK(open, 1.482, 0.036))], () => 0.0045, 4, 4), deep, 'chest');
+    mount(k, NECK, 0, 1.468, 0.043, () => k.add(facet(new THREE.CylinderGeometry(0.0075, 0.0075, 0.04, 5).rotateZ(Math.PI / 2)), p.wood, 'chest'));
+    // 목덜미에 접어 넘긴 두건과 조임 끈
+    k.add(ball(0.1, 0, 1.44, -0.185, 1.5, 0.8, 0.62, 8), oil, 'chest');
+    k.add(sweep([[-0.135, 1.478, -0.125], [0, 1.452, -0.252], [0.135, 1.478, -0.125]], () => 0.006, 4, 6), deep, 'chest');
   }
   s.deco?.cloak?.(k, l, p);
 }

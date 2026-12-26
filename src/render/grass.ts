@@ -5,6 +5,7 @@ import type { GameState } from '../sim/types';
 import { Flora } from './flora';
 import { grey, Leaves, rnd, windy } from './leaves';
 import { groundTone, heightAt, pathSpots, shownLand } from './terrain';
+import { bareSpots } from './town';
 
 // 땅을 덮는 낮은 풀. 들꽃과 풀숲, 돌은 flora.ts가 맡는다. 보기용이라 게임 규칙에는 영향이 없다.
 const CHUNK = 16, SIDE = Math.ceil(WORLD / CHUNK), PER_CHUNK = 760;
@@ -95,7 +96,7 @@ export class Grass {
   private replan(state: GameState, look: THREE.Vector3, key: string): void {
     this.key = key;
     // 건물이 들어선 자리와 흙길의 풀은 치운다.
-    this.clear = [...state.buildings.map(b => ({ x: b.pos.x, z: b.pos.z, r: BUILDINGS[b.type].radius + 0.75 })), ...pathSpots(state)];
+    this.clear = [...state.buildings.map(b => ({ x: b.pos.x, z: b.pos.z, r: BUILDINGS[b.type].radius + 0.75 })), ...bareSpots(state), ...pathSpots(state)];
     this.flora.keepClear(this.clear);
     this.waiting = [...this.plots.values()].flat().sort((a, b) => away(b, look) - away(a, look));
   }

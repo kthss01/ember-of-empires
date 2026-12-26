@@ -3,7 +3,7 @@ import type { Look, Pal } from '../heroBody';
 import { ARM, BASKET, BODY, dark, HELM, LEG, mantleBind, pt, radial, SB, sideOf, soft, STRAW } from '../heroForm';
 import { armBind, blend, legBind, METAL, shaded, SOFT, TORSO, type Paint, type SkinKit } from '../rig';
 import { ball, band, clamp, ease, facet, lerp, lid, shell, surface, sweep, TAU, type Cell, type P3, type Surface } from '../sculpt';
-import { boots, comb, HIPS, NECK, over, pouch, spaulder } from './lateGear';
+import { bareShoulders, boots, comb, HIPS, NECK, over, pouch, spaulder } from './lateGear';
 import { wicker } from './romeJobs';
 import { grid, IRON, lace, mount, sheet, stamp, streak, tape, type At } from './romeKit';
 import type { CivLook, Part } from './types';
@@ -192,7 +192,7 @@ function bodice(k: SkinKit, l: Look, p: Pal, c: Cut): void {
   // 가슴 주머니 둘과 덮개. 엇갈린 앞섶에는 달지 않는다
   if (!cross && !l.body) for (const q of [-1, 1]) mount(k, BODY, q * 0.52, 1.266, L + 0.003, () => k.add(facet(new THREE.BoxGeometry(0.078, 0.074, 0.008)), soft(dark(c.cloth, 0.1), 0.3), TORSO).add(facet(new THREE.BoxGeometry(0.084, 0.028, 0.006).translate(0, 0.03, 0.005)), dark(c.cloth, 0.24), TORSO).add(new THREE.CircleGeometry(0.006, 6).translate(0, 0.024, 0.0085), c.stud, TORSO, METAL));
   // 각진 어깨: 어깨 위에 빳빳한 덧판을 얹고 단추로 눌렀다
-  if (c.square && !l.body && !l.cloak) for (const q of [-1, 1]) {
+  if (c.square && !l.body && bareShoulders(l)) for (const q of [-1, 1]) {
     k.add(spaulder(q, 0.007, 0.46, 1.4), soft(dark(c.cloth, 0.14), 0.35), mantleBind);
     k.add(new THREE.CircleGeometry(0.008, 6).rotateX(-Math.PI / 2).translate(q * 0.15, 1.489, 0), c.stud, 'chest', METAL);
   }

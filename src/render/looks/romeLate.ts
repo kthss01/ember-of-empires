@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BODY, dark, HELM, mantleBind, soft } from '../heroForm';
 import { METAL, shaded, TORSO } from '../rig';
 import { ease, facet, lerp, TAU } from '../sculpt';
-import { comb, NECK, spaulder, STEEL, STEEL_DEEP, type LateStyle } from './lateGear';
+import { bareShoulders, comb, NECK, spaulder, STEEL, STEEL_DEEP, type LateStyle } from './lateGear';
 import { badge, softCap, stack, STACK, type Cut } from './lateWear';
 import { pin, shawl, shawlBind, SHAWL, SHORT, turn } from './romeGear';
 import { grid, MADDER, sheet } from './romeKit';
@@ -74,7 +74,7 @@ export const LIGHTNING: Cut = {
     k.add(sheet(NECK, 14, 1, (u, v) => [u * TAU, 1.494, 0.008 - 0.012 * v], true), dark(MADDER, 0.4), TORSO);
     if (!l.body) k.add(sheet(BODY, 4, 3, (u, v) => { const y = lerp(1.33, 1.456, v); return [(u * 2 - 1) * 0.36 * ((y - 1.33) / 0.126) ** 0.75, y, 0.0225]; }), red(0.3), TORSO);
     // 어깨에 겹친 판: 각진 덧판 밑으로 한 장이 더 내려온다. 옛 판갑옷의 어깨를 이었다
-    if (!l.body && !l.cloak) for (const q of [-1, 1]) k.add(spaulder(q, 0.002, 0.64, 1.352), soft(dark(STONE, 0.32), 0.4), mantleBind);
+    if (!l.body && bareShoulders(l)) for (const q of [-1, 1]) k.add(spaulder(q, 0.002, 0.64, 1.352), soft(dark(STONE, 0.32), 0.4), mantleBind);
   },
 };
 
@@ -89,7 +89,7 @@ export const STYLE: LateStyle = {
       // 가죽옷: 가슴판 밑으로 겹쳐 내린 배의 쇠띠 둘. 옛 판갑옷의 겹친 판을 이었다
       if (l.body === 4) for (let i = 0; i < 2; i++) k.add(sheet(BODY, 8, 1, (u, v) => [lerp(-0.82, 0.82, u), 1.038 + i * 0.031 + 0.036 * v, 0.0355 - i * 0.002], false, true), steel, TORSO, METAL);
       // 방탄 조끼: 어깨에 겹친 판 셋
-      else if (!l.cloak) for (const q of [-1, 1]) for (let i = 0; i < 3; i++) k.add(spaulder(q, 0.03 - i * 0.007, 0.6 + i * 0.13, 1.4 - i * 0.04), shaded('#5b6268', (_v, n) => ease(n.y, 0.4, -0.6) * 0.5, '#2f353b'), mantleBind);
+      else if (bareShoulders(l)) for (const q of [-1, 1]) for (let i = 0; i < 3; i++) k.add(spaulder(q, 0.03 - i * 0.007, 0.6 + i * 0.13, 1.4 - i * 0.04), shaded('#5b6268', (_v, n) => ease(n.y, 0.4, -0.6) * 0.5, '#2f353b'), mantleBind);
     },
   },
 };
