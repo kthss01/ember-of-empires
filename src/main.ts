@@ -71,6 +71,7 @@ const guide = new Guide(), coach = new EraCoach();
 let settings = loadSettings();
 /** 시작 화면 뒤에 서 있는 판. 놀이를 시작하면 새 판으로 바뀐다. */
 const demo = new Demo();
+view.people.heroes.posed = demo.hero.id;
 let state: GameState = demo.state;
 let heroId = demo.hero.id;
 /** 멀티의 판. 싱글이면 null이고, 있으면 규칙은 서버가 돌리고 state는 서버가 보여 준 모습이다. */
@@ -289,6 +290,7 @@ function begin(h: Unit, mode: Mode): void {
   heroId = h.id; selected = new Set(); debt = lag = 0; boarding = 0; stallUntil = 0; planned = 0; goalsDoneUntil = 0; hop = null; trail.reset();
   placing = null; map = paused = ended = tapped = autoWork = false; plans = []; look = null; chronicle = new Chronicle();
   watcher = new Watcher(state); squadReader = new SquadReader(); guide.restart(state, h.civId); coach.reset(); view.effects.reset(state); view.pageant.reset();
+  view.people.heroes.posed = null; view.people.shown.clear(); // 앞 장면의 자리와 방향에서 돌아서거나 달려오지 않게 한다
   // 싸움터에서는 상대를, 문명 판에서는 화톳마루 너머 우리 터를 보며 시작한다.
   const at = mode === 'sandbox' ? { x: h.pos.x, z: h.pos.z - 10 } : mode === 'duel' ? state.units.find(u => u.civId !== h.civId)!.pos : state.buildings.find(b => b.civId === h.civId && b.type === 'hall')!.pos;
   rig.yaw = Math.atan2(h.pos.x - at.x, h.pos.z - at.z) + (mode === 'match' ? 0.5 : 0); rig.pitch = 0.24;
@@ -933,8 +935,8 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 const opening = new StartScreen({
-  show: (step, faction, era) => { demo.step = step; demo.dress(faction, era); },
-  spin: px => demo.spin(px * 0.011), tick: () => sound.play('select'), settings: () => togglePause(true), start: restart, raise,
+  show: (step, faction, era) => { demo.go(step); demo.dress(faction, era); },
+  spin: px => demo.spin(px * 0.011), grab: on => demo.grab(on), tick: () => sound.play('select'), settings: () => togglePause(true), start: restart, raise,
 }, hud.guideCheck());
 uiRoot.append(opening.root); applySettings(); opening.focus(); online.offer();
 requestAnimationFrame(frame);

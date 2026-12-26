@@ -22,6 +22,12 @@
 .net button:disabled { opacity: .45; cursor: default; }
 .net .say { min-height: 1.35em; color: var(--bad); }
 .net-strip { position: absolute; left: 50%; top: 4.6rem; translate: -50% 0; z-index: 4; display: grid; gap: .45rem; min-width: 19rem; }
+/* 멈춤 화면 안에서는 떠 있지 않고 한 칸을 차지한다. */
+.pause > .net-strip { position: static; translate: none; min-width: 0; background: var(--well); clip-path: none; }
+.pause > .net-strip ul { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .2rem 1.6rem; }
+/* 그만큼 낮아진 자리에 조작 안내가 다 들어오도록 두 단을 빈틈없이 채운다. */
+.pause > .net-strip:not([hidden]) ~ .cols .keys { display: block; columns: 2; column-gap: 1.6rem; }
+.pause > .net-strip:not([hidden]) ~ .cols .keys > div { break-inside: avoid; margin-bottom: .7rem; }
 .net-strip .row b { color: var(--ember); }
 .net-strip ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .2rem; }
 .net-strip li { display: flex; gap: .6rem; } .net-strip li small { margin-left: auto; color: var(--dim); }

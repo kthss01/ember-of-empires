@@ -163,7 +163,13 @@ export class Online {
   // ---------- 그리기 ----------
 
   /** 멈춤 화면을 열면 누가 함께 있는지와 나가기를 보여 준다. */
-  menu(open: boolean): void { this.menu_ = open && !!this.game; this.draw(); }
+  menu(open: boolean): void {
+    this.menu_ = open && !!this.game;
+    // 멈춤 화면 위에 떠서 조작 안내를 가리지 않게, 그동안은 그 화면 안의 제목 아래에 놓는다.
+    const head = this.menu_ ? this.root.querySelector('.pause > .row') : null;
+    if (head) head.after(this.strip); else if (this.strip.parentElement !== this.root) this.root.append(this.strip);
+    this.draw();
+  }
   private draw(): void {
     const cut = !!this.game && (!this.line || (this.busy && !!this.say)), gone = !!this.game && !this.ticket;
     this.strip.hidden = !this.game || !(this.menu_ || cut || gone);

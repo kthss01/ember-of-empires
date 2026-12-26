@@ -90,6 +90,8 @@ export interface Stage {
   at: Vec2; aim: number; yaw: number; distance: number; height: number; fov: number;
   /** 화면 가운데에서 비켜 놓는 정도 (화면 폭의 비율). 양수면 바라보는 것이 오른쪽에 온다. */
   shift: number;
+  /** 장면의 이름. 이름이 바뀌면 이어서 옮겨 가지 않고 새 자리에서 바로 시작한다. */
+  scene?: string;
 }
 /** 놀이 중에 잠깐 보여 주는 자리. go초 동안 다가가 hold초 머물고 back초 동안 돌아온다. */
 export interface Shot { at: Vec2; aim: number; yaw: number; distance: number; height: number; go: number; hold: number; back: number; /** 머무는 동안 도는 빠르기 (라디안/초) */ spin?: number }
@@ -190,7 +192,9 @@ export class Rig {
     if (shift) camera.setViewOffset(1000 * camera.aspect, 1000, -shift * 1000 * camera.aspect, 0, 1000 * camera.aspect, 1000); else camera.clearViewOffset();
   }
   private onStage(camera: THREE.PerspectiveCamera, dt: number): void {
-    const want = this.stage!, now = (this.staged ??= { ...want }), k = 1 - Math.exp(-dt * 3.2);
+    const want = this.stage!;
+    if (this.staged?.scene !== want.scene) this.staged = null;
+    const now = (this.staged ??= { ...want }), k = 1 - Math.exp(-dt * 3.2);
     // 가까운 쪽으로 돌고, 나머지 값은 부드럽게 따라간다.
     now.yaw += Math.atan2(Math.sin(want.yaw - now.yaw), Math.cos(want.yaw - now.yaw)) * k;
     for (const key of ['aim', 'distance', 'height', 'fov', 'shift'] as const) now[key] += (want[key] - now[key]) * k;

@@ -117,6 +117,8 @@ export interface Drive {
   goX?: number; goZ?: number; restX?: number; restZ?: number;
   /** 방금 맞은 정도 0~1 */
   hurt: number;
+  /** 보여 주려고 세워 둔 몸. 숨만 쉬고, 몸이 돌면 발을 옮겨 딛지 않고 받침대 위의 인형처럼 통째로 돈다(시작 화면). */
+  posed?: boolean;
   dt: number;
 }
 
@@ -391,7 +393,7 @@ export class Motion {
     P.v[at('gripR')] = P.v[at('gripL')] = GRIP;
     if (d.held) P.to(K.FIST, 1);
     // 숨쉬기와 무게 옮기기, 가끔 둘러보기
-    const breath = Math.sin(t * 1.7), shift = this.quiet ? 0 : Math.sin(t * 0.47), look = Math.sin(t * 0.23 + 1) * Math.sin(t * 0.37);
+    const breath = Math.sin(t * 1.7), shift = this.quiet || d.posed ? 0 : Math.sin(t * 0.47), look = d.posed ? 0 : Math.sin(t * 0.23 + 1) * Math.sin(t * 0.37);
     P.add('chest', -0.018 * breath).add('shoulderL', 0, 0, 0.02 * breath).add('shoulderR', 0, 0, -0.02 * breath).add('upperArmL', 0, 0, 0.012 * breath).add('upperArmR', 0, 0, -0.012 * breath);
     P.add('pelvis', 0, 0, 0.022 * shift * still).add('spine', 0, 0, -0.02 * shift * still).add('head', 0.03 * shift * still, 0.3 * look * still * (1 - d.ready), 0);
     // 몸통: 골반은 내딛는 다리를 따라 돌고 가슴은 반대로 돈다. 디딘 다리 쪽으로 무게가 실리고 뗀 다리 쪽 골반이 조금 내려간다.
@@ -535,6 +537,7 @@ export class Motion {
       for (let i = 0; i < 2; i++) { const f = feet[i]; f.x = f.hx; f.z = f.hz; f.yaw = f.hyaw; f.air = f.due = f.halt = false; f.s = f.keep = f.land = 0; f.pitch = f.tilt = f.lean = 0; this.rest(f, ground); }
       this.placed = true; this.drop = 0; this.hx = hx; this.hz = hz;
     }
+    if (d.posed) for (const f of feet) { f.x = f.hx; f.z = f.hz; f.yaw = f.hyaw; f.air = f.due = f.halt = false; f.s = f.keep = f.land = 0; this.rest(f, ground); } // 세워 둔 몸의 발은 늘 제자리에 붙어 있다
     // 서 있을 때 발이 돌아갈 자리는 몸이 멈춰 설 곳에서 잰다. 멈출 때 보이는 몸은 조금 더 가서 서므로, 발도 거기에 맞춰 딛는다.
     this.ahead(0.3);
     const ox = this.going ? 0 : this.mx, oz = this.going ? 0 : this.mz;
@@ -1008,7 +1011,7 @@ export class Motion {
     this.blink = Math.max(0, this.blink - d.dt);
     const shut = down ? 1 : Math.max(this.blink > 0 ? Math.sin(Math.PI * (1 - this.blink / 0.13)) : 0, this.effort * 0.38);
     by.lidL.rotation.x = by.lidR.rotation.x = LID_OPEN * (1 - shut);
-    if (t > this.gazeAt) { this.gazeAt = t + 0.8 + this.random() * 2.4; this.gaze = d.ready > 0.3 || this.effort > 0 ? [0, 0] : [(this.random() - 0.5) * 2, (this.random() - 0.5) * 2]; }
+    if (t > this.gazeAt) { this.gazeAt = t + 0.8 + this.random() * 2.4; this.gaze = d.posed || d.ready > 0.3 || this.effort > 0 ? [0, 0] : [(this.random() - 0.5) * 2, (this.random() - 0.5) * 2]; }
     const frown = Math.max(this.effort, d.ready * 0.6, d.hurt);
     for (const q of [-1, 1]) {
       const s: Side = q > 0 ? 'L' : 'R', eye = by[`eye${s}`], brow = by[`brow${s}`];

@@ -15,6 +15,8 @@ export interface StartHook {
   show(step: DemoStep, faction: FactionId, era: Era): void;
   /** 인물을 끌어서 돌린다 (px) */
   spin(px: number): void;
+  /** 인물을 잡거나 놓는다. */
+  grab(on: boolean): void;
   tick(): void;
   settings(): void;
   start(choice: StartChoice): void;
@@ -24,6 +26,8 @@ export interface StartHook {
 
 const IDS = Object.keys(FACTIONS) as FactionId[];
 const KEY = 'first-ember.last';
+/** 막이 다 덮였다는 소식이 이만큼(ms) 지나도 없으면 그냥 장면을 바꾼다. */
+const DIM_MOST = 600;
 /** 문명 규칙이 능력을 하나씩 나눠 적어 두었으면 그대로 보인다. */
 const perksOf = (id: FactionId): { name: string; desc: string }[] => (TRAITS[id] as { perks?: { name: string; desc: string }[] }).perks ?? [];
 
@@ -39,6 +43,9 @@ export class StartScreen {
   private step: DemoStep = 'title';
   private paint: (() => void)[] = [];
   private first: HTMLButtonElement;
+  /** 장면을 갈아 끼우는 동안 3D 화면만 어둡게 덮는 막 */
+  private dim = el('div', 'dim-out');
+  private swap = 0;
   private busy = false;
 
   constructor(private hook: StartHook, guide: HTMLElement) {
@@ -72,7 +79,8 @@ export class StartScreen {
     for (const [id, name] of Object.entries(DIFFICULTY_NAMES) as [Difficulty, string][]) { const b = button(name, () => { this.choice.difficulty = id; this.refresh(); }); this.paint.push(() => b.setAttribute('aria-pressed', String(this.choice.difficulty === id))); levels.append(b); }
     turn.setAttribute('aria-hidden', 'true');
     turn.addEventListener('pointermove', e => { if (e.buttons & 1) hook.spin(e.movementX); });
-    turn.addEventListener('pointerdown', e => turn.setPointerCapture(e.pointerId));
+    turn.addEventListener('pointerdown', e => { turn.setPointerCapture(e.pointerId); hook.grab(true); });
+    turn.addEventListener('lostpointercapture', () => hook.grab(false));
     const look = el('div', 'look-row', '<span class="dim">시대별 모습</span>'); look.append(eras, el('span', 'dim', '끌어서 돌려 보기'));
     const set1 = el('div', 'set', '<h3>상대</h3>'), set2 = el('div', 'set', '<h3>상대의 세기</h3>');
     set1.append(this.rivals); set2.append(levels);
@@ -81,7 +89,9 @@ export class StartScreen {
     this.choose.append(head, civs, this.about, turn, look, foot);
     this.choose.hidden = true;
     this.paint.push(() => { guide.hidden = this.choice.mode !== 'match'; });
-    this.root.append(this.title, this.choose);
+    this.dim.setAttribute('aria-hidden', 'true');
+    this.dim.addEventListener('transitionend', () => { if (this.dim.classList.contains('on')) this.turnOver(); });
+    this.root.append(this.dim, this.title, this.choose);
     this.root.addEventListener('keydown', e => { if (e.code === 'Escape' && this.step === 'choose' && !this.busy) this.go('title'); });
     this.refresh();
   }
@@ -90,11 +100,22 @@ export class StartScreen {
   private open(mode: Mode): void { this.choice.mode = mode; this.go('choose'); }
   private go(step: DemoStep): void {
     this.step = step; this.title.hidden = step !== 'title'; this.choose.hidden = step === 'title';
-    this.hook.tick(); this.refresh();
+    this.hook.tick(); this.write();
+    // 카메라가 인물을 뚫고 지나가지 않게, 막이 다 덮은 사이에 자리를 옮긴다(turnOver).
+    this.dim.classList.add('on'); clearTimeout(this.swap);
+    this.swap = window.setTimeout(() => this.turnOver(), DIM_MOST);
     if (step === 'title') this.first.focus({ preventScroll: true }); else this.choose.querySelector<HTMLElement>('.civ[aria-pressed="true"]')?.focus({ preventScroll: true });
   }
 
-  private refresh(): void {
+  /** 막 뒤에서 장면을 바꾸고, 새 장면이 그려진 다음에 막을 걷는다. */
+  private turnOver(): void {
+    if (!this.swap) return;
+    clearTimeout(this.swap); this.swap = 0; this.show();
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!this.swap) this.dim.classList.remove('on'); }));
+  }
+  private refresh(): void { this.write(); this.show(); }
+  private show(): void { this.hook.show(this.step, this.choice.faction, this.era); }
+  private write(): void {
     const { faction } = this.choice, t = TRAITS[faction], f = FACTIONS[faction], perks = perksOf(faction);
     for (const p of this.paint) p();
     this.root.style.setProperty('--civ', f.color);
@@ -104,7 +125,6 @@ export class StartScreen {
       b.setAttribute('aria-pressed', String(this.choice.rival === id));
       return b;
     }));
-    this.hook.show(this.step, faction, this.era);
   }
 
   /** 새 땅을 만드는 동안 화면을 덮어 두었다가, 다 되면 걷는다. */
