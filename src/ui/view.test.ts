@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { clearDistance, EYE, hitBlock, toAim, type Block } from '../render/camera';
+import * as THREE from 'three';
+import { clearDistance, EYE, hitBlock, RISE, Rig, riseFor, risenDistance, toAim, type AimMode, type Block } from '../render/camera';
+import { heightAt } from '../render/terrain';
 import { ramView } from '../render/engineAim';
 import { applyCommand, step } from '../sim/step';
 import { dist } from '../sim/util';
 import { makeVehicle } from '../sim/vehicle';
-import { game, hero } from '../../tests/helpers';
+import { arena, done, game, hero } from '../../tests/helpers';
 import { Guide } from './guide';
 import { setUpPractice } from './practice';
 import { Watcher } from './watch';
@@ -20,6 +22,26 @@ describe('카메라', () => {
   it('땅과 건물에 파묻히지 않는다', () => {
     expect(clearDistance(eye, { x: 0, y: 0, z: -1 }, 12, [round], flat)).toBeLessThan(8); expect(clearDistance(eye, { x: 0, y: 0, z: 1 }, 12, [round], flat)).toBe(12);
     const down = clearDistance(eye, { x: 0, y: -0.5, z: 0.866 }, 12, [], flat); expect(eye.y - down * 0.5).toBeGreaterThan(0); expect(down).toBeLessThan(3);
+  });
+  it('뒤가 좁아질수록 머리 위로 오르고, 넉넉하면 그대로다', () => {
+    expect(riseFor(RISE.from)).toBe(0); expect(riseFor(7.5)).toBe(0); expect(riseFor(0.6)).toBeCloseTo(RISE.height);
+    for (let d = 0.6; d < 3; d += 0.1) expect(riseFor(d)).toBeGreaterThanOrEqual(riseFor(d + 0.1));
+  });
+  it('언덕에서는 오른 만큼 더 물러서고, 낮은 벽이라도 넘어가지 않는다', () => {
+    const back = { x: 0, y: 0.3, z: 0.954 }, hill = (_: number, z: number) => Math.max(0, z) * 1.6, wall: Block = { id: 2, pos: { x: 0, z: 1.8 }, top: 2.6, radius: 0, rot: 0 };
+    expect(risenDistance(eye, back, 7.5, 1.2, [], hill)).toBeGreaterThan(clearDistance(eye, back, 7.5, [], hill));
+    expect(clearDistance({ ...eye, y: eye.y + 1.2 }, back, 7.5, [wall], flat)).toBe(7.5); // 벽을 넘을 수 있는 높이라도
+    expect(risenDistance(eye, back, 7.5, 1.2, [wall], flat)).toBeLessThan(1.8);
+  });
+  it('벽을 등지면 평소와 막을 때만 오르고, 활과 총의 눈높이는 달라지지 않는다', () => {
+    const s = arena(), at = { x: -20, z: 48 }, camera = new THREE.PerspectiveCamera(56, 1.6, 0.1, 640); s.buildings = [];
+    const feet = new THREE.Vector3(at.x, heightAt(at.x, at.z), at.z), rig = new Rig(() => 4);
+    const see = (mode: AimMode) => { const ys: number[] = []; rig.mode = mode; rig.yaw = 0; rig.pitch = 0.1; for (let i = 0; i < 180; i++) { rig.update(camera, feet, 1 / 60, s); ys.push(camera.position.y); } return { y: camera.position.y - feet.y, z: camera.position.z - at.z, ys }; };
+    const free = see('none'); done(s, 0, 'wall', { x: at.x, z: at.z + 1.5 });
+    const near = see('none'), guard = see('guard'), bow = see('bow'), gun = see('gun');
+    expect(free.z).toBeGreaterThan(6); for (const v of [near, guard]) { expect(v.y).toBeGreaterThan(2.7); expect(v.z).toBeLessThan(1.5); }
+    expect(bow.y).toBeCloseTo(1.76 + 0.1 * bow.z, 1); expect(gun.y).toBeCloseTo(1.7 + 0.1 * gun.z, 1);
+    const last = near.ys.slice(-60); expect(Math.max(...last) - Math.min(...last)).toBeLessThan(0.01); // 오르내리기를 되풀이하지 않는다.
   });
   it('눈높이의 점을 겨누면 각도가 0이고, 위를 겨누면 양수다', () => {
     const a = toAim({ x: 0, z: 0 }, { x: 3, y: EYE, z: -4 }, flat, false); expect(a.dir.x).toBeCloseTo(0.6); expect(a.dir.z).toBeCloseTo(-0.8); expect(a.pitch).toBeCloseTo(0);
