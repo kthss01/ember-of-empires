@@ -43,3 +43,8 @@ export function nearest<T extends { pos: Vec2 }>(items: Iterable<T>, from: Vec2,
   }
   return best;
 }
+
+/** 이 판을 시작한 문명의 수. 무너진 문명도 세므로 판 도중에 문턱이 바뀌지 않는다. */
+export const civCount = (state: GameState): number => state.civs.reduce((n, c) => n + (c.wild ? 0 : 1), 0);
+/** 문명이 둘, 셋, 넷일 때의 값을 적은 목록에서 고른다. 목록이 짧으면 마지막 값을 쓴다. */
+export const byCount = <T>(list: T[], civs: number): T => list[Math.min(list.length - 1, Math.max(0, civs - 2))];

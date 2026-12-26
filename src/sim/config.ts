@@ -6,7 +6,10 @@ export const TILE = 16;
 export const GRID = 20;
 export const WORLD = TILE * GRID;
 export const MATCH_SECONDS = 75 * 60;
-export const TERRITORY_WIN = 0.55;
+/** 터전 승리에 필요한 땅의 비율. 문명이 둘, 셋, 넷일 때. 여럿이 나눠 가질수록 낮다. */
+export const TERRITORY_WIN = [0.55, 0.45, 0.36];
+/** 정복에 필요한 상대 화톳마루의 수. 문명이 둘, 셋, 넷일 때. 우리 손으로 무너뜨린 것만 센다. 끝까지 홀로 남아도 이긴다. */
+export const HALLS_WIN = [1, 2, 2];
 /** 막바지: from부터 to까지 승리의 문턱이 고르게 낮아진다. 땅, 문화, 버티는 초에 곱하는 마지막 값과 화톳마루에 남는 상처의 한도에 더하는 값 */
 export const LATE = { from: 60 * 60, to: 70 * 60, land: 0.8, culture: 0.75, hold: 2 / 3, scar: 0.2 };
 
@@ -136,6 +139,8 @@ export const SIEGE = {
   rest: 120,
   /** 화톳마루가 입은 피해 가운데 고쳐지지 않는 비율과 그 한도. 공방전이 거듭될수록 정복에 가까워진다. */
   scar: { share: 0.85, max: 0.75 },
+  /** 공방전의 차례마다 화톳마루가 받는 피해에 곱하는 값. 끝을 볼 때가 된 넷째부터 크게 다친다. */
+  breach: [1, 1, 1, 1.35, 1.6],
 };
 
 /** 봉화대가 하나 무너지면 남은 봉화대에 불이 올라, 그 공방전 동안 하나마다 이만큼 배로 더 단단해진다. 한 번에 쓸어 가지 못하고 어디를 칠지 골라야 한다. */

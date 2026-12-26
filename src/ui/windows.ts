@@ -18,7 +18,7 @@ import { knows, TECHS } from '../sim/techs';
 import { buildingLimit, buildingLock, canAfford } from '../sim/territory';
 import { baseOf, rideFor } from '../sim/rides';
 import type { Building, BuildingType, Civ, Command, Cost, DishId, Era, GameState, Good, ItemId, Policy, Unit, VehicleType } from '../sim/types';
-import { cultureGoal, landGoal, victories } from '../sim/victory';
+import { civCount, cultureGoal, landGoal, victories } from '../sim/victory';
 import { BagView, type BagPage } from './bag-window';
 import { CardsView, type Tools } from './cards-window';
 import { CRAFT_TABS, CraftView } from './craft-window';
@@ -280,7 +280,7 @@ export class Windows {
   private jobs(c: Ctx): string { return jobsHtml(c.state, c.hero, this.tools); }
   private victory(c: Ctx): string {
     const civs = c.state.civs.filter(x => !x.wild), views = civs.map(x => victories(c.state, x.id));
-    return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 하나에 가장 가까이 간 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(landOf(c.state).livableCount * landGoal(c.state.time))}칸이 필요합니다.</p>`;
+    return `<p class="dim">넷 가운데 하나를 먼저 이루면 이깁니다. 시간이 끝나면 하나에 가장 가까이 간 쪽이 이깁니다.</p><div class="wins">${views[0].map((v, i) => `<article><h3>${v.name}</h3>${winSteps(views[c.civ.id][i])}${civs.map((x, k) => { const f = FACTIONS[x.factionId], s = views[k][i].share; return `<div class="race${x.id === c.civ.id ? ' me' : ''}"><span>${x.id === c.civ.id ? '우리' : f.name}</span><div><i style="width:${(s * 100).toFixed(1)}%;background:${f.color}"></i></div><b>${Math.floor(s * 100)}%</b></div>`; }).join('')}</article>`).join('')}</div><p class="dim">우리 땅 ${landTiles(c.state, c.civ.id)}칸, 터전 승리에는 ${Math.ceil(landOf(c.state).livableCount * landGoal(c.state.time, civCount(c.state)))}칸이 필요합니다.</p>`;
   }
 
   // ---------- 짓기 ----------

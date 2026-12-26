@@ -502,6 +502,8 @@ export interface Civ {
   policyAt: number;
   /** 지금까지 한 일의 수. 깨달음과 점수에 쓴다. */
   deeds: { mined: number; built: number; crafted: number; camps: number; relics: number; kills: number; refined: number; traded: number; hired: number };
+  /** 우리 손으로 무너뜨린 상대 화톳마루의 수 */
+  razed?: number;
   /** 용병 유지비를 내지 못한 초. 0이면 잘 내고 있다. */
   debt?: number;
   /** 장터 시세. 사면 오르고 팔면 내린다. */

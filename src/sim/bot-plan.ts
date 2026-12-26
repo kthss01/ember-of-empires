@@ -1,7 +1,7 @@
 import { roundsOf } from './arms';
 import { campReach, canClear } from './bot-fight';
 import { feastProblem, launchProblem, padNear, ROCKET, rocketProblem, WORLD_FEAST, YARD, yardNear, yardProblem } from './finale';
-import { cultureGoal, landGoal, OBSERVE, starNear, starProblem, victories, type VictoryKind } from './victory';
+import { civCount, cultureGoal, landGoal, OBSERVE, starNear, starProblem, victories, type VictoryKind } from './victory';
 import { cardChores, swapTo } from './bot-cards';
 import { skillAt } from './skills';
 import { bagSize, changeWait, outdatedIn, spotFor, STALL, wornAt } from './bag';
@@ -233,7 +233,7 @@ const KEEP = { culture: 0.6, stars: 0.5, land: 0.8, guards: 4 };
 export function dues(c: Ctx): Cost {
   const { state, civ, bot } = c, aim = bot.aim;
   if (state.difficulty === 'easy' || civ.era < 2 || !aim || aim === 'conquest') return {};
-  const near = aim === 'culture' ? has(c, 'wonder') && civ.culture >= cultureGoal(state.time) * KEEP.culture : aim === 'science' ? civ.observation >= KEEP.stars : tileShare(state, civ.id) >= landGoal(state.time) * KEEP.land;
+  const near = aim === 'culture' ? has(c, 'wonder') && civ.culture >= cultureGoal(state.time) * KEEP.culture : aim === 'science' ? civ.observation >= KEEP.stars : tileShare(state, civ.id) >= landGoal(state.time, civCount(state)) * KEEP.land;
   if (!near) return {};
   if (civ.era < LAST_ERA) return eraCost(state, civ);
   if (aim === 'culture') return civ.feastHold === undefined ? WORLD_FEAST : {};

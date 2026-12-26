@@ -1,8 +1,8 @@
 import './end.css';
-import { ERA_NAMES, FACTIONS, SIEGE, TERRITORY_WIN } from '../sim/config';
+import { ERA_NAMES, FACTIONS, SIEGE } from '../sim/config';
 import { tileShare } from '../sim/territory';
 import type { Civ, GameState } from '../sim/types';
-import { victories } from '../sim/victory';
+import { civCount, landGoal, victories } from '../sim/victory';
 import type { Chronicle } from './chronicle';
 import { button, clock, el } from './dom';
 import { emblemSvg } from './emblem-svg';
@@ -10,7 +10,7 @@ import { emblemSvg } from './emblem-svg';
 const W = 640, H = 170, PAD = { l: 34, r: 12, t: 12, b: 20 };
 /** 땅의 넓이가 어떻게 바뀌었는지. 붉은 띠는 공방전, 점은 시대를 연 때 */
 function landChart(state: GameState, log: Chronicle): string {
-  const end = Math.max(60, state.time), civs = state.civs.filter(c => !c.wild), top = Math.max(TERRITORY_WIN, ...civs.flatMap(c => log.shares.get(c.id) ?? [])) * 1.08;
+  const end = Math.max(60, state.time), civs = state.civs.filter(c => !c.wild), goal = landGoal(0, civCount(state)), top = Math.max(goal, ...civs.flatMap(c => log.shares.get(c.id) ?? [])) * 1.08;
   const x = (t: number) => PAD.l + (t / end) * (W - PAD.l - PAD.r), y = (v: number) => H - PAD.b - (v / top) * (H - PAD.t - PAD.b), step = end > 2400 ? 600 : end > 900 ? 300 : end > 240 ? 60 : 30;
   const wars = SIEGE.starts.filter(t => t < end).map(t => `<rect class="war" x="${x(t).toFixed(1)}" y="${PAD.t}" width="${(x(Math.min(end, t + SIEGE.length)) - x(t)).toFixed(1)}" height="${H - PAD.t - PAD.b}"/>`).join('');
   const marks = Array.from({ length: Math.floor(end / step) + 1 }, (_, i) => `<text x="${x(i * step).toFixed(1)}" y="${H - 5}">${end < 240 ? `${i * step}초` : `${(i * step) / 60}분`}</text>`).join('');
@@ -18,7 +18,7 @@ function landChart(state: GameState, log: Chronicle): string {
     const list = log.shares.get(c.id) ?? [], color = FACTIONS[c.factionId].color, at = (t: number) => { let i = log.times.findIndex(v => v >= t); if (i < 0) i = list.length - 1; return list[i] ?? 0; };
     return `<path class="line" style="stroke:${color}" d="${list.map((v, i) => `${i ? 'L' : 'M'}${x(log.times[i]).toFixed(1)} ${y(v).toFixed(1)}`).join('')}"/>${log.eras.filter(e => e.civId === c.id).map(e => `<g transform="translate(${x(e.time).toFixed(1)} ${y(at(e.time)).toFixed(1)})"><path class="era" style="fill:${color}" d="M0-5 5 0 0 5-5 0Z"/><text class="tag" y="-9">${ERA_NAMES[e.era]}</text></g>`).join('')}`;
   }).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="시간에 따른 두 문명의 땅 넓이">${wars}<path class="goal-line" d="M${PAD.l} ${y(TERRITORY_WIN).toFixed(1)}H${W - PAD.r}"/><text class="left" x="${PAD.l - 5}" y="${(y(TERRITORY_WIN) + 4).toFixed(1)}">${Math.round(TERRITORY_WIN * 100)}%</text><text class="left" x="${PAD.l - 5}" y="${(y(0) + 4).toFixed(1)}">0</text><path class="base" d="M${PAD.l} ${y(0).toFixed(1)}H${W - PAD.r}"/>${lines}${marks}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="시간에 따른 문명마다의 땅 넓이">${wars}<path class="goal-line" d="M${PAD.l} ${y(goal).toFixed(1)}H${W - PAD.r}"/><text class="left" x="${PAD.l - 5}" y="${(y(goal) + 4).toFixed(1)}">${Math.round(goal * 100)}%</text><text class="left" x="${PAD.l - 5}" y="${(y(0) + 4).toFixed(1)}">0</text><path class="base" d="M${PAD.l} ${y(0).toFixed(1)}H${W - PAD.r}"/>${lines}${marks}</svg>`;
 }
 
 /** 한 판이 끝난 뒤: 누가 어떻게 이겼는지, 두 문명이 어떻게 달랐는지 */

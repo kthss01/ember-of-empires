@@ -14,7 +14,7 @@ import { knows, TECH_IDS, techsOf } from '../sim/techs';
 import { landGains, tileShare } from '../sim/territory';
 import type { Building, BuildingType, Civ, Cost, Era, FactionId, GameState, Good, Unit, Vec2 } from '../sim/types';
 import { dist } from '../sim/util';
-import { cultureRate, landGoal } from '../sim/victory';
+import { civCount, cultureRate, landGoal } from '../sim/victory';
 import { levelRing } from './cards-window';
 import type { SquadView } from './command';
 import { button, clock, el, patch, set } from './dom';
@@ -388,7 +388,7 @@ export class Hud {
     this.share.hidden = state.mode === 'duel';
     // 우리 땅을 맨 앞에 두고 한 줄로 잇는다. 세로줄까지 닿으면 이긴다.
     const parts = state.civs.filter(c => !c.wild).sort((a, b) => Number(b.id === hero.civId) - Number(a.id === hero.civId)).map(c => ({ name: FACTIONS[c.factionId].name, color: FACTIONS[c.factionId].color, s: tileShare(state, c.id) }));
-    set(this.share, `<div class="land" role="img" aria-label="차지한 땅 ${parts.map(p => `${p.name} ${Math.round(p.s * 100)}%`).join(', ')}">${parts.map(p => `<i style="width:${(p.s * 100).toFixed(1)}%;background:${p.color}"></i>`).join('')}<u style="left:${landGoal(state.time) * 100}%"></u></div><b>${Math.round((parts[0]?.s ?? 0) * 100)}%</b>`);
+    set(this.share, `<div class="land" role="img" aria-label="차지한 땅 ${parts.map(p => `${p.name} ${Math.round(p.s * 100)}%`).join(', ')}">${parts.map(p => `<i style="width:${(p.s * 100).toFixed(1)}%;background:${p.color}"></i>`).join('')}<u style="left:${landGoal(state.time, civCount(state)) * 100}%"></u></div><b>${Math.round((parts[0]?.s ?? 0) * 100)}%</b>`);
   }
 
   // ---------- 아래 ----------

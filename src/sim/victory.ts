@@ -1,4 +1,4 @@
-import { LAND, LATE, MATCH_SECONDS, TERRITORY_WIN } from './config';
+import { HALLS_WIN, LAND, LATE, MATCH_SECONDS, TERRITORY_WIN } from './config';
 import { isNight, lateness } from './clock';
 import { ageOf } from './civs';
 import { civName } from './combat';
@@ -13,10 +13,11 @@ import { levelPower, powerOf, train } from './stats';
 import { knows } from './techs';
 import { tileShare } from './territory';
 import type { Building, BuildingType, Civ, Cost, GameState, Unit } from './types';
-import { nearest, pushEvent } from './util';
+import { byCount, civCount, nearest, pushEvent } from './util';
 import { stepBig, wonderRate } from './wonders';
 
 export { FINALE } from './finale';
+export { civCount } from './util';
 
 export type VictoryKind = 'conquest' | 'land' | 'culture' | 'science';
 /** need는 지금 해야 할 일 한 줄, steps는 거쳐야 할 일들, left는 마지막 버티기에 남은 초 */
@@ -24,8 +25,8 @@ export interface VictoryView { kind: VictoryKind; name: string; share: number; n
 
 /** 문화 승리에 필요한 문화와 1분에 쌓이는 양. relic은 살펴본 옛터 하나마다. arts부터 shell까지는 기술과 불가사의가 더하는 비율 */
 export const CULTURE = { goal: 2900, monument: 4, stage: 9, wonder: 14, relic: 1.2, arts: 0.5, press: 0.2, broadcast: 0.25, tower: 0.2, shell: 0.15, /** 걸작이 무너졌을 때 남는 비율 */ fall: 0.6 };
-/** 지금 이기는 데 필요한 땅의 비율과 문화. 막바지에는 낮아진다. */
-export const landGoal = (time: number): number => TERRITORY_WIN * (1 - lateness(time) * (1 - LATE.land));
+/** 지금 이기는 데 필요한 땅의 비율(문명이 많을수록 낮다)과 문화. 막바지에는 낮아진다. */
+export const landGoal = (time: number, civs: number): number => byCount(TERRITORY_WIN, civs) * (1 - lateness(time) * (1 - LATE.land));
 export const cultureGoal = (time: number): number => Math.round(CULTURE.goal * (1 - lateness(time) * (1 - LATE.culture)));
 /** 별바라기터에서 거치는 네 단계. 재료를 넣어야 시작한다. 다 읽어야 우주선의 길잡이 장치를 만들 수 있다. */
 export const OBSERVE: { name: string; cost: Cost; seconds: number }[] = [
@@ -102,8 +103,8 @@ function tell(state: GameState, civ: Civ, key: string, text: string): void {
 }
 /** 땅이 충분히 넓어지면 공방전에서 그만큼을 지켜야 한다. 도중에 땅을 잃으면 처음부터 */
 function stepLand(state: GameState, civ: Civ, share: number): void {
-  const name = civName(state, civ.id), goal = landGoal(state.time), pct = Math.round(goal * 100);
-  for (const x of LAND_NEWS) if (share >= x && x < goal) tell(state, civ, `땅 ${x}`, `${name}, 땅의 ${Math.round(x * 100)}%를 차지했습니다. ${pct}%가 되면 승리가 눈앞입니다`);
+  const name = civName(state, civ.id), goal = landGoal(state.time, civCount(state)), pct = Math.round(goal * 100);
+  for (const x of LAND_NEWS) if (share >= x * goal && share < goal) tell(state, civ, `땅 ${x}`, `${name}, 땅의 ${Math.floor(share * 100)}%를 차지했습니다. ${pct}%가 되면 승리가 눈앞입니다`);
   if (share < goal) {
     if (!civ.told.includes('땅 가득')) return;
     civ.told = civ.told.filter(t => t !== '땅 가득'); civ.landHold = 0;
@@ -134,7 +135,7 @@ function stepCulture(state: GameState, civ: Civ): boolean {
 export function victories(state: GameState, civId: number): VictoryView[] {
   const civ = state.civs[civId], land = tileShare(state, civId), pct = (n: number) => `${Math.floor(n * 100)}%`, hold = holdFor(state.time), waitWar = atWar(state) ? '' : '공방전이 시작되면 ';
   const foes = state.civs.filter(c => !c.wild && c.id !== civId), halls = foes.map(c => state.buildings.find(b => b.civId === c.id && b.type === 'hall')), standing = halls.filter(h => h).length;
-  const goal = cultureGoal(state.time), wide = landGoal(state.time), culture = Math.min(1, civ.culture / goal), wonder = site(state, civId, 'wonder'), tower = site(state, civId, 'observatory'), pad = site(state, civId, 'launchpad'), n = OBSERVE.length;
+  const goal = cultureGoal(state.time), wide = landGoal(state.time, civCount(state)), culture = Math.min(1, civ.culture / goal), wonder = site(state, civId, 'wonder'), tower = site(state, civId, 'observatory'), pad = site(state, civId, 'launchpad'), n = OBSERVE.length;
   const party = feastFor(state, civId), sung = civ.feastHold, feastLeft = Math.max(0, party - (sung ?? 0)), r = civ.rocket, parts = r?.parts ?? 0, countLeft = Math.max(0, hold - (r?.count ?? 0)), landLeft = Math.max(0, hold - civ.landHold);
   const cultureNeed = !knows(civ, 'arts') ? "'예술' 기술 배우기" : wonder === 0 ? '천년화톳대 터 닦기' : wonder < 1 ? `천년화톳대 짓기 (${pct(wonder)})`
     : sung !== undefined ? `${waitWar}천년화톳대를 ${feastLeft}초 지키기` : culture < 1 ? `문화 쌓기 (${Math.floor(civ.culture)}/${goal}, 1분에 ${Math.round(cultureRate(state, civ))})` : feastProblem(state, civId, goal) ?? '천년화톳대에서 온누리 잔치 열기';
@@ -144,12 +145,14 @@ export function victories(state: GameState, civId: number): VictoryView[] {
   const space = !knows(civ, 'rocketry') ? (civ.era < 4 ? "'번갯불' 시대를 열고 '로켓' 기술 배우기" : "'로켓' 기술 배우기") : pad === 0 ? '발사대 터 닦기' : pad < 1 ? `발사대 짓기 (${pct(pad)})` : ship;
   // 별을 덜 읽었어도 발사대가 있으면 만들 수 있는 부품부터 알려 준다.
   const scienceNeed = civ.observation >= 1 || (pad >= 1 && parts !== ROCKET.length - 1) ? space : stars;
+  // 정복: 무너뜨려야 할 수(todo)만큼, 가장 많이 다친 화톳마루부터 센다.
+  const fall = byCount(HALLS_WIN, foes.length + 1), todo = Math.min(standing, Math.max(0, fall - (civ.razed ?? 0))), worn = halls.map(h => (h ? 1 - Math.min(1, h.hp / h.maxHp) * (1 - (h.scar ?? 0)) : 0)).sort((a, b) => b - a).slice(0, todo).reduce((a, b) => a + b, 0);
   return [
-    { kind: 'conquest', name: '정복', share: foes.length ? halls.reduce((sum, h) => sum + (h ? 1 - Math.min(1, h.hp / h.maxHp) * (1 - (h.scar ?? 0)) : 1), 0) / foes.length : 0, need: `공방전에서 상대 화톳마루 무너뜨리기 (${standing}곳 남음). 입힌 피해의 일부는 고쳐지지 않습니다`, steps: foes.map((c, i) => ({ text: `${civName(state, c.id)}의 화톳마루${halls[i]?.scar ? ` (상처 ${pct(halls[i]!.scar!)})` : ''}`, done: !halls[i] })) },
+    { kind: 'conquest', name: '정복', share: foes.length ? (fall - todo + worn) / fall : 0, need: `공방전에서 상대 화톳마루${fall > 1 ? ` ${todo}곳` : ''} 무너뜨리기. 넷째 공방전부터 더 크게 다치고, 입힌 피해의 일부는 고쳐지지 않습니다`, steps: [...foes.map((c, i) => ({ text: `${civName(state, c.id)}의 화톳마루${halls[i]?.scar ? ` (상처 ${pct(halls[i]!.scar!)})` : ''}`, done: !halls[i] })), ...(fall > 1 ? [{ text: `우리 손으로 무너뜨리기 ${Math.min(fall, civ.razed ?? 0)}/${fall}`, done: (civ.razed ?? 0) >= fall }] : [])] },
     {
       kind: 'land', name: '터전', share: Math.min(1, land / wide) * 0.75 + (knows(civ, 'electric') ? 0.05 : 0) + Math.min(1, civ.landHold / hold) * 0.2, ...(land >= wide && knows(civ, 'electric') && { left: landLeft }),
       need: land >= wide ? (knows(civ, 'electric') ? `${waitWar}넓힌 땅을 ${landLeft}초 지키기` : civ.era < 4 ? "'번갯불' 시대를 열고 '전기' 기술 배우기" : "'전기' 기술 배우기") : `땅의 ${Math.round(wide * 100)}% 차지하기 (지금 ${pct(land)})`,
-      steps: [...LAND_NEWS.filter(x => x < wide), wide].map(x => ({ text: `땅의 ${Math.round(x * 100)}%`, done: land >= x })).concat({ text: "'전기' 기술", done: knows(civ, 'electric') }, { text: `공방전에서 ${hold}초 지키기`, done: civ.landHold >= hold }),
+      steps: [...LAND_NEWS.map(x => x * wide), wide].map(x => ({ text: `땅의 ${Math.round(x * 100)}%`, done: land >= x })).concat({ text: "'전기' 기술", done: knows(civ, 'electric') }, { text: `공방전에서 ${hold}초 지키기`, done: civ.landHold >= hold }),
     },
     {
       kind: 'culture', name: '문화', share: culture * 0.6 + wonder * 0.15 + (knows(civ, 'broadcast') ? 0.05 : 0) + Math.min(1, (sung ?? 0) / party) * 0.2, need: cultureNeed, ...(sung !== undefined && { left: feastLeft }),
@@ -161,8 +164,8 @@ export function victories(state: GameState, civId: number): VictoryView[] {
     },
   ];
 }
-/** 땅을 이만큼 차지하면 모두에게 알린다. */
-const LAND_NEWS = [0.35, 0.45];
+/** 이기는 데 필요한 땅을 이만큼 채우면 모두에게 알린다. */
+const LAND_NEWS = [0.7, 0.85];
 /** 네 승리 가운데 가장 많이 나아간 값. 시간이 끝났을 때 이긴 쪽을 가린다. */
 export const standingOf = (state: GameState, civId: number): VictoryView => victories(state, civId).reduce((a, b) => (b.share > a.share ? b : a));
 
@@ -171,6 +174,11 @@ export function checkWinner(state: GameState, second: boolean): void {
   const alive = state.civs.filter(c => !c.wild && state.buildings.some(b => b.civId === c.id && b.type === 'hall'));
   const win = (id: number, why: string) => { state.winner = id; state.winReason = why; pushEvent(state, `${civName(state, id)}의 승리`, null, undefined, 'victory', id); };
   if (alive.length === 1) return win(alive[0].id, '마지막까지 불씨를 지켰습니다');
+  const fall = byCount(HALLS_WIN, civCount(state));
+  for (const c of alive) {
+    if ((c.razed ?? 0) >= fall) return win(c.id, `상대 화톳마루 ${fall}곳을 무너뜨렸습니다`);
+    if (c.razed) tell(state, c, `정복 ${c.razed}`, `${civName(state, c.id)}, 화톳마루 ${c.razed}곳을 무너뜨렸습니다. ${fall - c.razed}곳을 더 무너뜨리면 이깁니다`);
+  }
   if (second) {
     stepBig(state);
     if (state.time >= LATE.from && state.time < LATE.from + 1.5 && !state.events.some(e => e.kind === 'late')) pushEvent(state, `막바지입니다. 이제부터 ${(LATE.to - LATE.from) / 60}분 동안 모든 승리의 문턱이 조금씩 낮아집니다.`, null, undefined, 'late');
