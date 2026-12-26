@@ -8,13 +8,14 @@ import type { FactionId, GameState, Job, ResourceKind, SkillId, Unit, WeaponKind
 import { bandOf } from './bands';
 import { isBeast } from './beasts';
 import { ENGINES, seatSpot } from './engines';
+import { aboard, ownSeat, ownTurn, OWN_RIDES, CARRY, type Aboard } from './own-rides';
+import { openSeat } from '../sim/ride-crew';
 import { follow, type Followed } from './follow';
 import { cadence } from './gait';
 import { Heroes } from './hero';
 import { sendInstances } from './instances';
 import { CIVS as DRESS } from './looks';
 import { BOW, CROSSBOW, mask, tintMaterial, type BodyKind, type Mask, type Optional } from './npcParts';
-import { CARRY, ownSeat, OWN_RIDES } from './own-rides';
 import { CARGO, PERSON, SHADOW } from './person';
 import { DETAIL } from './personDetail';
 import { clamp, ease, lerp, TAU, type P3 } from './sculpt';
@@ -373,6 +374,9 @@ export class People {
   private bodies = new Map<number, Body>();
   private near = new Set<number>();
   private rigs = new Set<number>();
+  /** 문명 고유 탈것에 탄 사람의 자리와 자세. 자리가 바뀌면(배를 메고 가다 물에 띄울 때) 미끄러지듯 옮겨 간다. */
+  private seats = new Map<number, number[]>();
+  private poses = new Map<number, Aboard>();
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere(new THREE.Vector3(), 2.6);
   private clock = 0;
@@ -478,7 +482,7 @@ export class People {
   /** ahead는 마지막 규칙 계산 뒤로 흐른 초. 동작을 규칙 계산 사이에도 매끄럽게 잇는다. mine은 보고 있는 사람의 문명 번호다. */
   update(state: GameState, dt: number, camera: THREE.Camera, selected: Set<number>, ahead = 0, mine = 0): void {
     for (const p of this.list) p.n = 0;
-    this.lift.clear(); this.mine = mine;
+    this.lift.clear(); this.poses.clear(); this.mine = mine;
     this.clock += dt; this.dt = dt; this.now = state.time + ahead;
     this.chooseNear(state, camera);
     this.frustum.setFromProjectionMatrix(this.a.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -489,13 +493,22 @@ export class People {
       let s = this.shown.get(u.id);
       if (!s) this.shown.set(u.id, (s = { x: u.pos.x, z: u.pos.z, f: u.facing, phase: u.id }));
       follow(s, u.pos.x, u.pos.z, state.time, ahead, dt); // 규칙 계산 사이를 고르게 이어, 달리는 몸이 잘게 끊기지 않게 한다
-      s.f += Math.atan2(Math.sin(u.facing - s.f), Math.cos(u.facing - s.f)) * k;
-      const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId), seat = on && on.type in OWN_RIDES ? ownSeat(on, u.id, floating(state, on)) : on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
+      const on = u.vehicleId === null ? undefined : state.vehicles.find(v => v.id === u.vehicleId);
+      // 문명 고유 탈것에 탄 사람은 탈것을 따라 선다(줄을 당기는 이는 기계를 마주 본다). 활을 쏠 수 있는 자리에서 쏠 때만 겨눈 쪽을 본다.
+      const face = on && on.type in OWN_RIDES && !(openSeat(state, u) && (!!u.act || u.draw > 0.02 || !!u.hero?.aiming)) ? on.facing + ownTurn(on, u.id) : u.facing;
+      s.f += Math.atan2(Math.sin(face - s.f), Math.cos(face - s.f)) * k;
       // 걸음의 박자와 보폭은 실제로 가는 빠르기를 따른다(gait.ts). 느리게 가면 걸음도 느리고 작아져서 발이 땅에서 밀려 보이지 않는다.
-      // 탈것 곁에서 땅을 딛고 함께 가는 사람(거북차를 미는 사람, 배를 멘 사람)도 그 빠르기로 걷는다.
-      const afoot = u.activity === 'walk' || (!!seat && seat[1] === 0 && u.activity !== 'down');
-      const going = afoot ? Math.hypot(s.vx ?? 0, s.vz ?? 0) / tallOf(u) : 0, was = s.pace ?? 0, pace = (s.pace = was + (going - was) * (1 - Math.exp(-dt * (going > was ? 12 : 25)))); // 멈출 때는 몸이 서는 만큼 빨리 걸음을 거둔다
-      s.phase += dt * (afoot || (u.activity === 'idle' && pace > SLOW) ? TAU * cadence(pace) : 7);
+      const own = on && on.type in OWN_RIDES ? on : undefined, wet = !!own && floating(state, own), pose = own && aboard(own, u.id, wet, this.now, own.speed);
+      const afoot = !!pose && !pose.deck; // 탈것을 밀거나 메고 함께 걷는다
+      const tread = u.activity === 'walk' || (afoot && u.activity !== 'down');
+      const going = tread ? Math.hypot(s.vx ?? 0, s.vz ?? 0) / tallOf(u) : 0, was = s.pace ?? 0, pace = (s.pace = was + (going - was) * (1 - Math.exp(-dt * (going > was ? 12 : 25)))); // 멈출 때는 몸이 서는 만큼 빨리 걸음을 거둔다
+      s.phase += dt * (tread || (u.activity === 'idle' && pace > SLOW) ? TAU * cadence(pace) : 7);
+      let seat = own ? ownSeat(own, u.id, wet) : on && on.type in ENGINES ? seatSpot(on, u.id) : undefined;
+      if (own && seat) {
+        const was = this.seats.get(u.id), e = 1 - Math.exp(-dt * 6);
+        if (was) seat = [was[0] + (seat[0] - was[0]) * e, was[1] + (seat[1] - was[1]) * e, was[2] + (seat[2] - was[2]) * e];
+        this.seats.set(u.id, seat); this.poses.set(u.id, pose!);
+      } else this.seats.delete(u.id);
       if (seat === null) continue; // 쇠 안에 들어앉아 보이지 않는다.
       if (seat) { // 차에 탄 사람은 제 자리에 선다.
         const [x, y, z] = seat, sin = Math.sin(on!.facing), cos = Math.cos(on!.facing), at = { ...s, x: s.x + x * cos + z * sin, z: s.z - x * sin + z * cos };
@@ -505,7 +518,7 @@ export class People {
       }
       if (Math.hypot(s.x - camera.position.x, s.z - camera.position.z) < 170) this.person(state, u, s, camera, selected);
     }
-    for (const id of this.shown.keys()) if (!alive.has(id)) { this.shown.delete(id); this.bodies.delete(id); }
+    for (const id of this.shown.keys()) if (!alive.has(id)) { this.shown.delete(id); this.bodies.delete(id); this.seats.delete(id); }
     this.heroes.sweep(alive);
     // 이번에 쓴 만큼만 그래픽 카드로 보낸다. 하나도 쓰지 않은 부품은 그리지도 올리지도 않는다.
     const some = (at: THREE.BufferAttribute, n: number) => { at.clearUpdateRanges(); at.addUpdateRange(0, n * at.itemSize); at.needsUpdate = true; };
@@ -536,7 +549,7 @@ export class People {
     this.ball.center.set(s.x, y + 1, s.z);
     const seen = this.frustum.intersectsSphere(this.ball), near = this.near.has(u.id), rigged = near && this.rigs.has(u.id);
     let size = 1.02;
-    if (rigged) { this.heroes.show(state, u, s, seen, this.dt, this.now, lift); this.bodies.delete(u.id); }
+    if (rigged) { this.heroes.show(state, u, s, seen, this.dt, this.now, lift, this.seats.get(u.id)); this.bodies.delete(u.id); }
     else if (!beast) size = this.light(state, u, s, y, seen ? (near ? 2 : 1) : 0); // 화면 밖에 있으면 그림자만 남긴다
     if (!seen) return;
     if (u.squadId !== null && selected.has(u.squadId) && !down) {
