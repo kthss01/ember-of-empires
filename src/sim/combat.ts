@@ -646,7 +646,7 @@ export function clearFallen(state: GameState): void {
     bigFell(state, b, by && !by.wild ? by : null);
     if (by && !by.wild && !by.insights.includes('siegecraft')) by.insights.push('siegecraft');
     if (b.type === 'hall') { // 중심을 잃은 문명은 물러나고 땅이 빈다.
-      if (by && !by.wild) by.razed = (by.razed ?? 0) + 1;
+      if (by && !by.wild) by.razed = (by.razed ?? 0) + (state.time >= LATE.from ? LATE.halls : 1);
       for (const x of state.buildings) if (x.civId === b.civId) x.hp = 0;
       for (const u of state.units) if (u.civId === b.civId && u.activity !== 'down') { u.hp = 0; u.activity = 'down'; u.act = null; u.reviveAt = state.time; }
     } else if (b.type === 'outpost' && b.progress >= 1 && by && !by.wild) {

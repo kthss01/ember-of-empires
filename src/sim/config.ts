@@ -10,8 +10,8 @@ export const MATCH_SECONDS = 75 * 60;
 export const TERRITORY_WIN = [0.55, 0.45, 0.36];
 /** 정복에 필요한 상대 화톳마루의 수. 문명이 둘, 셋, 넷일 때. 우리 손으로 무너뜨린 것만 센다. 끝까지 홀로 남아도 이긴다. */
 export const HALLS_WIN = [1, 2, 2];
-/** 막바지: from부터 to까지 승리의 문턱이 고르게 낮아진다. 땅, 문화, 버티는 초에 곱하는 마지막 값과 화톳마루에 남는 상처의 한도에 더하는 값 */
-export const LATE = { from: 60 * 60, to: 70 * 60, land: 0.8, culture: 0.75, hold: 2 / 3, scar: 0.2 };
+/** 막바지: from부터 to까지 승리의 문턱이 고르게 낮아진다. 땅, 문화, 버티는 초에 곱하는 마지막 값과 화톳마루에 남는 상처의 한도에 더하는 값. halls는 막바지에 무너뜨린 화톳마루 한 곳을 몇 곳으로 치는가 */
+export const LATE = { from: 60 * 60, to: 70 * 60, land: 0.8, culture: 0.75, hold: 2 / 3, scar: 0.2, halls: 2 };
 
 export const FACTIONS: Record<FactionId, { name: string; color: string; roof: string; motto: string }> = {
   // 아이디는 옛 이름 그대로다. moru 로마, irang 이집트, seori 중국, neoul 아즈텍 (docs/08-civilizations.md)

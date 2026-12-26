@@ -146,9 +146,9 @@ export function victories(state: GameState, civId: number): VictoryView[] {
   // 별을 덜 읽었어도 발사대가 있으면 만들 수 있는 부품부터 알려 준다.
   const scienceNeed = civ.observation >= 1 || (pad >= 1 && parts !== ROCKET.length - 1) ? space : stars;
   // 정복: 무너뜨려야 할 수(todo)만큼, 가장 많이 다친 화톳마루부터 센다.
-  const fall = byCount(HALLS_WIN, foes.length + 1), todo = Math.min(standing, Math.max(0, fall - (civ.razed ?? 0))), worn = halls.map(h => (h ? 1 - Math.min(1, h.hp / h.maxHp) * (1 - (h.scar ?? 0)) : 0)).sort((a, b) => b - a).slice(0, todo).reduce((a, b) => a + b, 0);
+  const fall = byCount(HALLS_WIN, foes.length + 1), rest = Math.max(0, fall - (civ.razed ?? 0)), late = state.time >= LATE.from, todo = Math.min(standing, Math.ceil(rest / (late ? LATE.halls : 1))), worn = halls.map(h => (h ? 1 - Math.min(1, h.hp / h.maxHp) * (1 - (h.scar ?? 0)) : 0)).sort((a, b) => b - a).slice(0, todo).reduce((a, b) => a + b, 0);
   return [
-    { kind: 'conquest', name: '정복', share: foes.length ? (fall - todo + worn) / fall : 0, need: `공방전에서 상대 화톳마루${fall > 1 ? ` ${todo}곳` : ''} 무너뜨리기. 넷째 공방전부터 더 크게 다치고, 입힌 피해의 일부는 고쳐지지 않습니다`, steps: [...foes.map((c, i) => ({ text: `${civName(state, c.id)}의 화톳마루${halls[i]?.scar ? ` (상처 ${pct(halls[i]!.scar!)})` : ''}`, done: !halls[i] })), ...(fall > 1 ? [{ text: `우리 손으로 무너뜨리기 ${Math.min(fall, civ.razed ?? 0)}/${fall}`, done: (civ.razed ?? 0) >= fall }] : [])] },
+    { kind: 'conquest', name: '정복', share: foes.length ? (fall - rest + (todo ? (worn / todo) * rest : rest)) / fall : 0, need: `공방전에서 상대 화톳마루${fall > 1 ? ` ${todo}곳` : ''} 무너뜨리기. ${todo > 1 ? `${LATE.from / 60}분부터는 1곳이면 되고, 넷째 공방전부터 더 크게 다칩니다` : '넷째 공방전부터 더 크게 다치고, 입힌 피해의 일부는 고쳐지지 않습니다'}`, steps: [...foes.map((c, i) => ({ text: `${civName(state, c.id)}의 화톳마루${halls[i]?.scar ? ` (상처 ${pct(halls[i]!.scar!)})` : ''}`, done: !halls[i] })), ...(fall > 1 ? [{ text: `우리 손으로 무너뜨리기 ${Math.min(fall, civ.razed ?? 0)}/${fall}`, done: (civ.razed ?? 0) >= fall }] : [])] },
     {
       kind: 'land', name: '터전', share: Math.min(1, land / wide) * 0.75 + (knows(civ, 'electric') ? 0.05 : 0) + Math.min(1, civ.landHold / hold) * 0.2, ...(land >= wide && knows(civ, 'electric') && { left: landLeft }),
       need: land >= wide ? (knows(civ, 'electric') ? `${waitWar}넓힌 땅을 ${landLeft}초 지키기` : civ.era < 4 ? "'번갯불' 시대를 열고 '전기' 기술 배우기" : "'전기' 기술 배우기") : `땅의 ${Math.round(wide * 100)}% 차지하기 (지금 ${pct(land)})`,
@@ -176,12 +176,12 @@ export function checkWinner(state: GameState, second: boolean): void {
   if (alive.length === 1) return win(alive[0].id, '마지막까지 불씨를 지켰습니다');
   const fall = byCount(HALLS_WIN, civCount(state));
   for (const c of alive) {
-    if ((c.razed ?? 0) >= fall) return win(c.id, `상대 화톳마루 ${fall}곳을 무너뜨렸습니다`);
+    if ((c.razed ?? 0) >= fall) return win(c.id, '공방전에서 상대 화톳마루를 무너뜨렸습니다');
     if (c.razed) tell(state, c, `정복 ${c.razed}`, `${civName(state, c.id)}, 화톳마루 ${c.razed}곳을 무너뜨렸습니다. ${fall - c.razed}곳을 더 무너뜨리면 이깁니다`);
   }
   if (second) {
     stepBig(state);
-    if (state.time >= LATE.from && state.time < LATE.from + 1.5 && !state.events.some(e => e.kind === 'late')) pushEvent(state, `막바지입니다. 이제부터 ${(LATE.to - LATE.from) / 60}분 동안 모든 승리의 문턱이 조금씩 낮아집니다.`, null, undefined, 'late');
+    if (state.time >= LATE.from && state.time < LATE.from + 1.5 && !state.events.some(e => e.kind === 'late')) pushEvent(state, `막바지입니다. 이제부터 ${(LATE.to - LATE.from) / 60}분 동안 모든 승리의 문턱이 조금씩 낮아집니다.${fall > 1 ? ' 상대 화톳마루는 한 곳만 무너뜨려도 이깁니다.' : ''}`, null, undefined, 'late');
     for (const c of alive) {
       if (site(state, c.id, 'observatory') > 0) tell(state, c, '관측 시작', `${civName(state, c.id)}, 별바라기터를 짓기 시작했습니다`);
       stepLand(state, c, tileShare(state, c.id)); stepStars(state, c);

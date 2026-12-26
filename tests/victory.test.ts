@@ -115,7 +115,9 @@ describe('터전과 정복', () => {
     const s = four(), fell = (id: number, by: number) => { const h = hall(s, id); h.hp = 0; h.hurtBy = by; run(s, 1.1); };
     fell(1, 2); expect(s.winner).toBeNull(); expect(view(s, 'conquest').share).toBe(0); // 남이 무너뜨린 것은 세지 않는다.
     fell(2, 0); expect(s.civs[0].razed).toBe(1); expect(view(s, 'conquest').share).toBeCloseTo(0.5); expect(news(s)).toMatch('1곳을 더'); fell(3, 0); expect(s.winner).toBe(0);
-    const t = four(); for (const id of [1, 2]) { const h = hall(t, id); h.hp = 0; h.hurtBy = 0; } run(t, 1.1); expect(t.winner).toBe(0); expect(t.winReason).toMatch('2곳'); expect(hall(t, 3)).toBeDefined();
+    const t = four(); for (const id of [1, 2]) { const h = hall(t, id); h.hp = 0; h.hurtBy = 0; } run(t, 1.1); expect(t.winner).toBe(0); expect(t.winReason).toMatch('화톳마루'); expect(hall(t, 3)).toBeDefined();
+    const late = (time: number) => { const x = four(); x.time = time; expect(view(x, 'conquest').need).toMatch(time < LATE.from ? '2곳 무너뜨리기. 60분부터는 1곳' : '1곳 무너뜨리기. 넷째'); const h = hall(x, 1); h.hp = 0; h.hurtBy = 0; run(x, 1.1); return x.winner; };
+    expect(late(LATE.from - 60)).toBeNull(); expect(late(LATE.from + 60)).toBe(0);
   });
   it('진행도는 언제나 0과 1 사이이고 할 일을 알려 준다', () => {
     const { s, civ } = late('wonder'); for (const c of [0, 300, 5000]) { civ.culture = c; for (const v of victories(s, 0)) { expect(v.share).toBeGreaterThanOrEqual(0); expect(v.share).toBeLessThanOrEqual(1); expect(v.need.length).toBeGreaterThan(3); expect(v.steps.length).toBeGreaterThan(0); } }
