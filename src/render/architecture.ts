@@ -4,6 +4,7 @@ import { lookEra, type LookEra } from '../sim/era';
 import type { BuildingType, Era, FactionId } from '../sim/types';
 import { READY } from './builds';
 import { anvil, around, awning, banner, barrel, bays, bench, clamp, crate, DARK, door, drape, dummy, fenceWall, fire, guardH, IRON, laundry, LOG, logs, lookout, MAN, NIGHT, pad, place, PLANK, ramp, ROCK, ROPE, sack, shade, SOIL, spears, stack, steps, trough, wheel } from './builds/common';
+import { monument } from './builds/monuments';
 import { oldBuilding } from './builds/old/layouts';
 import { sizeOf } from './builds/sizes';
 import type { Site } from './builds/types';
@@ -229,7 +230,7 @@ function gate(c: Site): void {
 }
 
 type Plan = (c: Site) => void;
-const PLANS: Partial<Record<BuildingType, Plan>> = { house, storehouse, workshop, barracks, outpost, tower, wall, gate, ...LANDMARKS };
+const PLANS: Partial<Record<BuildingType, Plan>> = { house, storehouse, workshop, barracks, outpost, tower, wall, gate, ...LANDMARKS, monument };
 
 export type BuildingModel = ReturnType<Kit['build']>;
 const cache = new Map<string, BuildingModel>();
