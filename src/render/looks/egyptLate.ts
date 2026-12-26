@@ -1,6 +1,6 @@
 import { dark, HELM } from '../heroForm';
 import { CARNELIAN, collar, GOLD, LAPIS, TURQUOISE } from './egyptKit';
-import type { LateStyle } from './lateGear';
+import { bareShoulders, type LateStyle } from './lateGear';
 import { badge, brimHat, CROWNED, goggles, softCap, type Cut } from './lateWear';
 import type { Tones } from './types';
 
@@ -45,7 +45,7 @@ export const LIGHTNING: Cut = {
     if (soldier) badge(k, l, HELM, 1.79, 0.0135, GOLD, 0.55);
   },
   /** 어깨에 두른 푸른 깃 띠. 굴뚝의 구슬 깃을 좁혀 이었다. 몸 장비나 겉옷을 입으면 그 밑에 든다. */
-  extra(k, l) { if (!l.body && !l.cloak) collar(k, [LAPIS, TURQUOISE, LAPIS], 1.405, 1.45, 0.024, GOLD); },
+  extra(k, l) { if (!l.body && bareShoulders(l)) collar(k, [LAPIS, TURQUOISE, LAPIS], 1.405, 1.45, 0.024, GOLD); },
 };
 
 /** 굴뚝과 번갯불의 장비(4, 5등급)에 입히는 이집트의 빛깔과 장식. 옷본은 lateGear.ts */

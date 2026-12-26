@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { FACTIONS, SIZE } from '../sim/config';
+import { BUILDINGS, FACTIONS, SIZE } from '../sim/config';
 import { lookEra, type LookEra } from '../sim/era';
 import { isBlocked } from '../sim/land';
-import { gap, reachOf } from '../sim/shape';
+import { gap, isBarrier, reachOf, toWorld } from '../sim/shape';
 import { WONDER_IDS } from '../sim/techs';
 import type { Building, BuildingType, Civ, Era, GameState, Vec2 } from '../sim/types';
 import { MOOD } from './mood';
@@ -98,6 +98,29 @@ class Bake {
     g.computeVertexNormals();
     return { mesh: new THREE.Mesh(g, material), far, ends };
   }
+}
+
+/** 화톳마루 둘레 마당의 반지름. 테두리 돌의 너비는 문명이 더한다. */
+const PLAZA = reachOf('hall') + 1.6;
+
+/**
+ * 풀을 심지 않을 자리(grass.ts가 쓴다). 풀은 건물마다 둥근 테두리(radius) 안만 치우는데, 그것으로는 모자란 곳을 더한다:
+ * 화톳마루 둘레의 마당 전체, 그리고 네모난 밑변 가운데 그 원 밖으로 나가는 가장자리와 귀퉁이. 돌바닥과 마루 위로 풀이 솟지 않는다.
+ */
+export function bareSpots(state: GameState): { x: number; z: number; r: number }[] {
+  const out: { x: number; z: number; r: number }[] = [];
+  for (const b of state.buildings) {
+    if (b.type === 'hall') { out.push({ x: b.pos.x, z: b.pos.z, r: PLAZA + 0.6 }); continue; }
+    const { w, d, round } = SIZE[b.type], r0 = BUILDINGS[b.type].radius + 0.75;
+    if (round || isBarrier(b.type)) continue;
+    // 밑변을 3m쯤의 칸으로 나눠, 원 밖으로 나가는 칸만 작은 원으로 덮는다.
+    const nx = Math.ceil(w / 3), nz = Math.ceil(d / 3), cw = w / nx, cd = d / nz, r = Math.hypot(cw, cd) / 2 + 0.4;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const a = (i + 0.5) * cw - w / 2, c = (j + 0.5) * cd - d / 2;
+      if (Math.hypot(a, c) + r > r0) out.push({ ...toWorld(b.pos, b.rot, a, c), r });
+    }
+  }
+  return out;
 }
 
 export class Town {
@@ -218,7 +241,7 @@ export class Town {
     const ground = new Bake(hx, hz), things = new Bake(hx, hz), fire = new Bake(hx, hz), pool = new Bake(hx, hz), cloth = new Bake(hx, hz);
     const rest: number[] = [], dir: number[] = [], free: number[] = [];
     // 마당은 화톳마루의 네 귀퉁이까지 두르는 원이다.
-    const plaza = reachOf('hall') + 1.6 + (road?.edge?.width ?? 0), half = road ? road.width / 2 : 0.85;
+    const plaza = PLAZA + (road?.edge?.width ?? 0), half = road ? road.width / 2 : 0.85;
 
     // 지나다니는 자리. 소품은 여기를 비켜 놓는다. 2m 칸에 나눠 담아 가까운 점만 본다.
     const walked = new Map<number, number[]>(), cell = (x: number, z: number) => Math.floor(x / 2) * 4096 + Math.floor(z / 2);

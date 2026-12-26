@@ -295,7 +295,10 @@ function shadow(l: Look): THREE.BufferGeometry {
   k.add(ball(0.06, 0, 1.53, -0.24, 0.8, 1.6, 0.8, 5), c, 'tail0');
   if (l.job === 'gatherer') k.add(shell(BASKET, 0.99, 1.365, 6, 1), c, 'back');
   else if (!l.cloak && CIVS[l.faction].ruck?.(l)) k.add(shell(RUCK, 1.03, 1.36, 6, 1), c, 'back');
-  if (l.job !== 'gatherer' && l.cloak > 1) k.add(shell(CLOAK, l.cloak === 3 || l.cloak === 4 ? 0.44 : 0.8, 1.46, 8, 5, { a0: Math.PI / 2 + 0.3, a1: Math.PI * 1.5 - 0.3 }), c, CAPE);
+  if (l.job !== 'gatherer' && l.cloak > 1) { // 5등급 겉옷은 등에만 드리운 짧은 것이다
+    const slung = l.cloak === 5, half = slung ? 0.95 : Math.PI / 2 - 0.3;
+    k.add(shell(CLOAK, slung ? 0.9 : l.cloak === 3 || l.cloak === 4 ? 0.44 : 0.8, 1.46, 8, 5, { a0: Math.PI - half, a1: Math.PI + half }), c, CAPE);
+  }
   if (l.head === 1) k.add(new THREE.CylinderGeometry(0.03, 0.258, 0.13, 8).translate(0, 1.86, -0.0145), c, 'head');
   return k.build();
 }
