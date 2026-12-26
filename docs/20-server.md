@@ -2,7 +2,7 @@
 
 친구가 저마다의 집에서 들어와 함께 하는 방법이다. **한 달 0원이고, 많이 써도 돈이 나가지 않고 그날만 멈춘다.** 멀티의 규칙과 주고받는 것은 [17. 멀티플레이 설계](17-multiplayer.md), 서버를 빌리는 길은 [21번 문서](21-rented-server.md)에 있다.
 
-**지금 상태(2026-12-25)**: 만들고 이 컴퓨터 안에서 확인했다. 아직 어디에도 가입하거나 올리지 않았다. 다른 집끼리 이어 본 적도 없다.
+**지금 상태(2026-12-26)**: 만남 서버를 Cloudflare 무료에 올렸고(`https://meet.field-notes-rooms.workers.dev`), 게임 페이지가 쓸 주소(`MEET_URL`)도 넣었다. 서버가 답하고 게임 페이지에서 온 연결만 받는 것까지 보았다. **다른 집끼리 이어 본 적은 아직 없다.**
 
 ## 한눈에
 
@@ -11,9 +11,9 @@
 | 판은 누가 돌리나 | **방을 만든 사람(방장)의 브라우저.** 친구들은 그 브라우저에 바로 이어진다(P2P) |
 | 어디에 무엇을 올리나 | 방 이름으로 서로를 찾아 주는 작은 **만남 서버** 하나만 Cloudflare 무료에 |
 | 한 달에 얼마 | **0원.** 무료 요금제에서는 한도를 넘으면 그날 멈추고, 한국 시간 아침 9시에 다시 열린다 |
-| 사용자가 할 일 | Cloudflare 가입, 깃허브 저장소 잇기, 주소 하나를 깃허브에 붙여 넣기 |
+| 사용자가 할 일 | 올리는 일은 끝났다. 다른 집의 친구와 한 번 해 보는 것이 남았다 |
 | 비밀값 | **없다** |
-| 게임 페이지는 | 그대로 깃허브에 둔다. 주소를 넣기 전까지는 '함께 하기'가 안내만 보여 준다 |
+| 게임 페이지는 | 그대로 깃허브에 둔다. 만남 서버의 주소(`MEET_URL`) 없이 묶은 페이지에서는 '함께 하기'가 안내만 보여 준다 |
 
 ## 1. 알고 써야 할 것
 
@@ -53,37 +53,43 @@
 
 한도를 다 쓰면 새로 만나기와 거쳐 가는 사람만 멈추고, 바로 이어져 하던 판은 끝까지 간다.
 
-## 3. 따라 하기
+## 3. 올린 것과 다시 올리기
 
-화면의 글자는 회사가 바꿀 수 있어서 조금 다를 수 있다. 막히면 그 화면의 글자를 그대로 알려 주면 된다. 비밀번호는 누구에게도, AI에게도 알려 주지 않는다.
+비밀번호는 누구에게도, AI에게도 알려 주지 않는다. 계정의 메일과 번호는 이 저장소에 적지 않는다(저장소는 공개다).
 
-**먼저**: 이 코드가 깃허브의 `feat/single-player`에 올라가 있어야 한다. 올리는 일은 우리가 한다.
+### 지금 올라가 있는 것
 
-### 사용자가 할 일 1: Cloudflare 가입
-1. [Cloudflare 가입](https://dash.cloudflare.com/sign-up)에서 메일과 비밀번호를 정하고 메일을 확인한다. 가입 안내에는 카드 이야기가 없다. **카드나 유료 요금제를 고르라는 화면이 나오면 넣지 말고 멈춘 뒤 알려 준다.** 카드를 넣지 않으면 돈이 나갈 길이 없다.
-2. 도메인을 사거나 넣으라는 안내는 건너뛴다. 필요 없다.
-
-### 사용자가 할 일 2: 만남 서버 올리기
-1. 왼쪽에서 **Workers & Pages > Create application**으로 가서 **GitHub**를 고르고 잇는다. 깃허브가 어느 저장소를 보여 줄지 물으면 **Only select repositories**에서 이 게임 저장소 하나만 고른다.
-2. 게임 저장소를 고르고 아래처럼 적는다.
-
-| 칸 | 넣을 값 |
+| 무엇 | 어디에 |
 |---|---|
-| 프로젝트 이름 | `meet` (꼭 이대로) |
-| 브랜치 | `feat/single-player` |
-| Build command | 비워 둔다 |
-| Deploy command | `npx wrangler deploy` (적혀 있는 그대로) |
-| Root directory (고급 설정 안) | `meet` |
+| 만남 서버 | `https://meet.field-notes-rooms.workers.dev` (Cloudflare 무료, 이름 `meet`) |
+| 살아 있는지 보기 | 위 주소 뒤에 `/health`. `{"ok":true}`가 나오면 된다 |
+| 게임 페이지에 알려 준 주소 | 깃허브 저장소의 변수 `MEET_URL` |
 
-3. **Save and Deploy**를 누르고 1~2분 기다린다. 처음이라면 주소에 쓸 이름을 정하라고 할 수 있다. **게임 페이지에 드러나는 이름이니 본명이나 메일은 쓰지 않는다.**
-4. `https://meet.정한이름.workers.dev` 모양의 주소가 나온다. 뒤에 `/health`를 붙여 열었을 때 `{"ok":true}`가 보이면 된 것이다.
+이 컴퓨터에서 직접 올렸다. **저장소는 Cloudflare에 잇지 않았다.** 그래서 깃허브에 올려도 만남 서버는 바뀌지 않는다.
 
-### 사용자가 할 일 3: 게임 페이지에 주소 알려 주기
-1. 깃허브 저장소의 **Settings > Secrets and variables > Actions > Variables** 칸에서 **New repository variable**을 누른다. 옆의 Secrets가 아니다.
-2. 이름은 `MEET_URL`, 값은 위의 주소(`/health`는 빼고).
-3. **Actions**에서 '확인'을 다시 돌리면 몇 분 뒤 게임 페이지에서 '함께 하기'가 열린다.
+### 만남 서버를 고쳤을 때
 
-되돌리려면 `MEET_URL`을 지우고 다시 돌린다. 만남 서버를 없애려면 Cloudflare에서 `meet`를 지운다.
+**`meet/`이나 `src/p2p/words.ts`를 고치면 저절로 올라가지 않는다. 아래를 다시 돌려야 한다.**
+
+```
+cd meet
+npx wrangler@4 deploy
+```
+
+- 실제로 올라가는 것은 `meet/worker.mjs`, `meet/desk.ts`, `src/p2p/words.ts`와 설정 `meet/wrangler.jsonc`다. `local.mjs`, `trial.mjs`, `chrome.mjs`는 이 컴퓨터에서만 쓰므로 고쳐도 다시 올리지 않는다.
+- 게임 페이지는 깃허브에 올리면 저절로 바뀌고 만남 서버는 손으로 바꾼다. 둘이 주고받는 말(`words.ts`)을 바꿀 때는 **같은 때에 둘 다** 올린다. 한쪽만 새것이면 방에서 못 만날 수 있다.
+- 올리기 전에 `npm run check:p2p`로 확인하고, 올린 뒤에 `/health`를 열어 본다.
+- 로그인이 풀렸다고 하면 `npx wrangler@4 login`을 하고, 뜨는 브라우저 창에서 사용자가 직접 허락한다.
+
+### 처음부터 다시 할 때
+1. [Cloudflare 가입](https://dash.cloudflare.com/sign-up)에서 메일과 비밀번호를 정하고 메일을 확인한다. **카드나 유료 요금제를 고르라는 화면이 나오면 넣지 않는다.** 카드를 넣지 않으면 돈이 나갈 길이 없다. 도메인도 필요 없다.
+2. `npx wrangler@4 login`을 하고 브라우저 창에서 허락한다.
+3. 위의 두 줄로 올린다. 처음이면 주소에 쓸 이름이 있어야 한다. **게임 페이지에 드러나는 이름이니 본명이나 메일은 쓰지 않는다.**
+4. 깃허브 저장소의 **Settings > Secrets and variables > Actions > Variables**에서 `MEET_URL`에 만남 서버의 주소를 넣는다(`/health`는 빼고). 옆의 Secrets가 아니다.
+5. **Actions**에서 '확인'을 다시 돌린다. 주소는 게임 페이지를 묶을 때 들어가므로, 값을 바꾸면 페이지를 다시 만들어야 한다.
+
+### 되돌리기
+`MEET_URL`을 지우고 '확인'을 다시 돌리면 '함께 하기'는 안내만 보여 준다. 만남 서버를 없애려면 Cloudflare에서 `meet`를 지운다.
 
 ### 친구와 하기
 1. 한 사람이 '함께 하기 > 새 방 만들기'를 누르고 방 이름 다섯 글자를 친구에게 보낸다.
@@ -92,9 +98,10 @@
 
 ### 우리가 할 일
 - [x] 방장의 브라우저가 판을 돌리는 길, 만남 서버, 거쳐 가는 길, 시험
-- [ ] 이 변경을 `feat/single-player`에 합치고 깃허브에 올리기(사용자가 좋다고 하면)
-- [ ] 연 날: 다른 집의 두 사람이 바로 이어지는지, 휴대폰 인터넷이나 회사에서는 어떤지 보기
-- [ ] 연 날: Cloudflare 화면에서 한 판에 요청이 몇 번 드는지 보고 위의 셈을 고치기
+- [x] `feat/single-player`에 합치고 깃허브에 올리기
+- [x] 만남 서버를 Cloudflare에 올리고 `MEET_URL` 넣기(2026-12-26)
+- [ ] 다른 집의 두 사람이 바로 이어지는지, 휴대폰 인터넷이나 회사에서는 어떤지 보기
+- [ ] Cloudflare 화면에서 한 판에 요청이 몇 번 드는지 보고 위의 셈을 고치기
 
 ## 4. 어떻게 돌아가나
 
@@ -111,10 +118,10 @@
 | `meet/worker.mjs`, `wrangler.jsonc` | 그것을 Cloudflare에서 돌리는 껍데기와 설정 |
 | `meet/local.mjs` | 이 컴퓨터 안에서만 도는 만남 서버(`npm run meet`) |
 
-- **설정.** `wrangler.jsonc`의 `ALLOW_ORIGINS`에 적은 화면에서 온 사람만 받는다. 게임 페이지의 주소가 바뀌면 고친다. `STUN`은 두 브라우저가 바깥 주소를 알아내는 곳이고, Cloudflare가 공짜에 한도가 없다고 적어 두었다. 방장과 손님의 인터넷 주소가 이곳에 전해진다.
+- **설정.** `wrangler.jsonc`의 `ALLOW_ORIGINS`에 적은 화면에서 온 사람만 받는다. 게임 페이지의 주소가 바뀌면 고치고 다시 올린다. `STUN`은 두 브라우저가 바깥 주소를 알아내는 곳이고, Cloudflare가 공짜에 한도가 없다고 적어 두었다. 방장과 손님의 인터넷 주소가 이곳에 전해진다.
 - **적어 두는 것.** 만남 서버는 방의 열쇠(아무 글자) 하나만 적고, 방이 닫히면 지운다. 하던 판은 방장의 그 창에만 5초마다 적어 두고, 창을 닫으면 사라진다.
 - **막아 둔 것.** 방 하나에 소켓 10개, 손님은 초당 80마디와 한 마디 20,000자까지. 방장의 열쇠가 없으면 방을 빼앗지 못한다. 손님의 명령은 서버가 돌릴 때와 똑같이 확인한다. 방 이름은 3,355만 가지다.
-- **꾸러미.** 게임에도 개발용으로도 새로 넣은 것이 없다. `wrangler`는 Cloudflare가 올릴 때 내려받는다.
+- **꾸러미.** 게임에도 개발용으로도 새로 넣은 것이 없다. `wrangler`는 올릴 때 `npx`가 잠깐 내려받아 쓴다.
 
 ## 5. 확인한 것과 못 한 것
 
@@ -130,8 +137,10 @@ npx vitest run tests/p2p.test.ts
 | 바로 잇지 못하는 손님이 만남 서버를 거쳐 하기 | 됨 |
 | 방장과 손님 셋(30분째 판) | 됨. 손님 셋은 화면 없이 말만 주고받았다 |
 | 만남 서버를 Cloudflare의 로컬 실행기(wrangler 4.177)에서 | 됨. 12가지. 잠들었다 깨는 것까지 |
-| Cloudflare에 진짜로 올리기, 그 화면의 칸 이름 | **못 함.** 가입한 뒤에 본다. 칸 이름은 공식 안내에서 읽었다 |
-| 다른 집끼리 바로 이어지기, STUN | **못 함.** 바깥 서비스에 붙지 않기로 했다 |
+| Cloudflare에 진짜로 올리기 | 됨(2026-12-26). wrangler 4.177로 이 컴퓨터에서. `/health`가 답한다 |
+| 올린 만남 서버가 우리 화면만 받는가 | 됨. 게임 페이지에서 온 소켓은 열리고, 다른 곳(example.com)에서 온 것은 403으로 막는다 |
+| 올린 만남 서버로 두 사람이 방에서 만나 한 판 하기 | **못 함.** 소켓이 열리는 것까지만 보았다 |
+| 다른 집끼리 바로 이어지기, STUN | **못 함.** 다른 집의 두 사람이 해 봐야 안다 |
 | 약한 컴퓨터가 방장일 때, 사파리와 파이어폭스 | **못 함** |
 
 ### 아직 모자란 것
@@ -145,5 +154,5 @@ npx vitest run tests/p2p.test.ts
 - 메모리와 CPU 한도: [Workers 한도](https://developers.cloudflare.com/workers/platform/limits/)(10ms), [Durable Objects 한도](https://developers.cloudflare.com/durable-objects/platform/limits/)(30초)
 - 놓이는 곳: [Durable Objects의 자리](https://developers.cloudflare.com/durable-objects/reference/data-location/)
 - TURN의 값과 STUN: [TURN 자주 묻는 것](https://developers.cloudflare.com/realtime/turn/faq/)
-- 깃허브를 잇는 법과 한도(무료는 한 달 3,000분): [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), [한도](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/)
+- 깃허브를 잇는 법과 한도(무료는 한 달 3,000분). 지금은 쓰지 않는다: [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), [한도](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/)
 - 가입할 때 카드가 필요 없다고 또렷이 적은 글은 찾지 못했다. [가입 안내](https://developers.cloudflare.com/fundamentals/account/create-account/)에는 메일과 비밀번호만 나온다.
